@@ -1,0 +1,264 @@
+// The page of one source: what it shows besides the source itself, and what its
+// rows do. No UI framework here.
+import Foundation
+import Observation
+
+/// A saved source seen as a connection, so that the folder page of adding a
+/// source can change its folders.
+nonisolated struct SavedSourceConnection: DraftConnection {
+    let source: SourceItem
+    let info: DraftInfo
+    let oldRules: [LibraryFolderRule]
+    let sources: any SourcesClient
+    let setup: any SourceSetupClient
+
+    init(
+        source: SourceItem, name: String, rules: [LibraryFolderRule],
+        sources: any SourcesClient, setup: any SourceSetupClient
+    ) {
+        self.source = source
+        self.sources = sources
+        self.setup = setup
+        oldRules = rules
+        info = DraftInfo(
+            canonicalAddress: source.displayAddress, suggestedName: name, username: source.username)
+    }
+
+    func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {
+        sources.openFolder(FolderRef(sourceId: source.id, path: path), order: order, showAll: showAll)
+    }
+
+    func summarize(_ paths: [String]) -> any FolderSummaries {
+        sources.summarize(source: source.id, paths: paths)
+    }
+
+    func suggestFolders() -> any SetupOperation<FolderSuggestions> { setup.suggestFolders(source: source.id) }
+
+    /// Only the folders are saved here.
+    func save(name: String, checkOnOpen: Bool, selections: [FolderSelection]) async throws -> SourceItem {
+        try await setup.setLibraryFolders(
+            source: source.id, rules: LibraryRules.merged(old: oldRules, picked: selections))
+        return source
+    }
+}
+
+@MainActor
+@Observable
+final class SourceDetailModel {
+    let id: UInt64
+    let store: SourcesStore
+    let setup: any SourceSetupClient
+    let strings: SettingsStrings
+
+    /// `nil` until read.
+    private(set) var rules: [LibraryFolderRule]?
+    var toast: String?
+    private(set) var isReconnecting = false
+    /// Set once the source is gone; the page then closes.
+    private(set) var removed = false
+    var confirmingRemoval = false
+    /// The form that changes the address or login, or the folder page.
+    var sheet: SourceSetupModel?
+    var certificatePrompt: CertificatePrompt?
+    /// What the switch shows while it is being saved.
+    private var pendingCheckOnOpen: Bool?
+
+    @ObservationIgnored private(set) var task: Task<Void, Never>?
+
+    init(id: UInt64, store: SourcesStore, setup: any SourceSetupClient, locale: Locale) {
+        self.id = id
+        self.store = store
+        self.setup = setup
+        strings = SettingsStrings(locale: locale)
+    }
+
+    private var client: any SourcesClient { store.client }
+    var source: SourceItem? { store.state.source(id) }
+    var scan: ScanState? { store.state.scans[id] }
+    var isScanning: Bool { scan.map { !$0.phase.isFinal } ?? false }
+    var problem: SourceProblem? { source.flatMap(SourceProblem.init) }
+    var checkOnOpen: Bool { pendingCheckOnOpen ?? source?.checkOnOpen ?? false }
+
+    func load() async {
+        rules = try? await setup.libraryFolders(source: id)
+    }
+
+    private func perform(_ work: @escaping @MainActor () async -> Void) {
+        task = Task { await work() }
+    }
+
+    private func fail(_ key: String = "toast.failed") { toast = strings(key) }
+
+    // MARK: Name
+
+    /// False when the name is empty; an unchanged name saves nothing.
+    @discardableResult
+    func rename(_ text: String) -> Bool {
+        let name = SourceSetupRules.trimmed(text)
+        guard !name.isEmpty else { return false }
+        guard name != source?.name else { return true }
+        perform { [self] in
+            do {
+                try await setup.rename(source: id, name: name)
+                await store.refresh()
+            } catch {
+                fail()
+            }
+        }
+        return true
+    }
+
+    // MARK: Connection
+
+    func editConnection() {
+        guard let source else { return }
+        let model = SourceSetupModel(client: setup)
+        model.edit(source)
+        sheet = model
+    }
+
+    func finishSheet(_ outcome: SetupOutcome) {
+        sheet = nil
+        guard case .saved = outcome else { return }
+        perform { [self] in
+            await store.refresh()
+            await load()
+        }
+    }
+
+    func reconnect() {
+        guard !isReconnecting else { return }
+        isReconnecting = true
+        perform { [self] in
+            defer { isReconnecting = false }
+            do {
+                try await client.reconnect(source: id)
+                await store.refresh()
+            } catch {
+                await store.refresh()
+                fail("toast.offline")
+            }
+        }
+    }
+
+    func showCertificate() {
+        guard let source else { return }
+        switch source.state {
+        case .certificateUntrusted(let certificate):
+            certificatePrompt = CertificatePrompt(address: source.displayAddress, certificate: certificate)
+        case .certificateChanged(_, let presented):
+            certificatePrompt = CertificatePrompt(
+                address: source.displayAddress, certificate: presented, changed: true)
+        default:
+            break
+        }
+    }
+
+    func trustCertificate() {
+        guard let prompt = certificatePrompt else { return }
+        certificatePrompt = nil
+        perform { [self] in
+            do {
+                try await setup.trustCertificate(source: id, sha256: prompt.certificate.sha256)
+                await store.refresh()
+            } catch {
+                fail()
+            }
+        }
+    }
+
+    /// Takes a local folder picked again.
+    func relocate(to url: URL) {
+        perform { [self] in
+            do {
+                if let relocating = client as? any LocalFolderRelocating {
+                    try await relocating.relocateLocalFolder(source: id, url: url)
+                } else if let adding = client as? any LocalFolderAdding {
+                    try await adding.addLocalFolder(url)
+                } else {
+                    return fail()
+                }
+                await store.refresh()
+            } catch SourceError.alreadyExists {
+                fail("toast.folderUsed")
+            } catch {
+                await store.refresh()
+                fail()
+            }
+        }
+    }
+
+    // MARK: Folders
+
+    func changeFolders() {
+        guard let source, let rules else { return }
+        if problem != nil { return fail("toast.offline") }
+        let name = source.name
+        let model = SourceSetupModel(client: setup)
+        model.repick(
+            source, name: name,
+            connection: SavedSourceConnection(
+                source: source, name: name, rules: rules, sources: client, setup: setup),
+            rules: rules)
+        sheet = model
+    }
+
+    // MARK: Scans
+
+    func setCheckOnOpen(_ on: Bool) {
+        guard pendingCheckOnOpen == nil else { return }
+        pendingCheckOnOpen = on
+        perform { [self] in
+            do {
+                try await setup.setCheckOnOpen(source: id, checkOnOpen: on)
+                await store.refresh()
+            } catch {
+                fail()
+            }
+            // Back to what is saved.
+            pendingCheckOnOpen = nil
+        }
+    }
+
+    func rescan() {
+        guard let source else { return }
+        if source.state == .offline { return fail("toast.offline") }
+        if problem != nil { return fail("toast.fixFirst") }
+        perform { [self] in
+            do {
+                try await client.startScan(FolderRef(sourceId: id))
+            } catch {
+                fail()
+            }
+        }
+    }
+
+    func stopScan() {
+        perform { [self] in
+            do {
+                try await client.cancelScan(source: id)
+            } catch {
+                fail()
+            }
+        }
+    }
+
+    // MARK: Removing
+
+    func remove() {
+        confirmingRemoval = false
+        // Work on a connection that is still open ends with the source.
+        sheet?.discard()
+        sheet = nil
+        perform { [self] in
+            do {
+                if isScanning { try? await client.cancelScan(source: id) }
+                try await setup.remove(source: id)
+                removed = true
+                await store.refresh()
+            } catch {
+                fail()
+            }
+        }
+    }
+}

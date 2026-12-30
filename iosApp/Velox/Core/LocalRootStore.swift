@@ -1,6 +1,14 @@
 import Foundation
 @preconcurrency import VeloxCoreBindings
 
+/// Why an address could not be moved to another folder.
+nonisolated enum LocalRootReplaceError: Error {
+    /// The folder belongs to another address.
+    case inUse
+    /// The app's own folder, or an address that is not remembered.
+    case fixed
+}
+
 /// The folders local sources point at. A source's address is `app-documents`
 /// or `bookmark:<number>`, never a path: paths change between app updates.
 /// Safe to call from any thread.
@@ -84,6 +92,30 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
             }
             try save(folders)
             return Self.prefix + String(id)
+        }
+    }
+
+    /// Points an address at another folder. The address stays, so everything
+    /// known about its source stays. When this fails nothing has changed.
+    func replace(_ address: String, with url: URL) throws {
+        guard let id = Self.id(of: address) else { throw LocalRootReplaceError.fixed }
+        let started = bookmarks.startAccess(to: url)
+        defer { if started { bookmarks.stopAccess(to: url) } }
+        try Self.probe(url)
+        let bookmark = try bookmarks.makeBookmark(for: url)
+        let path = url.standardizedFileURL.path
+        if path == documents?.standardizedFileURL.path { throw LocalRootReplaceError.inUse }
+        try lock.withLock {
+            var folders = try load()
+            guard let index = folders.firstIndex(where: { $0.id == id }) else { throw LocalRootReplaceError.fixed }
+            let taken = folders.contains { folder in
+                folder.id != id && folder.path == path
+                    && (try? bookmarks.resolve(folder.bookmark).url.standardizedFileURL.path) == path
+            }
+            if taken { throw LocalRootReplaceError.inUse }
+            folders[index] = Folder(id: id, name: url.lastPathComponent, path: path, bookmark: bookmark)
+            former.removeAll { $0.path == path }
+            try save(folders)
         }
     }
 

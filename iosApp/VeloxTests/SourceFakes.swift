@@ -176,6 +176,7 @@ nonisolated final class ScriptedClient: SourcesClient, LocalFolderAdding, @unche
     }
     func setInLibrary(_ included: Bool, folder: FolderRef) async throws {}
     func startScan(_ folder: FolderRef) async throws {}
+    func cancelScan(source: UInt64) async throws {}
     func setWatched(_ watched: Bool, entries: [FolderEntry], in folder: FolderRef) async throws {}
     func addLocalFolder(_ url: URL) async throws {
         if failsAdding { throw Refused() }

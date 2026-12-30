@@ -192,7 +192,7 @@ private nonisolated struct ErrorCase: Sendable, CustomTestStringConvertible {
 }
 
 private nonisolated let errorCases: [ErrorCase] = {
-    let unreachable = "连不上 192.168.1.20。检查地址，和这台设备是不是在同一个网络。"
+    let unreachable = "连不上 192.168.1.20。检查地址，和\(DeviceName.name(Locale(identifier: "zh-Hans"))) 是不是在同一个网络。"
     var cases = [
         ErrorCase(error: .offline, field: .address, text: unreachable),
         ErrorCase(error: .temporarilyUnavailable, field: .address, text: unreachable),
