@@ -151,8 +151,8 @@ struct LibraryOfflineBanner: View {
         // The button is taller than the phone's thin banner.
         .padding(.vertical, compact ? -4 : 0)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: compact ? 18 : 16, style: .continuous))
-        .padding(.top, compact ? 10 : 0)
-        .padding(.bottom, compact ? 4 : 0)
+        .padding(.top, compact ? 8 : 0)
+        .padding(.bottom, compact ? -4 : 0)
     }
 }
 

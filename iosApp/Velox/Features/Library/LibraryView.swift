@@ -257,7 +257,7 @@ struct LibraryView: View {
                 }
                 .padding(.leading, metrics.leading)
                 .padding(.trailing, metrics.trailing)
-                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 20 : 16)
+                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 14 : 10)
                 .padding(.bottom, metrics.isPhone ? 24 : 40)
             }
             .coordinateSpace(.named("libraryContent"))
