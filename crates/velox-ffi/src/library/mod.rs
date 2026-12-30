@@ -28,8 +28,8 @@ pub enum FfiLibraryError {
     #[error("library is busy")]
     Busy,
     /// The database reported another storage failure.
-    #[error("storage error: {message}")]
-    Storage { message: String },
+    #[error("storage error: {detail}")]
+    Storage { detail: String },
 }
 
 fn map_storage_error(error: StorageError) -> FfiLibraryError {
@@ -48,7 +48,7 @@ fn map_storage_error(error: StorageError) -> FfiLibraryError {
         StorageError::NotFound { .. } => FfiLibraryError::NotFound,
         StorageError::LockPoisoned => FfiLibraryError::Busy,
         other => FfiLibraryError::Storage {
-            message: other.to_string(),
+            detail: other.to_string(),
         },
     }
 }
@@ -69,27 +69,47 @@ pub trait FfiLibraryListener: Send + Sync {
 #[derive(uniffi::Object)]
 pub struct FfiLibrary {
     pub(crate) db: Arc<VeloxDatabase>,
-    notifier: Arc<LibraryNotifier>,
+    /// `None` when the handle belongs to an `FfiCore`, which owns the
+    /// database revision listener itself.
+    notifier: Option<Arc<LibraryNotifier>>,
+    /// Runtime whose blocking pool runs the queries; `None` uses the caller's.
+    runtime: Option<tokio::runtime::Handle>,
 }
 
 impl Drop for FfiLibrary {
     fn drop(&mut self) {
-        self.db.set_revision_listener(None);
-        self.notifier.shutdown();
+        if let Some(notifier) = &self.notifier {
+            self.db.set_revision_listener(None);
+            notifier.shutdown();
+        }
     }
 }
 
 impl FfiLibrary {
+    /// Handle sharing the database of an `FfiCore`.
+    pub(crate) fn shared(db: Arc<VeloxDatabase>, runtime: tokio::runtime::Handle) -> Arc<Self> {
+        Arc::new(Self {
+            db,
+            notifier: None,
+            runtime: Some(runtime),
+        })
+    }
+
     async fn run<T, F>(&self, work: F) -> Result<T, FfiLibraryError>
     where
         T: Send + 'static,
         F: FnOnce(&VeloxDatabase) -> Result<T, FfiLibraryError> + Send + 'static,
     {
         let db = Arc::clone(&self.db);
-        tokio::task::spawn_blocking(move || work(&db))
+        let runtime = self
+            .runtime
+            .clone()
+            .unwrap_or_else(tokio::runtime::Handle::current);
+        runtime
+            .spawn_blocking(move || work(&db))
             .await
             .map_err(|error| FfiLibraryError::Storage {
-                message: format!("database task failed: {error}"),
+                detail: format!("database task failed: {error}"),
             })?
     }
 }
@@ -111,7 +131,7 @@ impl FfiLibrary {
                     if !parent.as_os_str().is_empty() {
                         std::fs::create_dir_all(parent).map_err(|error| {
                             FfiLibraryError::Storage {
-                                message: format!("create database directory: {error}"),
+                                detail: format!("create database directory: {error}"),
                             }
                         })?;
                     }
@@ -121,7 +141,7 @@ impl FfiLibrary {
         })
         .await
         .map_err(|error| FfiLibraryError::Storage {
-            message: format!("database task failed: {error}"),
+            detail: format!("database task failed: {error}"),
         })??;
         let db = Arc::new(db);
         let notifier = LibraryNotifier::spawn(listener);
@@ -131,7 +151,11 @@ impl FfiLibrary {
                 notifier.notify(revision);
             }
         })));
-        Ok(Arc::new(Self { db, notifier }))
+        Ok(Arc::new(Self {
+            db,
+            notifier: Some(notifier),
+            runtime: None,
+        }))
     }
 
     /// Returns one page of library movies and shows with total count and
