@@ -561,34 +561,43 @@ impl Search<'_> {
         Ok(())
     }
 
-    /// Files already shown above as a movie or episode.
+    /// Files already shown above as a movie or episode. A show found by its
+    /// title stands for the files of all its episodes.
     fn covered_files(
         &self,
         matched: &Matched,
         actor_hits: &[&MediaHit],
     ) -> Result<HashSet<i64>, StorageError> {
         let mut movies = matched.movies.clone();
-        let mut covered = HashSet::new();
         movies.extend(
             actor_hits
                 .iter()
                 .filter(|hit| hit.media_type == MediaType::Movie)
                 .map(|hit| hit.id),
         );
-        for (sql, wanted) in [
-            ("SELECT file_id, movie_id FROM movie_files", &movies),
-            (
-                "SELECT file_id, episode_id FROM episode_files",
-                &matched.episodes,
-            ),
-        ] {
-            if wanted.is_empty() {
-                continue;
-            }
-            let mut stmt = self.conn.prepare(sql)?;
+        let mut covered = HashSet::new();
+        if !movies.is_empty() {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT file_id, movie_id FROM movie_files")?;
             let mut rows = stmt.query([])?;
             while let Some(row) = rows.next()? {
-                if wanted.contains(&row.get::<_, i64>(1)?) {
+                if movies.contains(&row.get(1)?) {
+                    covered.insert(row.get(0)?);
+                }
+            }
+            self.check()?;
+        }
+        if !matched.episodes.is_empty() || !matched.shows.is_empty() {
+            let mut stmt = self
+                .conn
+                .prepare("SELECT file_id, episode_id, show_id FROM episode_files")?;
+            let mut rows = stmt.query([])?;
+            while let Some(row) = rows.next()? {
+                let show: Option<i64> = row.get(2)?;
+                if matched.episodes.contains(&row.get(1)?)
+                    || show.is_some_and(|show| matched.shows.contains(&show))
+                {
                     covered.insert(row.get(0)?);
                 }
             }

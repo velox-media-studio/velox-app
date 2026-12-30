@@ -405,6 +405,30 @@ fn files_shown_above_as_a_movie_or_episode_are_not_repeated() {
 }
 
 #[test]
+fn a_show_found_by_its_title_stands_for_all_its_episode_files() {
+    let lib = Lib::new();
+    let show = lib.show("灯塔");
+    for number in 1..=3 {
+        let (_, file) = lib.episode(show, 1, number, "开端");
+        lib.sql(&format!(
+            "UPDATE files SET locator = 'tv/灯塔.S01E0{number}.mkv', folder = 'tv'
+             WHERE id = {file}"
+        ));
+    }
+    lib.file("tv/灯塔.花絮.mkv");
+
+    let results = lib.search("灯塔");
+    assert_eq!(results.best.map(|item| item.title).as_deref(), Some("灯塔"));
+    assert!(results.episodes.items.is_empty());
+    assert_eq!(paths(&results.files.items), ["tv/灯塔.花絮.mkv"]);
+
+    // The current folder still lists everything in it that matches.
+    let results = lib.query("灯塔", Some((1, "tv")), 20);
+    assert_eq!(results.here.items.len(), 4);
+    assert!(results.files.items.is_empty());
+}
+
+#[test]
 fn a_file_stays_listed_when_its_movie_or_episode_did_not_match() {
     let lib = Lib::new();
     let (movie, file) = lib.movie_at("静水", 2020, "v/harbor cut.mkv");
