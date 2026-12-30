@@ -211,6 +211,7 @@ impl Run {
                 None => JobResult::Cancelled,
             },
             Work::ScanLocalSubtitles { .. } => JobResult::Scanned(Vec::new()),
+            Work::MeasureFile { .. } => JobResult::Measured(None),
             _ => JobResult::Cancelled,
         }
     }

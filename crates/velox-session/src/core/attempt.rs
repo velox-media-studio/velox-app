@@ -111,6 +111,8 @@ pub(super) struct Content {
     pub video_track: Option<i64>,
     /// Largest size of the file the player has reported, to notice it shrink.
     pub opened_bytes: Option<u64>,
+    /// Its size on disk when the player reported the end.
+    pub bytes_now: Option<u64>,
     pub subtitles: Subtitles,
     /// Track choices waiting for the tracks of a media resolved again.
     pub restore: Option<Box<Restore>>,
@@ -452,6 +454,7 @@ impl<R: Clone> SessionCore<R> {
         });
         content.health = Health::default();
         content.opened_bytes = None;
+        content.bytes_now = None;
         let resized = std::mem::take(&mut content.source_changed);
         let mirror = &attempt.mirror;
         match &mut content.restore {
@@ -710,13 +713,14 @@ impl<R: Clone> SessionCore<R> {
         };
         if attempt.end_check == Some(job) {
             attempt.end_check = None;
-            let ended = matches!(
-                result,
-                JobResult::End(EndEvidence {
-                    healthy: true,
-                    delivered_to_end: true
-                })
-            );
+            let ended = match result {
+                JobResult::End(evidence) => evidence.healthy && evidence.delivered_to_end,
+                JobResult::Measured(bytes) => {
+                    attempt.content.bytes_now = bytes;
+                    true
+                }
+                _ => false,
+            };
             return self.conclude_end(ended);
         }
         match (attempt.phase.clone(), result) {

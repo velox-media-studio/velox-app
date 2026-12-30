@@ -364,7 +364,21 @@ impl World {
                     // A later absolute seek starts the count again.
                     totals.push(*delta_ms);
                 }
-                self.asked_for(before.position_ms.saturating_add_signed(*delta_ms), before);
+                // A finished file is shown at its full length, but the player
+                // counts from where it actually stopped.
+                let attempt = self.core.attempt.as_ref().map(|attempt| attempt.id);
+                let from = match &self.player.file {
+                    Some(file)
+                        if file.eof
+                            && Some(file.params.attempt) == attempt
+                            && !before.seeking
+                            && before.duration_ms == Some(before.position_ms) =>
+                    {
+                        file.position
+                    }
+                    _ => before.position_ms,
+                };
+                self.asked_for(from.saturating_add_signed(*delta_ms), before);
             }
             Command::Play if before.status == PlaybackStatus::Error => {
                 ensure!(is_opening(state.status), "play did not retry: {state:?}");

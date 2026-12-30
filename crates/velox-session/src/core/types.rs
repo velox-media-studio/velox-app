@@ -263,6 +263,11 @@ pub enum Work<R> {
     CheckEnd {
         registration: RegistrationId,
     },
+    /// Reads how long a local file is *now*. The player keeps reporting the
+    /// length it had when it was opened.
+    MeasureFile {
+        media: MediaId,
+    },
     /// Checks the proxy listener after returning to the foreground.
     ProbeProxy,
     /// Finds and prepares subtitles next to a local file.
@@ -347,6 +352,7 @@ pub enum JobResult {
     Resolved(Resolved),
     Prepared(Prepared),
     End(EndEvidence),
+    Measured(Option<u64>),
     Probed { rebound: bool },
     Scanned(Vec<ScannedSubtitle>),
     Listed(Vec<CompanionEntry>),

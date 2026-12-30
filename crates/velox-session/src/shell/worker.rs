@@ -255,6 +255,7 @@ enum WorkKind {
     Resolve,
     Prepare,
     CheckEnd,
+    Measure,
     Probe,
     Scan,
     List,
@@ -267,6 +268,7 @@ fn kind_of(work: &Work<Handle>) -> WorkKind {
         Work::Resolve { .. } => WorkKind::Resolve,
         Work::Prepare { .. } => WorkKind::Prepare,
         Work::CheckEnd { .. } => WorkKind::CheckEnd,
+        Work::MeasureFile { .. } => WorkKind::Measure,
         Work::ProbeProxy => WorkKind::Probe,
         Work::ScanLocalSubtitles { .. } => WorkKind::Scan,
         Work::ListCompanions { .. } => WorkKind::List,
@@ -281,6 +283,7 @@ fn fallback(kind: WorkKind) -> JobResult {
             healthy: false,
             delivered_to_end: false,
         }),
+        WorkKind::Measure => JobResult::Measured(None),
         WorkKind::Probe => JobResult::Probed { rebound: false },
         _ => JobResult::Failed(OpenErrorInfo {
             category: OpenErrorCategory::Interrupted,

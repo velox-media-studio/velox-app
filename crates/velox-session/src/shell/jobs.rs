@@ -79,6 +79,7 @@ impl super::Inner {
                 resume,
             } => self.work_prepare(media, registration, resume, cancel),
             Work::CheckEnd { registration } => self.work_check_end(registration),
+            Work::MeasureFile { media } => self.work_measure(media),
             Work::ProbeProxy => self.work_probe(cancel),
             Work::ScanLocalSubtitles { media } => self.work_scan(media, cancel),
             Work::ListCompanions { media, dir } => self.work_list(media, &dir, cancel),
@@ -282,6 +283,22 @@ impl super::Inner {
             healthy: end.is_some_and(|end| end.healthy),
             delivered_to_end: end.is_some_and(|end| end.delivered_to_end),
         })
+    }
+
+    fn work_measure(&self, media: crate::core::MediaId) -> JobResult {
+        let bytes = self.resources.media(media).and_then(|media| {
+            let metadata = match &media.location {
+                MediaLocation::LocalPath(path) => std::fs::metadata(path),
+                #[cfg(unix)]
+                MediaLocation::Fd { fd, .. } => fd
+                    .try_clone()
+                    .and_then(|fd| std::fs::File::from(fd).metadata()),
+                _ => return None,
+            };
+            // A file that cannot be read any more says nothing about its length.
+            metadata.ok().map(|metadata| metadata.len())
+        });
+        JobResult::Measured(bytes)
     }
 
     fn work_probe(&self, cancel: &CancellationToken) -> JobResult {

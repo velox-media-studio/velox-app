@@ -31,6 +31,8 @@ struct Rig {
     seekable: bool,
     /// Size of the file and the byte position reached.
     bytes: Option<(u64, u64)>,
+    /// Its length on disk when it is measured at the end.
+    bytes_now: Option<u64>,
 }
 
 impl Rig {
@@ -49,6 +51,7 @@ impl Rig {
             position: 0,
             duration: Some(100_000),
             eof: false,
+            bytes_now: None,
             seekable: true,
             bytes: None,
         }
@@ -120,6 +123,7 @@ impl Rig {
                 route: Route::Direct,
                 resume: None,
             }),
+            Work::MeasureFile { .. } => JobResult::Measured(self.bytes_now),
             _ => JobResult::Cancelled,
         };
         self.feed(Input::JobDone { job, result });
@@ -600,6 +604,24 @@ fn status_at_end(position: u64, size: u64, reached: u64) -> PlaybackStatus {
     rig.bytes = Some((size, reached));
     rig.reach_eof(position);
     rig.status()
+}
+
+/// The player keeps reporting the length the file had when it was opened.
+#[test]
+fn a_local_file_whose_length_changed_is_compared_with_the_longer_one() {
+    for (now, expected) in [
+        (10 * MIB, PlaybackStatus::Ended),
+        (2 * MIB, PlaybackStatus::Error),
+        (40 * MIB, PlaybackStatus::Error),
+    ] {
+        let mut rig = Rig::new();
+        rig.open();
+        rig.play_to(20_000);
+        rig.bytes = Some((10 * MIB, 10 * MIB));
+        rig.bytes_now = Some(now);
+        rig.reach_eof(100_000);
+        assert_eq!(rig.status(), expected, "{now} bytes now");
+    }
 }
 
 #[test]

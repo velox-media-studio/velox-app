@@ -235,7 +235,6 @@ fn deleted_while_playing() {
 }
 
 #[test]
-#[ignore = "bug: a file cut short while playing counts as watched"]
 fn truncated_while_playing() {
     pulled_away(|path| {
         let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();

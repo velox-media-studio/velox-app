@@ -15,8 +15,8 @@ use crate::server::Server;
 /// 192 KB a second.
 const MS: u64 = 60_000;
 
-/// Today an error takes four minutes to show once the data stops.
-const FAILS_WITHIN: Duration = Duration::from_secs(300);
+/// Once the data stops an error has to show within this.
+const FAILS_WITHIN: Duration = Duration::from_secs(90);
 
 fn small_buffers() -> Option<Player> {
     Player::with(|options| {
@@ -50,7 +50,6 @@ fn failed(player: &Player, what: &str) -> PlayerState {
 }
 
 #[test]
-#[ignore = "slow: waits four minutes for the error"]
 fn choices_survive_an_error_and_a_retry() {
     let Some(player) = small_buffers() else {
         return;
@@ -139,7 +138,6 @@ fn server_down_before_the_open() {
 
 /// The connection is cut while a file is being opened.
 #[test]
-#[ignore = "slow: each cut waits up to four minutes"]
 fn server_gone_during_the_open_never_stays_opening() {
     let Some(player) = small_buffers() else {
         return;
@@ -218,7 +216,6 @@ fn seek_past_the_buffer_while_the_server_is_gone_then_back() {
 
 /// With nothing left to play the screen must not wait for minutes.
 #[test]
-#[ignore = "bug: after a seek with the server gone the status stays Playing"]
 fn waiting_for_data_is_not_shown_as_playing() {
     let Some(player) = small_buffers() else {
         return;
@@ -234,7 +231,6 @@ fn waiting_for_data_is_not_shown_as_playing() {
 }
 
 #[test]
-#[ignore = "bug: playback with no data buffers for 240 s before it reports an error"]
 fn playback_without_data_ends_in_an_error_within_90s() {
     let Some(player) = small_buffers() else {
         return;
@@ -249,7 +245,6 @@ fn playback_without_data_ends_in_an_error_within_90s() {
 }
 
 #[test]
-#[ignore = "bug: a server that stops answering is an error only after 240 s"]
 fn a_stalled_server_ends_in_an_error_within_90s() {
     let Some(player) = small_buffers() else {
         return;

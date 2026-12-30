@@ -35,11 +35,14 @@ impl<R: Clone> SessionCore<R> {
         if attempt.phase != Phase::Loaded || attempt.end_check.is_some() {
             return;
         }
-        let Some(registration) = attempt.content.registration else {
-            return self.conclude_end(true);
+        let media = attempt.content.media.filter(|_| attempt.content.local);
+        let work = match (attempt.content.registration, media) {
+            (Some(registration), _) => Work::CheckEnd { registration },
+            (None, Some(media)) => Work::MeasureFile { media },
+            (None, None) => return self.conclude_end(true),
         };
         let purpose = JobPurpose::Attempt(attempt.id);
-        let job = self.start_job(purpose, Work::CheckEnd { registration });
+        let job = self.start_job(purpose, work);
         if let Some(attempt) = self.attempt.as_mut() {
             attempt.end_check = Some(job);
         }
@@ -54,20 +57,23 @@ impl<R: Clone> SessionCore<R> {
         }
         // A local file is all there is of itself, whatever its header claims,
         // so what counts is how much of it was read. A read that failed on the
-        // way looks like an end to the player.
-        // A file that got shorter since it was opened was cut off, wherever
-        // the player is in what is left of it.
-        let short = match attempt.end_bytes.filter(|_| attempt.content.local) {
-            Some((size, reached)) => {
-                attempt
-                    .content
-                    .opened_bytes
-                    .is_some_and(|opened| size < opened)
-                    || size.saturating_sub(reached)
-                        > (size / END_SLACK_DIVISOR).max(END_SLACK_BYTES)
-            }
-            None => ended_far_from_duration(attempt.position_ms(), attempt.mirror.duration_ms),
-        };
+        // way looks like an end to the player. A file that got shorter since it
+        // was opened was cut off, wherever the player is in what is left of it.
+        let content = &attempt.content;
+        let shrunk = content
+            .bytes_now
+            .zip(content.opened_bytes)
+            .is_some_and(|(now, opened)| now < opened);
+        let short = shrunk
+            || match attempt.end_bytes.filter(|_| content.local) {
+                Some((size, reached)) => {
+                    // The longer of what it was and what it is.
+                    let length = size.max(content.opened_bytes.max(content.bytes_now).unwrap_or(0));
+                    length.saturating_sub(reached)
+                        > (length / END_SLACK_DIVISOR).max(END_SLACK_BYTES)
+                }
+                None => ended_far_from_duration(attempt.position_ms(), attempt.mirror.duration_ms),
+            };
         if !delivered || short || !attempt.position_known {
             return self.fail_playback(self.cut_short());
         }
@@ -78,12 +84,6 @@ impl<R: Clone> SessionCore<R> {
         self.dirty = true;
         self.force_position = true;
         self.save_progress(true);
-        // Shown only: the last position heard may be a little short of the end.
-        if let Some(attempt) = &mut self.attempt {
-            if let Some(duration) = attempt.mirror.duration_ms {
-                attempt.mirror.position_ms = duration;
-            }
-        }
         self.after_end();
     }
 

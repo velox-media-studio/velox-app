@@ -180,6 +180,15 @@ impl<R: Clone> SessionCore<R> {
 
     fn shown_position(&self) -> (u64, Option<u64>) {
         match &self.attempt {
+            // The last position heard may be a little short of the end. This is
+            // only what is shown: what is saved stays where the player was.
+            Some(attempt) if attempt.phase == Phase::Ended && attempt.seek.is_none() => (
+                attempt
+                    .mirror
+                    .duration_ms
+                    .unwrap_or_else(|| attempt.position_ms()),
+                attempt.mirror.buffered_ms,
+            ),
             Some(attempt) if attempt.is_open() || matches!(attempt.phase, Phase::PlayFailed(_)) => {
                 (attempt.position_ms(), attempt.mirror.buffered_ms)
             }

@@ -457,6 +457,7 @@ impl World {
                         .map(|sample| (sample.position_ms, sample.duration_ms)),
                 })
             }
+            Work::MeasureFile { .. } => JobResult::Measured(None),
             Work::CheckEnd { registration } => {
                 let healthy = self
                     .sources
