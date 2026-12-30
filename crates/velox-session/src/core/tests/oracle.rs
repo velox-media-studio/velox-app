@@ -22,6 +22,9 @@ pub struct Oracle {
     anchor_after: Vec<String>,
     anchor_before: Vec<String>,
     fresh_list: bool,
+    /// Running totals of relative seeks asked while a seek had to wait. They
+    /// count from wherever the file or an earlier waiting seek leaves it.
+    held_deltas: std::collections::BTreeMap<u64, Vec<i64>>,
     mode: QueueMode,
     after: AfterPlayback,
     speed: f64,
@@ -58,6 +61,7 @@ impl Default for Oracle {
             anchor_after: Vec::new(),
             anchor_before: Vec::new(),
             fresh_list: false,
+            held_deltas: Default::default(),
             mode: QueueMode::Sequential,
             after: AfterPlayback::Next,
             speed: 1.0,
@@ -298,8 +302,18 @@ impl World {
             return Ok(());
         }
         let known = self.oracle.positions.get(&sample.file_id);
+        let moved = self.oracle.held_deltas.get(&sample.file_id);
+        let length = super::sources::facts_of_file(sample.file_id).shown_duration();
+        let from_held = |from: &u64| {
+            moved.into_iter().flatten().any(|delta| {
+                let to = from.saturating_add_signed(*delta);
+                to.min(length.unwrap_or(u64::MAX)) == sample.position_ms
+            })
+        };
         ensure!(
-            known.is_some_and(|known| known.contains(&sample.position_ms)),
+            known.is_some_and(|known| {
+                known.contains(&sample.position_ms) || known.iter().any(from_held)
+            }),
             "saved {sample:?}, but the file never was there"
         );
         if let Some(duration) = sample.duration_ms {
@@ -345,6 +359,15 @@ impl World {
         match command {
             Command::SeekTo { position_ms, .. } => self.asked_for(*position_ms, before),
             Command::SeekBy { delta_ms, .. } => {
+                let held = self.core.attempt.as_ref();
+                let held = held.filter(|a| a.held_seek.is_some() || !a.ready);
+                if let Some(id) = held.and_then(|a| a.origin.file_id) {
+                    let totals = self.oracle.held_deltas.entry(id).or_default();
+                    let last = totals.last().copied().unwrap_or(0);
+                    totals.push(last.saturating_add(*delta_ms));
+                    // A later absolute seek starts the count again.
+                    totals.push(*delta_ms);
+                }
                 self.asked_for(before.position_ms.saturating_add_signed(*delta_ms), before);
             }
             Command::Play if before.status == PlaybackStatus::Error => {
@@ -403,12 +426,15 @@ impl World {
     fn asked_for(&mut self, position: u64, before: &PlayerState) {
         let attempt = self.core.attempt.as_ref();
         if let Some(id) = attempt.and_then(|attempt| attempt.origin.file_id) {
-            let position = position.min(before.duration_ms.unwrap_or(u64::MAX));
-            self.oracle
-                .positions
-                .entry(id)
-                .or_default()
-                .insert(position);
+            let asked = position.min(before.duration_ms.unwrap_or(u64::MAX));
+            let positions = self.oracle.positions.entry(id).or_default();
+            positions.insert(asked);
+            // A seek held until the file is loaded is cut to the length
+            // that is known by then.
+            if before.duration_ms.is_none() {
+                let length = super::sources::facts_of_file(id).shown_duration();
+                positions.insert(asked.min(length.unwrap_or(u64::MAX)));
+            }
         }
     }
 

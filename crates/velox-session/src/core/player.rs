@@ -398,6 +398,7 @@ impl<R: Clone> SessionCore<R> {
             PlayerEvent::PlaybackRestart if self.streaming() => {
                 if let Some(attempt) = self.attempt.as_mut().filter(|a| a.is_open()) {
                     attempt.mirror.seeking = false;
+                    attempt.restarted = true;
                     self.dirty = true;
                     if let Some(seek) = attempt.seek.as_mut() {
                         seek.seen |= seek.initial;
@@ -555,7 +556,10 @@ impl<R: Clone> SessionCore<R> {
         // Until the file is loaded these may still describe the previous one;
         // the full query after loading replaces whatever is dropped here. When
         // the player closes the file it clears them, which means nothing.
-        if !attempt.is_open() || attempt.unloaded {
+        // A file only marked for another load is still there, and a list of
+        // its tracks still counts.
+        let listed = matches!(&prop, Prop::Tracks(tracks) if !tracks.is_empty());
+        if !attempt.is_open() || (attempt.unloaded && !listed) {
             return;
         }
         match prop {
@@ -640,7 +644,6 @@ impl<R: Clone> SessionCore<R> {
             attempt.ready = true;
             self.restore_choices();
             self.sync_secondary_subtitle();
-            self.apply_held_seek();
         }
         let Some(attempt) = self.attempt.as_mut() else {
             return;
@@ -720,21 +723,18 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
-    /// The file is still on its way, so whether it can seek is not known yet.
-    pub(super) fn seek_unknown(&self) -> bool {
-        !self.can_seek()
-            && self.attempt.as_ref().is_some_and(|a| {
-                !a.ready
-                    && !a.unloaded
-                    && (!a.reload || a.held_seek.is_some())
-                    && matches!(
-                        a.phase,
-                        Phase::Resolving(_)
-                            | Phase::Preparing(_)
-                            | Phase::Loading(_)
-                            | Phase::Loaded
-                    )
-            })
+    /// A seek cannot be sent yet: the file is still on its way and whether it
+    /// can seek is not known, or an earlier seek is still waiting.
+    pub(super) fn seek_must_wait(&self) -> bool {
+        self.attempt.as_ref().is_some_and(|a| {
+            let unknown = !a.ready && !a.reload && !self.can_seek();
+            (unknown || a.held_seek.is_some())
+                && !a.unloaded
+                && matches!(
+                    a.phase,
+                    Phase::Resolving(_) | Phase::Preparing(_) | Phase::Loading(_) | Phase::Loaded
+                )
+        })
     }
 
     /// Keeps a seek for later. Later steps build on the earlier target.
@@ -754,18 +754,26 @@ impl<R: Clone> SessionCore<R> {
         attempt.held_seek = Some((target, mode));
     }
 
-    /// Sends the held seek, or drops it when the file cannot seek.
-    fn apply_held_seek(&mut self) {
-        let held = self.attempt.as_mut().and_then(|a| a.held_seek.take());
-        if let Some((target, mode)) = held {
-            if self.can_seek() {
+    /// Sends the held seek once the file is ready and its start position is
+    /// confirmed, so that a refused seek has a real position to fall back to.
+    /// Drops it when the file turns out not to seek.
+    pub(super) fn pump_held_seek(&mut self) {
+        let can_seek = self.can_seek();
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        if !attempt.ready || !attempt.is_open() || (can_seek && attempt.seek.is_some()) {
+            return;
+        }
+        if let Some((target, mode)) = attempt.held_seek.take() {
+            if can_seek {
                 self.seek(target, mode);
             }
         }
     }
 
     pub(super) fn seek(&mut self, target: SeekTarget, mode: velox_player::SeekMode) {
-        if self.seek_unknown() {
+        if self.seek_must_wait() {
             return self.hold_seek(target, mode);
         }
         let load = self.can_load_at();
@@ -839,11 +847,17 @@ impl<R: Clone> SessionCore<R> {
             self.queue_dirty = true;
         } else if !attempt.position_known {
             // The start position is still on its way, so keep waiting for it.
-            // Its restart may be over already; then the timer asks.
+            // With the load's own restart already over, ask now. Otherwise
+            // it is still to come.
+            let restarted = attempt.restarted;
             attempt.seek = Some(PendingSeek {
+                armed: restarted,
                 check_at,
                 ..PendingSeek::initial(id, attempt.start_ms())
             });
+            if restarted {
+                self.query(QueryKind::Position);
+            }
         } else {
             self.query(QueryKind::Position);
         }

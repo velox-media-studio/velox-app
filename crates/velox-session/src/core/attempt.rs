@@ -191,6 +191,8 @@ pub(super) struct Attempt<R> {
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
     pub position_known: bool,
+    /// The player has reported a restart for this load.
+    pub restarted: bool,
     pub end_check: Option<JobId>,
     pub end_recheck: Option<EndRecheck>,
     /// The player closed the file; only a load brings it back.
@@ -228,6 +230,7 @@ impl<R> Attempt<R> {
             end_bytes: None,
             heard_position: None,
             position_known: false,
+            restarted: false,
             end_check: None,
             end_recheck: None,
             unloaded: false,

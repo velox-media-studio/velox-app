@@ -486,6 +486,11 @@ fn open_until_properties(rig: &mut Rig) {
     rig.event(PlayerEvent::FileLoaded);
 }
 
+fn restart(rig: &mut Rig) {
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.settle();
+}
+
 #[test]
 fn a_seek_while_loading_waits_for_the_file() {
     let mut rig = Rig::new();
@@ -504,7 +509,7 @@ fn seeks_before_the_properties_are_read_add_up() {
     rig.must(seek_to(10_000));
     rig.must(seek_by(5_000));
     assert_eq!(seeks_sent(&rig), []);
-    rig.settle();
+    restart(&mut rig);
     assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(15_000)]);
 }
 
@@ -514,7 +519,7 @@ fn a_held_seek_is_dropped_when_the_file_cannot_seek() {
     rig.seekable = false;
     open_until_properties(&mut rig);
     rig.must(seek_to(10_000));
-    rig.settle();
+    restart(&mut rig);
     assert_eq!(seeks_sent(&rig), []);
     assert!(matches!(
         rig.core.command(rig.now, seek_to(10_000)),
@@ -523,14 +528,66 @@ fn a_held_seek_is_dropped_when_the_file_cannot_seek() {
 }
 
 #[test]
-fn a_seek_sent_directly_replaces_the_held_one() {
+fn a_later_seek_takes_over_from_the_held_one() {
     let mut rig = Rig::new();
     open_until_properties(&mut rig);
     rig.must(seek_to(10_000));
     rig.prop(Prop::Seekable(true));
     rig.must(seek_to(20_000));
-    rig.settle();
+    restart(&mut rig);
     assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(20_000)]);
+}
+
+#[test]
+fn a_refused_held_seek_leaves_the_real_position() {
+    let mut rig = Rig::new();
+    open_until_properties(&mut rig);
+    rig.must(seek_to(10_000));
+    rig.position = 100;
+    // The restart comes before the properties have been read.
+    rig.event(PlayerEvent::PlaybackRestart);
+    while !matches!(rig.pending.front(), Some((_, PlayerCommand::Seek { .. }))) {
+        rig.answer();
+    }
+    rig.refuse();
+    rig.settle();
+    assert_eq!(rig.at(), 100);
+}
+
+#[test]
+fn a_seek_refused_after_the_restart_shows_where_the_player_is() {
+    let mut rig = Rig::new();
+    open_until_properties(&mut rig);
+    rig.prop(Prop::Seekable(true));
+    rig.must(seek_to(10_000));
+    rig.position = 100;
+    rig.event(PlayerEvent::PlaybackRestart);
+    while !matches!(rig.pending.front(), Some((_, PlayerCommand::Seek { .. }))) {
+        rig.answer();
+    }
+    rig.refuse();
+    // No time passes: the restart has been seen, so there is nothing to wait for.
+    rig.settle();
+    assert_eq!(rig.at(), 100);
+}
+
+#[test]
+fn tracks_still_update_after_the_proxy_moves_at_the_end() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(20_000);
+    rig.reach_eof(100_000);
+    assert_eq!(rig.status(), PlaybackStatus::Ended);
+    // Served through the local proxy, which now has another address.
+    if let Some(attempt) = rig.core.attempt.as_mut() {
+        attempt.content.registration = Some(crate::core::types::RegistrationId(1));
+    }
+    rig.feed(Input::ProxyRebound);
+    let mut track = super::player::track(7, velox_player::TrackType::Subtitle, "und");
+    track.is_selected = true;
+    // The file is still in the player, so its tracks are still its tracks.
+    rig.prop(Prop::Tracks(vec![track]));
+    assert_eq!(rig.core.state().active_subtitle_track_id, Some(7));
 }
 
 const MIB: u64 = 1 << 20;

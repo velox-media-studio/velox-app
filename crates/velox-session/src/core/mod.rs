@@ -226,6 +226,7 @@ impl<R: Clone> SessionCore<R> {
     /// waiting work, the timer, and the published state.
     fn settle(&mut self) {
         self.expire_sleep();
+        self.pump_held_seek();
         self.check_pending_seek();
         self.check_pending_end();
         self.check_end_wait();
