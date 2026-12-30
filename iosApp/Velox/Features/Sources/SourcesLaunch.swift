@@ -6,7 +6,9 @@ import VeloxPlayer
 extension SourcesSession {
     /// - Parameter core: the app's core; nil for sample screens and unit test
     ///   hosts, which show made-up sources in debug builds.
-    static func forLaunch(_ configuration: LaunchConfiguration, core: CoreHost?) -> SourcesSession {
+    static func forLaunch(
+        _ configuration: LaunchConfiguration, browse: any LibraryBrowseClient, core: CoreHost?
+    ) -> SourcesSession {
         if let core {
             let session = SourcesSession(
                 client: CoreSourcesClient(host: core), preferences: SourcePreferences(defaults: .standard),
@@ -18,12 +20,16 @@ extension SourcesSession {
             return session
         }
         #if DEBUG
+        let library = browse as? SampleLibraryBrowseClient
         let sample = SampleSourcesClient(caseName: configuration.caseName, locale: configuration.locale)
         let session = SourcesSession(
             client: sample, preferences: SourcePreferences(defaults: debugDefaults(configuration)),
             locale: configuration.locale
         )
         session.setupClient = SampleSourceSetupClient(sources: sample)
+        if let library {
+            sample.onAdd = { name in Task { await library.sourceAdded(name: name) } }
+        }
         if configuration.page == .sources { session.start(at: sample.initialRoute, case: configuration.caseName) }
         return session
         #else
@@ -37,12 +43,12 @@ extension SourcesSession {
     #if DEBUG
     /// Screenshots and UI tests start from empty preferences. `-uiPrefs name`
     /// picks a store and `-uiKeepPrefs` keeps what the last launch wrote.
-    private static func debugDefaults(_ configuration: LaunchConfiguration) -> UserDefaults {
+    static func debugDefaults(_ configuration: LaunchConfiguration) -> UserDefaults {
         let arguments = ProcessInfo.processInfo.arguments
         let named = arguments.firstIndex(of: "-uiPrefs").flatMap {
             arguments.indices.contains($0 + 1) ? arguments[$0 + 1] : nil
         }
-        guard named != nil || configuration.page == .sources else { return .standard }
+        guard named != nil || configuration.page == .sources || configuration.page == .settings else { return .standard }
         let name = named ?? "velox.sources.preview"
         guard let defaults = UserDefaults(suiteName: name) else { return .standard }
         if !arguments.contains("-uiKeepPrefs") { defaults.removePersistentDomain(forName: name) }

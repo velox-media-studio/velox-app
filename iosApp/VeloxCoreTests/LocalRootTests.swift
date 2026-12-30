@@ -178,3 +178,79 @@ extension CoreSuite {
         }
     }
 }
+
+extension CoreSuite {
+    @Suite struct LocalRootReplacing {
+        private func makeStore(_ sandbox: Sandbox) -> LocalRootStore {
+            LocalRootStore(
+                file: sandbox.settings.foldersURL, documents: sandbox.settings.documentsDirectory,
+                bookmarks: PathBookmarks())
+        }
+
+        private func path(_ store: LocalRootStore, _ address: String) throws -> String {
+            let root = try store.resolve(address: address)
+            store.release(token: root.token)
+            return URL(fileURLWithPath: root.path).standardizedFileURL.path
+        }
+
+        @Test func addressStaysAndPointsAtTheNewFolder() throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let store = makeStore(sandbox)
+            let address = try store.add(sandbox.folder("old"))
+            let new = try sandbox.folder("new")
+            try store.replace(address, with: new)
+            #expect(try path(store, address) == new.standardizedFileURL.path)
+            #expect(store.name(for: address) == "new")
+            #expect(store.addresses == [address])
+            // Also what a later launch reads.
+            #expect(makeStore(sandbox).name(for: address) == "new")
+        }
+
+        @Test func failedReplacementKeepsTheOldFolder() throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let store = makeStore(sandbox)
+            let old = try sandbox.folder("old")
+            let address = try store.add(old)
+            #expect(throws: FfiLocalRootError.self) {
+                try store.replace(address, with: sandbox.root.appendingPathComponent("missing"))
+            }
+            #expect(try path(store, address) == old.standardizedFileURL.path)
+
+            // The list cannot be written: a folder stands where the file was.
+            let new = try sandbox.folder("new")
+            let list = sandbox.settings.foldersURL
+            try FileManager.default.removeItem(at: list)
+            try FileManager.default.createDirectory(
+                at: list.appendingPathComponent("in-the-way"), withIntermediateDirectories: true)
+            #expect(throws: (any Error).self) { try store.replace(address, with: new) }
+            #expect(try path(store, address) == old.standardizedFileURL.path)
+        }
+
+        @Test func aFolderOfAnotherSourceIsRefused() throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let store = makeStore(sandbox)
+            let first = try sandbox.folder("first")
+            let second = try sandbox.folder("second")
+            let address = try store.add(first)
+            let other = try store.add(second)
+            #expect(throws: LocalRootReplaceError.inUse) { try store.replace(address, with: second) }
+            #expect(throws: LocalRootReplaceError.inUse) {
+                try store.replace(address, with: sandbox.folder("documents"))
+            }
+            #expect(try path(store, address) == first.standardizedFileURL.path)
+            #expect(try path(store, other) == second.standardizedFileURL.path)
+        }
+
+        @Test func theAppFolderCannotBeMoved() throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let store = makeStore(sandbox)
+            #expect(throws: LocalRootReplaceError.fixed) {
+                try store.replace(LocalRootStore.documentsAddress, with: sandbox.folder("new"))
+            }
+        }
+    }
+}

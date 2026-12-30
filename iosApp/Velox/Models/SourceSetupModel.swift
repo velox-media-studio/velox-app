@@ -30,6 +30,8 @@ nonisolated struct SetupFolder: Sendable, Hashable, Identifiable {
 nonisolated struct CertificatePrompt: Sendable, Hashable {
     var address: String
     var certificate: Certificate
+    /// The server showed a different certificate from the one trusted before.
+    var changed = false
 }
 
 /// How the flow ended.
@@ -96,6 +98,18 @@ final class SourceSetupModel {
     var confirmingClose = false
     private(set) var outcome: SetupOutcome?
 
+    // MARK: Changing a saved source
+
+    /// Set while the form changes the address or login of this source.
+    private(set) var editing: SourceItem?
+    /// The folder page changes the folders of a saved source.
+    private(set) var repicking = false
+    var confirmingRemoval = false
+    @ObservationIgnored private var removalAccepted = false
+    @ObservationIgnored private var oldRules: [LibraryFolderRule] = []
+    @ObservationIgnored private var oldPicks: [String: FolderKind] = [:]
+    @ObservationIgnored private var update: (any SetupOperation<Void>)?
+
     // MARK: Work in progress
 
     @ObservationIgnored let client: any SourceSetupClient
@@ -133,7 +147,7 @@ final class SourceSetupModel {
 
     /// Starts looking for servers on the network.
     func start() {
-        guard nearbyTask == nil, outcome == nil else { return }
+        guard nearbyTask == nil, outcome == nil, editing == nil, !repicking else { return }
         searching = true
         let stream = client.nearbyServers()
         nearbyTask = Task { [weak self] in
@@ -169,6 +183,73 @@ final class SourceSetupModel {
 
     // MARK: - Form
 
+    /// Opens the form filled in with a saved source. An empty password field
+    /// keeps the stored password.
+    func edit(_ source: SourceItem) {
+        kind = source.kind
+        address = source.displayAddress
+        prefilledAddress = address
+        username = source.username ?? ""
+        password = ""
+        editing = source
+        page = .form
+    }
+
+    /// Opens the folder page with the saved source's folders already picked.
+    func repick(
+        _ source: SourceItem, name: String, connection: any DraftConnection, rules: [LibraryFolderRule]
+    ) {
+        repicking = true
+        oldRules = rules
+        touchedPicks = true
+        self.connection = connection
+        info = connection.info
+        for rule in LibraryRules.included(rules) {
+            picks.set(rule.path, picked: true)
+            folderKinds[rule.path] = rule.kind
+            oldPicks[rule.path] = rule.kind
+            let parts = rule.path.split(separator: "/")
+            folders.append(SetupFolder(path: rule.path, name: parts.last.map(String.init) ?? name))
+        }
+        page = .folders
+        loadSuggestions()
+    }
+
+    var repickChanged: Bool {
+        picks.paths != Set(oldPicks.keys) || picks.paths.contains { folderKind($0) != oldPicks[$0] }
+    }
+
+    private func connectUpdate(_ source: SourceItem) {
+        let login = SourceSetupRules.login(kind: kind, username: username)
+        let newAddress = SourceSetupRules.trimmed(address)
+        let changedName = SourceSetupRules.trimmed(username) != (source.username ?? "")
+        let change = ConnectionUpdate(
+            address: newAddress == source.displayAddress ? nil : newAddress,
+            username: changedName ? login.username ?? "" : nil,
+            password: password.isEmpty ? nil : password,
+            domain: changedName ? login.domain : nil,
+            trustedCertificate: trustedCertificate
+        )
+        let draft = SourceDraft(kind: kind, address: newAddress)
+        problem = nil
+        certificatePrompt = nil
+        isConnecting = true
+        generation += 1
+        let current = generation
+        let operation = client.updateConnection(source: source.id, update: change)
+        update = operation
+        connectTask = Task { [weak self] in
+            do {
+                try await operation.result()
+                guard let self, current == self.generation else { return }
+                self.isConnecting = false
+                self.finish(.saved(source, scanning: false))
+            } catch {
+                self?.failedToConnect(error, draft: draft, generation: current)
+            }
+        }
+    }
+
     var canConnect: Bool {
         !isConnecting && !SourceSetupRules.trimmed(address).isEmpty
     }
@@ -182,6 +263,7 @@ final class SourceSetupModel {
 
     func connect() {
         guard page == .form, canConnect, outcome == nil else { return }
+        if let editing { return connectUpdate(editing) }
         let draft = SourceSetupRules.draft(
             kind: kind, address: address, username: username, password: password,
             trustedCertificate: trustedCertificate
@@ -208,6 +290,8 @@ final class SourceSetupModel {
         generation += 1
         attempt?.cancel()
         attempt = nil
+        update?.cancel()
+        update = nil
         isConnecting = false
     }
 
@@ -240,6 +324,8 @@ final class SourceSetupModel {
         isConnecting = false
         if case .certificateUntrusted(let certificate) = error as? SourceError {
             certificatePrompt = CertificatePrompt(address: draft.address, certificate: certificate)
+        } else if case .certificateChanged(_, let presented) = error as? SourceError {
+            certificatePrompt = CertificatePrompt(address: draft.address, certificate: presented, changed: true)
         } else {
             problem = SetupProblem.connecting(error, draft: draft)
         }
@@ -414,7 +500,15 @@ final class SourceSetupModel {
                 FolderSelection(path: $0.path, kind: folderKind($0.path))
             }
             : []
-        if includingFolders, selections.isEmpty { return }
+        if includingFolders, selections.isEmpty, !repicking { return }
+        if repicking {
+            guard repickChanged else { return finish(.dismissed) }
+            if !removalAccepted, !LibraryRules.removed(old: oldRules, picked: picks.paths).isEmpty {
+                confirmingRemoval = true
+                return
+            }
+            removalAccepted = false
+        }
         isSaving = true
         problem = nil
         let name = sourceName
@@ -431,16 +525,32 @@ final class SourceSetupModel {
         }
     }
 
+    /// Saves after the user agreed that titles leave the library.
+    func saveRemovingFolders() {
+        confirmingRemoval = false
+        removalAccepted = true
+        save(includingFolders: true)
+    }
+
     // MARK: - Leaving
 
     /// Something would be lost by closing.
     var hasContent: Bool {
+        if repicking { return repickChanged }
+        if let editing {
+            return address != editing.displayAddress || username != (editing.username ?? "") || !password.isEmpty
+        }
         let typedAddress = !address.isEmpty && address != prefilledAddress
         return info != nil || typedAddress || !username.isEmpty || !password.isEmpty
     }
 
+    /// The first page of a change to a saved source has nothing to go back to.
+    var canGoBack: Bool {
+        !(editing != nil || (repicking && page == .folders))
+    }
+
     func back() {
-        guard !isSaving else { return }
+        guard !isSaving, canGoBack else { return }
         switch page {
         case .choose: break
         case .form:

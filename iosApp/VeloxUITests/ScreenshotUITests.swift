@@ -20,6 +20,28 @@ final class ScreenshotUITests: XCTestCase {
         app.terminate()
     }
 
+    /// Settings and the first-run page on an iPad, both ways up.
+    @MainActor
+    func testSettingsPadScreenshots() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad)
+        let settings = ["-uiPage", "settings", "-uiCase", "settings"]
+        let empty = ["-uiPage", "library", "-uiCase", "nosources"]
+        // The sidebar lies over a portrait window until something else is tapped.
+        let closeSidebar: (XCUIApplication) -> Void = { app in
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.95)).tap()
+        }
+        for theme in ["dark", "light"] {
+            let look = ["-uiAppearance", theme]
+            shoot("pad-sources-\(theme)", arguments: settings + look, orientation: .landscapeLeft)
+            shoot("pad-source-\(theme)", arguments: settings + ["-uiSettings", "source:10"] + look,
+                  orientation: .landscapeLeft)
+            shoot("pad-empty-\(theme)", arguments: empty + look, orientation: .landscapeLeft)
+            shoot("port-empty-\(theme)", arguments: empty + look, after: closeSidebar)
+            shoot("port-source-\(theme)", arguments: settings + ["-uiSettings", "source:10"] + look,
+                  after: closeSidebar)
+        }
+    }
+
     @MainActor
     func testMobileScreenshots() {
         for theme in ["dark", "light"] {

@@ -327,6 +327,8 @@ final class FolderScroll {
 nonisolated struct SourcesState: Sendable, Equatable {
     var sources: [SourceItem] = []
     var scans: [UInt64: ScanState] = [:]
+    /// What scans that finished since the app was opened have added.
+    var added: [UInt64: UInt64] = [:]
 
     mutating func apply(_ status: SourceStatus) {
         guard let index = sources.firstIndex(where: { $0.id == status.sourceId }) else { return }
@@ -338,6 +340,11 @@ nonisolated struct SourcesState: Sendable, Equatable {
 
     mutating func apply(_ scan: ScanState) {
         scans[scan.sourceId] = scan.phase.isFinal ? nil : scan
+        if case .completed(let count, _, _) = scan.phase {
+            added[scan.sourceId] = count
+        } else {
+            added[scan.sourceId] = nil
+        }
     }
 
     var localSources: [SourceItem] { sources.filter { $0.kind == .local } }
@@ -387,6 +394,8 @@ final class SourcesStore {
                     self.state.apply(status)
                 case .scan(let scan):
                     self.state.apply(scan)
+                    // The time of the last scan and the counts have changed.
+                    if scan.phase.isFinal { await self.reload() }
                 case .library:
                     self.revision += 1
                     self.requestList()

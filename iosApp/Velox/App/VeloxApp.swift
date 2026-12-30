@@ -55,14 +55,20 @@ struct VeloxApp: App {
             RootView(initialTab: initialTab, initialLibraryPath: appModel.initialLibraryPath)
                 .environment(appModel)
                 .environment(\.locale, appModel.locale)
-                .environment(\.veloxAppearance, appModel.preferredColorScheme)
-                .modifier(AppPaletteEnvironment(preferred: appModel.preferredColorScheme))
-                .preferredColorScheme(appModel.preferredColorScheme)
+                .modifier(AppAppearance(model: appModel))
                 .veloxDynamicType(appModel.dynamicTypeSizeOverride)
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 760)
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button {
+                    NotificationCenter.default.post(name: .veloxOpenSettings, object: nil)
+                } label: {
+                    Text(verbatim: SettingsStrings(locale: appModel.locale)("title") + "…")
+                }
+                .keyboardShortcut(",", modifiers: .command)
+            }
             CommandGroup(replacing: .newItem) {
                 Button {
                     NotificationCenter.default.post(name: .veloxOpenFile, object: nil)
@@ -259,8 +265,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
             .environment(model)
             .environment(\.locale, model.locale)
-            .environment(\.veloxAppearance, model.preferredColorScheme)
-            .modifier(AppPaletteEnvironment(preferred: model.preferredColorScheme))
+            .modifier(AppAppearance(model: model))
             .veloxDynamicType(model.dynamicTypeSizeOverride)
         let appearance = UINavigationBarAppearance()
         appearance.configureWithTransparentBackground()
@@ -269,7 +274,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         UINavigationBar.appearance().standardAppearance = appearance
         UINavigationBar.appearance().scrollEdgeAppearance = appearance
         UINavigationBar.appearance().compactAppearance = appearance
-        let defaultStyle: UIStatusBarStyle = model.preferredColorScheme == .dark ? .lightContent : .darkContent
+        let defaultStyle = AppAppearance.statusBarStyle(model.preferredColorScheme)
         StatusBarStyleStore.shared.defaultStyle = defaultStyle
         StatusBarStyleStore.shared.style = defaultStyle
         let hosting = VeloxHostingController(rootView: AnyView(root))
@@ -327,6 +332,51 @@ extension View {
     }
 }
 #endif
+
+/// Applies the chosen appearance, at once when the choice changes.
+struct AppAppearance: ViewModifier {
+    let model: AppModel
+
+    func body(content: Content) -> some View {
+        content
+            .environment(\.veloxAppearance, model.preferredColorScheme)
+            .modifier(AppPaletteEnvironment(preferred: model.preferredColorScheme))
+            // On iOS the pages say which scheme they want themselves.
+            #if os(macOS)
+            .preferredColorScheme(model.preferredColorScheme)
+            #endif
+            .onChange(of: model.preferredColorScheme) { _, scheme in
+                apply(scheme)
+            }
+    }
+
+    /// Going back to the system appearance does not always clear what an
+    /// earlier choice set on the window, so the window is told directly.
+    private func apply(_ scheme: ColorScheme?) {
+        #if os(iOS)
+        let style = Self.statusBarStyle(scheme)
+        StatusBarStyleStore.shared.defaultStyle = style
+        StatusBarStyleStore.shared.style = style
+        guard scheme == nil else { return }
+        for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
+            for window in scene.windows { window.overrideUserInterfaceStyle = .unspecified }
+        }
+        #else
+        guard scheme == nil else { return }
+        for window in NSApplication.shared.windows { window.appearance = nil }
+        #endif
+    }
+
+    #if os(iOS)
+    static func statusBarStyle(_ scheme: ColorScheme?) -> UIStatusBarStyle {
+        switch scheme {
+        case .dark: .lightContent
+        case .light: .darkContent
+        default: .default
+        }
+    }
+    #endif
+}
 
 struct AppPaletteEnvironment: ViewModifier {
     let preferred: ColorScheme?

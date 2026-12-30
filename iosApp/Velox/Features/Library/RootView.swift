@@ -15,17 +15,27 @@ struct RootView: View {
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
     @State private var sourcePlay: SourcePlayRequest?
+    /// Whether the app is in its first-run layout. It only changes while
+    /// neither the settings nor the add source sheet is open.
+    @State private var firstRun = false
     /// Whether the iPad is showing the tabs as a sidebar, as the page on screen
     /// reports it.
     @State private var sidebarShown = false
     #if os(macOS)
     @State private var showMacFilePicker = false
+    #else
+    /// The settings page pushed over a phone tab.
+    @State private var settingsOver: AppTab?
+    /// The settings page pushed over the first-run page.
+    @State private var firstRunSettings = false
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     enum AppTab: Hashable {
         case library
         case sources
         case search
+        case settings
         /// A source picked in the iPad sidebar.
         case source(UInt64)
 
@@ -33,6 +43,7 @@ struct RootView: View {
             switch page {
             case .sources: self = .sources
             case .search: self = .search
+            case .settings: self = .settings
             default: self = .library
             }
         }
@@ -40,7 +51,7 @@ struct RootView: View {
         var isSources: Bool {
             switch self {
             case .sources, .source: true
-            case .library, .search: false
+            case .library, .search, .settings: false
             }
         }
     }
@@ -57,6 +68,9 @@ struct RootView: View {
                 let palette = VeloxPalette.palette(for: colorScheme)
                 FailureStateView(palette: palette) { core.retry() }
                     .background(palette.background.ignoresSafeArea())
+            } else if showsFirstRun {
+                firstRunContent
+                    .accessibilityHidden(app.playerPresented)
             } else {
                 platformContent
                     .accessibilityHidden(app.playerPresented)
@@ -69,10 +83,21 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
-        .task { connectSources() }
+        .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
+        .onChange(of: layoutIsHeld) { updateFirstRun() }
         // A core that opens after a failure has not reported its sources.
         .onChange(of: coreIsReady) {
             if coreIsReady { Task { await app.sources.store.refresh() } }
+        }
+        .task {
+            connectSources()
+            #if !os(macOS)
+            // A window without the sidebar has no settings tab to start on.
+            if selectedTab == .settings, openSettings(over: .library) != nil {
+                selectedTab = .library
+                settingsOver = .library
+            }
+            #endif
         }
         #if os(macOS)
         .sheet(item: $sourcePlay) { request in
@@ -87,6 +112,9 @@ struct RootView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .veloxOpenFile)) { _ in
             showMacFilePicker = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .veloxOpenSettings)) { _ in
+            selectedTab = .settings
         }
         .fileImporter(
             isPresented: $showMacFilePicker,
@@ -119,6 +147,66 @@ struct RootView: View {
         #endif
     }
 
+    // MARK: First run
+
+    /// `nil` until the sources have been read, so that nothing flashes by.
+    private var wantsFirstRun: Bool? {
+        let store = app.sources.store
+        return store.loaded ? store.state.sources.isEmpty : nil
+    }
+
+    /// Changing the layout now would take away what the user is using.
+    private var layoutIsHeld: Bool {
+        if app.openSourceSheets > 0 { return true }
+        #if os(macOS)
+        return selectedTab == .settings
+        #else
+        return selectedTab == .settings || settingsOver != nil || firstRunSettings
+        #endif
+    }
+
+    private func updateFirstRun() {
+        guard let wanted = wantsFirstRun, !layoutIsHeld, wanted != firstRun else { return }
+        selectedTab = .library
+        libraryPath = []
+        firstRun = wanted
+    }
+
+    private var showsFirstRun: Bool {
+        #if os(macOS)
+        // Command-comma leads from the first-run page to the usual layout.
+        firstRun && selectedTab != .settings
+        #else
+        firstRun
+        #endif
+    }
+
+    /// The first-run page stands alone: no tab bar and no sidebar.
+    @ViewBuilder
+    private var firstRunContent: some View {
+        #if os(macOS)
+        FirstRunView()
+            .preferredColorScheme(app.preferredColorScheme)
+        #else
+        NavigationStack {
+            FirstRunView()
+                .overlay(alignment: .topTrailing) {
+                    SettingsGearButton(label: settingsTitle) { firstRunSettings = true }
+                        .environment(\.colorScheme, .dark)
+                        .padding(.trailing, 16)
+                }
+                .hiddenNavigationBar()
+                .navigationDestination(isPresented: $firstRunSettings) {
+                    SettingsScreen(close: { firstRunSettings = false })
+                        .hiddenNavigationBar()
+                        .background(SystemSwipeBack(wholePage: true))
+                }
+        }
+        .preferredColorScheme(app.preferredColorScheme)
+        .veloxStatusBarStyle(firstRunSettings && colorScheme == .light ? .darkContent : .lightContent)
+        #endif
+    }
+
     @ViewBuilder
     private var platformContent: some View {
         #if os(macOS)
@@ -132,6 +220,8 @@ struct RootView: View {
                     sourcesScreen
                 case .search:
                     SearchPlaceholderView()
+                case .settings:
+                    SettingsScreen()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -195,6 +285,33 @@ struct RootView: View {
                 Text(verbatim: app.sources.strings("sources"))
             }
             .tabPlacement(.sidebarOnly)
+            // Reached from the bottom of the sidebar, not from a row in it.
+            if isPad {
+                Tab(value: AppTab.settings) {
+                    SettingsScreen().modifier(pageTint)
+                } label: {
+                    Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
+                }
+                .tabPlacement(.sidebarOnly)
+                .defaultVisibility(.hidden, for: .sidebar)
+            }
+        }
+        .tabViewSidebarBottomBar {
+            Button {
+                selectedTab = .settings
+            } label: {
+                Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .background(
+                selectedTab == .settings ? VeloxPalette.palette(for: colorScheme).onFill : .clear,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 8)
+            .accessibilityAddTraits(selectedTab == .settings ? .isSelected : [])
+            .accessibilityIdentifier("sidebarSettings")
         }
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.sidebar)
@@ -204,6 +321,20 @@ struct RootView: View {
     #endif
 
     #if !os(macOS)
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    private var settingsTitle: String { SettingsStrings(locale: app.locale)("title") }
+
+    /// The gear of a phone page, and of an iPad window too narrow for the sidebar.
+    private func openSettings(over tab: AppTab) -> (() -> Void)? {
+        guard !isPad || sizeClass == .compact else { return nil }
+        return { settingsOver = tab }
+    }
+
+    private func settingsPushed(over tab: AppTab) -> Binding<Bool> {
+        Binding(get: { settingsOver == tab }, set: { if !$0, settingsOver == tab { settingsOver = nil } })
+    }
+
     /// The accent of the pages, and of the tab bar wherever it writes in it.
     private var lampTint: Color {
         colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0)
@@ -241,7 +372,13 @@ struct RootView: View {
     #endif
 
     private var sourcesScreen: some View {
+        #if os(macOS)
         SourcesScreen(session: app.sources, openFile: { app.openLocalFile($0) })
+        #else
+        SourcesScreen(
+            session: app.sources, openFile: { app.openLocalFile($0) },
+            settings: openSettings(over: .sources) == nil ? nil : settingsPushed(over: .sources))
+        #endif
     }
 
     private var coreIsReady: Bool {
@@ -261,18 +398,44 @@ struct RootView: View {
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
             LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
-                        pastHero: $pastHero, covered: !libraryPath.isEmpty)
+                        pastHero: $pastHero, covered: libraryCovered,
+                        openSettings: libraryOpenSettings)
+                #if !os(macOS)
+                .navigationDestination(isPresented: settingsPushed(over: .library)) {
+                    SettingsScreen(close: { settingsOver = nil })
+                        .hiddenNavigationBar()
+                        .background(SystemSwipeBack(wholePage: true))
+                }
+                #endif
                 .navigationDestination(for: LibraryRoute.self) { route in
                     destination(for: route)
                 }
         }
     }
 
+    private var libraryCovered: Bool {
+        #if !os(macOS)
+        if settingsOver == .library { return true }
+        #endif
+        return !libraryPath.isEmpty
+    }
+
+    private var libraryOpenSettings: (() -> Void)? {
+        #if os(macOS)
+        nil
+        #else
+        openSettings(over: .library)
+        #endif
+    }
+
     /// Never over the big picture, which already offers the same thing, never
     /// on a pushed page and never among the file sources.
     private var showsAccessory: Bool {
-        app.library.resumeItem != nil && libraryPath.isEmpty && !selectedTab.isSources
-            && (selectedTab != .library || pastHero)
+        #if !os(macOS)
+        if settingsOver != nil { return false }
+        #endif
+        return app.library.resumeItem != nil && selectedTab != .settings && libraryPath.isEmpty
+            && !selectedTab.isSources && (selectedTab != .library || pastHero)
     }
 
     @ViewBuilder
@@ -346,6 +509,7 @@ struct MacSidebar: View {
     @Binding var selectedTab: RootView.AppTab
     let sources: SourcesSession
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let palette = VeloxPalette.palette(for: colorScheme)
@@ -358,6 +522,7 @@ struct MacSidebar: View {
             }
             row(.search, icon: "magnifyingglass", titleKey: "tab.search", palette: palette)
             Spacer(minLength: 0)
+            row(.settings, icon: "gearshape", titleKey: SettingsStrings(locale: locale)("title"), palette: palette)
         }
         .padding(.horizontal, 10)
         .padding(.top, 48)

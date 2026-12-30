@@ -225,14 +225,20 @@ final class LiveShareUITests: XCTestCase {
 
     @MainActor
     private func add(_ app: XCUIApplication, address: String, user: String, password: String) {
+        // Without a source the first-run page stands where the tabs are. The
+        // tabs show for a moment before the list of sources has loaded.
         let tab = app.buttons["文件源"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
-        tab.tap()
-        let add = app.buttons["sourcesAdd"]
-        XCTAssertTrue(add.waitForExistence(timeout: 20))
-        add.tap()
-        XCTAssertTrue(app.buttons["addShare"].waitForExistence(timeout: 8))
-        app.buttons["addShare"].tap()
+        let share = app.buttons["first.share"]
+        if share.waitForExistence(timeout: 15) {
+            share.tap()
+        } else {
+            tab.tap()
+            let add = app.buttons["sourcesAdd"]
+            XCTAssertTrue(add.waitForExistence(timeout: 20))
+            add.tap()
+            XCTAssertTrue(app.buttons["addShare"].waitForExistence(timeout: 8))
+            app.buttons["addShare"].tap()
+        }
         XCTAssertTrue(app.buttons["addKind-webdav"].waitForExistence(timeout: 8))
         app.buttons["addKind-webdav"].tap()
         let field = app.textFields["addAddress"]
@@ -254,6 +260,9 @@ final class LiveShareUITests: XCTestCase {
             for index in 0..<rows.count { rows.element(boundBy: index).tap() }
         }
         start.tap()
+        // Adding from the first-run page ends on the library.
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 30))
         sleep(3)
