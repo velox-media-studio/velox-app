@@ -29,6 +29,9 @@ struct LibraryImage: View {
             } else {
                 fallback
             }
+        case .core:
+            // Loading pictures of the core is not connected yet.
+            fallback
         case .remote(let url):
             AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
                 if let image = phase.image {
