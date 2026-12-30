@@ -56,6 +56,8 @@ struct FolderMessageView: View {
     let message: FolderMessage
     let strings: SourcesStrings
     let palette: VeloxPalette
+    /// Extra room below, so the message sits above the middle.
+    var lift: CGFloat = 0
     let perform: (FolderMessage.Action) -> Void
 
     var body: some View {
@@ -88,6 +90,7 @@ struct FolderMessageView: View {
                 .multilineTextAlignment(.center)
                 .padding(.horizontal, 30)
                 .padding(.vertical, 40)
+                .padding(.bottom, lift)
                 .frame(maxWidth: .infinity, minHeight: proxy.size.height)
             }
         }

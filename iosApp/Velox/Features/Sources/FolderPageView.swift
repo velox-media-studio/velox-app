@@ -94,7 +94,7 @@ struct FolderPageView: View {
                 .accessibilityIdentifier("sourceTitle")
                 if model.isReading, !model.showsSkeleton { ProgressView().controlSize(.small) }
                 Spacer(minLength: 0)
-                if message == nil {
+                if message == nil, !model.showsSkeleton {
                     Button {
                         finding.toggle()
                         if finding { findFocused = true } else { model.query = "" }
@@ -350,7 +350,7 @@ struct FolderPageView: View {
             .accessibilityIdentifier("sourceRetry")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, 8)
+        .padding(.vertical, layout == .phone ? 12 : 8)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, layout == .phone ? 20 : 26)
         .padding(.top, layout == .phone ? 0 : 4)
@@ -434,7 +434,7 @@ struct FolderPageView: View {
     @ViewBuilder
     private var content: some View {
         if let message {
-            FolderMessageView(message: message, strings: strings, palette: palette) { action in
+            FolderMessageView(message: message, strings: strings, palette: palette, lift: layout == .phone ? 56 : 0) { action in
                 switch action {
                 case .retry: session.retry(model)
                 case .up: session.goUp()

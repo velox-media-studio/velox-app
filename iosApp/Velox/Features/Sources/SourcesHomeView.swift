@@ -27,7 +27,7 @@ struct SourcesHomeView: View {
                         empty.frame(minHeight: max(300, proxy.size.height - 200))
                     } else {
                         if !session.store.pins.isEmpty { pins(width: proxy.size.width) }
-                        sectionTitle(strings("sources"), top: session.store.pins.isEmpty ? 4 : 20)
+                        sectionTitle(strings("sources"), top: session.store.pins.isEmpty ? 4 : 23)
                         list
                     }
                 }
