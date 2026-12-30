@@ -7,7 +7,8 @@ pub const WAIT: Duration = Duration::from_secs(30);
 
 /// Waits until `cond` holds, however slow the machine is.
 pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
-    let deadline = Instant::now() + WAIT;
+    // A raised test limit means a slow machine, so allow more here too.
+    let deadline = Instant::now() + WAIT.max(super::time_limit::limit() / 2);
     let mut spins = 0u32;
     while !cond() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");

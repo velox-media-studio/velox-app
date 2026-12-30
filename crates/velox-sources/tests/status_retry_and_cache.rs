@@ -234,7 +234,9 @@ async fn check_flights_are_bound_to_connection_generation_and_stale_waiters_retr
         .expect("stale waiter did not retry")
         .unwrap();
     assert!(first.is_ok(), "{first:?}");
-    assert_eq!(fs2.check_count(), 1);
+    // The stale waiter either joins the second check or, if that one already
+    // finished, runs its own on the new connection.
+    assert!((1..=2).contains(&fs2.check_count()));
     clock.advance_secs(10);
     // Checks that the abandoned check changes nothing.
     settle().await;

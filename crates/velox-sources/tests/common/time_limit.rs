@@ -6,7 +6,7 @@ use std::time::Duration;
 /// on slow machines.
 const DEFAULT_LIMIT_SECS: u64 = 60;
 
-fn limit() -> Duration {
+pub(super) fn limit() -> Duration {
     let secs = std::env::var("VELOX_TEST_LIMIT_SECS")
         .ok()
         .and_then(|value| value.parse().ok())

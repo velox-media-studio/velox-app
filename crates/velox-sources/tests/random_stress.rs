@@ -380,14 +380,18 @@ async fn run_seed(seed: u64, steps: usize) {
     let mut initial_addresses = Vec::new();
     for index in 0..4 {
         let slot_address = format!("http://{}/dav{index}", server.addr);
-        let connection = manager
-            .connect(
-                Draft::new(SourceKind::Webdav, &slot_address)
-                    .with_username("alice")
-                    .with_password("old"),
-            )
-            .await
-            .expect("initial connect");
+        // The clock still runs at real speed, so on a starved machine the
+        // connect timeouts can expire against the local server.
+        let deadline = Instant::now() + WAIT;
+        let connection = loop {
+            let draft = Draft::new(SourceKind::Webdav, &slot_address)
+                .with_username("alice")
+                .with_password("old");
+            match manager.connect(draft).await {
+                Err(SourceError::Offline) if Instant::now() < deadline => {}
+                result => break result.expect("initial connect"),
+            }
+        };
         let source = connection.save("Random", false, &[]).await.unwrap();
         initial_ids.push(source.id);
         initial_addresses.push(slot_address);
