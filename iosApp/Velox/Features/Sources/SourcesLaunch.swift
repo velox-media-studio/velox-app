@@ -10,6 +10,7 @@ extension SourcesSession {
             client: sample, preferences: SourcePreferences(defaults: debugDefaults(configuration)),
             locale: configuration.locale
         )
+        session.setupClient = SampleSourceSetupClient(sources: sample)
         if configuration.page == .sources { session.start(at: sample.initialRoute, case: configuration.caseName) }
         return session
         #else

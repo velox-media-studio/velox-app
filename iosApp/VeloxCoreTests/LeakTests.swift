@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @preconcurrency import VeloxCoreBindings
-@testable import VeloxCore
+@testable import Velox
 
 /// Threads and file handles of this process: `/proc/self` on Linux, the Mach
 /// thread list and `/dev/fd` on Apple systems.

@@ -48,7 +48,7 @@ struct SourcesHomeView: View {
                 .accessibilityIdentifier("sourcesTitle")
             Spacer(minLength: 8)
             Button {
-                session.picksFile = true
+                session.startAddingSource()
             } label: {
                 Image(systemName: "plus")
                     .font(.system(size: 20, weight: .medium))
@@ -79,7 +79,7 @@ struct SourcesHomeView: View {
                 .sourceFont(14)
                 .foregroundStyle(palette.dimText)
             Button {
-                session.picksFile = true
+                session.startAddingSource()
             } label: {
                 Text(verbatim: strings("addSource"))
                     .sourceFont(16, .semibold, style: .headline)

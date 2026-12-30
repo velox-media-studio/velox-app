@@ -7,6 +7,7 @@ mod browse;
 mod notify;
 mod progress;
 mod types;
+mod watched;
 
 pub use browse::*;
 pub use types::*;

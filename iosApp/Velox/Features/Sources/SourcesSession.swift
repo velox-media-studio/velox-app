@@ -56,6 +56,10 @@ final class SourcesSession {
     var toast: SourceToast?
     var picksFile = false
     var picksFolder = false
+    /// The "add source" sheet, while it is open.
+    var addingSource: SourceSetupModel?
+    /// `nil` when sources cannot be added; "+" then opens a file.
+    @ObservationIgnored var setupClient: (any SourceSetupClient)?
     /// The child to select after going up.
     var cameFrom: String?
     #if DEBUG

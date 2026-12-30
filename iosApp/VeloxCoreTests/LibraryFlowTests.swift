@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @preconcurrency import VeloxCoreBindings
-@testable import VeloxCore
+@testable import Velox
 
 extension CoreSuite {
     @Suite struct LibraryFlow {
