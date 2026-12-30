@@ -3,8 +3,10 @@ import SwiftUI
 
 /// The least height of a row; a pointer needs less than a finger.
 #if os(macOS)
+nonisolated let settingsTwoLineRowHeight: CGFloat = 52
 nonisolated let settingsRowHeight: CGFloat = 44
 #else
+nonisolated let settingsTwoLineRowHeight: CGFloat = 66
 nonisolated let settingsRowHeight: CGFloat = 52
 #endif
 
@@ -87,7 +89,7 @@ struct SettingsRow<Trailing: View>: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .frame(minHeight: settingsRowHeight)
+        .frame(minHeight: detail == nil ? settingsRowHeight : settingsTwoLineRowHeight)
         .contentShape(Rectangle())
     }
 }

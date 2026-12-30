@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicBool;
 
 use tokio::task::{block_in_place, JoinHandle};
 
+use super::images::{png, ranged};
 use super::*;
 use crate::library::FfiPlayState;
 use crate::{
@@ -16,7 +17,9 @@ use crate::{
 
 /// A player that records what it is told to load.
 #[derive(Clone, Default)]
-struct Player {
+pub(super) struct Player {
+    /// Makes the player refuse the next loads.
+    pub(super) refuse: Arc<AtomicBool>,
     loads: Arc<Mutex<Vec<Vec<String>>>>,
     commands: Arc<Mutex<Vec<Vec<String>>>>,
     open_ids: Arc<Mutex<Vec<u64>>>,
@@ -58,6 +61,11 @@ impl FfiMpvBridge for Player {
         Ok(())
     }
     fn load_file(&self, args: Vec<String>) -> Result<i64, VeloxFfiError> {
+        if self.refuse.load(Ordering::SeqCst) {
+            return Err(VeloxFfiError::InvalidState {
+                reason: "refused".into(),
+            });
+        }
         let mut loads = self.loads.lock().unwrap();
         loads.push(args);
         Ok(loads.len() as i64)
@@ -76,14 +84,14 @@ impl FfiPlayerListener for Player {
 
 /// A session over the core's library.
 #[derive(Clone)]
-struct Screen {
+pub(super) struct Screen {
     core: Arc<FfiCore>,
-    session: Arc<FfiPlayerSession>,
-    player: Player,
+    pub(super) session: Arc<FfiPlayerSession>,
+    pub(super) player: Player,
 }
 
 impl Screen {
-    fn new(app: &App, core: &Arc<FfiCore>) -> Self {
+    pub(super) fn new(app: &App, core: &Arc<FfiCore>) -> Self {
         let player = Player::default();
         let session = block_in_place(|| {
             FfiPlayerSession::with_library(
@@ -102,7 +110,7 @@ impl Screen {
         }
     }
 
-    async fn play(&self, source_id: u64, path: &str) -> Result<u64, FfiSourceError> {
+    pub(super) async fn play(&self, source_id: u64, path: &str) -> Result<u64, FfiSourceError> {
         self.session
             .open_source_file(
                 Arc::clone(&self.core),
@@ -116,7 +124,11 @@ impl Screen {
             .await
     }
 
-    fn start(&self, source_id: u64, path: &str) -> JoinHandle<Result<u64, FfiSourceError>> {
+    pub(super) fn start(
+        &self,
+        source_id: u64,
+        path: &str,
+    ) -> JoinHandle<Result<u64, FfiSourceError>> {
         let (screen, path) = (self.clone(), path.to_string());
         tokio::spawn(async move { screen.play(source_id, &path).await })
     }
@@ -139,16 +151,16 @@ impl Screen {
         });
     }
 
-    fn stop(&self) {
+    pub(super) fn stop(&self) {
         block_in_place(|| self.session.stop()).expect("stop");
     }
 
-    fn shutdown(&self) {
+    pub(super) fn shutdown(&self) {
         block_in_place(|| self.session.shutdown()).expect("shutdown");
     }
 }
 
-const PHONE: &str = "documents:";
+pub(super) const PHONE: &str = "documents:";
 
 async fn add(core: &FfiCore, draft: FfiSourceDraft, folders: &[&str]) -> u64 {
     let connection = core.sources().start_connect(draft).result().await.unwrap();
@@ -166,7 +178,7 @@ async fn add(core: &FfiCore, draft: FfiSourceDraft, folders: &[&str]) -> u64 {
         .id
 }
 
-async fn add_phone(app: &App, core: &FfiCore, files: &[&str]) -> u64 {
+pub(super) async fn add_phone(app: &App, core: &FfiCore, files: &[&str]) -> u64 {
     app.local_folder(PHONE, "phone", files);
     add(core, draft(FfiSourceKind::Local, PHONE), &[]).await
 }
@@ -193,12 +205,15 @@ fn bytes_of_a_file() -> Vec<u8> {
 pub(super) struct Clips {
     server: webdav::TestServer,
     password: Arc<Mutex<String>>,
-    hold_a: Arc<AtomicBool>,
-    held: Arc<AtomicUsize>,
+    pub(super) hold_a: Arc<AtomicBool>,
+    pub(super) held: Arc<AtomicUsize>,
+    /// While set, requests for a picture stay unanswered and are counted.
+    pub(super) hold_pictures: Arc<AtomicBool>,
+    pub(super) pictures_held: Arc<AtomicUsize>,
 }
 
 impl Clips {
-    async fn start() -> Self {
+    pub(super) async fn start() -> Self {
         Self::serving(bytes_of_a_file()).await
     }
 
@@ -208,6 +223,9 @@ impl Clips {
         let hold_a = Arc::new(AtomicBool::new(false));
         let held = Arc::new(AtomicUsize::new(0));
         let (expected, hold, waiting) = (password.clone(), hold_a.clone(), held.clone());
+        let hold_pictures = Arc::new(AtomicBool::new(false));
+        let pictures_held = Arc::new(AtomicUsize::new(0));
+        let (pictures, waiting_pictures) = (hold_pictures.clone(), pictures_held.clone());
         let server = webdav::start_plain(Arc::new(move |request: webdav::RawRequest| {
             let login = base64::engine::general_purpose::STANDARD
                 .encode(format!("viewer:{}", expected.lock().unwrap()));
@@ -220,6 +238,16 @@ impl Clips {
             }
             if request.method == "PROPFIND" {
                 return clips_listing(&request, content.len());
+            }
+            if request.path().ends_with(".png") {
+                waiting_pictures.fetch_add(1, Ordering::SeqCst);
+                block_in_place(|| {
+                    while pictures.load(Ordering::SeqCst) {
+                        std::thread::sleep(Duration::from_millis(1));
+                    }
+                });
+                waiting_pictures.fetch_sub(1, Ordering::SeqCst);
+                return ranged(&request, png(100, content.len()));
             }
             if request.path() == "/dav/Clips/a.mkv" && hold.load(Ordering::SeqCst) {
                 waiting.fetch_add(1, Ordering::SeqCst);
@@ -237,6 +265,8 @@ impl Clips {
             password,
             hold_a,
             held,
+            hold_pictures,
+            pictures_held,
         }
     }
 
@@ -280,6 +310,7 @@ fn clips_listing(request: &webdav::RawRequest, size: usize) -> webdav::TestRespo
             items
         }
         "/dav/Clips/a.mkv" | "/dav/Clips/b.mkv" => vec![file(path)],
+        _ if path.ends_with(".png") => vec![file(path)],
         _ => return webdav::TestResponse::empty(404),
     };
     let body: String = items

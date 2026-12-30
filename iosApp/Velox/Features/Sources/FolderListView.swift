@@ -1,7 +1,13 @@
 // The scrolling part of a folder: list or grid. Short folders lay out every
 // entry; long ones create only the rows on screen and get a fast-scroll rail.
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
+#if DEBUG
 /// Counts the entry views that exist, for the tests of long lists.
 @MainActor
 enum FolderRowCensus {
@@ -13,13 +19,27 @@ enum FolderRowCensus {
         peak = 0
     }
 }
+#endif
+
+/// Whether some text field has the keyboard.
+@MainActor
+private func isEditingText() -> Bool {
+    #if os(macOS)
+    return NSApp.keyWindow?.firstResponder is NSText
+    #else
+    func editing(_ view: UIView) -> Bool {
+        (view.isFirstResponder && view is UITextInput) || view.subviews.contains(where: editing)
+    }
+    return UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        .flatMap(\.windows).contains(where: editing)
+    #endif
+}
 
 struct FolderListView: View {
-    let model: FolderModel
+    let page: FolderPageState
     let session: SourcesSession
     let layout: FolderLayout
     let mode: FolderViewMode
-    @Binding var selection: String?
     /// The footer row of the local folders page.
     var footer: AnyView? = nil
 
@@ -27,16 +47,30 @@ struct FolderListView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
-    @State private var position = ScrollPosition()
-    @State private var offset: CGFloat = 0
-    @State private var viewport: CGFloat = 800
-    @State private var width: CGFloat = 390
+    @State private var position: ScrollPosition
+    /// Only the rail reads the exact offset; the list reads the top row.
+    @State private var scroll: FolderScroll
     @State private var scrolling = false
     @State private var infoEntry: String?
     @State private var typed = ""
     @State private var typedAt = Date.distantPast
     @FocusState private var focused: Bool
 
+    init(page: FolderPageState, session: SourcesSession, layout: FolderLayout, mode: FolderViewMode) {
+        self.page = page
+        self.session = session
+        self.layout = layout
+        self.mode = mode
+        _scroll = State(initialValue: FolderScroll(offset: page.offset))
+        _position = State(initialValue: page.offset > 0
+            ? ScrollPosition(point: CGPoint(x: 0, y: page.offset)) : ScrollPosition())
+    }
+
+    private var model: FolderModel { page.model }
+    private var selection: String? {
+        get { page.selection }
+        nonmutating set { page.selection = newValue }
+    }
     private var palette: VeloxPalette { .palette(for: colorScheme) }
     private var entries: [FolderEntry] { model.entries }
     private var isLarge: Bool { entries.count > SourceRules.largeFolder }
@@ -47,8 +81,8 @@ struct FolderListView: View {
         if typeSize.isAccessibilitySize { return layout == .phone ? 1 : 2 }
         switch layout {
         case .phone: return 2
-        case .pad: return width > 800 ? 4 : 3
-        case .mac: return max(2, Int(width / 210))
+        case .pad: return scroll.width > 800 ? 4 : 3
+        case .mac: return max(2, Int(scroll.width / 210))
         }
     }
 
@@ -60,7 +94,7 @@ struct FolderListView: View {
     private var rowHeight: CGFloat {
         if mode == .grid {
             let count = CGFloat(columns)
-            let card = (width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * (count - 1)) / count
+            let card = (scroll.width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * (count - 1)) / count
             return (card * 9 / 16 + 7 + 36 * scale + gridSpacing.y).rounded()
         }
         return (layout.rowHeight * max(1, scale)).rounded()
@@ -78,18 +112,20 @@ struct FolderListView: View {
                 width: geometry.containerSize.width, height: geometry.containerSize.height
             )
         } action: { _, value in
-            offset = value.minY
-            width = value.width
-            viewport = value.height
+            page.offset = value.minY
+            scroll.resize(width: value.width, viewport: value.height)
+            scroll.move(to: value.minY, rowHeight: rowHeight)
         }
+        .onChange(of: rowHeight) { scroll.move(to: scroll.offset, rowHeight: rowHeight) }
         .onScrollPhaseChange { _, phase in scrolling = phase != .idle }
         .overlay(alignment: .trailing) {
             if isLarge {
                 FolderRail(
-                    entries: entries, field: session.order.field, layout: layout, locale: session.locale,
-                    fraction: fraction, scrolling: scrolling, label: session.strings("rail")
+                    entries: entries, field: session.order.field, scale: model.railScale, layout: layout,
+                    locale: session.locale, scroll: scroll, contentHeight: contentHeight, scrolling: scrolling,
+                    label: session.strings("rail")
                 ) { value in
-                    position.scrollTo(y: value * max(0, contentHeight - viewport))
+                    position.scrollTo(y: value * max(0, contentHeight - scroll.viewport))
                 }
             }
         }
@@ -100,13 +136,13 @@ struct FolderListView: View {
 
     private var rowCount: Int { (entries.count + columns - 1) / columns }
     private var contentHeight: CGFloat { CGFloat(rowCount) * rowHeight }
-    private var fraction: CGFloat { min(1, max(0, offset / max(1, contentHeight - viewport))) }
 
     private var longList: some View {
         let range = SourceRules.visibleRange(
-            offset: offset, viewport: viewport, rowHeight: rowHeight, count: entries.count, columns: columns
+            offset: Double(scroll.firstRow) * rowHeight, viewport: scroll.viewport, rowHeight: rowHeight,
+            count: entries.count, columns: columns
         )
-        let cardWidth = (width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * CGFloat(columns - 1))
+        let cardWidth = (scroll.width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * CGFloat(columns - 1))
             / CGFloat(columns)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(zip(range, entries[range])), id: \.1.id) { index, entry in
@@ -151,67 +187,19 @@ struct FolderListView: View {
         }
     }
 
-    private func info(_ entry: FolderEntry) -> EntryInfo {
-        let strings = session.strings
-        return EntryInfo(
-            entry: entry, summary: model.summaries[entry.path],
-            badges: strings.badges(entry, details: session.details(entry)), strings: strings, stale: model.isStale
-        )
-    }
-
-    @ViewBuilder
-    private func cellContent(_ info: EntryInfo, selected: Bool, fixedHeight: CGFloat?) -> some View {
-        if mode == .grid {
-            FolderCard(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
-        } else if layout == .phone {
-            PhoneRow(info: info, palette: palette, fixedHeight: fixedHeight)
-        } else {
-            TableRow(
-                info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight
-            )
-        }
-    }
-
     private func cell(_ entry: FolderEntry, fixedHeight: CGFloat?) -> some View {
-        let info = info(entry)
-        let selected = layout == .mac && selection == entry.id
-        let open = {
-            selection = entry.id
-            session.activate(entry, in: model)
-        }
-        return cellContent(info, selected: selected, fixedHeight: fixedHeight)
-            .contentShape(Rectangle())
-            .modifier(ClickToOpen(layout: layout, select: {
+        FolderCell(
+            entry: entry, summary: model.summaries[entry.path],
+            selected: layout != .phone && selection == entry.id, showsInfo: infoEntry == entry.id,
+            stale: model.isOffline, fixedHeight: fixedHeight, layout: layout, mode: mode, page: page,
+            session: session,
+            select: {
                 selection = entry.id
                 focused = true
-            }, open: open))
-            .modifier(EntryContextMenu(info: info, palette: palette, layout: layout) {
-                EntryMenuItems(entry: entry, model: model, session: session) { infoEntry = entry.id }
-            })
-            .modifier(FileInfoPresentation(
-                isPresented: Binding(get: { infoEntry == entry.id }, set: { if !$0 { infoEntry = nil } }),
-                entry: entry, location: session.location(of: model.folder), session: session, layout: layout
-            ))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: session.strings.spoken(
-                entry, summary: info.summary, details: session.details(entry)
-            )))
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { open() }
-            .accessibilityAction(named: Text(verbatim: session.strings("menu.info"))) { infoEntry = entry.id }
-            .accessibilityIdentifier("sourceRow-\(entry.name)")
-            .onAppear {
-                FolderRowCensus.alive += 1
-                FolderRowCensus.peak = max(FolderRowCensus.peak, FolderRowCensus.alive)
-                if let wanted = session.showsInfoFor, entry.name.hasPrefix(wanted) {
-                    session.showsInfoFor = nil
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(600))
-                        infoEntry = entry.id
-                    }
-                }
-            }
-            .onDisappear { FolderRowCensus.alive -= 1 }
+            },
+            setShowsInfo: { infoEntry = $0 ? entry.id : nil }
+        )
+        .equatable()
     }
 
     /// Coming back up, the folder we came from is selected and on screen.
@@ -228,10 +216,10 @@ struct FolderListView: View {
     private func reveal(_ index: Int) {
         let height = isLarge ? rowHeight : mode == .grid ? rowHeight : layout.rowHeight * max(1, scale)
         let top = CGFloat(index / columns) * height
-        if top < offset {
+        if top < scroll.offset {
             position.scrollTo(y: top)
-        } else if top + height > offset + viewport {
-            position.scrollTo(y: top + height - viewport)
+        } else if top + height > scroll.offset + scroll.viewport {
+            position.scrollTo(y: top + height - scroll.viewport)
         }
     }
 
@@ -275,6 +263,87 @@ struct FolderListView: View {
     }
 }
 
+/// One entry of the list or grid. A scroll step leaves every cell that stays on
+/// screen as it is: only a change of what it shows builds it again.
+private struct FolderCell: View, Equatable {
+    let entry: FolderEntry
+    let summary: FolderSummary?
+    let selected: Bool
+    let showsInfo: Bool
+    let stale: Bool
+    let fixedHeight: CGFloat?
+    let layout: FolderLayout
+    let mode: FolderViewMode
+    let page: FolderPageState
+    let session: SourcesSession
+    let select: () -> Void
+    let setShowsInfo: (Bool) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    nonisolated static func == (a: FolderCell, b: FolderCell) -> Bool {
+        MainActor.assumeIsolated {
+            a.entry == b.entry && a.summary == b.summary && a.selected == b.selected && a.showsInfo == b.showsInfo
+                && a.stale == b.stale && a.fixedHeight == b.fixedHeight && a.layout == b.layout && a.mode == b.mode
+                && a.page === b.page
+        }
+    }
+
+    private var palette: VeloxPalette { .palette(for: colorScheme) }
+
+    var body: some View {
+        let strings = session.strings
+        let info = EntryInfo(
+            entry: entry, summary: summary, badges: strings.badges(entry, details: session.details(entry)),
+            strings: strings, stale: stale
+        )
+        let open = {
+            page.selection = entry.id
+            session.activate(entry, in: page.model)
+        }
+        content(info)
+            .contentShape(Rectangle())
+            .modifier(ClickToOpen(layout: layout, select: select, open: open))
+            .modifier(EntryContextMenu(info: info, palette: palette, layout: layout) {
+                EntryMenuItems(entry: entry, model: page.model, session: session) { setShowsInfo(true) }
+            })
+            .modifier(FileInfoPresentation(
+                isPresented: Binding(get: { showsInfo }, set: { if !$0 { setShowsInfo(false) } }),
+                entry: entry, location: session.location(of: page.model.folder), session: session, layout: layout
+            ))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: strings.spoken(entry, summary: summary, details: session.details(entry))))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { open() }
+            .accessibilityAction(named: Text(verbatim: strings("menu.info"))) { setShowsInfo(true) }
+            .accessibilityIdentifier("sourceRow-\(entry.name)")
+            #if DEBUG
+            .onAppear {
+                FolderRowCensus.alive += 1
+                FolderRowCensus.peak = max(FolderRowCensus.peak, FolderRowCensus.alive)
+                if let wanted = session.showsInfoFor, entry.name.hasPrefix(wanted) {
+                    session.showsInfoFor = nil
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        setShowsInfo(true)
+                    }
+                }
+            }
+            .onDisappear { FolderRowCensus.alive -= 1 }
+            #endif
+    }
+
+    @ViewBuilder
+    private func content(_ info: EntryInfo) -> some View {
+        if mode == .grid {
+            FolderCard(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+        } else if layout == .phone {
+            PhoneRow(info: info, palette: palette, fixedHeight: fixedHeight)
+        } else {
+            TableRow(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+        }
+    }
+}
+
 private struct FolderKeyboard: ViewModifier {
     let isEnabled: Bool
     var focused: FocusState<Bool>.Binding
@@ -287,7 +356,7 @@ private struct FolderKeyboard: ViewModifier {
                 .focused(focused)
                 .focusEffectDisabled()
                 .onKeyPress(phases: [.down, .repeat], action: onKey)
-                .onAppear { focused.wrappedValue = true }
+                .onAppear { if !isEditingText() { focused.wrappedValue = true } }
         } else {
             content
         }
@@ -328,12 +397,55 @@ private struct EntryContextMenu<Items: View>: ViewModifier {
 
 /// Scale on the right edge of a long list. Dragging it shows a bubble saying
 /// where the list is.
+/// The marks along the rail. They follow the list, not the scrolling, so they
+/// are not worked out again while it moves.
+private struct RailTicks: View {
+    let entries: [FolderEntry]
+    let field: FolderSortField
+    let scale: RailScale
+    let layout: FolderLayout
+    let locale: Locale
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var ticks: [String] {
+        var previous = ""
+        return (0..<9).map { step in
+            let index = Int((Double(step) / 8 * Double(entries.count - 1)).rounded())
+            let text = entries.indices.contains(index)
+                ? RailLabel.text(for: entries[index], field: field, scale: scale, detailed: false, locale: locale) : ""
+            // The same letter or year is written once.
+            if text == previous { return "" }
+            previous = text
+            return text
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            ForEach(Array(ticks.enumerated()), id: \.offset) { index, tick in
+                if index > 0 { Spacer(minLength: 0) }
+                Text(verbatim: tick)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(VeloxPalette.palette(for: colorScheme).dimText)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .padding(.trailing, layout == .phone ? 9 : 12)
+    }
+}
+
 struct FolderRail: View {
     let entries: [FolderEntry]
     let field: FolderSortField
+    let scale: RailScale
     let layout: FolderLayout
     let locale: Locale
-    let fraction: CGFloat
+    let scroll: FolderScroll
+    let contentHeight: CGFloat
     let scrolling: Bool
     let label: String
     let jump: (CGFloat) -> Void
@@ -345,21 +457,11 @@ struct FolderRail: View {
 
     private var palette: VeloxPalette { .palette(for: colorScheme) }
 
-    private var ticks: [String] {
-        var previous = ""
-        return (0..<9).map { step in
-            let index = Int((Double(step) / 8 * Double(entries.count - 1)).rounded())
-            let text = text(at: index, detailed: false)
-            // The same letter or year is written once.
-            if text == previous { return "" }
-            previous = text
-            return text
-        }
-    }
+    private var fraction: CGFloat { min(1, max(0, scroll.offset / max(1, contentHeight - scroll.viewport))) }
 
     private func text(at index: Int, detailed: Bool) -> String {
         guard entries.indices.contains(index) else { return "" }
-        return RailLabel.text(for: entries[index], field: field, detailed: detailed, locale: locale)
+        return RailLabel.text(for: entries[index], field: field, scale: scale, detailed: detailed, locale: locale)
     }
 
     private var current: String {
@@ -370,36 +472,12 @@ struct FolderRail: View {
         GeometryReader { proxy in
             let height = proxy.size.height
             ZStack(alignment: .topTrailing) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    ForEach(Array(ticks.enumerated()), id: \.offset) { index, tick in
-                        if index > 0 { Spacer(minLength: 0) }
-                        Text(verbatim: tick)
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.dimText)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                }
-                .frame(maxHeight: .infinity)
-                .padding(.trailing, layout == .phone ? 9 : 12)
+                RailTicks(entries: entries, field: field, scale: scale, layout: layout, locale: locale)
                 RoundedRectangle(cornerRadius: 2)
                     .fill(palette.lampFill)
                     .frame(width: 3, height: 26)
                     .offset(y: fraction * height - 13)
                     .padding(.trailing, 2)
-                if dragging || lingering {
-                    Text(verbatim: current)
-                        .font(.system(size: 16))
-                        .foregroundStyle(palette.background)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(palette.text, in: Capsule())
-                        .fixedSize()
-                        .offset(x: -52, y: fraction * height - 20)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .trailing).combined(with: .opacity))
-                        .accessibilityIdentifier("sourceRailBubble")
-                }
             }
             .frame(width: proxy.size.width, height: height, alignment: .topTrailing)
             .contentShape(Rectangle())
@@ -416,8 +494,9 @@ struct FolderRail: View {
         .padding(.top, 6)
         .padding(.bottom, layout == .phone ? 24 : 20)
         .animation(VeloxMotion.quick, value: dragging || lingering)
-        .task(id: scrolling) {
-            if scrolling {
+        // The bubble stays a moment after scrolling or dragging ends.
+        .task(id: scrolling || dragging) {
+            if scrolling || dragging {
                 lingering = true
             } else {
                 try? await Task.sleep(for: .milliseconds(700))
@@ -432,5 +511,31 @@ struct FolderRail: View {
             jump(min(1, max(0, fraction + step)))
         }
         .accessibilityIdentifier("sourceRail")
+        // Outside the rail's accessibility element, so that it is one of its own.
+        .overlay { bubble }
+    }
+
+    private var bubble: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                if (dragging || lingering) && !current.isEmpty {
+                    Text(verbatim: current)
+                        .font(.system(size: 16))
+                        .foregroundStyle(palette.background)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(palette.text, in: Capsule())
+                        .fixedSize()
+                        .offset(x: -52, y: fraction * proxy.size.height - 20)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .trailing).combined(with: .opacity))
+                        .accessibilityIdentifier("sourceRailBubble")
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topTrailing)
+        }
+        .padding(.top, 6)
+        .padding(.bottom, layout == .phone ? 24 : 20)
+        .animation(VeloxMotion.quick, value: dragging || lingering)
+        .allowsHitTesting(false)
     }
 }

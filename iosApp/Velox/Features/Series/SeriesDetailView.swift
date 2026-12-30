@@ -288,7 +288,7 @@ struct SeriesDetailLoadedView: View {
         .navigationBarBackButtonHidden(true)
         #if os(iOS)
         .background {
-            SwipeBackEnabler { dismiss() }
+            SystemSwipeBack()
                 .frame(width: 0, height: 0)
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

@@ -1,4 +1,4 @@
-// Pure rules behind the file source screens: names, sorting, filtering, the
+// Pure rules behind the file source screens: names, sorting, the
 // fast-scroll labels and which rows of a long list exist. Foundation only.
 import Foundation
 
@@ -13,19 +13,32 @@ nonisolated struct FileNameParts: Sendable, Equatable {
     var ext: String
 
     private static let extensionPattern = try! NSRegularExpression(pattern: "\\.[A-Za-z0-9]{2,4}$")
+    /// Episode or extra numbers: " - 05", S01E02, 第05集, 第5话, EP05, E05, [05]
+    /// and 花絮. Years and picture heights are not episode numbers.
     private static let keyPattern = try! NSRegularExpression(
-        pattern: "^(.*?)( - [0-9]{2,3}(?= )|S[0-9]{2}E[0-9]{2}|\\.花絮\\.[0-9]+)(.*)$"
+        pattern: "^(.*?)("
+            + " - (?!(?:480|576|720)(?![0-9]))[0-9]{2,3}(?:[vV][0-9])?(?=[ \\[(]|$)"
+            + "|[Ss][0-9]{1,2}[Ee][0-9]{1,3}(?![0-9])"
+            + "|第 ?[0-9]{1,4} ?[集话話]"
+            + "|(?<![A-Za-z])(?:EP|Ep|ep|E)[0-9]{1,3}(?![0-9A-Za-z])"
+            + "|\\[(?!(?:480|576|720)\\])[0-9]{2,3}(?:[vV][0-9])?\\]"
+            + "|\\.花絮\\.[0-9]+"
+            + ")(.*)$"
     )
+
+    /// The extension with its dot, or nothing.
+    static func fileExtension(of name: String) -> String {
+        let whole = NSRange(name.startIndex..., in: name)
+        guard let match = extensionPattern.firstMatch(in: name, range: whole),
+              let range = Range(match.range, in: name)
+        else { return "" }
+        return String(name[range])
+    }
 
     init(_ name: String) {
         var base = name
-        ext = ""
-        let whole = NSRange(name.startIndex..., in: name)
-        if let match = Self.extensionPattern.firstMatch(in: name, range: whole),
-           let range = Range(match.range, in: name) {
-            ext = String(name[range])
-            base = String(name[..<range.lowerBound])
-        }
+        ext = Self.fileExtension(of: name)
+        if !ext.isEmpty { base = String(name.dropLast(ext.count)) }
         let baseRange = NSRange(base.startIndex..., in: base)
         if let match = Self.keyPattern.firstMatch(in: base, range: baseRange),
            let first = Range(match.range(at: 1), in: base),
@@ -57,13 +70,19 @@ nonisolated struct FileNameParts: Sendable, Equatable {
 nonisolated enum FileBadge: Sendable, Equatable {
     case uhd, dolbyVision, hdr
 
+    private static let ultraHighDefinition: Set<Substring> = [
+        "2160P", "4K", "UHD", "4K24", "4K25", "4K30", "4K50", "4K60", "4K120",
+    ]
+
+    /// Tags count only as whole words of the name.
     static func badges(in name: String) -> [FileBadge] {
         var result: [FileBadge] = []
-        let upper = name.uppercased()
-        if upper.contains("2160P") || upper.contains("_4K") { result.append(.uhd) }
-        if upper.contains(".DV.") {
+        let base = String(name.dropLast(FileNameParts.fileExtension(of: name).count))
+        let words = Set(base.uppercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) })
+        if !words.isDisjoint(with: ultraHighDefinition) { result.append(.uhd) }
+        if !words.isDisjoint(with: ["DV", "DOVI"]) {
             result.append(.dolbyVision)
-        } else if upper.contains("HDR") {
+        } else if !words.isDisjoint(with: ["HDR", "HDR10", "HLG"]) {
             result.append(.hdr)
         }
         return result
@@ -84,6 +103,9 @@ extension FolderEntry {
         guard !isSeen, let progress, progress.positionMs > 0 else { return nil }
         return progress.positionMs
     }
+
+    /// "Play from start" is only another choice when "play" would not.
+    nonisolated var offersPlayFromStart: Bool { resumeMs != nil }
 
     /// 0...1 for the bar under the thumbnail.
     nonisolated var progressFraction: Double? {
@@ -122,16 +144,6 @@ nonisolated enum SourceRules {
         }
     }
 
-    /// "Find in this folder": file name or recognised title, ignoring case.
-    static func filtered(_ entries: [FolderEntry], query: String) -> [FolderEntry] {
-        let needle = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !needle.isEmpty else { return entries }
-        return entries.filter { entry in
-            entry.name.range(of: needle, options: [.caseInsensitive, .widthInsensitive]) != nil
-                || entry.title?.range(of: needle, options: [.caseInsensitive, .widthInsensitive]) != nil
-        }
-    }
-
     /// The first entry whose name starts with what was typed. A leading
     /// `[...]` tag is skipped as well.
     static func typeAheadIndex(_ entries: [FolderEntry], typed: String) -> Int? {
@@ -166,24 +178,82 @@ nonisolated enum SourceRules {
     }
 }
 
-/// What the fast-scroll rail says about an entry.
+/// What the fast-scroll rail writes when a list is sorted by name.
+nonisolated enum RailScale: Sendable, Equatable {
+    case initials, years
+    /// Only the knob; the bubble shows the start of the name.
+    case plain
+
+    /// Initials when there are at least three and none comes back after another.
+    /// Otherwise years when the dates run the same way as the names and cover
+    /// at least two. Folders sit apart at the top and are not looked at.
+    static func ofNames(_ entries: [FolderEntry], timeZone: TimeZone = .current) -> RailScale {
+        // Short lists have no rail.
+        guard entries.count > SourceRules.largeFolder else { return .plain }
+        var seen: Set<String> = []
+        var previous = ""
+        var split = false
+        var rising = true
+        var falling = true
+        var earliest = Int64.max
+        var latest = Int64.min
+        var dated = true
+        var last: Int64?
+        for entry in entries where !entry.isFolder {
+            let initial = RailLabel.initial(of: entry.name)
+            if initial != previous {
+                if !seen.insert(initial).inserted { split = true }
+                previous = initial
+            }
+            guard let date = entry.modifiedAtEpochSec else {
+                dated = false
+                continue
+            }
+            if let last {
+                if date < last { rising = false }
+                if date > last { falling = false }
+            }
+            last = date
+            earliest = min(earliest, date)
+            latest = max(latest, date)
+        }
+        if seen.count >= 3, !split { return .initials }
+        guard dated, rising || falling, earliest <= latest,
+              SourceFormat.dateParts(earliest, timeZone: timeZone).year
+                != SourceFormat.dateParts(latest, timeZone: timeZone).year
+        else { return .plain }
+        return .years
+    }
+}
+
+/// What the fast-scroll rail says about an entry: `detailed` for the bubble,
+/// otherwise for a tick of the scale.
 nonisolated enum RailLabel {
+    static func initial(of name: String) -> String { name.first.map { String($0).uppercased() } ?? "" }
+
     static func text(
-        for entry: FolderEntry, field: FolderSortField, detailed: Bool, locale: Locale,
-        timeZone: TimeZone = .current
+        for entry: FolderEntry, field: FolderSortField, scale: RailScale = .initials, detailed: Bool,
+        locale: Locale, timeZone: TimeZone = .current
     ) -> String {
+        func date() -> String {
+            let parts = SourceFormat.dateParts(entry.modifiedAtEpochSec ?? 0, timeZone: timeZone)
+            guard detailed else { return String(parts.year) }
+            if SourceFormat.isChinese(locale) { return "\(parts.year) 年 \(parts.month) 月" }
+            return "\(SourceFormat.englishMonth(parts.month)) \(parts.year)"
+        }
         switch field {
         case .name:
-            return entry.name.first.map { String($0).uppercased() } ?? ""
+            switch scale {
+            case .initials: return initial(of: entry.name)
+            case .years: return date()
+            case .plain: return detailed ? String(entry.name.prefix(12)) : ""
+            }
         case .size:
             return SourceFormat.size(entry.sizeBytes ?? 0)
         case .duration:
             return VeloxFormat.clock(milliseconds: entry.durationMs ?? 0)
         case .modified:
-            let parts = SourceFormat.dateParts(entry.modifiedAtEpochSec ?? 0, timeZone: timeZone)
-            guard detailed else { return String(parts.year) }
-            if SourceFormat.isChinese(locale) { return "\(parts.year) 年 \(parts.month) 月" }
-            return "\(SourceFormat.englishMonth(parts.month)) \(parts.year)"
+            return date()
         }
     }
 }

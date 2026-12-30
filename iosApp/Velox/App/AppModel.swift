@@ -13,6 +13,8 @@ final class AppModel {
     let configuration: LaunchConfiguration
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
+    /// Sheets of adding or changing a source that are on screen.
+    var openSourceSheets = 0
     let sources: SourcesSession
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
@@ -31,11 +33,19 @@ final class AppModel {
         sources = .forLaunch(configuration, browse: browse)
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
-        imageCache = SampleImageCacheClient()
         #else
         appearance = AppearancePreference(defaults: .standard)
-        imageCache = EmptyImageCacheClient()
         #endif
+        // Sample screens open no core and keep their sample numbers.
+        if let host = CoreBootstrap.host {
+            imageCache = CoreImageCacheClient(host: host)
+        } else {
+            #if DEBUG
+            imageCache = SampleImageCacheClient()
+            #else
+            imageCache = EmptyImageCacheClient()
+            #endif
+        }
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true

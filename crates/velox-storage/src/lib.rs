@@ -4,6 +4,7 @@ mod folder;
 mod folders;
 mod group_apply;
 mod home;
+mod image_cache;
 mod images;
 mod library;
 mod links;
@@ -21,8 +22,10 @@ mod tracks;
 mod util;
 mod visibility;
 mod wall_filter;
+mod watched_paths;
 
 pub use group_apply::{GroupApply, GroupLinkWrite};
+pub use image_cache::{CacheTarget, CachedFile};
 pub use sort::natural_sort_key;
 pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
 
@@ -141,6 +144,8 @@ pub struct VeloxDatabase {
     pub(crate) write: Mutex<Connection>,
     pub(crate) read: [std::sync::Arc<Mutex<Connection>>; 2],
     read_next: AtomicU64,
+    /// Kept apart so artwork lookups never wait behind a long library query.
+    image_read: Mutex<Connection>,
     revision_listener: Mutex<Option<RevisionListener>>,
     last_reported_revision: AtomicU64,
     single_connection: bool,
@@ -214,8 +219,11 @@ impl VeloxDatabase {
             std::sync::Arc::new(Mutex::new(open_read()?)),
         ];
 
+        let image_read = Mutex::new(open_read()?);
+
         let revision = current_revision(&write)?;
         Ok(Self {
+            image_read,
             write: Mutex::new(write),
             read,
             read_next: AtomicU64::new(0),
@@ -274,6 +282,16 @@ impl VeloxDatabase {
         }
         let index = (self.read_next.fetch_add(1, Ordering::Relaxed) % 2) as usize;
         self.read[index]
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)
+    }
+
+    /// The connection for single-image lookups.
+    pub(crate) fn image_read_conn(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
+        if self.single_connection {
+            return self.write.lock().map_err(|_| StorageError::LockPoisoned);
+        }
+        self.image_read
             .lock()
             .map_err(|_| StorageError::LockPoisoned)
     }

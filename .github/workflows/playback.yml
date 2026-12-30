@@ -1,0 +1,113 @@
+name: Playback
+
+# Everything that plays through a real libmpv: local folders, WebDAV and a real
+# Samba, from connecting to watching.
+
+on:
+  pull_request:
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/playback.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/playback.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  playback:
+    name: Real playback (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    # Debian trixie: the player commands need mpv 0.38 or later.
+    container:
+      image: public.ecr.aws/docker/library/rust@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_HOME: /__w/cargo-home
+      # A test that cannot run fails instead of skipping.
+      VELOX_PLAYBACK_REQUIRED: "1"
+      VELOX_LIBMPV: /usr/lib/aarch64-linux-gnu/libmpv.so.2
+      VELOX_SMB_TEST_SAMBA_DIR: /tmp/velox-smb
+      VELOX_SMB_TEST_HOST: 127.0.0.1
+      VELOX_SMB_TEST_USER: alice
+      VELOX_SMB_TEST_PASSWORD: velox-test-alice-pass
+      VELOX_SMB_TEST_RESTRICTED_PASSWORD: velox-test-bob-pass
+      VELOX_SMB_TEST_DISABLED_PASSWORD: velox-test-disabled-pass
+      VELOX_SMB_TEST_PORT: "1445"
+      VELOX_SMB_TEST_SMB202_PORT: "1446"
+      VELOX_SMB_TEST_SMB210_PORT: "1447"
+      VELOX_SMB_TEST_SMB300_PORT: "1448"
+      VELOX_SMB_TEST_SMB311_PORT: "1449"
+      VELOX_SMB_TEST_SIGNING_PORT: "1450"
+      VELOX_SMB_TEST_ENCRYPTION_PORT: "1451"
+      VELOX_SMB_TEST_CONTROL_PORT: "1460"
+    steps:
+      - name: Install libmpv, FFmpeg and Samba
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends \
+            libmpv2 ffmpeg samba samba-common-bin sudo procps python3 zstd
+          dpkg-query -W libmpv2 ffmpeg samba
+          rustc --version
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Cache cargo
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            /__w/cargo-home/registry/index
+            /__w/cargo-home/registry/cache
+            target
+          key: playback-arm64-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            playback-arm64-cargo-
+      # The tests run as a normal user: root ignores file permissions.
+      - name: Add a test user
+        run: |
+          useradd --create-home velox
+          echo 'velox ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/velox
+          mkdir -p "$CARGO_HOME" target
+          chown -R velox:velox "$CARGO_HOME" target
+      - name: Build the tests
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: cargo test --locked -p velox-player -p velox-session -p velox-ffi --no-run
+      - name: Start test Samba servers
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: bash crates/velox-smb/tests/samba/setup.sh "$VELOX_SMB_TEST_SAMBA_DIR"
+      - name: Player and session tests
+        timeout-minutes: 3
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: |
+          cargo test --locked -p velox-player --test real_mpv -- --test-threads=1
+          cargo test --locked -p velox-session --test real_mpv -- --test-threads=1
+      - name: From connecting to watching
+        timeout-minutes: 7
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: |
+          export VELOX_SMB_TEST_SAMBA_CTL="$PWD/crates/velox-smb/tests/samba/smb_ctl.sh"
+          cargo test --locked -p velox-ffi --lib core::tests::real_playback
+          cargo test --locked -p velox-ffi --lib core::tests::journey \
+            -- --test-threads=6 --nocapture

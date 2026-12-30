@@ -15,11 +15,16 @@ struct RootView: View {
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
     @State private var sourcePlay: SourcePlayRequest?
+    /// Whether the app is in its first-run layout. It only changes while
+    /// neither the settings nor the add source sheet is open.
+    @State private var firstRun = false
     #if os(macOS)
     @State private var showMacFilePicker = false
     #else
     /// The settings page pushed over a phone tab.
     @State private var settingsOver: AppTab?
+    /// The settings page pushed over the first-run page.
+    @State private var firstRunSettings = false
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
@@ -55,7 +60,16 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            platformContent
+            // A file opened from elsewhere still plays over the failure page.
+            if let core = CoreBootstrap.host, case .failed = core.state {
+                let palette = VeloxPalette.palette(for: colorScheme)
+                FailureStateView(palette: palette) { core.retry() }
+                    .background(palette.background.ignoresSafeArea())
+            } else if showsFirstRun {
+                firstRunContent
+            } else {
+                platformContent
+            }
             if app.playerPresented {
                 // No `ignoresSafeArea` here: the page fills the screen itself and
                 // keeps its controls clear of the status bar.
@@ -64,6 +78,8 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
+        .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
+        .onChange(of: layoutIsHeld) { updateFirstRun() }
         .task {
             connectSources()
             #if !os(macOS)
@@ -119,6 +135,66 @@ struct RootView: View {
             }
             return true
         }
+        #endif
+    }
+
+    // MARK: First run
+
+    /// `nil` until the sources have been read, so that nothing flashes by.
+    private var wantsFirstRun: Bool? {
+        let store = app.sources.store
+        return store.loaded ? store.state.sources.isEmpty : nil
+    }
+
+    /// Changing the layout now would take away what the user is using.
+    private var layoutIsHeld: Bool {
+        if app.openSourceSheets > 0 { return true }
+        #if os(macOS)
+        return selectedTab == .settings
+        #else
+        return selectedTab == .settings || settingsOver != nil || firstRunSettings
+        #endif
+    }
+
+    private func updateFirstRun() {
+        guard let wanted = wantsFirstRun, !layoutIsHeld, wanted != firstRun else { return }
+        selectedTab = .library
+        libraryPath = []
+        firstRun = wanted
+    }
+
+    private var showsFirstRun: Bool {
+        #if os(macOS)
+        // Command-comma leads from the first-run page to the usual layout.
+        firstRun && selectedTab != .settings
+        #else
+        firstRun
+        #endif
+    }
+
+    /// The first-run page stands alone: no tab bar and no sidebar.
+    @ViewBuilder
+    private var firstRunContent: some View {
+        #if os(macOS)
+        FirstRunView()
+            .preferredColorScheme(app.preferredColorScheme)
+        #else
+        NavigationStack {
+            FirstRunView()
+                .overlay(alignment: .topTrailing) {
+                    SettingsGearButton(label: settingsTitle) { firstRunSettings = true }
+                        .environment(\.colorScheme, .dark)
+                        .padding(.trailing, 16)
+                }
+                .hiddenNavigationBar()
+                .navigationDestination(isPresented: $firstRunSettings) {
+                    SettingsScreen(close: { firstRunSettings = false })
+                        .hiddenNavigationBar()
+                        .background(SystemSwipeBack(wholePage: true))
+                }
+        }
+        .preferredColorScheme(app.preferredColorScheme)
+        .veloxStatusBarStyle(firstRunSettings && colorScheme == .light ? .darkContent : .lightContent)
         #endif
     }
 
@@ -296,7 +372,7 @@ struct RootView: View {
                 .navigationDestination(isPresented: settingsPushed(over: .library)) {
                     SettingsScreen(close: { settingsOver = nil })
                         .hiddenNavigationBar()
-                        .background(SwipeBackEnabler { settingsOver = nil })
+                        .background(SystemSwipeBack(wholePage: true))
                 }
                 #endif
                 .navigationDestination(for: LibraryRoute.self) { route in
@@ -320,14 +396,14 @@ struct RootView: View {
         #endif
     }
 
-    /// Never over the big picture, which already offers the same thing, and
-    /// never on a pushed page.
+    /// Never over the big picture, which already offers the same thing, never
+    /// on a pushed page and never among the file sources.
     private var showsAccessory: Bool {
         #if !os(macOS)
         if settingsOver != nil { return false }
         #endif
         return app.library.resumeItem != nil && selectedTab != .settings && libraryPath.isEmpty
-            && (selectedTab != .library || pastHero)
+            && !selectedTab.isSources && (selectedTab != .library || pastHero)
     }
 
     @ViewBuilder

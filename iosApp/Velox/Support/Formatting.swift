@@ -1,6 +1,6 @@
 import Foundation
 
-enum L10n {
+nonisolated enum L10n {
     #if SWIFT_PACKAGE
     private static let strings = Bundle.module
     #else

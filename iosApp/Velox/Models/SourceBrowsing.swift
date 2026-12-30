@@ -21,6 +21,22 @@ nonisolated protocol FileDetailsProviding: Sendable {
 /// name and a line saying files can be put there.
 nonisolated let appFolderAddress = "app-documents"
 
+// MARK: - Time
+
+/// The waits of these screens go through this, so tests can move time by hand.
+nonisolated protocol SourceClock: Sendable {
+    /// Time since an arbitrary start.
+    func now() -> Duration
+    func sleep(for duration: Duration) async throws
+}
+
+nonisolated struct SystemSourceClock: SourceClock {
+    private static let start = ContinuousClock().now
+
+    func now() -> Duration { Self.start.duration(to: ContinuousClock().now) }
+    func sleep(for duration: Duration) async throws { try await Task.sleep(for: duration) }
+}
+
 // MARK: - One folder
 
 nonisolated enum FolderPhase: Sendable, Equatable {
@@ -30,23 +46,30 @@ nonisolated enum FolderPhase: Sendable, Equatable {
 }
 
 /// The listing of one folder. A newer request always wins: results of an older
-/// one are dropped, and leaving cancels what is running.
+/// one are dropped. A page that leaves the screen stops reading and counting,
+/// and takes both up again when it is back.
 @MainActor
 @Observable
 final class FolderModel {
+    /// The least time between two reads caused by library changes.
+    static let refreshGap: Duration = .seconds(2)
+
     let folder: FolderRef
     private(set) var phase: FolderPhase = .loading
-    /// What is on screen: the latest snapshot after "find in this folder".
-    private(set) var entries: [FolderEntry] = []
+    /// What the fast-scroll rail writes for `entries` when sorted by name.
+    private(set) var railScale: RailScale = .plain
+    /// The latest snapshot that counts as content.
     private(set) var snapshot: FolderSnapshot?
-    /// Set only when reading takes longer than `skeletonDelay`.
+    /// Set only when there is no content after `skeletonDelay`.
     private(set) var showsSkeleton = false
+    /// From asking for the folder until `next()` ends.
+    private(set) var isReading = false
     private(set) var summaries: [String: FolderSummary] = [:]
-    var query = "" {
-        didSet { if oldValue != query { refilter() } }
-    }
+    /// A read that threw while there was content to keep.
+    private var lateProblem: RefreshProblem?
 
     @ObservationIgnored private let client: any SourcesClient
+    @ObservationIgnored private let clock: any SourceClock
     @ObservationIgnored private let skeletonDelay: Duration
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var listing: (any FolderListing)?
@@ -54,45 +77,100 @@ final class FolderModel {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var countTask: Task<Void, Never>?
     @ObservationIgnored private var skeletonTask: Task<Void, Never>?
+    @ObservationIgnored private var refreshTask: Task<Void, Never>?
     @ObservationIgnored private var request: (order: FolderOrder, showAll: Bool)?
+    /// The views showing this folder. Empty while it is off screen.
+    @ObservationIgnored private var viewers: Set<UUID> = []
+    /// Leaving stopped a read that has to be started again.
+    @ObservationIgnored private var interrupted = false
+    /// Folders still to be counted.
+    @ObservationIgnored private var uncounted: [String] = []
+    /// The newest library revision heard of, and the one last read.
+    @ObservationIgnored private var latestRevision = 0
+    @ObservationIgnored private var readRevision = 0
+    @ObservationIgnored private var lastReadEnd: Duration?
 
-    init(client: any SourcesClient, folder: FolderRef, skeletonDelay: Duration = .milliseconds(300)) {
+    init(
+        client: any SourcesClient, folder: FolderRef, clock: any SourceClock = SystemSourceClock(),
+        skeletonDelay: Duration = .milliseconds(300)
+    ) {
         self.client = client
         self.folder = folder
+        self.clock = clock
         self.skeletonDelay = skeletonDelay
     }
 
-    /// Still receiving snapshots.
-    var isReading: Bool {
-        switch phase {
-        case .loading: true
-        case .loaded: snapshot?.complete == false
-        case .failed: false
+    /// What is on screen.
+    var entries: [FolderEntry] { snapshot?.entries ?? [] }
+
+    /// Why what is shown may be old. `nil` while it is only still being read.
+    var problem: RefreshProblem? { lateProblem ?? snapshot?.refreshProblem }
+
+    /// The source cannot be reached, so its files cannot be played.
+    var isOffline: Bool { problem == .offline || problem == .temporarilyUnavailable }
+
+    // MARK: On and off screen
+
+    /// - Parameter refresh: read again even if nothing is known to have changed.
+    func appear(
+        order: FolderOrder, showAll: Bool, revision: Int, refresh: Bool = false, viewer: UUID = UUID.noViewer
+    ) {
+        viewers.insert(viewer)
+        latestRevision = max(latestRevision, revision)
+        guard let request, request.order == order, request.showAll == showAll, !interrupted else {
+            return load(order: order, showAll: showAll)
+        }
+        guard !isReading else { return }
+        if refresh { return load(order: order, showAll: showAll) }
+        scheduleRefresh()
+        startCounting()
+    }
+
+    func disappear(viewer: UUID = UUID.noViewer) {
+        viewers.remove(viewer)
+        if viewers.isEmpty { cancel() }
+    }
+
+    /// The order or "show all files" changed. A page off screen reads when it
+    /// is back.
+    func settingsChanged(order: FolderOrder, showAll: Bool) {
+        if !viewers.isEmpty { load(order: order, showAll: showAll) }
+    }
+
+    /// The library changed. Only a page on screen reads again, never while it is
+    /// still reading, and the last change is always read.
+    func libraryChanged(_ revision: Int) {
+        latestRevision = max(latestRevision, revision)
+        scheduleRefresh()
+    }
+
+    private func scheduleRefresh() {
+        guard !viewers.isEmpty, latestRevision != readRevision, !isReading, refreshTask == nil,
+              request != nil
+        else { return }
+        let wait = lastReadEnd.map { $0 + Self.refreshGap - clock.now() } ?? .zero
+        refreshTask = Task { [weak self, clock] in
+            if wait > .zero { try? await clock.sleep(for: wait) }
+            guard !Task.isCancelled, let self, let request = self.request else { return }
+            self.refreshTask = nil
+            self.load(order: request.order, showAll: request.showAll)
         }
     }
 
-    /// The entries come from the offline cache.
-    var isStale: Bool { snapshot?.stale == true }
-
-    /// Loads unless the same request has already been answered in full.
-    func loadIfNeeded(order: FolderOrder, showAll: Bool) {
-        if let request, request.order == order, request.showAll == showAll,
-           task != nil, phase != .loading || listing != nil, snapshot?.complete == true || listing != nil {
-            return
-        }
-        load(order: order, showAll: showAll)
-    }
+    // MARK: Reading
 
     func load(order: FolderOrder, showAll: Bool) {
-        cancel()
-        generation += 1
+        stop()
         let current = generation
         request = (order, showAll)
+        interrupted = false
+        readRevision = latestRevision
+        isReading = true
         if snapshot == nil {
             phase = .loading
             showsSkeleton = false
-            skeletonTask = Task { [weak self, skeletonDelay] in
-                try? await Task.sleep(for: skeletonDelay)
+            skeletonTask = Task { [weak self, clock, skeletonDelay] in
+                try? await clock.sleep(for: skeletonDelay)
                 guard let self, self.generation == current, self.snapshot == nil, self.phase == .loading else { return }
                 self.showsSkeleton = true
             }
@@ -106,18 +184,21 @@ final class FolderModel {
                     self.apply(next)
                 }
                 guard let self, self.generation == current else { return }
-                self.listing = nil
-                self.countFolders()
+                self.finished(nil)
             } catch {
                 guard let self, self.generation == current else { return }
-                self.listing = nil
-                self.fail(error as? SourceError ?? .other)
+                self.finished(error as? SourceError ?? .other)
             }
         }
     }
 
-    /// Stops reading. Safe to call more than once.
+    /// Stops reading and counting. Safe to call more than once.
     func cancel() {
+        if isReading { interrupted = true }
+        stop()
+    }
+
+    private func stop() {
         generation += 1
         listing?.cancel()
         listing = nil
@@ -129,41 +210,115 @@ final class FolderModel {
         countTask = nil
         skeletonTask?.cancel()
         skeletonTask = nil
+        refreshTask?.cancel()
+        refreshTask = nil
+        isReading = false
     }
 
     private func apply(_ next: FolderSnapshot) {
+        // An empty list that is not finished says nothing about the folder.
+        guard next.complete || !next.entries.isEmpty else { return }
         snapshot = next
+        lateProblem = nil
         phase = .loaded
         showsSkeleton = false
-        refilter()
+        skeletonTask?.cancel()
+        railScale = RailScale.ofNames(next.entries)
+    }
+
+    private func finished(_ error: SourceError?) {
+        listing = nil
+        isReading = false
+        lastReadEnd = clock.now()
+        skeletonTask?.cancel()
+        showsSkeleton = false
+        if let error {
+            fail(error)
+        } else if snapshot == nil {
+            fail(.other)
+        } else {
+            countFolders()
+        }
+        scheduleRefresh()
     }
 
     private func fail(_ error: SourceError) {
-        guard error != .cancelled else { return }
-        showsSkeleton = false
+        let kept: RefreshProblem? = switch error {
+        case .wrongPassword, .permissionDenied, .notFound, .sourceRemoved,
+             .certificateUntrusted, .certificateChanged: nil
+        case .offline: .offline
+        case .temporarilyUnavailable: .temporarilyUnavailable
+        default: .other
+        }
+        if error == .cancelled { return }
+        if snapshot != nil, let kept {
+            lateProblem = kept
+            return
+        }
         snapshot = nil
-        entries = []
+        lateProblem = nil
+        uncounted = []
+        railScale = .plain
         phase = .failed(error)
     }
 
-    private func refilter() {
-        entries = SourceRules.filtered(snapshot?.entries ?? [], query: query)
-    }
+    // MARK: Counts
 
     private func countFolders() {
         let paths = (snapshot?.entries ?? []).filter(\.isFolder).map(\.path)
-        guard !paths.isEmpty else { return }
+        // Folders never counted go first, so that repeated reads reach them all.
+        uncounted = paths.filter { summaries[$0] == nil } + paths.filter { summaries[$0] != nil }
+        startCounting()
+    }
+
+    private func startCounting() {
+        guard counting == nil, !uncounted.isEmpty else { return }
         let current = generation
-        let counting = client.summarize(source: folder.sourceId, paths: paths)
+        let counting = client.summarize(source: folder.sourceId, paths: uncounted)
         self.counting = counting
         countTask = Task { [weak self] in
             while let summary = try? await counting.next() {
                 guard let self, self.generation == current else { return }
                 self.summaries[summary.path] = summary
+                self.uncounted.removeAll { $0 == summary.path }
             }
             guard let self, self.generation == current else { return }
             self.counting = nil
+            self.uncounted = []
         }
+    }
+}
+
+extension UUID {
+    /// Stands for the only view of a model.
+    nonisolated static let noViewer = UUID(uuid: (0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0))
+}
+
+// MARK: - Scrolling
+
+/// Where a folder is scrolled to. Views that only care about which rows exist
+/// read `firstRow`, which changes far less often than `offset`.
+@MainActor
+@Observable
+final class FolderScroll {
+    private(set) var offset: Double
+    private(set) var firstRow = 0
+    private(set) var viewport: Double = 800
+    private(set) var width: Double = 390
+
+    init(offset: Double = 0) {
+        self.offset = offset
+    }
+
+    func resize(width: Double, viewport: Double) {
+        if self.width != width { self.width = width }
+        if self.viewport != viewport { self.viewport = viewport }
+    }
+
+    func move(to offset: Double, rowHeight: Double) {
+        if self.offset != offset { self.offset = offset }
+        let row = rowHeight > 0 ? Int((max(0, offset) / rowHeight).rounded(.down)) : 0
+        if row != firstRow { firstRow = row }
     }
 }
 
@@ -197,9 +352,13 @@ nonisolated struct SourcesState: Sendable, Equatable {
     func source(_ id: UInt64) -> SourceItem? { sources.first { $0.id == id } }
 }
 
+/// The source list and the pinned folders. All requests for them take one
+/// path, at least `listGap` apart.
 @MainActor
 @Observable
 final class SourcesStore {
+    static let listGap: Duration = .seconds(1)
+
     private(set) var state = SourcesState()
     private(set) var pins: [FolderRef] = []
     private(set) var loaded = false
@@ -207,47 +366,89 @@ final class SourcesStore {
     private(set) var revision = 0
 
     @ObservationIgnored let client: any SourcesClient
+    @ObservationIgnored private let clock: any SourceClock
     @ObservationIgnored private var updates: Task<Void, Never>?
+    @ObservationIgnored private var fetcher: Task<Void, Never>?
+    @ObservationIgnored private var wanted = 0
+    @ObservationIgnored private var served = 0
+    @ObservationIgnored private var waiters: [(number: Int, continuation: CheckedContinuation<Void, Never>)] = []
+    @ObservationIgnored private var lastFetch: Duration?
+    /// Connection states that arrived while the list was being fetched.
+    @ObservationIgnored private var newerStates: [UInt64: SourceStatus] = [:]
 
-    init(client: any SourcesClient) {
+    init(client: any SourcesClient, clock: any SourceClock = SystemSourceClock()) {
         self.client = client
+        self.clock = clock
     }
 
     func start() {
         guard updates == nil else { return }
         let stream = client.updates()
+        requestList()
         updates = Task { [weak self] in
-            await self?.reload()
             for await update in stream {
                 guard let self else { return }
                 switch update {
-                case .source(let status): self.state.apply(status)
+                case .source(let status):
+                    self.newerStates[status.sourceId] = status
+                    self.state.apply(status)
                 case .scan(let scan):
                     self.state.apply(scan)
                     // The time of the last scan and the counts have changed.
                     if scan.phase.isFinal { await self.reload() }
                 case .library:
-                    await self.reload()
                     self.revision += 1
+                    self.requestList()
                 }
             }
         }
     }
 
+    /// Returns once a list asked for no earlier than this call is in place.
     func reload() async {
-        if let sources = try? await client.sources() { state.sources = sources }
-        if let pins = try? await client.pinnedFolders() { self.pins = pins }
-        loaded = true
+        let number = requestList()
+        await withCheckedContinuation { waiters.append((number, $0)) }
     }
 
     func refresh() async {
-        await reload()
         revision += 1
+        await reload()
+    }
+
+    @discardableResult
+    private func requestList() -> Int {
+        wanted += 1
+        if fetcher == nil { fetcher = Task { await fetchLists() } }
+        return wanted
+    }
+
+    private func fetchLists() async {
+        while served < wanted {
+            if let lastFetch {
+                let wait = lastFetch + Self.listGap - clock.now()
+                if wait > .zero { try? await clock.sleep(for: wait) }
+            }
+            let number = wanted
+            lastFetch = clock.now()
+            newerStates = [:]
+            let sources = try? await client.sources()
+            let pins = try? await client.pinnedFolders()
+            if let sources {
+                state.sources = sources
+                // The answer may be older than what has been heard since.
+                newerStates.values.forEach { state.apply($0) }
+            }
+            if let pins { self.pins = pins }
+            loaded = true
+            served = number
+            for waiter in waiters where waiter.number <= number { waiter.continuation.resume() }
+            waiters.removeAll { $0.number <= number }
+        }
+        fetcher = nil
     }
 }
 
 // MARK: - Where the user is
-
 nonisolated enum SourceRoute: Sendable, Hashable {
     case home
     /// The page that lists the local folders.
@@ -272,20 +473,32 @@ nonisolated enum SourceRoute: Sendable, Hashable {
     }
 }
 
-/// Back and forward for the single-page layout, and the page stack for the
-/// phone layout.
-nonisolated struct SourceHistory: Sendable, Equatable {
-    private(set) var entries: [SourceRoute] = [.home]
-    private(set) var index = 0
+/// One visit in the back and forward list.
+nonisolated struct SourceStep: Sendable, Equatable, Identifiable {
+    var id: Int
+    var route: SourceRoute
+}
 
-    var current: SourceRoute { entries[index] }
+/// Back and forward for the single-page layout.
+nonisolated struct SourceHistory: Sendable, Equatable {
+    static let limit = 20
+
+    private(set) var steps = [SourceStep(id: 0, route: .home)]
+    private(set) var index = 0
+    private var lastID = 0
+
+    var entries: [SourceRoute] { steps.map(\.route) }
+    var step: SourceStep { steps[index] }
+    var current: SourceRoute { step.route }
     var canGoBack: Bool { index > 0 }
-    var canGoForward: Bool { index < entries.count - 1 }
+    var canGoForward: Bool { index < steps.count - 1 }
 
     mutating func push(_ route: SourceRoute) {
         guard route != current else { return }
-        entries = Array(entries.prefix(index + 1)) + [route]
-        index += 1
+        lastID += 1
+        steps = Array(steps.prefix(index + 1)) + [SourceStep(id: lastID, route: route)]
+        steps = Array(steps.suffix(Self.limit))
+        index = steps.count - 1
     }
 
     mutating func back() { if canGoBack { index -= 1 } }

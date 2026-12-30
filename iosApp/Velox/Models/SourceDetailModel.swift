@@ -179,7 +179,10 @@ final class SourceDetailModel {
                     return fail()
                 }
                 await store.refresh()
+            } catch SourceError.alreadyExists {
+                fail("toast.folderUsed")
             } catch {
+                await store.refresh()
                 fail()
             }
         }

@@ -238,7 +238,7 @@ struct LibraryAlsoRow: View {
     @ScaledMetric(relativeTo: .caption) private var detailSize: CGFloat = 12
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 10) {
             Text(verbatim: text("also"))
                 .font(.system(size: heading, weight: .semibold))
                 .foregroundStyle(palette.text)

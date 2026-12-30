@@ -13,10 +13,22 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
     static let jellyfinID: UInt64 = 11
     static let webdavID: UInt64 = 12
 
+    /// What is going on right now, for the tests.
+    struct Activity: Equatable {
+        var reading = 0
+        var reads = 0
+        var counting = 0
+    }
+
+    var activity: Activity { locked { running } }
+
+    fileprivate func note(_ change: (inout Activity) -> Void) { locked { change(&running) } }
+
     /// The state name used by `-uiCase`, as in the prototype.
     let caseName: String
     private let locale: Locale
     private let lock = NSLock()
+    private var running = Activity()
     private var watched: [String: Bool] = [:]
     private var library: Set<String> = []
     private var pins: [FolderRef]
@@ -55,7 +67,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
     var initialRoute: SourceRoute {
         func nas(_ path: String) -> SourceRoute { .folder(FolderRef(sourceId: Self.nasID, path: path)) }
         switch caseName {
-        case "folder", "menu", "info": return nas("影音/电影")
+        case "folder", "menu", "info", "slow", "slowcached", "slowoffline": return nas("影音/电影")
         case "grid": return nas("影音/动画/山海巡夜人")
         case "big": return nas("影音/家庭录像")
         case "offline": return .folder(FolderRef(sourceId: Self.webdavID))
@@ -102,7 +114,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
             }
             let device: SourceState = caseName == "settings-gone" ? .notFound : .online
             return [
-                item(Self.videosID, .local, Self.deviceName(locale), "local-1", 12, state: device, at: scanned),
+                item(Self.videosID, .local, DeviceName.name(locale), "local-1", 12, state: device, at: scanned),
                 item(Self.nasID, .smb, "客厅 NAS", "192.168.1.20", 105, state: nas, at: scanned),
                 item(Self.jellyfinID, .jellyfin, "书房 Jellyfin", "192.168.1.31:8096", 59, at: scanned),
                 item(Self.webdavID, .webdav, "老家 WebDAV", "home.example/dav", 38, state: .offline,
@@ -283,10 +295,6 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         if rules.contains(where: \.included) { try await startScan(FolderRef(sourceId: source)) }
     }
 
-    private static func deviceName(_ locale: Locale) -> String {
-        SourceFormat.isChinese(locale) ? "这台设备" : "This device"
-    }
-
     private static func today(hour: Int, minute: Int) -> Int {
         let date = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
         return Int(date.timeIntervalSince1970)
@@ -400,11 +408,18 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
 }
 
 private nonisolated final class SampleListing: FolderListing, @unchecked Sendable {
+    /// One answer of `next()` and how long it takes to arrive.
+    private struct Step {
+        var wait: Duration
+        var make: (FolderSnapshot) -> FolderSnapshot
+    }
+
     private let client: SampleSourcesClient
     private let folder: FolderRef
     private let order: FolderOrder
     private let showAll: Bool
     private let lock = NSLock()
+    private var steps: [Step]
     private var done = false
 
     init(client: SampleSourcesClient, folder: FolderRef, order: FolderOrder, showAll: Bool) {
@@ -412,24 +427,81 @@ private nonisolated final class SampleListing: FolderListing, @unchecked Sendabl
         self.folder = folder
         self.order = order
         self.showAll = showAll
+        steps = Self.steps(client.caseName)
+        client.note {
+            $0.reading += 1
+            $0.reads += 1
+        }
+    }
+
+    private static func steps(_ caseName: String) -> [Step] {
+        func part(_ fraction: Double) -> (FolderSnapshot) -> FolderSnapshot {
+            { full in
+                var part = full
+                part.entries = Array(full.entries.prefix(Int(Double(full.entries.count) * fraction)))
+                part.complete = false
+                return part
+            }
+        }
+        let cached: (FolderSnapshot) -> FolderSnapshot = { full in
+            var old = full
+            old.stale = true
+            old.readAtEpochSec = SampleSourcesClient.epoch("2026-12-26")
+            return old
+        }
+        switch caseName {
+        case "slow":
+            return [
+                Step(wait: .milliseconds(350), make: part(0)), Step(wait: .milliseconds(450), make: part(0.5)),
+                Step(wait: .milliseconds(700), make: { $0 }),
+            ]
+        case "slowcached":
+            return [Step(wait: .milliseconds(350), make: cached), Step(wait: .milliseconds(1150), make: { $0 })]
+        case "slowoffline":
+            return [
+                Step(wait: .milliseconds(350), make: cached),
+                Step(wait: .milliseconds(650)) { full in
+                    var old = cached(full)
+                    old.refreshProblem = .offline
+                    return old
+                },
+            ]
+        default:
+            return [Step(wait: .zero, make: { $0 })]
+        }
     }
 
     func next() async throws -> FolderSnapshot? {
         if client.caseName == "loading", !folder.isRoot {
             try await Task.sleep(for: .seconds(3600))
         }
-        guard finish() else { return nil }
-        return try client.snapshot(folder, order: order, showAll: showAll)
+        guard let step = take() else {
+            finish()
+            return nil
+        }
+        do {
+            if step.wait > .zero { try await Task.sleep(for: step.wait) }
+            return step.make(try client.snapshot(folder, order: order, showAll: showAll))
+        } catch {
+            finish()
+            throw error
+        }
     }
 
-    func cancel() { _ = finish() }
+    func cancel() { finish() }
 
-    private func finish() -> Bool {
+    private func take() -> Step? {
         lock.lock()
         defer { lock.unlock() }
-        if done { return false }
+        return done || steps.isEmpty ? nil : steps.removeFirst()
+    }
+
+    private func finish() {
+        lock.lock()
+        let first = !done
         done = true
-        return true
+        lock.unlock()
+        if first { client.note { $0.reading -= 1 } }
     }
 }
 
@@ -438,22 +510,30 @@ private nonisolated final class SampleSummaries: FolderSummaries, @unchecked Sen
     private let source: UInt64
     private let lock = NSLock()
     private var paths: [String]
+    private var done = false
 
     init(client: SampleSourcesClient, source: UInt64, paths: [String]) {
         self.client = client
         self.source = source
         self.paths = paths.reversed()
+        client.note { $0.counting += 1 }
     }
 
     func next() async throws -> FolderSummary? {
-        guard let path = pop() else { return nil }
+        guard let path = pop() else {
+            cancel()
+            return nil
+        }
         return client.summary(FolderRef(sourceId: source, path: path))
     }
 
     func cancel() {
         lock.lock()
-        defer { lock.unlock() }
+        let first = !done
+        done = true
         paths = []
+        lock.unlock()
+        if first { client.note { $0.counting -= 1 } }
     }
 
     private func pop() -> String? {

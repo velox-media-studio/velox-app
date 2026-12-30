@@ -59,15 +59,40 @@ final class SettingsUITests: XCTestCase {
     @MainActor
     func testFirstRunAddsAShareAndStartsScanning() {
         let app = launch(["-uiCase", "nosources", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        XCTAssertFalse(app.tabBars.firstMatch.exists, "The first-run page stands alone")
         tap(app.buttons["first.share"])
         let field = app.textFields["addAddress"]
         tap(field)
         field.typeText("192.168.1.20\n")
         tap(app.buttons["addConnect"])
+        declineSavePassword(app, then: app.buttons["addStartScan"])
         tap(app.buttons["addStartScan"])
         XCTAssertTrue(
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在扫描"))
                 .firstMatch.waitForExistence(timeout: 10))
+        XCTAssertFalse(app.buttons["first.share"].exists)
+    }
+
+    @MainActor
+    func testAddingFromSettingsStaysThereUntilTheyAreLeft() {
+        let app = launch(["-uiCase", "nosources", "-uiAppearance", "light"])
+        tap(app.buttons["settingsGear"].firstMatch)
+        tap(app.buttons["settingsSources"])
+        tap(app.buttons["settingsAddSource"])
+        tap(app.buttons["addShare"])
+        let field = app.textFields["addAddress"]
+        tap(field)
+        field.typeText("192.168.1.20\n")
+        tap(app.buttons["addConnect"])
+        declineSavePassword(app, then: app.buttons["addStartScan"])
+        tap(app.buttons["addStartScan"])
+        let added = app.buttons["settingsSource-201"]
+        XCTAssertTrue(added.waitForExistence(timeout: 10), "Still in settings")
+        declineSavePassword(app, then: added)
+        tap(app.buttons["settingsBack"].firstMatch)
+        tap(app.buttons["settingsBack"].firstMatch)
+        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 8))
         XCTAssertFalse(app.buttons["first.share"].exists)
     }
 

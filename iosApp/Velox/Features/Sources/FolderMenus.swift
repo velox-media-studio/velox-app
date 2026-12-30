@@ -48,7 +48,9 @@ struct EntryMenuItems: View {
         item(entry.resumeMs != nil ? "menu.resume" : "menu.play", "play") {
             session.play(entry, in: model, resume: true)
         }
-        item("menu.playStart", "arrow.clockwise") { session.play(entry, in: model, resume: false) }
+        if entry.offersPlayFromStart {
+            item("menu.playStart", "arrow.clockwise") { session.play(entry, in: model, resume: false) }
+        }
         Divider()
         if capabilities.markWatched {
             item(entry.isSeen ? "menu.markUnwatched" : "menu.markWatched", "checkmark") {

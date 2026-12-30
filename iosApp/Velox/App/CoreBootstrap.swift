@@ -1,0 +1,62 @@
+import Foundation
+@preconcurrency import VeloxCoreBindings
+import VeloxPlayer
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// Creates the app's one `CoreHost` at launch and keeps it informed.
+enum CoreBootstrap {
+    /// Nil in sample screens, self-tests and unit test hosts.
+    private(set) static var host: CoreHost?
+    private static var network: NetworkWatcher?
+
+    static func start() {
+        let process = ProcessInfo.processInfo
+        #if DEBUG
+        guard CoreLaunch.opensCore(arguments: process.arguments, environment: process.environment) else { return }
+        let secrets: any FfiSecretStore = process.arguments.contains(CoreLaunch.memorySecretsArgument)
+            ? MemorySecretStore()
+            : KeychainSecretStore()
+        #else
+        let secrets: any FfiSecretStore = KeychainSecretStore()
+        #endif
+        guard host == nil else { return }
+        let created = CoreHost(
+            settings: .standard(interfaceLanguage: Bundle.main.preferredLocalizations.first ?? "en"),
+            secrets: secrets,
+            bookmarks: SecurityScopedBookmarks()
+        )
+        host = created
+        PlayerModel.shared.library = { created.library(waitingUpTo: $0) }
+        created.start()
+        network = NetworkWatcher {
+            Task { @MainActor in created.networkChanged() }
+        }
+        observeForeground(created)
+    }
+
+    /// The notifications cover every window of the app. On a Mac an app counts
+    /// as in the background while it is hidden, not merely inactive.
+    private static func observeForeground(_ host: CoreHost) {
+        #if os(macOS)
+        let changes: [(Notification.Name, Bool)] = [
+            (NSApplication.didHideNotification, false),
+            (NSApplication.didUnhideNotification, true),
+        ]
+        #else
+        let changes: [(Notification.Name, Bool)] = [
+            (UIApplication.didEnterBackgroundNotification, false),
+            (UIApplication.willEnterForegroundNotification, true),
+        ]
+        #endif
+        for (name, foreground) in changes {
+            // Kept for the life of the app, like the host.
+            _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { host.setForeground(foreground) }
+            }
+        }
+    }
+}

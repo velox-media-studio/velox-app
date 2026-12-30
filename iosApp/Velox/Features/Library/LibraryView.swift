@@ -136,10 +136,11 @@ struct LibraryView: View {
     private func page(_ metrics: LibraryMetrics) -> some View {
         if let overview = store.overview, store.phase != .failed {
             if !overview.hasSources {
-                FirstRunView()
-                    .overlay(alignment: .topTrailing) {
-                        gear.padding(.trailing, 16)
-                    }
+                message(metrics, LibraryMessageView(
+                    symbol: "externaldrive.badge.plus", title: text("nosource.title"),
+                    actionTitle: text("nosource.add"), identifier: "libraryNoSource",
+                    palette: palette, action: showSources
+                ))
             } else if let found = overview.unrecognized, overview.allCount == 0 {
                 message(metrics, LibraryMessageView(
                     symbol: "folder", title: text("unk.title"),
@@ -271,7 +272,7 @@ struct LibraryView: View {
                 }
                 .padding(.leading, metrics.leading)
                 .padding(.trailing, metrics.trailing)
-                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 20 : 16)
+                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 14 : 10)
                 .padding(.bottom, metrics.isPhone ? 24 : 40)
             }
             .coordinateSpace(.named("libraryContent"))

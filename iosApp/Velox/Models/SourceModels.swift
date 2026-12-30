@@ -308,6 +308,20 @@ nonisolated enum SourcesUpdate: Sendable, Hashable {
     case library
 }
 
+/// One reading of a folder. Every snapshot is a whole list.
+///
+/// 1. Read within 300 ms: one snapshot, `complete` and not `stale`.
+/// 2. Slow, seen before: first the previous content, `complete`, `stale` and
+///    without `refreshProblem` ("old content while the new is being read"),
+///    then a fresh one.
+/// 3. Slow, never seen: unfinished snapshots, the first possibly empty, each
+///    fuller than the last; the final one is `complete`.
+/// 4. Unreachable, seen before: a `stale` snapshot with `refreshProblem`. One
+///    without it may have come first.
+/// 5. Unreachable, never seen: `next()` throws.
+/// 6. Folder gone: `next()` throws `notFound`, even after old content.
+///
+/// Only `nil` from `next()` means the reading is over; `complete` does not.
 nonisolated protocol FolderListing: Sendable {
     /// The next complete snapshot, or `nil` when there are no more.
     func next() async throws -> FolderSnapshot?

@@ -66,7 +66,7 @@ struct SettingsStrings: Sendable {
 
     func problem(_ problem: SourceProblem) -> String {
         switch problem {
-        case .offline: self("problem.offline")
+        case .offline: self("problem.offline", DeviceName.inSentence(locale))
         case .wrongPassword: self("problem.wrongPassword")
         case .certificateUntrusted: self("problem.certificateUntrusted")
         case .certificateChanged: self("problem.certificateChanged")

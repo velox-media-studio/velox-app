@@ -47,18 +47,26 @@ struct SourcesScreen: View {
                     .navigationDestination(isPresented: settings ?? .constant(false)) {
                         SettingsScreen(close: { settings?.wrappedValue = false })
                             .hiddenNavigationBar()
-                            .background(SwipeBackEnabler { settings?.wrappedValue = false })
+                            .background(SystemSwipeBack(wholePage: true))
                     }
+                    .background(SystemSwipeBack(wholePage: true))
                     .navigationDestination(for: SourceRoute.self) { route in
                         page(route)
                             .hiddenNavigationBar()
-                            .background(SwipeBackEnabler { session.goUp() })
+                            .background(SystemSwipeBack(wholePage: true))
                     }
             }
             #endif
         } else {
-            page(session.history.current)
-                .id(session.history.current)
+            let step = session.history.step
+            Group {
+                if case .folder(let folder) = step.route {
+                    FolderPageView(folder: folder, session: session, state: session.page(for: step, folder: folder))
+                } else {
+                    page(step.route)
+                }
+            }
+            .id(step.id)
         }
     }
 

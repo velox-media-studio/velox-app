@@ -39,6 +39,8 @@ struct AddSourceSheet: View {
         return (headerHeight + contentHeight + pinnedHeight).rounded(.up)
     }
 
+    @Environment(AppModel.self) private var app
+
     var body: some View {
         VStack(spacing: 0) {
             header
@@ -82,6 +84,8 @@ struct AddSourceSheet: View {
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pinnedHeight = $0 }
             }
         }
+        .onAppear { app.openSourceSheets += 1 }
+        .onDisappear { app.openSourceSheets -= 1 }
         #if os(macOS)
         .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
         #else

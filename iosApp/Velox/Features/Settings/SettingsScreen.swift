@@ -57,14 +57,25 @@ struct SettingsStart {
 }
 
 struct SettingsScreen: View {
-    /// Closes the pushed page of a phone; `nil` where settings are a tab.
+    /// Closes a pushed page; `nil` where settings are a tab.
     var close: (() -> Void)? = nil
+    #if !os(macOS)
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    #endif
+
+    private var oneColumn: Bool {
+        #if os(macOS)
+        false
+        #else
+        UIDevice.current.userInterfaceIdiom != .pad || sizeClass == .compact
+        #endif
+    }
 
     var body: some View {
-        if let close {
+        if let close, oneColumn {
             SettingsPhoneView(close: close)
         } else {
-            SettingsSplitView()
+            SettingsSplitView(close: close)
         }
     }
 }
@@ -106,11 +117,11 @@ private struct SettingsPhoneView: View {
                 SettingsSourceList { source = $0 }
             }
             .hiddenNavigationBar()
-            .swipeBack { showsSources = false }
+            .swipeBack()
             .navigationDestination(item: $source) { id in
                 SourceDetailView(id: id) { source = nil }
                     .hiddenNavigationBar()
-                    .swipeBack { source = nil }
+                    .swipeBack()
             }
         }
     }
@@ -139,6 +150,7 @@ struct SettingsPage<Content: View>: View {
 // MARK: - iPad and Mac
 
 private struct SettingsSplitView: View {
+    var close: (() -> Void)?
     @Environment(AppModel.self) private var app
     @Environment(\.colorScheme) private var colorScheme
     @State private var category = SettingsStart.initial.category
@@ -158,7 +170,7 @@ private struct SettingsSplitView: View {
             #endif
             HStack(spacing: 0) {
                 SettingsPage(top: max(0, listTop - safeTop)) {
-                    SettingsHeader(title: strings("title"), size: 32, backLabel: "")
+                    SettingsHeader(title: strings("title"), size: 32, backLabel: strings("back"), back: close)
                         .padding(.bottom, 14)
                     categories
                 }
@@ -434,9 +446,9 @@ extension View {
 extension View {
     /// Keeps the swipe back that hiding the bar would take away.
     @ViewBuilder
-    fileprivate func swipeBack(_ back: @escaping () -> Void) -> some View {
+    fileprivate func swipeBack() -> some View {
         #if os(iOS)
-        background(SwipeBackEnabler(onBack: back))
+        background(SystemSwipeBack(wholePage: true))
         #else
         self
         #endif

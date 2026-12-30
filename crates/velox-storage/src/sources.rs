@@ -6,7 +6,7 @@ use crate::util::{
     source_kind_from_str, source_kind_str, validate_relative_path,
 };
 use crate::{StorageError, VeloxDatabase};
-use rusqlite::{params, Connection, OptionalExtension, Row};
+use rusqlite::{params, Connection, OptionalExtension, Row, Transaction};
 use std::collections::HashSet;
 use velox_model::library::{
     ConfirmedMove, FileMetadata, FileProbe, LibraryFile, MoveCandidate, RemovedSource,
@@ -564,6 +564,10 @@ impl VeloxDatabase {
             params![source_id as i64],
         )?;
         tx.execute(
+            "DELETE FROM images WHERE source_id = ?1",
+            params![source_id as i64],
+        )?;
+        tx.execute(
             "UPDATE sources
              SET removed_at_epoch_sec = ?1, credential_ref = NULL
              WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
@@ -858,47 +862,8 @@ impl VeloxDatabase {
         validate_relative_path(locator, false)?;
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
-        let source_exists: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM sources
-                 WHERE id = ?1 AND removed_at_epoch_sec IS NULL",
-                params![source_id as i64],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if source_exists.is_none() {
-            return Err(StorageError::NotFound {
-                entity: "source",
-                id: source_id,
-            });
-        }
-        let existing: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM files WHERE source_id = ?1 AND locator = ?2",
-                params![source_id as i64, locator],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let file_id = if let Some(id) = existing {
-            id as u64
-        } else {
-            tx.execute(
-                "INSERT INTO files (
-                    source_id, locator, folder, size_bytes, modified_at_epoch_sec,
-                    first_seen_at_epoch_sec, seen_in_scan, probed, in_library
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0)",
-                params![
-                    source_id as i64,
-                    locator,
-                    folder_of_locator(locator),
-                    size_bytes as i64,
-                    modified_at_epoch_sec,
-                    now_epoch_sec()
-                ],
-            )?;
-            bump_revision(&tx)?;
-            tx.last_insert_rowid() as u64
-        };
+        require_source(&tx, source_id)?;
+        let file_id = register_file_on(&tx, source_id, locator, size_bytes, modified_at_epoch_sec)?;
         tx.commit()?;
         Ok(file_id)
     }
@@ -2319,4 +2284,61 @@ fn apply_confirmed_move(
         crate::links::recompute_added_for_file(conn, mv.old_file_id)?;
     }
     Ok(true)
+}
+
+/// Fails unless the source exists and has not been removed.
+pub(crate) fn require_source(tx: &Transaction<'_>, source_id: u64) -> Result<(), StorageError> {
+    let source_exists: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM sources
+             WHERE id = ?1 AND removed_at_epoch_sec IS NULL",
+            params![source_id as i64],
+            |row| row.get(0),
+        )
+        .optional()?;
+    match source_exists {
+        Some(_) => Ok(()),
+        None => Err(StorageError::NotFound {
+            entity: "source",
+            id: source_id,
+        }),
+    }
+}
+
+/// The id of a file of an existing source, adding a placeholder outside the
+/// library when the file is new. The path must already be validated.
+pub(crate) fn register_file_on(
+    tx: &Transaction<'_>,
+    source_id: u64,
+    locator: &str,
+    size_bytes: u64,
+    modified_at_epoch_sec: Option<i64>,
+) -> Result<u64, StorageError> {
+    let existing: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM files WHERE source_id = ?1 AND locator = ?2",
+            params![source_id as i64, locator],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = existing {
+        return Ok(id as u64);
+    }
+    tx.execute(
+        "INSERT INTO files (
+            source_id, locator, folder, size_bytes, modified_at_epoch_sec,
+            first_seen_at_epoch_sec, seen_in_scan, probed, in_library
+         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0)",
+        params![
+            source_id as i64,
+            locator,
+            folder_of_locator(locator),
+            size_bytes as i64,
+            modified_at_epoch_sec,
+            now_epoch_sec()
+        ],
+    )?;
+    let id = tx.last_insert_rowid() as u64;
+    bump_revision(tx)?;
+    Ok(id)
 }

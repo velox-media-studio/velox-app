@@ -74,7 +74,7 @@ struct SettingsTextTests {
         #expect(line(source) == "还没扫描过")
         #expect(
             line(source, .identifying(recognized: 0, filesDone: 64, filesTotal: 105, listingDone: true))
-                == "正在扫描，64 / 105 个文件")
+                == "正在扫描，64 / 105")
         #expect(
             line(source, .identifying(recognized: 0, filesDone: 0, filesTotal: 64, listingDone: false))
                 == "正在扫描，已看到 64 个文件")

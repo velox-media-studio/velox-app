@@ -14,20 +14,27 @@ let catalogs = (FileManager.default.enumerator(atPath: Context.packageDirectory 
 // Matches the Swift settings in Config/Base.xcconfig.
 let swiftSettings: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
 
-let package = Package(
+// With the Rust core the module also holds the core layer and what connects it
+// to the screens. scripts/test-swift-core.sh builds the core, generates the
+// bindings and sets this.
+let coreLibrary = Context.environment["VELOX_CORE_LIB_DIR"]
+let coreSources = ["Velox/Core", "Velox/Live"]
+
+var package = Package(
     name: "VeloxLogic",
     defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
     targets: [
         .target(
             name: "Velox",
+            dependencies: coreLibrary == nil ? [] : ["VeloxCoreBindings"],
             path: ".",
             exclude: [
                 "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
                 "Velox/App", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
-                "VeloxTests", "VeloxUITests", "scripts",
-            ] + catalogs,
-            sources: ["Velox/Models", "Velox/Support"],
+                ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
+            ] + catalogs + (coreLibrary == nil ? coreSources : []),
+            sources: ["Velox/Models", "Velox/Support"] + (coreLibrary == nil ? [] : coreSources),
             resources: [.process("Generated/L10n")],
             swiftSettings: swiftSettings
         ),
@@ -35,10 +42,33 @@ let package = Package(
             name: "VeloxTests",
             dependencies: ["Velox"],
             path: "VeloxTests",
-            exclude: ["AmbientToneTests.swift", "ViewRuleTests.swift"],
+            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
             sources: ["FormattingTests.swift", "ModelLoadingTests.swift", "SettingsTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],
     swiftLanguageModes: [.v6]
 )
+
+// The core layer links the Rust core as a dynamic library.
+if let coreLibrary {
+    package.targets += [
+        .systemLibrary(name: "velox_ffiFFI", path: ".core-test/ffi"),
+        .target(
+            name: "VeloxCoreBindings",
+            dependencies: ["velox_ffiFFI"],
+            path: ".core-test/swift",
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [.unsafeFlags([
+                "-L", coreLibrary, "-lvelox_ffi",
+                "-Xlinker", "-rpath", "-Xlinker", coreLibrary,
+            ])]
+        ),
+        .testTarget(
+            name: "VeloxCoreTests",
+            dependencies: ["Velox", "VeloxCoreBindings"],
+            path: "VeloxCoreTests",
+            swiftSettings: swiftSettings
+        ),
+    ]
+}

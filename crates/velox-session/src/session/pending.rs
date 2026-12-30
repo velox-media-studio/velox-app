@@ -13,6 +13,33 @@ use super::{CurrentMedia, OpenRequest, PlayerSession, SessionError};
 /// and on `close`, or right away if the file never loads.
 pub type MediaHold = Box<dyn std::any::Any + Send + Sync>;
 
+/// Makes a hold that marks a media source as being played.
+pub type PlayingMark = Box<dyn Fn() -> MediaHold + Send + Sync>;
+
+/// The mark of the current media, held only while it can be playing.
+pub(super) struct Playing {
+    mark: PlayingMark,
+    hold: Option<MediaHold>,
+}
+
+impl Playing {
+    fn new(mark: PlayingMark) -> Self {
+        let hold = Some(mark());
+        Self { mark, hold }
+    }
+
+    /// Returns a hold that was given up, to be dropped outside any lock.
+    pub(super) fn set(&mut self, playing: bool) -> Option<MediaHold> {
+        if !playing {
+            return self.hold.take();
+        }
+        if self.hold.is_none() {
+            self.hold = Some((self.mark)());
+        }
+        None
+    }
+}
+
 /// A place in line for an open. Any later open, `stop` or `close` cancels it,
 /// and a cancelled one never loads anything.
 pub struct PendingOpen {
@@ -61,17 +88,22 @@ impl PlayerSession {
 
     /// Loads a media source for a pending open and returns its `open_id`. See
     /// [`PlayerSession::open_source`].
+    ///
+    /// The hold `mark` makes is dropped when the media stops being current, and
+    /// also while it has ended or failed; a retry makes a new one.
     pub fn open_pending_source(
         &self,
         pending: PendingOpen,
         source: Arc<dyn MediaSource>,
         filename: &str,
+        mark: Option<PlayingMark>,
         request: OpenRequest,
     ) -> Result<u64, SessionError> {
         let _op = self.lock_ops();
         self.take_turn(&pending)?;
         let (token, url) = self.register_proxy_source(source, filename)?;
-        let media = CurrentMedia::Proxy { token };
+        let playing = mark.map(Playing::new);
+        let media = CurrentMedia::Proxy { token, playing };
         self.open_internal(media, url, request, None)
     }
 

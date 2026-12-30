@@ -15,7 +15,7 @@ private nonisolated func date(_ day: Int, _ hour: Int, month: Int = 12) -> Date 
 }
 
 /// A wall that can change and can be slow.
-private actor ScriptedClient: LibraryBrowseClient {
+private actor ScriptedBrowseClient: LibraryBrowseClient {
     var ids: [UInt64]
     var revision: UInt64 = 1
     var failing = false
@@ -76,7 +76,7 @@ private actor ScriptedClient: LibraryBrowseClient {
 }
 
 @MainActor
-private func makeStore(_ client: ScriptedClient) -> LibraryBrowseStore {
+private func makeStore(_ client: ScriptedBrowseClient) -> LibraryBrowseStore {
     LibraryBrowseStore(client: client, defaults: nil, settleDelay: .milliseconds(5), calendar: utc)
 }
 
@@ -106,7 +106,7 @@ struct StoppedWhenTests {
 @MainActor
 struct LibraryPagingTests {
     @Test func firstPageThenOnlyWhereTheScrollStops() async {
-        let client = ScriptedClient(count: 1000)
+        let client = ScriptedBrowseClient(count: 1000)
         let store = makeStore(client)
         await store.start()
         #expect(store.total == 1000)
@@ -121,7 +121,7 @@ struct LibraryPagingTests {
     }
 
     @Test func pagesLeftBehindAreCancelled() async {
-        let client = ScriptedClient(count: 1000)
+        let client = ScriptedBrowseClient(count: 1000)
         let store = makeStore(client)
         await store.start()
         await client.hold()
@@ -137,7 +137,7 @@ struct LibraryPagingTests {
     }
 
     @Test func aLateAnswerDoesNotOverwriteANewerOne() async {
-        let client = ScriptedClient(count: 100)
+        let client = ScriptedBrowseClient(count: 100)
         let store = makeStore(client)
         await store.start()
         await client.hold()
@@ -157,7 +157,7 @@ struct LibraryPagingTests {
     }
 
     @Test func newTitlesDoNotMoveTheViewedPlace() async {
-        let client = ScriptedClient(count: 500)
+        let client = ScriptedBrowseClient(count: 500)
         let store = makeStore(client)
         await store.start()
         store.show(120..<138)
@@ -175,7 +175,7 @@ struct LibraryPagingTests {
     }
 
     @Test func failureWithContentKeepsIt() async {
-        let client = ScriptedClient(count: 30)
+        let client = ScriptedBrowseClient(count: 30)
         let store = makeStore(client)
         await store.start()
         await client.setFailing(true)
@@ -186,7 +186,7 @@ struct LibraryPagingTests {
     }
 
     @Test func failureWithNothingShowsTheRetryPage() async {
-        let client = ScriptedClient(count: 30)
+        let client = ScriptedBrowseClient(count: 30)
         await client.setFailing(true)
         let store = makeStore(client)
         await store.start()
@@ -223,7 +223,7 @@ struct LibraryShapeTests {
 
     @Test func sectionsStartWhereTheWordChanges() {
         let items = [2026, 2026, 2025, 2023, 2023].enumerated().map { index, year in
-            var item = ScriptedClient.item(UInt64(index))
+            var item = ScriptedBrowseClient.item(UInt64(index))
             item.year = UInt16(year)
             return item
         }
@@ -293,7 +293,7 @@ struct LibraryWordsTests {
         query.year = 2023
         #expect(chinese.activeFilters(query).contains("2023 年"))
         #expect(english.activeFilters(query).contains("2023"))
-        var item = ScriptedClient.item(1)
+        var item = ScriptedBrowseClient.item(1)
         item.year = 2023
         #expect(chinese.posterSentence(item).contains("2023 年"))
         #expect(english.posterSentence(item).contains("2023"))
@@ -320,7 +320,7 @@ struct LibraryWordsTests {
     }
 
     @Test func onlyLongerShowsSayHowManySeasons() {
-        var item = ScriptedClient.item(1)
+        var item = ScriptedBrowseClient.item(1)
         item.mediaType = .show
         item.year = 2026
         item.seasonCount = 1

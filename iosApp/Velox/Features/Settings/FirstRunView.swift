@@ -5,7 +5,6 @@ import UniformTypeIdentifiers
 
 struct FirstRunView: View {
     @Environment(AppModel.self) private var app
-    @Environment(\.colorScheme) private var colorScheme
     @State private var adding: SourceSetupModel?
     @State private var picksFolder = false
     @State private var picksFile = false
@@ -19,9 +18,28 @@ struct FirstRunView: View {
     #endif
 
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
-    private var palette: VeloxPalette { .palette(for: colorScheme) }
+    /// The page is dark in the light theme too: a projector needs a dark room.
+    private var palette: VeloxPalette { .palette(for: .dark) }
 
     var body: some View {
+        page
+            .environment(\.colorScheme, .dark)
+            // Outside the dark page: what it opens follows the app's appearance.
+            .hostedAddSource($adding)
+            .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
+                if case .success(let url) = result { app.sources.addLocalSource(url) }
+            }
+            .background {
+                // Two importers on one view would replace each other.
+                Color.clear.fileImporter(
+                    isPresented: $picksFile, allowedContentTypes: PlayerFileTypes.allowedContentTypes
+                ) { result in
+                    if case .success(let url) = result { app.openLocalFile(url) }
+                }
+            }
+    }
+
+    private var page: some View {
         GeometryReader { proxy in
             #if os(macOS)
             let wide = true
@@ -38,32 +56,13 @@ struct FirstRunView: View {
                 GeometryReader { window in picture(window.size, wide: wide) }.ignoresSafeArea()
             }
         }
-        .hostedAddSource($adding)
-        .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { app.sources.addLocalSource(url) }
-        }
-        .background {
-            // Two importers on one view would replace each other.
-            Color.clear.fileImporter(
-                isPresented: $picksFile, allowedContentTypes: PlayerFileTypes.allowedContentTypes
-            ) { result in
-                if case .success(let url) = result { app.openLocalFile(url) }
-            }
-        }
     }
 
     /// The picture covers the window; a tall window keeps the lamp in sight.
     private func picture(_ size: CGSize, wide: Bool) -> some View {
-        let scale = max(size.width / 1600, size.height / 1000)
-        let width = 1600 * scale
-        let height = 1000 * scale
         let focus: CGFloat = wide ? (size.height > size.width ? 0.62 : 0.5) : 0.66
-        return Image("EmptyBooth")
-            .resizable()
-            .frame(width: width, height: height)
-            .offset(x: (size.width - width) * (focus - 0.5), y: 0)
+        return BoothArt(focus: focus)
             .frame(width: size.width, height: size.height)
-            .clipped()
             .overlay {
                 LinearGradient(
                     stops: wide
@@ -79,18 +78,17 @@ struct FirstRunView: View {
                         ],
                     startPoint: .top, endPoint: .bottom)
             }
-            .accessibilityHidden(true)
     }
 
     private func content(wide: Bool, width: CGFloat) -> some View {
         let column = wide ? min(width > 1000 ? 960 : 740, width - 64) : width - 40
         return VStack(alignment: wide ? .center : .leading, spacing: 0) {
             Text(verbatim: strings("first.title"))
-                .sourceFont(wide ? 46 : 34, .heavy, style: .largeTitle)
+                .sourceFont(wide ? 46 : 34, .bold, style: .largeTitle)
                 .foregroundStyle(palette.text)
                 .accessibilityAddTraits(.isHeader)
                 .accessibilityIdentifier("firstRunTitle")
-            Text(verbatim: strings("first.text"))
+            Text(verbatim: strings("first.text", DeviceName.inSentence(app.locale)))
                 .sourceFont(wide ? 17 : 15)
                 .lineSpacing(3)
                 .foregroundStyle(palette.secondaryText)
@@ -133,6 +131,8 @@ struct FirstRunView: View {
     private func choice(
         _ icon: String, _ title: String, _ text: String, wide: Bool, action: @escaping () -> Void
     ) -> some View {
+        // The design's gaps between the lines, which are tighter here than in a browser.
+        let lineGap: CGFloat = wide ? 8 : 4
         let layout = wide
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 16))
@@ -143,11 +143,11 @@ struct FirstRunView: View {
                     .font(.system(size: 23))
                     .foregroundStyle(palette.lampText)
                     .frame(width: 28, height: 28)
-                    .padding(.bottom, wide ? 10 : 0)
+                    .padding(.bottom, wide ? 14 : 0)
                     .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: strings(title)).sourceFont(16, .semibold).foregroundStyle(palette.text)
-                    Text(verbatim: strings(text)).sourceFont(13, style: .footnote).foregroundStyle(palette.dimText)
+                VStack(alignment: .leading, spacing: lineGap) {
+                    Text(verbatim: strings(title, DeviceName.inSentence(app.locale))).sourceFont(16, .semibold).foregroundStyle(palette.text)
+                    Text(verbatim: strings(text, DeviceName.inSentence(app.locale))).sourceFont(13, style: .footnote).foregroundStyle(palette.dimText)
                 }
                 .multilineTextAlignment(.leading)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -155,8 +155,9 @@ struct FirstRunView: View {
             .padding(.horizontal, wide ? 20 : 18)
             .padding(.vertical, wide ? 20 : 15)
             .frame(maxWidth: .infinity, minHeight: wide ? 132 : 72, alignment: wide ? .topLeading : .leading)
-            .background(palette.surface.opacity(0.92), in: shape)
-            .overlay { shape.strokeBorder(palette.hairline, lineWidth: 0.5) }
+            // The design's glass, over a backdrop that is smooth here anyway.
+            .background(Color(hex: 0x1C1C21).opacity(0.7), in: shape)
+            .overlay { shape.strokeBorder(Color.white.opacity(0.17), lineWidth: 0.5) }
             .contentShape(shape)
         }
         .buttonStyle(.plain)
