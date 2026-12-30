@@ -40,7 +40,7 @@ struct VeloxApp: App {
             initialLibraryPath: initialPath
         )
         _appModel = State(initialValue: model)
-        _initialTab = State(initialValue: configuration.page == .sources ? .sources : (configuration.page == .search ? .search : .library))
+        _initialTab = State(initialValue: RootView.AppTab(page: configuration.page))
         #if DEBUG
         if let path = MacSnapshotRunner.path() {
             MacSnapshotRunner.schedule(path: path, configuration: configuration, model: model, initialPath: initialPath)
@@ -247,8 +247,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             continueWatching: continueItem,
             initialLibraryPath: initialPath
         )
-        let initialTab: RootView.AppTab = configuration.page == .sources ? .sources : (configuration.page == .search ? .search : .library)
-        let root = RootView(initialTab: initialTab, initialLibraryPath: initialPath)
+        let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
             .environment(model)
             .environment(\.locale, model.locale)
             .environment(\.veloxAppearance, model.preferredColorScheme)
@@ -271,6 +270,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         StatusBarStyleStore.shared.controller = hosting
         window.makeKeyAndVisible()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiLandscape") {
+            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
+        #endif
     }
 }
 
@@ -351,7 +355,7 @@ enum MacSnapshotRunner {
         app.setActivationPolicy(.prohibited)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             let size = requestedSize()
-            let root = RootView(initialTab: .library, initialLibraryPath: initialPath)
+            let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
                 .environment(model)
                 .environment(\.locale, model.locale)
                 .preferredColorScheme(model.preferredColorScheme)

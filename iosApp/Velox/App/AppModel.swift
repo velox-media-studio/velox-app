@@ -11,6 +11,7 @@ final class AppModel {
     let continueWatching: ContinueWatchingItem?
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
+    let sources: SourcesSession
 
     init(
         client: any LibraryClient,
@@ -22,6 +23,7 @@ final class AppModel {
         self.configuration = configuration
         self.continueWatching = continueWatching
         self.initialLibraryPath = initialLibraryPath
+        sources = .forLaunch(configuration)
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
