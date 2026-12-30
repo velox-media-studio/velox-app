@@ -222,9 +222,12 @@ fn is_disc_or_season_folder(name: &str) -> bool {
     })
 }
 
-pub(crate) fn source_root_name(parsed: &crate::address::ParsedAddress) -> Option<String> {
+pub(crate) fn source_root_name(
+    parsed: &crate::address::ParsedAddress,
+    real_path: Option<&std::path::Path>,
+) -> Option<String> {
     match parsed.kind {
-        velox_model::library::SourceKind::Local => std::path::Path::new(&parsed.canonical)
+        velox_model::library::SourceKind::Local => real_path?
             .file_name()
             .and_then(|name| name.to_str())
             .map(str::to_string),
