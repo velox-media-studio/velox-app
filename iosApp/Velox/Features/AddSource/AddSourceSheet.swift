@@ -112,6 +112,9 @@ struct AddSourceSheet: View {
             }
             Text(verbatim: title)
                 .sourceFont(titleSize, .bold, style: .title2)
+                // Like a navigation bar title, it stops growing before it
+                // takes the room the page needs.
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                 .foregroundStyle(style.palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)

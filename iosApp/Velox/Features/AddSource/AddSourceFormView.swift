@@ -77,8 +77,7 @@ struct AddSourceFormView: View {
         } below: {
             if model.warnsUnencrypted {
                 Text(verbatim: strings("unencrypted"))
-                    .addSourceNote(style)
-                    .foregroundStyle(style.palette.lampText)
+                    .addSourceNote(style, color: style.palette.lampText)
                     .accessibilityIdentifier("addUnencrypted")
             }
         }
@@ -174,8 +173,7 @@ struct AddSourceFormView: View {
     private func message(_ problem: SetupProblem) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: strings.message(problem))
-                .addSourceNote(style)
-                .foregroundStyle(style.danger)
+                .addSourceNote(style, color: style.danger)
                 .accessibilityIdentifier("addError")
             if case .alreadyAdded = problem {
                 Button(strings("error.showExisting")) { model.showExisting() }

@@ -39,9 +39,9 @@ extension View {
     }
 
     /// The hint under a field or a list.
-    func addSourceNote(_ style: AddSourceStyle) -> some View {
+    func addSourceNote(_ style: AddSourceStyle, color: Color? = nil) -> some View {
         sourceFont(13, style: .footnote)
-            .foregroundStyle(style.palette.dimText)
+            .foregroundStyle(color ?? style.palette.dimText)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }

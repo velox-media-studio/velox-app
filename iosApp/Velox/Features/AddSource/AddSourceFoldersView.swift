@@ -16,8 +16,7 @@ struct AddSourceFoldersView: View {
             status
             if let problem = model.problem {
                 Text(verbatim: strings.message(problem))
-                    .addSourceNote(style)
-                    .foregroundStyle(style.danger)
+                    .addSourceNote(style, color: style.danger)
                     .padding(.top, 14)
                     .accessibilityIdentifier("addError")
             }
@@ -34,9 +33,9 @@ struct AddSourceFoldersView: View {
             .padding(.top, 14)
             .accessibilityIdentifier("addStartScan")
             Button(strings("folders.skip")) { model.save(includingFolders: false) }
-                .buttonStyle(AddSourceButtonStyle(kind: .plain))
+                .buttonStyle(AddSourceButtonStyle(kind: .quiet))
                 .disabled(model.isSaving)
-                .padding(.top, 4)
+                .padding(.top, 8)
                 .accessibilityIdentifier("addSkip")
         }
     }
