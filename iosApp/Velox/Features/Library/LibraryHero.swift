@@ -58,6 +58,7 @@ struct LibraryHero: View {
     @ScaledMetric(relativeTo: .headline) private var button: CGFloat = 16
     @ScaledMetric(relativeTo: .largeTitle) private var typeScale: CGFloat = 1
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         // At the largest sizes the words need more room than the picture's
@@ -153,23 +154,52 @@ struct LibraryHero: View {
     @ViewBuilder
     private var title: some View {
         let name = text.title(item.title, original: item.originalTitle)
-        if case .asset(let logo) = item.logo {
-            Image(logo)
-                .resizable()
-                .scaledToFit()
-                .frame(maxWidth: metrics.isPhone ? 282 : 432, maxHeight: metrics.isPhone ? 88 : 100, alignment: .leading)
-                .accessibilityLabel(Text(verbatim: name))
-        } else {
-            Text(verbatim: name)
-                .font(.system(size: titleSize(name), weight: .bold, design: .serif))
-                .tracking(titleSize(name) * 0.02)
-                .foregroundStyle(palette.text)
-                .lineLimit(3)
-                .minimumScaleFactor(0.5)
-                .fixedSize(horizontal: false, vertical: true)
-                .shadow(color: .black.opacity(palette.isLight ? 0 : 0.45), radius: 15, y: 2)
-                .accessibilityAddTraits(.isHeader)
+        let maxWidth: CGFloat = metrics.isPhone ? 282 : 432
+        let maxHeight: CGFloat = metrics.isPhone ? 88 : 100
+        switch item.logo {
+        case .asset(let logo):
+            logoImage(Image(logo), name: name, maxWidth: maxWidth, maxHeight: maxHeight)
+        case .core(let id):
+            // One box for every state, so that nothing moves when the logo arrives.
+            if Artwork.present(item.logo) == nil {
+                textTitle(name)
+            } else {
+                CoreArtwork(request: ArtworkRequest(imageId: id, pixels: maxWidth * displayScale)) { phase in
+                    switch phase {
+                    case .image(let image):
+                        logoImage(Image(decorative: image, scale: displayScale), name: name,
+                                  maxWidth: maxWidth, maxHeight: maxHeight)
+                            .frame(height: maxHeight, alignment: .bottomLeading)
+                    case .loading:
+                        Color.clear.frame(width: maxWidth, height: maxHeight)
+                    case .failed:
+                        textTitle(name).frame(minHeight: maxHeight, alignment: .bottomLeading)
+                    }
+                }
+            }
+        case nil:
+            textTitle(name)
         }
+    }
+
+    private func logoImage(_ image: Image, name: String, maxWidth: CGFloat, maxHeight: CGFloat) -> some View {
+        image
+            .resizable()
+            .scaledToFit()
+            .frame(maxWidth: maxWidth, maxHeight: maxHeight, alignment: .leading)
+            .accessibilityLabel(Text(verbatim: name))
+    }
+
+    private func textTitle(_ name: String) -> some View {
+        Text(verbatim: name)
+            .font(.system(size: titleSize(name), weight: .bold, design: .serif))
+            .tracking(titleSize(name) * 0.02)
+            .foregroundStyle(palette.text)
+            .lineLimit(3)
+            .minimumScaleFactor(0.5)
+            .fixedSize(horizontal: false, vertical: true)
+            .shadow(color: .black.opacity(palette.isLight ? 0 : 0.45), radius: 15, y: 2)
+            .accessibilityAddTraits(.isHeader)
     }
 
     private func titleSize(_ name: String) -> CGFloat {

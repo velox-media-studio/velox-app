@@ -161,7 +161,17 @@ extension CoreSuite {
             #expect(TrackSummary.audio(version.tracks, locale: chinese) == "英语 7.1、国语 5.1")
             #expect(TrackSummary.subtitles(version.tracks, locale: chinese) == "简体中文、英文")
             #endif
-            #expect(movie.posterImage == nil && movie.backdropImage == nil)
+            // The pictures beside the file are asked for by number.
+            guard case .core(let poster) = movie.posterImage, case .core = movie.backdropImage else {
+                Issue.record("no pictures")
+                return
+            }
+            let artwork = CoreArtworkSource(host: fixture.host)
+            let path = try await artwork.request(imageId: poster, minWidthPx: 160).load()
+            #expect(FileManager.default.fileExists(atPath: path))
+            await #expect(throws: ArtworkError.notAvailable) {
+                try await artwork.request(imageId: 999_999, minWidthPx: 160).load()
+            }
 
             // Half way through a movie: resume.
             try await fixture.setProgress(file: version.file.id, positionMs: 3_000_000, durationMs: 6_000_000)
@@ -183,6 +193,7 @@ extension CoreSuite {
             // A finished episode offers the next one, across seasons too.
             var show = try await details.fetchShowDetail(id: harbor)
             #expect(show.seasons.map(\.season.seasonNumber) == [1, 2])
+            if case .core = show.posterImage {} else { Issue.record("no show poster") }
             #expect(show.seasons.map(\.episodes.count) == [2, 2])
             let pilot = show.seasons[0].episodes[0]
             #expect(pilot.fileName == "Harbor Lights S01E01.mkv")

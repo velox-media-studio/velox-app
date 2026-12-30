@@ -31,9 +31,13 @@ enum CoreBootstrap {
         )
         host = created
         PlayerModel.shared.library = { created.library(waitingUpTo: $0) }
+        Artwork.pipeline.source = CoreArtworkSource(host: created)
         created.start()
         network = NetworkWatcher {
-            Task { @MainActor in created.networkChanged() }
+            Task { @MainActor in
+                created.networkChanged()
+                Artwork.pipeline.retryFailed()
+            }
         }
         observeForeground(created)
     }
