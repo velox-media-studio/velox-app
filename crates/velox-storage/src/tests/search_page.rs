@@ -752,6 +752,36 @@ fn simplified_and_traditional_characters_find_each_other() {
 }
 
 #[test]
+fn a_show_named_beside_a_number_stands_for_all_its_episode_files() {
+    let lib = Lib::new();
+    let show = lib.show("第七个信号");
+    for number in [3, 13, 23] {
+        let (_, file) = lib.episode(show, 1, number, "开端");
+        lib.sql(&format!(
+            "UPDATE files SET locator = 'tv/第七个信号.{number}.mkv', folder = 'tv'
+             WHERE id = {file}"
+        ));
+    }
+    lib.file("杂项/第七个信号 3 花絮.mp4");
+
+    let results = lib.search("第七个信号 3");
+    assert_eq!(lib.episodes("第七个信号 3"), [(1, 3)]);
+    // Episodes 13 and 23 have a "3" in their names, and are not listed.
+    assert_eq!(paths(&results.files.items), ["杂项/第七个信号 3 花絮.mp4"]);
+
+    // A number no episode has still means this show.
+    assert_eq!(
+        lib.files("第七个信号 2"),
+        Vec::<String>::new(),
+        "episode 23 has a 2"
+    );
+
+    // The current folder still lists everything in it that matches.
+    let results = lib.query("第七个信号 3", Some((1, "tv")), 20);
+    assert_eq!(results.here.items.len(), 3);
+}
+
+#[test]
 fn either_reading_of_a_character_finds_a_title() {
     let lib = Lib::new();
     lib.movie("长夜行");
