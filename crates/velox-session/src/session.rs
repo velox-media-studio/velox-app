@@ -20,6 +20,7 @@ use std::time::{Duration, Instant};
 use thiserror::Error;
 use tokio::runtime::{Handle, Runtime};
 use tokio_util::sync::CancellationToken;
+use velox_model::library::is_in_progress;
 use velox_player::{
     ConnectionLostKind, ConnectionState, EndFileReason, LoadRequest, MpvBridge, PlaybackController,
     PlaybackStatus, PlayerConfig, PlayerError, PlayerEvent, PlayerListener, PlayerState,
@@ -884,8 +885,12 @@ impl PlayerSession {
             StartAt::Position(ms) => Some(ms),
             StartAt::Resume => request.file_id.and_then(|file_id| {
                 match self.inner.writer.unwritten_sample(file_id) {
-                    Some(sample) if sample.completed => None,
-                    Some(sample) => Some(sample.position_ms),
+                    // A sample not yet written answers as the store will once
+                    // it is: too early or nearly over starts from the beginning.
+                    Some(sample) => Some(sample.position_ms).filter(|&position_ms| {
+                        !sample.completed
+                            && is_in_progress(position_ms, sample.duration_ms.unwrap_or(0))
+                    }),
                     None => self.inner.options.progress_store.resume_position(file_id),
                 }
             }),
