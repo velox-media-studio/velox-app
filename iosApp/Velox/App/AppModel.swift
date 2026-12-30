@@ -12,18 +12,22 @@ final class AppModel {
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
     let sources: SourcesSession
+    private let core: CoreHost?
 
     init(
         client: any LibraryClient,
         configuration: LaunchConfiguration,
         continueWatching: ContinueWatchingItem?,
-        initialLibraryPath: [LibraryRoute] = []
+        initialLibraryPath: [LibraryRoute] = [],
+        core: CoreHost? = CoreBootstrap.host
     ) {
         self.client = client
         self.configuration = configuration
         self.continueWatching = continueWatching
         self.initialLibraryPath = initialLibraryPath
-        sources = .forLaunch(configuration)
+        self.core = core
+        sources = .forLaunch(configuration, core: core)
+        sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
@@ -39,9 +43,36 @@ final class AppModel {
         PlayerModel.shared.open(url: url)
     }
 
+    /// Plays a file of a source. False without a core, as on sample screens.
+    func play(_ request: SourcePlayRequest) -> Bool {
+        // The file was listed by the core, so it is open by now.
+        guard let core, case .ready(let services) = core.state else { return false }
+        playerPresented = true
+        PlayerModel.shared.openSourceFile(SourceFileRequest(
+            core: services.core,
+            sourceId: request.folder.sourceId,
+            path: request.file.path,
+            fileId: request.file.fileId,
+            title: request.file.title ?? request.file.name,
+            startAt: request.resume ? .resume : .beginning
+        ))
+        return true
+    }
+
     func dismissPlayer() {
-        PlayerModel.shared.close()
         playerPresented = false
+        // Read the folder again once the progress is saved.
+        guard PlayerModel.shared.sourceFile != nil else { return PlayerModel.shared.close() }
+        let store = sources.store
+        PlayerModel.shared.close {
+            Task { await store.refresh() }
+        }
+    }
+
+    private func stopPlaying(source: UInt64) async {
+        guard PlayerModel.shared.sourceFile?.sourceId == source else { return }
+        playerPresented = false
+        await PlayerModel.shared.closeSourceFile(of: source)
     }
 
     var locale: Locale { configuration.locale }

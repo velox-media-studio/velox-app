@@ -18,6 +18,9 @@ struct PlayerScreenView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
+    @Environment(AppModel.self) private var app: AppModel?
+    /// What the source says after playback of one of its files failed.
+    @State private var sourceError: SourceError?
 
     var body: some View {
         ZStack {
@@ -32,7 +35,11 @@ struct PlayerScreenView: View {
             if model.isDownloading {
                 downloadingOverlay
             } else if showsError {
-                errorOverlay
+                if let file = model.sourceFile, let problem = sourceProblem {
+                    sourceErrorOverlay(problem, file: file)
+                } else {
+                    errorOverlay
+                }
             } else if model.status == .loading || model.status == .buffering {
                 loadingOverlay
             }
@@ -58,6 +65,92 @@ struct PlayerScreenView: View {
             showErrorDetails = false
             copiedErrorDetail = false
         }
+        .task(id: brokeWhilePlaying) { await askSource() }
+    }
+
+    /// A file of a source that had loaded and then failed.
+    private var brokeWhilePlaying: Bool {
+        model.sourceFile != nil && model.sourceFailure == nil && model.status == .error
+    }
+
+    /// The player only knows that the stream broke; the source knows why.
+    private func askSource() async {
+        sourceError = nil
+        guard brokeWhilePlaying, let file = model.sourceFile, let client = app?.sources.client else { return }
+        do {
+            try await client.reconnect(source: file.sourceId)
+        } catch {
+            if !Task.isCancelled { sourceError = SourceError.from(error) }
+        }
+    }
+
+    private var sourceProblem: PlaybackProblem? {
+        if let failure = model.sourceFailure { return PlaybackProblem(SourceError(failure)) }
+        return sourceError.flatMap(PlaybackProblem.init)
+    }
+
+    private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
+
+    private func sourceErrorOverlay(_ problem: PlaybackProblem, file: SourceFileRequest) -> some View {
+        let strings = sourceStrings
+        let source = app?.sources.store.state.source(file.sourceId).map(strings.sourceName) ?? ""
+        let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
+        func line(_ line: PlaybackProblem.Line) -> String {
+            switch line.argument {
+            case .none: strings(line.key)
+            case .sourceName: strings(line.key, source)
+            case .fileName: strings(line.key, name)
+            }
+        }
+        return VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(.yellow)
+            Text(verbatim: line(problem.title))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("playerErrorTitle")
+            Text(verbatim: line(problem.text))
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("playerErrorMessage")
+            HStack(spacing: 12) {
+                Button {
+                    hideTask?.cancel()
+                    onClose()
+                } label: {
+                    Text(L10n.string("player.close", locale: locale))
+                        .font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .accessibilityIdentifier("playerErrorClose")
+                if problem.canRetry { retryButton }
+            }
+        }
+        .padding(24)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 24)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playerError")
+    }
+
+    private var retryButton: some View {
+        Button {
+            model.retry()
+            showControls()
+        } label: {
+            Text(L10n.string("common.retry", locale: locale))
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("playerRetry")
     }
 
     private var showsError: Bool {
@@ -152,7 +245,9 @@ struct PlayerScreenView: View {
                 .progressViewStyle(.circular)
                 .tint(.white)
                 .scaleEffect(1.2)
-            Text(L10n.string("player.loading", locale: locale))
+            Text(verbatim: model.isConnecting
+                ? sourceStrings("play.connecting")
+                : L10n.string("player.loading", locale: locale))
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.white)
         }
@@ -202,7 +297,8 @@ struct PlayerScreenView: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("playerErrorMessage")
-                if !info.detail.isEmpty {
+                // A source's detail would show the address the file streams from.
+                if !info.detail.isEmpty, model.sourceFile == nil {
                     DisclosureGroup(isExpanded: $showErrorDetails) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(verbatim: info.detail)
@@ -235,17 +331,7 @@ struct PlayerScreenView: View {
                     .accessibilityIdentifier("playerErrorDetails")
                 }
             }
-            Button {
-                model.retry()
-                showControls()
-            } label: {
-                Text(L10n.string("common.retry", locale: locale))
-                    .font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("playerRetry")
+            retryButton
         }
         .padding(24)
         .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

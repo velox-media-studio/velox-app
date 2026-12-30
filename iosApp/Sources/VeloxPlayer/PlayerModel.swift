@@ -50,6 +50,28 @@ struct PlayerOpenGate {
     }
 }
 
+/// A file of a source, as it was asked for.
+public struct SourceFileRequest: Sendable {
+    public let core: FfiCore
+    public let sourceId: UInt64
+    public let path: String
+    public let fileId: UInt64?
+    public let title: String
+    public let startAt: SourcePlayStart
+
+    public init(
+        core: FfiCore, sourceId: UInt64, path: String, fileId: UInt64?, title: String,
+        startAt: SourcePlayStart = .resume
+    ) {
+        self.core = core
+        self.sourceId = sourceId
+        self.path = path
+        self.fileId = fileId
+        self.title = title
+        self.startAt = startAt
+    }
+}
+
 /// Main-actor playback model wrapping the shared single engine/session/layer.
 /// The real player screen (and future prototype screens) should talk to this
 /// model only; all blocking session calls are funneled through `PlayerEngine`'s
@@ -88,6 +110,13 @@ public final class PlayerModel {
     public private(set) var isShutDown = false
     public private(set) var debugCallbackCount = 0
     public private(set) var debugSeekCompletions = 0
+    /// The file of a source that is open or being opened; nil for local files.
+    public private(set) var sourceFile: SourceFileRequest?
+    /// The source is being reached and nothing is loaded yet.
+    public private(set) var isConnecting = false
+    /// Why the source file did not open.
+    public private(set) var sourceFailure: FfiSourceError?
+    private var sourceOpens = SourceOpenTracker()
     private var pendingSeekTargetMs: UInt64?
 
     // Security-scoped access bookkeeping (test-visible).
@@ -125,6 +154,8 @@ public final class PlayerModel {
         releaseSecurityScope()
         generation &+= 1
         let currentGeneration = generation
+        forgetSource()
+        sourceOpens.replaced()
 
         if let title, !title.isEmpty {
             displayTitle = title
@@ -179,6 +210,88 @@ public final class PlayerModel {
 
     public func open(path: String, title: String? = nil, startAtMs: UInt64? = nil, paused: Bool = false) {
         open(url: URL(fileURLWithPath: path), title: title, startAtMs: startAtMs, paused: paused)
+    }
+
+    // MARK: - Files of a source
+
+    /// Plays a file of a source. Connecting can take long; `close` and every
+    /// later open make this one have no effect.
+    public func openSourceFile(_ file: SourceFileRequest, paused: Bool = false) {
+        openTask?.cancel()
+        openTask = nil
+        releaseSecurityScope()
+        generation &+= 1
+        currentURL = nil
+        currentFileId = file.fileId
+        displayTitle = file.title
+        didDispatchOpen = false
+        pendingSeekTargetMs = nil
+        cancelPendingFastSeek()
+        prepareLoadingState(title: file.title)
+        self.paused = paused
+        sourceFailure = nil
+        sourceFile = file
+        isConnecting = true
+        let ticket = sourceOpens.begin()
+        dispatchSourceOpen(file, ticket: ticket, startAt: file.startAt, paused: paused)
+    }
+
+    private func dispatchSourceOpen(
+        _ file: SourceFileRequest, ticket: Int, startAt: SourcePlayStart, paused: Bool
+    ) {
+        ensureEngine().openSource(file, startAt: startAt, paused: paused) { [weak self] result in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.finishSourceOpen(result, file: file, ticket: ticket, startAt: startAt, paused: paused)
+                }
+            }
+        }
+    }
+
+    private func finishSourceOpen(
+        _ result: Result<UInt64, FfiSourceError>, file: SourceFileRequest, ticket: Int,
+        startAt: SourcePlayStart, paused: Bool
+    ) {
+        let outcome: SourceOpenTracker.Outcome
+        switch result {
+        case .success: outcome = .opened
+        case .failure(.Cancelled): outcome = .cancelled
+        case .failure: outcome = .failed
+        }
+        switch sourceOpens.finished(ticket, outcome) {
+        case .adopt:
+            isConnecting = false
+            didDispatchOpen = true
+            if case .success(let openId) = result, let held = openGate.opened(openId) {
+                apply(held)
+            }
+        case .report:
+            isConnecting = false
+            openGate.reset()
+            status = .error
+            if case .failure(let error) = result { sourceFailure = error }
+        case .reopen:
+            dispatchSourceOpen(file, ticket: ticket, startAt: startAt, paused: paused)
+        case .stop:
+            engine?.stop()
+        case .ignore:
+            break
+        }
+    }
+
+    private func forgetSource() {
+        sourceFile = nil
+        sourceFailure = nil
+        isConnecting = false
+    }
+
+    /// Stops and lets go of a file of this source; returns once the player no
+    /// longer reads from it.
+    public func closeSourceFile(of sourceId: UInt64) async {
+        guard sourceFile?.sourceId == sourceId else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            close { continuation.resume() }
+        }
     }
 
     private func prepareLoadingState(title: String?) {
@@ -236,7 +349,10 @@ public final class PlayerModel {
 
     /// Stops playback and releases the current file/security scope. The single
     /// mpv session and metal layer stay alive for the next open.
-    public func close() {
+    /// `completion` runs once playback has stopped and progress is saved.
+    public func close(then completion: (@MainActor () -> Void)? = nil) {
+        sourceOpens.close()
+        forgetSource()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -261,7 +377,16 @@ public final class PlayerModel {
         currentChapter = nil
         errorInfo = nil
         openGate.reset()
-        engine?.stop()
+        guard let engine else {
+            completion?()
+            return
+        }
+        guard let completion else { return engine.stop() }
+        engine.stop {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { completion() }
+            }
+        }
     }
 
     public func cancelDownload() {
@@ -281,6 +406,8 @@ public final class PlayerModel {
     /// soon as that is done, on whichever thread did it: a caller that is
     /// quitting cannot count on the main queue still being served.
     public func shutdown(completion: (@Sendable () -> Void)? = nil) {
+        sourceOpens.close()
+        forgetSource()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -318,8 +445,9 @@ public final class PlayerModel {
             onPosition: { [weak self] positionMs, bufferedMs, openId in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
-                        guard let self, self.currentURL != nil, !self.position.isScrubbing,
+                        guard let self, self.hasMedia, !self.position.isScrubbing,
                               self.openGate.openId == openId else { return }
+                        if self.status == .playing { self.sourceOpens.reached(positionMs) }
                         self.debugCallbackCount += 1
                         self.position.positionMs = positionMs
                         self.position.bufferedMs = bufferedMs
@@ -433,7 +561,7 @@ public final class PlayerModel {
     // MARK: - State from session
 
     func apply(_ snapshot: PlayerSnapshot) {
-        guard currentURL != nil, let snapshot = openGate.admit(snapshot) else { return }
+        guard hasMedia, let snapshot = openGate.admit(snapshot) else { return }
         debugCallbackCount += 1
         if let target = pendingSeekTargetMs,
            !snapshot.seeking,
@@ -475,7 +603,12 @@ public final class PlayerModel {
             position.positionMs = snapshot.positionMs
             position.bufferedMs = snapshot.bufferedMs
         }
+        if snapshot.status == .playing || snapshot.status == .paused, snapshot.positionMs > 0 {
+            sourceOpens.reached(snapshot.positionMs)
+        }
     }
+
+    private var hasMedia: Bool { currentURL != nil || sourceFile != nil }
 
     // MARK: - Playback controls
 
@@ -605,6 +738,15 @@ public final class PlayerModel {
         // The session reloads only after a failure or at the end; anywhere else
         // it does nothing, and the page must not switch to loading.
         guard status == .error || status == .ended else { return }
+        // A source is reached again from the start: reloading what the session
+        // holds would keep the old connection.
+        if status == .error, let file = sourceFile {
+            let start = sourceOpens.restart(file.startAt)
+            openSourceFile(SourceFileRequest(
+                core: file.core, sourceId: file.sourceId, path: file.path, fileId: file.fileId,
+                title: file.title, startAt: start))
+            return
+        }
         errorInfo = nil
         if didDispatchOpen, let engine {
             status = .loading

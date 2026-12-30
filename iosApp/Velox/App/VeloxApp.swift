@@ -81,6 +81,15 @@ struct VeloxApp: App {
 final class VeloxAppDelegate: NSObject, NSApplicationDelegate {
     private var terminationStarted = false
 
+    #if DEBUG
+    /// Unit tests run inside the app; it must not come to the front meanwhile.
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        if ProcessInfo.processInfo.environment.keys.contains(where: { $0.hasPrefix("XCTest") }) {
+            NSApp.setActivationPolicy(.prohibited)
+        }
+    }
+    #endif
+
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationStarted { return .terminateLater }
         terminationStarted = true

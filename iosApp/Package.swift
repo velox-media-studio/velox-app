@@ -25,6 +25,13 @@ var package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
     targets: [
+        // The parts of the player that need neither mpv nor the core.
+        .target(
+            name: "VeloxPlayerLogic",
+            path: "Sources/VeloxPlayer",
+            sources: ["SourceOpenTracker.swift"],
+            swiftSettings: swiftSettings
+        ),
         .target(
             name: "Velox",
             dependencies: coreLibrary == nil ? [] : ["VeloxCoreBindings"],
@@ -40,10 +47,11 @@ var package = Package(
         ),
         .testTarget(
             name: "VeloxTests",
-            dependencies: ["Velox"],
+            dependencies: ["Velox", "VeloxPlayerLogic"],
             path: "VeloxTests",
-            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
-            sources: ["FormattingTests.swift", "ModelLoadingTests.swift"],
+            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "SourcePlayAppleTests.swift",
+                      "ViewRuleTests.swift"],
+            sources: ["FormattingTests.swift", "ModelLoadingTests.swift", "SourcePlaybackTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],

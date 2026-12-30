@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 /// The Sources tab on the sample sources.
@@ -272,3 +273,4 @@ final class SourcesUITests: XCTestCase {
         XCTAssertTrue(folder.isSelected, "the folder just visited is selected")
     }
 }
+#endif
