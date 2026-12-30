@@ -346,13 +346,7 @@ impl Scheduler {
             }
             Message::Forget(source_id) => {
                 self.removed.insert(source_id);
-                self.running.retain(|_, job| {
-                    let keep = job.target.source_id != source_id;
-                    if !keep {
-                        job.abort.abort();
-                    }
-                    keep
-                });
+                // `schedule` stops what is still being read from it.
                 self.requests.retain(|t| t.source_id != source_id);
                 self.sources.remove(&source_id);
             }
@@ -505,9 +499,13 @@ impl Scheduler {
                 continue;
             };
             job.abort.abort();
+            // Nothing is read again from a removed source.
+            let Some(source) = self.sources.get_mut(&source_id) else {
+                continue;
+            };
             if job.requested {
                 self.requests.push_front(job.target);
-            } else if let Some(source) = self.sources.get_mut(&source_id) {
+            } else {
                 source.queue.push_front(job.target);
             }
         }
