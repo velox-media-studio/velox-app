@@ -98,6 +98,19 @@ the core 5 times, counts this process's threads and open files (`/proc/self` on
 Linux, the Mach thread list and `/dev/fd` on a Mac), does it 50 more times and
 allows at most 8 more of each.
 
+`Velox/Live` puts the file source and add source screens on top of the core
+(`CoreSourcesClient`, `CoreSourceSetupClient`). The `Live…Tests` drive it
+through the screens' own models against a local folder, and, on Linux, against
+real Samba and Apache WebDAV servers:
+
+```sh
+scripts/start-live-servers.sh /tmp/velox-live   # prints the settings to export
+scripts/test-swift-core.sh
+```
+
+Without those settings the server tests are left out. CI sets
+`VELOX_LIVE_REQUIRED=1`, which makes a missing server a failure.
+
 The keychain, system bookmarks and the network monitor exist only on Apple
 systems; `VeloxTests/CoreAppleTests.swift` covers them with
 `scripts/check-apple.sh test`. An unsigned build may not use the data

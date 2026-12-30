@@ -109,7 +109,7 @@ pub(crate) fn load_show_episode_progress(
     Ok(map)
 }
 
-fn mark_files(
+pub(crate) fn mark_files(
     conn: &Connection,
     file_ids: &[u64],
     watched: bool,
