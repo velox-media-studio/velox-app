@@ -177,16 +177,16 @@ extension CoreSuite {
             }
         }
 
-    @Test func pickingTheAppsOwnFolderGivesItsFixedAddress() throws {
-        let sandbox = try Sandbox()
-        defer { sandbox.remove() }
-        let documents = try sandbox.folder("documents")
-        let store = makeStore(sandbox)
-        #expect(try store.add(documents) == LocalRootStore.documentsAddress)
-        #expect(store.addresses.isEmpty)
-        // Another folder gets an address of its own.
-        #expect(try store.add(sandbox.folder("documents/inner")) != LocalRootStore.documentsAddress)
-    }
+        @Test func pickingTheAppsOwnFolderGivesItsFixedAddress() throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let documents = try sandbox.folder("documents")
+            let store = makeStore(sandbox)
+            #expect(try store.add(documents) == LocalRootStore.documentsAddress)
+            #expect(store.addresses.isEmpty)
+            // Another folder gets an address of its own.
+            #expect(try store.add(sandbox.folder("documents/inner")) != LocalRootStore.documentsAddress)
+        }
     }
 }
 
@@ -264,3 +264,4 @@ extension CoreSuite {
             }
         }
     }
+}
