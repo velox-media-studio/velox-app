@@ -44,6 +44,26 @@ RESULTS="$OUT/results"
 rm -rf "$LOGS" "$RESULTS"
 mkdir -p "$LOGS" "$RESULTS"
 
+# A fresh clone has neither libmpv nor the core. Fetch and build whatever is
+# missing and skip what is present. build-apple.sh does not run again after
+# that: rerun it by hand after changing the Rust core.
+ensure_apple_inputs() {
+    local frameworks="$ROOT/iosApp/Frameworks"
+    if [ -d "$frameworks/Libmpv.xcframework" ] && [ -d "$frameworks/MoltenVK.xcframework" ]; then
+        echo "==> libmpv is present, skipping scripts/fetch-mpv.sh apple"
+    else
+        echo "==> libmpv is missing, running scripts/fetch-mpv.sh apple"
+        "$ROOT/scripts/fetch-mpv.sh" apple || { echo "error: fetch-mpv.sh apple failed" >&2; exit 1; }
+    fi
+    if [ -d "$frameworks/VeloxCore.xcframework" ] && [ -f "$ROOT/iosApp/Generated/velox_ffi.swift" ]; then
+        echo "==> core and Swift bindings are present, skipping scripts/build-apple.sh"
+    else
+        echo "==> core and Swift bindings are missing, running scripts/build-apple.sh"
+        "$ROOT/scripts/build-apple.sh" || { echo "error: build-apple.sh failed" >&2; exit 1; }
+    fi
+}
+ensure_apple_inputs
+
 SUMMARY=()
 FAILED=0
 CHILD=""

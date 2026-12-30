@@ -1,6 +1,7 @@
 import Foundation
 import SwiftUI
 import Observation
+import VeloxPlayer
 
 @MainActor
 @Observable
@@ -9,6 +10,7 @@ final class AppModel {
     let configuration: LaunchConfiguration
     let continueWatching: ContinueWatchingItem?
     let initialLibraryPath: [LibraryRoute]
+    var playerPresented = false
 
     init(
         client: any LibraryClient,
@@ -20,6 +22,24 @@ final class AppModel {
         self.configuration = configuration
         self.continueWatching = continueWatching
         self.initialLibraryPath = initialLibraryPath
+        #if DEBUG
+        if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
+            self.playerPresented = true
+        } else if let path = configuration.playFile {
+            PlayerModel.shared.open(path: path)
+            self.playerPresented = true
+        }
+        #endif
+    }
+
+    func openLocalFile(_ url: URL) {
+        playerPresented = true
+        PlayerModel.shared.open(url: url)
+    }
+
+    func dismissPlayer() {
+        PlayerModel.shared.close()
+        playerPresented = false
     }
 
     var locale: Locale { configuration.locale }

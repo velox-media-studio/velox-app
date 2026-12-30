@@ -9,7 +9,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 
 ## 现在到哪一步
 
-**还在早期开发。没有可以安装的版本，现在的 App 里还不能放视频。** App 里只有填了示例数据的界面，没有接上 Rust 核心和 libmpv。没有在真实 NAS 和真实 iPhone 上测过。
+**还在早期开发。没有可以安装的版本。** 苹果端 App 能通过 Rust 核心和 libmpv 打开本地视频文件播放；媒体库页面还是示例数据。还没有后台播放、锁屏控制和画中画，HDR 没有验证。安卓 App 还不能放视频。没有在真实 NAS 和真实 iPhone 上测过。
 
 **核心库里已经有，并且有测试：**
 
@@ -27,10 +27,11 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 **做了一部分：**
 
 - 电影详情和剧集页面，只有示例数据
+- 苹果端播放本地文件：播放、暂停、跳转、音轨和字幕切换、出错提示（在 iOS 模拟器和 Mac 上测过，没有在真实 iPhone、iPad 上测）
 - Swift 和 Kotlin 绑定：只有播放、媒体库数据库和文件名识别
 - HDR、杜比视界和音频直通：能生成参数，没有在设备上验证
 
-**还没开始：** App 里播放视频、Plex、NFS、SFTP、局域网发现、系统钥匙串存储、画中画，以及 Windows、Linux 和电视端 App。
+**还没开始：** 安卓 App 里播放视频、后台播放和锁屏控制、Plex、NFS、SFTP、局域网发现、系统钥匙串存储、画中画，以及 Windows、Linux 和电视端 App。
 
 计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
@@ -62,7 +63,7 @@ HTTP、WebDAV、SMB 来源  ->  127.0.0.1 上的 HTTP 代理  ->  libmpv
 本地文件或文件描述符  --------------------------------->  libmpv
 ```
 
-核心库已经这样做了，App 还没有接上。
+核心库已经这样做了。苹果端 App 按这条路播放本地文件，还不能打开网络来源。
 
 ## 构建和测试
 
@@ -102,28 +103,19 @@ SHA-256。
 
 ### Apple
 
-需要 Xcode 27.3 或更新版本。CI 没有 Mac，只在 Linux 上测不依赖苹果框架的那部分
-App 代码。改了 App，合并前在自己的 Mac 上编译和测试：
+需要 Xcode 27.3 或更新版本，以及 Rust 目标 `aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。GitHub 上的 CI 只用 Linux ARM，不编译苹果端的 App，所以改了 App，合并前在自己的 Mac 上编译和测试，只需一条命令：
 
 ```bash
-./scripts/check-apple.sh build   # iOS 模拟器、真机和 macOS，Debug 和 Release
-./scripts/check-apple.sh test    # 单元测试，macOS 和模拟器
-./scripts/check-apple.sh ui      # 界面测试，iPhone 和 iPad 模拟器
-./scripts/check-apple.sh all     # 以上全部
+./scripts/check-apple.sh all
 ```
 
-加 `--ios 18.5` 用 iOS 18.5，默认是 27.0。脚本自己建模拟器，结束时删掉，产物写在
-`build/check-apple/`。
-
-`./scripts/build-apple.sh` 构建 Rust 的 XCFramework 和 Swift 绑定，需要 Rust 目标
-`aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。App
-现在还不链接它们。
+第一次运行会下载 libmpv，并构建 Rust 核心和 Swift 绑定；已经完成的步骤会跳过。只跑一部分时，用 `build`、`test` 或 `ui` 代替 `all`。加 `--ios 18.5` 用 iOS 18.5，默认是 27.0。脚本自己建模拟器，结束时删掉，产物写在 `build/check-apple/`。
 
 ## 会连哪些网络
 
 Velox 没有自建后端，没有账号，没有统计。
 
-- 现在的 App 不发任何网络请求。
+- 现在的 App 自己不发任何网络请求。打开放在 iCloud 云盘里的文件时，苹果端会请系统先把它下载下来。
 - 核心库只连你给它的来源（HTTP、WebDAV、SMB、Jellyfin、Emby）。如果这些服务器把
   请求重定向，核心库可能跟到另一台主机。
 - 只有拿到你自己的 TMDB 密钥时，核心库才能访问 TMDB

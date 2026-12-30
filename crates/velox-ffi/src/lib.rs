@@ -849,6 +849,8 @@ impl From<PlayerErrorInfo> for FfiPlayerErrorInfo {
 pub struct FfiPlayerState {
     pub status: FfiPlaybackStatus,
     pub current_url: Option<String>,
+    /// The explicit open that produced this state; zero when nothing is open.
+    pub open_id: u64,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
@@ -884,6 +886,7 @@ impl From<PlayerState> for FfiPlayerState {
         Self {
             status: value.status.into(),
             current_url: value.current_url,
+            open_id: value.open_id,
             position_ms: value.position_ms,
             duration_ms: value.duration_ms,
             buffered_ms: value.buffered_ms,
@@ -923,7 +926,8 @@ pub trait FfiPlayerListener: Send + Sync {
     /// Called when anything other than position/buffer changed.
     fn on_state_changed(&self, state: FfiPlayerState);
     /// Called at most every 250 ms and immediately on seek completion/pause.
-    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>);
+    /// `open_id` identifies the explicit open that produced this position.
+    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>, open_id: u64);
 }
 
 struct SharedListener(Box<dyn FfiPlayerListener>);
@@ -931,7 +935,7 @@ struct SharedListener(Box<dyn FfiPlayerListener>);
 #[derive(Default)]
 struct EventQueueState {
     state: Option<FfiPlayerState>,
-    position: Option<(u64, Option<u64>)>,
+    position: Option<(u64, Option<u64>, u64)>,
     closing: bool,
 }
 
@@ -965,13 +969,13 @@ impl ListenerAdapter {
         cv.notify_one();
     }
 
-    fn enqueue_position(&self, position_ms: u64, buffered_ms: Option<u64>) {
+    fn enqueue_position(&self, position_ms: u64, buffered_ms: Option<u64>, open_id: u64) {
         let (lock, cv) = &*self.queue;
         let mut queue = lock.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
         if queue.closing {
             return;
         }
-        queue.position = Some((position_ms, buffered_ms));
+        queue.position = Some((position_ms, buffered_ms, open_id));
         cv.notify_one();
     }
 }
@@ -1010,9 +1014,11 @@ fn event_loop(shared: Arc<SharedListener>, queue: Arc<(Mutex<EventQueueState>, C
                 tracing::error!(%message, "native state listener panicked");
             }
         }
-        if let Some((position_ms, buffered_ms)) = position {
+        if let Some((position_ms, buffered_ms, open_id)) = position {
             if let Err(payload) = catch_unwind(AssertUnwindSafe(|| {
-                shared.0.on_position_changed(position_ms, buffered_ms);
+                shared
+                    .0
+                    .on_position_changed(position_ms, buffered_ms, open_id);
             })) {
                 let message = panic_message(payload);
                 tracing::error!(%message, "native position listener panicked");
@@ -1027,8 +1033,8 @@ impl PlayerListener for ListenerAdapter {
         self.enqueue_state(state);
     }
 
-    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>) {
-        self.enqueue_position(position_ms, buffered_ms);
+    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>, open_id: u64) {
+        self.enqueue_position(position_ms, buffered_ms, open_id);
     }
 }
 
@@ -1115,6 +1121,8 @@ impl FfiPlayerSession {
     }
 
     /// Opens an absolute local path directly in mpv, bypassing the proxy.
+    /// Returns the `open_id` carried by its states and positions, as do the
+    /// other `open_*` methods.
     ///
     /// Thread-safe; may be called from any thread. Blocks only while calling
     /// the native `load_file`; companion subtitles are scanned and added in
@@ -1127,7 +1135,7 @@ impl FfiPlayerSession {
         title: Option<String>,
         start_at: FfiStartAt,
         paused: bool,
-    ) -> Result<(), VeloxFfiError> {
+    ) -> Result<u64, VeloxFfiError> {
         self.inner
             .open_local(path, open_request(file_id, title, start_at, paused))
             .map_err(session_error)
@@ -1146,7 +1154,7 @@ impl FfiPlayerSession {
         title: Option<String>,
         start_at: FfiStartAt,
         paused: bool,
-    ) -> Result<(), VeloxFfiError> {
+    ) -> Result<u64, VeloxFfiError> {
         self.inner
             .open_fd(fd, open_request(file_id, title, start_at, paused))
             .map_err(session_error)
@@ -1164,7 +1172,7 @@ impl FfiPlayerSession {
         title: Option<String>,
         start_at: FfiStartAt,
         paused: bool,
-    ) -> Result<(), VeloxFfiError> {
+    ) -> Result<u64, VeloxFfiError> {
         self.inner
             .open_url(&url, open_request(file_id, title, start_at, paused))
             .map_err(session_error)
@@ -1420,7 +1428,8 @@ mod tests {
                 panic!("native listener failure");
             }
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
 
     struct PanicBridge;
@@ -1469,8 +1478,14 @@ mod tests {
             fn on_state_changed(&self, state: FfiPlayerState) {
                 self.0.on_state_changed(state);
             }
-            fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>) {
-                self.0.on_position_changed(position_ms, buffered_ms);
+            fn on_position_changed(
+                &self,
+                position_ms: u64,
+                buffered_ms: Option<u64>,
+                open_id: u64,
+            ) {
+                self.0
+                    .on_position_changed(position_ms, buffered_ms, open_id);
             }
         }
         let adapter = ListenerAdapter::new(Box::new(SharedListener(listener.clone())));
@@ -1572,16 +1587,18 @@ mod tests {
             let action = self.action;
             let result = catch_unwind(AssertUnwindSafe(|| match action {
                 "stop" => session.stop(),
-                "open_local" => session.open_local(
-                    std::env::temp_dir()
-                        .join("velox-ffi-open-local.mkv")
-                        .to_string_lossy()
-                        .into_owned(),
-                    None,
-                    None,
-                    FfiStartAt::Beginning,
-                    false,
-                ),
+                "open_local" => session
+                    .open_local(
+                        std::env::temp_dir()
+                            .join("velox-ffi-open-local.mkv")
+                            .to_string_lossy()
+                            .into_owned(),
+                        None,
+                        None,
+                        FfiStartAt::Beginning,
+                        false,
+                    )
+                    .map(|_| ()),
                 "retry" => session.retry(),
                 "shutdown" => session.shutdown(),
                 _ => unreachable!(),
@@ -1591,7 +1608,8 @@ mod tests {
             let _ = tx.send((result, started.elapsed()));
         }
 
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
 
     fn run_callback_action(action: &'static str) {
@@ -1676,7 +1694,8 @@ mod tests {
                 released = self.cv.wait(released).unwrap();
             }
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
 
     #[test]
@@ -1695,8 +1714,14 @@ mod tests {
             fn on_state_changed(&self, state: FfiPlayerState) {
                 self.0.on_state_changed(state);
             }
-            fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>) {
-                self.0.on_position_changed(position_ms, buffered_ms);
+            fn on_position_changed(
+                &self,
+                position_ms: u64,
+                buffered_ms: Option<u64>,
+                open_id: u64,
+            ) {
+                self.0
+                    .on_position_changed(position_ms, buffered_ms, open_id);
             }
         }
         let session = FfiPlayerSession::new(
@@ -1774,7 +1799,8 @@ mod tests {
             self.calls.fetch_add(1, Ordering::SeqCst);
             self.cv.notify_all();
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
 
     #[test]
@@ -1789,8 +1815,14 @@ mod tests {
             fn on_state_changed(&self, state: FfiPlayerState) {
                 self.0.on_state_changed(state);
             }
-            fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>) {
-                self.0.on_position_changed(position_ms, buffered_ms);
+            fn on_position_changed(
+                &self,
+                position_ms: u64,
+                buffered_ms: Option<u64>,
+                open_id: u64,
+            ) {
+                self.0
+                    .on_position_changed(position_ms, buffered_ms, open_id);
             }
         }
         let session = FfiPlayerSession::new(

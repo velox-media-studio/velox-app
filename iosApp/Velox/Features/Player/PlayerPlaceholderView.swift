@@ -1,4 +1,5 @@
 import SwiftUI
+import VeloxPlayer
 
 struct PlayerPlaceholderView: View {
     let context: PlayerContext
@@ -6,7 +7,22 @@ struct PlayerPlaceholderView: View {
     @Environment(\.locale) private var locale
     private let palette = VeloxPalette.dark
 
+    @ViewBuilder
     var body: some View {
+        if let path = context.localFilePath {
+            PlayerScreenView(onClose: { dismiss() })
+                .task(id: path) {
+                    let model = PlayerModel.shared
+                    if model.currentURL?.path != path {
+                        model.open(path: path, title: context.title)
+                    }
+                }
+        } else {
+            placeholderBody
+        }
+    }
+
+    private var placeholderBody: some View {
         ZStack(alignment: .topLeading) {
             palette.background.ignoresSafeArea()
             VStack(spacing: 16) {

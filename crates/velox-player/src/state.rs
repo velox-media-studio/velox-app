@@ -191,6 +191,9 @@ pub struct PlayerErrorInfo {
 pub struct PlayerState {
     pub status: PlaybackStatus,
     pub current_url: Option<String>,
+    /// Identifies the explicit open that produced this state. Retries and
+    /// reloads of the same media keep it; zero means nothing is open.
+    pub open_id: u64,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
@@ -223,6 +226,7 @@ impl Default for PlayerState {
         Self {
             status: PlaybackStatus::Idle,
             current_url: None,
+            open_id: 0,
             position_ms: 0,
             duration_ms: None,
             buffered_ms: None,
@@ -267,6 +271,7 @@ pub struct RawVideoParams {
 pub struct RawPlayerState {
     pub phase: PlaybackPhase,
     pub current_url: Option<String>,
+    pub open_id: u64,
     pub requested_start_ms: u64,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
@@ -298,6 +303,7 @@ impl Default for RawPlayerState {
         Self {
             phase: PlaybackPhase::Idle,
             current_url: None,
+            open_id: 0,
             requested_start_ms: 0,
             position_ms: 0,
             duration_ms: None,
@@ -330,9 +336,16 @@ impl RawPlayerState {
     /// Clears transient playback state before starting a new load while
     /// preserving cached media properties that mpv may not re-notify when the
     /// new file has the same value.
-    pub(crate) fn begin_load(&mut self, url: &str, start_ms: Option<u64>, paused: bool) {
+    pub(crate) fn begin_load(
+        &mut self,
+        url: &str,
+        start_ms: Option<u64>,
+        paused: bool,
+        open_id: u64,
+    ) {
         self.phase = PlaybackPhase::Loading;
         self.current_url = Some(url.to_string());
+        self.open_id = open_id;
         self.requested_start_ms = start_ms.unwrap_or(0);
         self.position_ms = self.requested_start_ms;
         self.eof_reached = false;
@@ -355,6 +368,7 @@ pub fn derive_state(raw: &RawPlayerState) -> PlayerState {
     let mut state = PlayerState {
         status: PlaybackStatus::Idle,
         current_url: raw.current_url.clone(),
+        open_id: raw.open_id,
         position_ms: 0,
         duration_ms: None,
         buffered_ms: None,

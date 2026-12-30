@@ -279,7 +279,7 @@ impl PlayerListener for MockListener {
         }
     }
 
-    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>) {
+    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>, _open_id: u64) {
         *self.last_thread.lock().unwrap() = Some(thread::current().id());
         self.events
             .lock()
@@ -354,11 +354,24 @@ fn platform_defaults_cover_all_platforms() {
     assert_eq!(ios.get("gpu-context").map(String::as_str), Some("moltenvk"));
     assert_eq!(ios.get("hwdec").map(String::as_str), Some("videotoolbox"));
     assert_eq!(ios.get("ao").map(String::as_str), Some("audiounit"));
-    assert_eq!(ios.get("sub-font").map(String::as_str), Some("PingFang SC"));
+    assert_eq!(ios.get("audio-exclusive").map(String::as_str), Some("yes"));
+    assert_eq!(ios.get("config").map(String::as_str), Some("no"));
+    assert_eq!(ios.get("terminal").map(String::as_str), Some("no"));
+    assert_eq!(ios.get("idle").map(String::as_str), Some("yes"));
+    assert_eq!(ios.get("force-window").map(String::as_str), Some("yes"));
+    assert_eq!(
+        ios.get("sub-font").map(String::as_str),
+        Some(if cfg!(target_env = "sim") {
+            "Hiragino Sans"
+        } else {
+            "PingFang SC"
+        })
+    );
 
     let mac = platform_defaults(PlayerPlatform::Macos);
     assert_eq!(mac.get("ao").map(String::as_str), Some("coreaudio"));
     assert_eq!(mac.get("gpu-context").map(String::as_str), Some("moltenvk"));
+    assert!(!mac.contains_key("audio-exclusive"));
 
     let android = platform_defaults(PlayerPlatform::Android);
     assert_eq!(
@@ -399,6 +412,7 @@ fn platform_defaults_cover_all_platforms() {
         let cfg = PlayerConfig::for_platform(platform);
         let opts = cfg.to_mpv_options();
         assert_eq!(opts.get("vo").map(String::as_str), Some("gpu-next"));
+        assert_eq!(opts.get("cache").map(String::as_str), Some("auto"));
         assert_eq!(opts.get("keep-open").map(String::as_str), Some("yes"));
         assert_eq!(opts.get("keep-open-pause").map(String::as_str), Some("no"));
         assert_eq!(
@@ -1263,7 +1277,7 @@ impl PlayerListener for BlockingListener {
         }
     }
 
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {
+    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
         let _guard = self.enter();
     }
 }
@@ -1905,7 +1919,8 @@ fn panicking_listener_does_not_wedge_notification_dispatch() {
             }
             self.count.fetch_add(1, Ordering::SeqCst);
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
 
     let listener = Arc::new(PanicOnceListener {
@@ -1986,7 +2001,8 @@ fn notification_dispatch_does_not_lose_last_state_after_empty_race() {
         fn on_state_changed(&self, state: &PlayerState) {
             *self.0.lock().unwrap() = Some(state.clone());
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
     let last = Arc::new(LastListener(Mutex::new(None)));
     let stress_bridge = Arc::new(MockBridge::default());

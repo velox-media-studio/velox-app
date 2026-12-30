@@ -262,6 +262,7 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var startMs: UInt64
     var qualityLabelKey: String?
     var fileId: UInt64? = nil
+    var localFilePath: String? = nil
 }
 
 nonisolated struct LibraryMoreActions: OptionSet, Sendable {

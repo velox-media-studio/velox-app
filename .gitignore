@@ -6,8 +6,9 @@ build/
 dist/
 androidApp/build/
 iosApp/build/
-iosApp/Frameworks/VeloxCore.xcframework/
-iosApp/Generated/
+iosApp/Frameworks/
+iosApp/Generated/*
+!iosApp/Generated/.gitkeep
 androidApp/src/main/jniLibs/
 androidApp/src/main/java/uniffi/
 

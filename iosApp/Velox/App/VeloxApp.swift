@@ -1,11 +1,15 @@
 import SwiftUI
+import VeloxPlayer
 #if os(iOS)
 import UIKit
 #endif
 
 #if os(macOS)
+import AppKit
+
 @main
 struct VeloxApp: App {
+    @NSApplicationDelegateAdaptor(VeloxAppDelegate.self) private var appDelegate
     @State private var appModel: AppModel
     @State private var initialTab: RootView.AppTab
 
@@ -39,6 +43,8 @@ struct VeloxApp: App {
         #if DEBUG
         if let path = MacSnapshotRunner.path() {
             MacSnapshotRunner.schedule(path: path, configuration: configuration, model: model, initialPath: initialPath)
+        } else if let mode = MacQuitTestRunner.mode() {
+            MacQuitTestRunner.schedule(mode: mode, model: model)
         }
         #endif
     }
@@ -55,9 +61,136 @@ struct VeloxApp: App {
         }
         #if os(macOS)
         .defaultSize(width: 1180, height: 760)
+        .commands {
+            CommandGroup(replacing: .newItem) {
+                Button {
+                    NotificationCenter.default.post(name: .veloxOpenFile, object: nil)
+                } label: {
+                    Text("player.openFile")
+                }
+                .keyboardShortcut("o", modifiers: .command)
+            }
+        }
         #endif
     }
 }
+/// Gives the player a bounded chance to save progress and tear down before
+/// the process exits. Covers Command-Q, the menu item, and Dock quit because
+/// AppKit routes all of them through `applicationShouldTerminate`.
+final class VeloxAppDelegate: NSObject, NSApplicationDelegate {
+    private var terminationStarted = false
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        if terminationStarted { return .terminateLater }
+        terminationStarted = true
+        let finished = DispatchSemaphore(value: 0)
+        // `terminate` may have been called from inside a main-queue block, and the
+        // main queue runs nothing else until that block returns. So the teardown
+        // starts here, and the reply below goes through the run loop.
+        PlayerModel.shared.shutdown { finished.signal() }
+        DispatchQueue.global(qos: .userInitiated).async {
+            // Never block the main thread; if teardown stalls, quit anyway.
+            #if DEBUG
+            let started = Date()
+            #endif
+            let result = finished.wait(timeout: .now() + 2.0)
+            #if DEBUG
+            MacQuitTestRunner.record(
+                "teardown=\(result == .success ? "done" : "timeout") ms=\(Int(Date().timeIntervalSince(started) * 1000))"
+            )
+            #endif
+            if result == .timedOut {
+                // mpv's threads are still running, and `exit` would free the
+                // globals they use.
+                _exit(0)
+            }
+            RunLoop.main.perform(inModes: [.common, .modalPanel]) {
+                MainActor.assumeIsolated {
+                    sender.reply(toApplicationShouldTerminate: true)
+                }
+            }
+            CFRunLoopWakeUp(CFRunLoopGetMain())
+        }
+        return .terminateLater
+    }
+}
+
+#if DEBUG
+@MainActor
+enum MacQuitTestRunner {
+    static func mode() -> String? {
+        mode(in: ProcessInfo.processInfo.arguments)
+    }
+
+    private nonisolated static func mode(in args: [String]) -> String? {
+        guard let index = args.firstIndex(of: "-veloxQuitTest"), args.indices.contains(index + 1) else { return nil }
+        return args[index + 1]
+    }
+
+    static func schedule(mode: String, model: AppModel) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let index = args.firstIndex(of: "-veloxTestFile"), args.indices.contains(index + 1) else { return }
+        let url = URL(fileURLWithPath: args[index + 1])
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(300))
+            let player = PlayerModel.shared
+            model.playerPresented = true
+            switch mode {
+            case "playing":
+                player.open(url: url)
+                _ = await wait(timeout: 10) { player.status == .playing }
+            case "paused":
+                player.open(url: url, paused: true)
+                _ = await wait(timeout: 10) { player.status == .paused || (player.status != .loading && player.paused) }
+            case "opening":
+                // Quit as soon as the session has been asked to open.
+                player.open(url: url)
+                _ = await wait(timeout: 10, every: .milliseconds(1)) { player.debugOpenDispatched }
+            default:
+                break
+            }
+            // Quit from inside this task, or from the run loop the way Command-Q
+            // and the menu item arrive.
+            let fromTask = args.contains("-veloxQuitFromTask")
+            record("mode=\(mode) status=\(player.status) from=\(fromTask ? "task" : "runloop") dispatched=\(player.debugOpenDispatched)")
+            if fromTask {
+                NSApp.terminate(nil)
+            } else {
+                RunLoop.main.perform {
+                    MainActor.assumeIsolated { NSApp.terminate(nil) }
+                }
+            }
+        }
+    }
+
+    /// Appends one line to the `-veloxTestOut` file, when given.
+    nonisolated static func record(_ line: String) {
+        let args = ProcessInfo.processInfo.arguments
+        guard mode(in: args) != nil,
+              let index = args.firstIndex(of: "-veloxTestOut"), args.indices.contains(index + 1) else { return }
+        let url = URL(fileURLWithPath: args[index + 1])
+        if !FileManager.default.fileExists(atPath: url.path) {
+            FileManager.default.createFile(atPath: url.path, contents: nil)
+        }
+        guard let handle = try? FileHandle(forWritingTo: url) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data((line + "\n").utf8))
+    }
+
+    private static func wait(
+        timeout: Double, every interval: Duration = .milliseconds(25), condition: @MainActor () -> Bool
+    ) async -> Bool {
+        let deadline = Date().addingTimeInterval(timeout)
+        while Date() < deadline {
+            if condition() { return true }
+            try? await Task.sleep(for: interval)
+        }
+        return condition()
+    }
+}
+#endif
+
 #else
 @main
 @MainActor

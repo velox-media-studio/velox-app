@@ -4,6 +4,12 @@ import UIKit
 
 final class VeloxUITests: XCTestCase {
     @MainActor
+    override func setUp() async throws {
+        // Other test classes rotate the device and leave it that way.
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         continueAfterFailure = false
         let app = XCUIApplication()
@@ -32,29 +38,88 @@ final class VeloxUITests: XCTestCase {
     }
 
     @MainActor
+    private func waitForDisappearance(_ element: XCUIElement, timeout: TimeInterval = 4) -> Bool {
+        let expectation = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "exists == false"),
+            object: element
+        )
+        return XCTWaiter().wait(for: [expectation], timeout: timeout) == .completed
+    }
+
+    @MainActor
+    func testPlayerErrorDetailsExpandAndCopy() throws {
+        let cases = [
+            (language: "zh-Hans", summary: "找不到这个文件", details: "详细信息", copy: "复制", copied: "已复制"),
+            (language: "en", summary: "This file can't be found", details: "Details", copy: "Copy", copied: "Copied"),
+        ]
+        for text in cases {
+            continueAfterFailure = false
+            let app = XCUIApplication()
+            app.launchArguments = [
+                "-AppleLanguages", "(\(text.language))", "-uiLang", text.language,
+                "-playFile", "/missing/velox-missing.mp4",
+            ]
+            app.launch()
+            let summary = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text.summary)).firstMatch
+            XCTAssertTrue(summary.waitForExistence(timeout: 10), "\(text.language): missing summary")
+            // Past the time the controls would have hidden: the way out stays up
+            // and clear of the status bar, and nothing covers Retry.
+            sleep(4)
+            let close = app.buttons["playerClose"]
+            XCTAssertTrue(close.isHittable, "\(text.language): no way out")
+            if !isPad() {
+                XCTAssertGreaterThanOrEqual(close.frame.minY, 40, "close button is under the status bar")
+            }
+            XCTAssertTrue(app.buttons["playerRetry"].isHittable)
+            XCTAssertFalse(app.buttons["playerPlayPause"].exists)
+            let detail = app.staticTexts["File not found."]
+            XCTAssertFalse(detail.exists, "\(text.language): details should start collapsed")
+            app.buttons[text.details].firstMatch.tap()
+            XCTAssertTrue(detail.waitForExistence(timeout: 5), "\(text.language): details did not expand")
+            app.buttons[text.copy].firstMatch.tap()
+            XCTAssertTrue(app.buttons[text.copied].firstMatch.waitForExistence(timeout: 5), "\(text.language): not copied")
+            app.terminate()
+        }
+    }
+
+    @MainActor
     func testEdgeSwipeBack() throws {
         let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
-        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 5))
-        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 8))
+        XCTAssertTrue(play.isHittable)
+        // Let the push transition settle before driving the edge gesture.
+        _ = app.staticTexts["detailTitle"].waitForExistence(timeout: 5)
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.01, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
-        start.press(forDuration: 0.1, thenDragTo: end)
-        XCTAssertTrue(app.staticTexts["libraryTitle"].waitForExistence(timeout: 5))
+        start.press(forDuration: 0.08, thenDragTo: end)
+        XCTAssertTrue(app.staticTexts["libraryTitle"].waitForExistence(timeout: 8))
     }
 
     @MainActor
     func testQualityMenuDismissesOutsideAndOnSelection() throws {
         let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
-        XCTAssertTrue(app.buttons["qualityButton"].waitForExistence(timeout: 5))
-        app.buttons["qualityButton"].tap()
+        let quality = app.buttons["qualityButton"]
+        XCTAssertTrue(quality.waitForExistence(timeout: 8))
+        XCTAssertTrue(quality.isHittable)
+        quality.tap()
         let option = app.buttons["qualityOption-1080p"]
-        XCTAssertTrue(option.waitForExistence(timeout: 3))
-        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.88)).tap()
-        XCTAssertFalse(option.waitForExistence(timeout: 1), "Tapping outside should close quality menu")
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        XCTAssertTrue(option.isHittable)
+        let window = app.windows.firstMatch.frame
+        let menu = app.descendants(matching: .any)["qualityMenu"].frame
+        var point = CGPoint(x: window.width * 0.9, y: window.height * 0.5)
+        if menu.contains(point) {
+            point = CGPoint(x: window.width * 0.1, y: window.height * 0.5)
+        }
+        app.coordinate(withNormalizedOffset: CGVector(dx: point.x / window.width, dy: point.y / window.height)).tap()
+        XCTAssertTrue(waitForDisappearance(option), "Tapping outside should close quality menu")
 
-        app.buttons["qualityButton"].tap()
-        XCTAssertTrue(option.waitForExistence(timeout: 3))
+        quality.tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 5))
+        XCTAssertTrue(option.isHittable)
         option.tap()
-        XCTAssertFalse(option.waitForExistence(timeout: 1), "Selecting quality should close menu")
+        XCTAssertTrue(waitForDisappearance(option), "Selecting quality should close menu")
     }
 
     @MainActor

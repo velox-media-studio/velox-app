@@ -1,4 +1,9 @@
 import SwiftUI
+#if os(macOS)
+import AppKit
+import UniformTypeIdentifiers
+#endif
+import VeloxPlayer
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
@@ -6,6 +11,9 @@ struct RootView: View {
     @State private var libraryPath: [LibraryRoute]
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
+    #if os(macOS)
+    @State private var showMacFilePicker = false
+    #endif
 
     enum AppTab: Hashable {
         case library
@@ -19,6 +27,53 @@ struct RootView: View {
     }
 
     var body: some View {
+        ZStack {
+            platformContent
+            if app.playerPresented {
+                // No `ignoresSafeArea` here: the page fills the screen itself and
+                // keeps its controls clear of the status bar.
+                PlayerScreenView(onClose: { app.dismissPlayer() })
+                    .transition(.opacity)
+                    .zIndex(20)
+            }
+        }
+        #if os(macOS)
+        .onReceive(NotificationCenter.default.publisher(for: .veloxOpenFile)) { _ in
+            showMacFilePicker = true
+        }
+        .fileImporter(
+            isPresented: $showMacFilePicker,
+            allowedContentTypes: PlayerFileTypes.allowedContentTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                app.openLocalFile(url)
+            }
+        }
+        .onDrop(of: [UTType.fileURL.identifier], isTargeted: nil) { providers in
+            guard let provider = providers.first else { return false }
+            provider.loadItem(forTypeIdentifier: UTType.fileURL.identifier, options: nil) { item, _ in
+                var droppedURL: URL?
+                if let url = item as? URL {
+                    droppedURL = url
+                } else if let data = item as? Data {
+                    droppedURL = URL(dataRepresentation: data, relativeTo: nil)
+                } else if let string = item as? String {
+                    droppedURL = URL(string: string)
+                }
+                if let droppedURL, droppedURL.isFileURL {
+                    DispatchQueue.main.async {
+                        app.openLocalFile(droppedURL)
+                    }
+                }
+            }
+            return true
+        }
+        #endif
+    }
+
+    @ViewBuilder
+    private var platformContent: some View {
         #if os(macOS)
         HStack(spacing: 0) {
             MacSidebar(selectedTab: $selectedTab)

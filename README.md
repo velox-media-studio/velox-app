@@ -9,7 +9,7 @@ UI on each platform, and libmpv for playback.
 
 ## Status
 
-**Early development. There is no release to install, and the apps cannot play video yet.** The apps only show screens with sample data. They are not connected to the Rust core or libmpv. Nothing has been tested with a real NAS or on a real iPhone.
+**Early development. There is no release to install.** The Apple app can open and play local video files through the Rust core and libmpv; its library screens still show sample data. It has no background playback, lock screen controls or picture in picture, and HDR is not verified. The Android app cannot play video yet. Nothing has been tested with a real NAS or on a real iPhone.
 
 **In the Rust core, with tests:**
 
@@ -27,10 +27,11 @@ UI on each platform, and libmpv for playback.
 **Partly done:**
 
 - Movie and series screens, with sample data
+- Local file playback in the Apple app: play, pause, seek, audio and subtitle tracks, and error messages (tested on the iOS Simulator and on a Mac, not on a real iPhone or iPad)
 - Swift and Kotlin bindings: playback, the library database and file names only
 - HDR, Dolby Vision and audio passthrough: options are generated, nothing is verified on a device
 
-**Not started:** video playback in the apps, Plex, NFS, SFTP, network discovery, keychain storage, picture in picture, and apps for Windows, Linux and TV.
+**Not started:** video playback in the Android app, background playback and lock screen controls, Plex, NFS, SFTP, network discovery, keychain storage, picture in picture, and apps for Windows, Linux and TV.
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 
@@ -62,7 +63,7 @@ HTTP, WebDAV, SMB source  ->  HTTP proxy on 127.0.0.1  ->  libmpv
 local file or file descriptor  ------------------------->  libmpv
 ```
 
-The core does this. The apps do not yet.
+The core does this. The Apple app plays local files this way; it does not open network sources yet.
 
 ## Build and test
 
@@ -103,29 +104,27 @@ The app does not load them yet.
 
 ### Apple
 
-You need Xcode 27.3 or newer. CI has no Mac: on Linux it only tests the app
-code that needs no Apple frameworks. Build and test the app on your own Mac
-before merging a change to it:
+You need Xcode 27.3 or newer and the Rust targets `aarch64-apple-ios`,
+`aarch64-apple-ios-sim` and `aarch64-apple-darwin`. GitHub CI runs on Linux ARM
+only and does not build the Apple app, so build and test it on your own Mac
+before merging a change to it, with one command:
 
 ```bash
-./scripts/check-apple.sh build   # iOS Simulator, device and macOS, Debug and Release
-./scripts/check-apple.sh test    # unit tests on macOS and in a simulator
-./scripts/check-apple.sh ui      # UI tests on an iPhone and an iPad simulator
-./scripts/check-apple.sh all     # all of the above
+./scripts/check-apple.sh all
 ```
 
-Add `--ios 18.5` to use iOS 18.5 instead of 27.0. The script creates its own
-simulators, deletes them when it ends, and writes to `build/check-apple/`.
-
-`./scripts/build-apple.sh` builds the Rust XCFramework and Swift bindings. It
-needs the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
-`aarch64-apple-darwin`. The app does not link them yet.
+The first run fetches libmpv and builds the Rust core and the Swift bindings;
+steps that are already done are skipped. Use `build`, `test` or `ui` instead of
+`all` to run one part. Add `--ios 18.5` to use iOS 18.5 instead of 27.0. The
+script creates its own simulators, deletes them when it ends, and writes to
+`build/check-apple/`.
 
 ## Network access
 
 Velox has no server of its own, no accounts and no analytics.
 
-- The apps make no network requests today.
+- The apps make no network requests of their own today. When you open a file
+  kept in iCloud Drive, the Apple app asks the system to download it first.
 - The core connects to the sources you give it (HTTP, WebDAV, SMB, Jellyfin,
   Emby). If such a server redirects a request, the core may follow it to another
   host.

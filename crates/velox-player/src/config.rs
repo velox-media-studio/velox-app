@@ -136,6 +136,19 @@ pub fn default_platform() -> PlayerPlatform {
     }
 }
 
+/// Default subtitle font for iOS/iOS Simulator.
+///
+/// iOS Simulator only exposes the hidden `.PingFang UI` collection, which
+/// libass' CoreText font provider cannot enumerate, so Chinese falls back to
+/// tofu boxes there. Hiragino Sans is a public CJK-capable system font present
+/// on both the simulator runtime and devices; real devices keep PingFang SC.
+fn ios_sub_font() -> &'static str {
+    if cfg!(target_env = "sim") {
+        "Hiragino Sans"
+    } else {
+        "PingFang SC"
+    }
+}
 /// Central table of initial platform-specific `libmpv` options.
 ///
 /// Window/surface integration options are expected to change here when the
@@ -146,17 +159,25 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
 
     match platform {
         PlayerPlatform::Ios => {
+            apple_embedded_defaults(&mut opts);
             opts.insert("gpu-api".into(), "vulkan".into());
             opts.insert("gpu-context".into(), "moltenvk".into());
             opts.insert("hwdec".into(), "videotoolbox".into());
             opts.insert("ao".into(), "audiounit".into());
-            opts.insert("sub-font".into(), "PingFang SC".into());
+            // audiounit sets up its own AVAudioSession. Exclusive mode makes
+            // the session non-mixable, which future lock-screen controls and
+            // interruption handling rely on.
+            opts.insert("audio-exclusive".into(), "yes".into());
+            opts.insert("sub-font".into(), ios_sub_font().into());
         }
         PlayerPlatform::Macos => {
+            apple_embedded_defaults(&mut opts);
             opts.insert("gpu-api".into(), "vulkan".into());
             opts.insert("gpu-context".into(), "moltenvk".into());
             opts.insert("hwdec".into(), "videotoolbox".into());
             opts.insert("ao".into(), "coreaudio".into());
+            // Never enable audio-exclusive on macOS: it would take exclusive
+            // ownership of the sound card instead of mixing with other apps.
             opts.insert("sub-font".into(), "PingFang SC".into());
         }
         PlayerPlatform::Android => {
@@ -267,13 +288,13 @@ impl PlayerConfig {
         opts.insert("alang".into(), self.preferred_audio_languages.join(","));
         opts.insert("slang".into(), self.subtitle.preferred_languages.join(","));
 
-        opts.insert("cache".into(), "yes".into());
+        opts.insert("cache".into(), "auto".into());
         opts.insert("cache-secs".into(), self.cache_secs.to_string());
         opts.insert(
             "demuxer-max-bytes".into(),
             format!("{}MiB", self.demuxer_max_bytes_mb),
         );
-        opts.insert("demuxer-max-back-bytes".into(), "32MiB".into());
+        opts.insert("demuxer-max-back-bytes".into(), "8MiB".into());
         opts.insert("keep-open".into(), "yes".into());
         opts.insert("keep-open-pause".into(), "no".into());
         opts.insert(
@@ -283,6 +304,21 @@ impl PlayerConfig {
 
         opts
     }
+}
+
+/// Options shared by the embedded Apple targets where libmpv is driven by a
+/// host app-provided `CAMetalLayer` rather than a standalone window.
+fn apple_embedded_defaults(opts: &mut BTreeMap<String, String>) {
+    opts.insert("config".into(), "no".into());
+    opts.insert("terminal".into(), "no".into());
+    opts.insert("idle".into(), "yes".into());
+    // Keep the video output (MoltenVK surface) alive across file changes so
+    // opening the next local file does not tear down and rebuild it.
+    opts.insert("force-window".into(), "yes".into());
+    opts.insert("input-default-bindings".into(), "no".into());
+    opts.insert("input-vo-keyboard".into(), "no".into());
+    opts.insert("background-color".into(), "#000000".into());
+    opts.insert("keepaspect".into(), "yes".into());
 }
 
 fn yes_no(v: bool) -> String {
