@@ -106,7 +106,7 @@ struct FolderMessageView: View {
                     .foregroundStyle(index == 0 ? VeloxPalette.lampInk : palette.text)
                     .padding(.horizontal, 26)
                     .frame(minHeight: 52)
-                    .background(index == 0 ? palette.lamp : palette.raisedSurface, in: Capsule())
+                    .background(index == 0 ? palette.lamp : palette.raisedSurface, in: Capsule(style: .circular))
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("sourceMessage-\(action)")

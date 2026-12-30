@@ -7,12 +7,17 @@ nonisolated enum L10n {
     private static let strings = Bundle.main
     #endif
 
+    /// One bundle per language, found once: rows of a list ask for many strings.
+    private static let languages: [String: Bundle] = Dictionary(uniqueKeysWithValues: ["zh-Hans", "en"].compactMap { folder in
+        // SwiftPM lowercases folder names, which matters on case-sensitive file systems.
+        let path = strings.path(forResource: folder, ofType: "lproj")
+            ?? strings.path(forResource: folder.lowercased(), ofType: "lproj")
+        return path.flatMap(Bundle.init(path:)).map { (folder, $0) }
+    })
+
     static func string(_ key: String, locale: Locale, table: String = "Localizable") -> String {
         let folder = locale.identifier.lowercased().hasPrefix("zh") ? "zh-Hans" : "en"
-        // SwiftPM lowercases folder names, which matters on case-sensitive file systems.
-        if let path = strings.path(forResource: folder, ofType: "lproj")
-            ?? strings.path(forResource: folder.lowercased(), ofType: "lproj"),
-           let bundle = Bundle(path: path) {
+        if let bundle = languages[folder] {
             let value = bundle.localizedString(forKey: key, value: nil, table: table)
             if value != key { return value }
         }

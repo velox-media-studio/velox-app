@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 /// The add source flow on a phone, against the sample setup client. Its
@@ -115,3 +116,4 @@ final class AddSourceUITests: XCTestCase {
         XCTAssertTrue(app.buttons["addStartScan"].waitForExistence(timeout: 10))
     }
 }
+#endif

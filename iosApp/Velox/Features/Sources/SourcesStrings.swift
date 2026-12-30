@@ -57,6 +57,15 @@ struct SourcesStrings {
         }
     }
 
+    /// The same in as few words as possible, for a row too narrow for all of it.
+    func shortState(_ source: SourceItem, scan: ScanState?) -> String {
+        if let scan, !scan.phase.isFinal {
+            if case .identifying(_, let done, let total, true) = scan.phase { return "\(done) / \(total)" }
+            return self("scan.listing")
+        }
+        return source.state == .offline ? self("state.offline") : state(source, scan: scan)
+    }
+
     /// "96 folders, 12 files" under a folder.
     func summary(_ summary: FolderSummary?) -> String {
         guard let summary else { return "" }

@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 /// Settings and the first-run page on a phone, against the sample clients.
@@ -115,3 +116,4 @@ final class SettingsUITests: XCTestCase {
         XCTAssertEqual(row.value as? String, "浅色")
     }
 }
+#endif

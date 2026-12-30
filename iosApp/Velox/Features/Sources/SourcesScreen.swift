@@ -47,13 +47,12 @@ struct SourcesScreen: View {
                     .navigationDestination(isPresented: settings ?? .constant(false)) {
                         SettingsScreen(close: { settings?.wrappedValue = false })
                             .hiddenNavigationBar()
-                            .background(SystemSwipeBack(wholePage: true))
-                    }
-                    .background(SystemSwipeBack(wholePage: true))
+                            }
+                    .background(swipeBack)
                     .navigationDestination(for: SourceRoute.self) { route in
                         page(route)
                             .hiddenNavigationBar()
-                            .background(SystemSwipeBack(wholePage: true))
+                            .background(swipeBack)
                     }
             }
             #endif
@@ -69,6 +68,12 @@ struct SourcesScreen: View {
             .id(step.id)
         }
     }
+
+    #if os(iOS)
+    private var swipeBack: SystemSwipeBack {
+        SystemSwipeBack(wholePage: true, depth: { [session] in session.path.count }, goBack: { [session] in session.goUp() })
+    }
+    #endif
 
     @ViewBuilder
     private func page(_ route: SourceRoute) -> some View {
@@ -105,7 +110,7 @@ struct SourcesScreen: View {
             }
             .padding(.leading, 18)
             .padding(.trailing, toast.undo == nil ? 18 : 6)
-            .background(Color(hex: 0x18181C).opacity(0.94), in: Capsule())
+            .background(Color(hex: 0x18181C).opacity(0.94), in: Capsule(style: .circular))
             .padding(.horizontal, 16)
             .padding(.bottom, 24)
             .transition(.opacity)

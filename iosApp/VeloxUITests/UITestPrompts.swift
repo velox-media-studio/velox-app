@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 extension XCTestCase {
@@ -24,3 +25,4 @@ extension XCTestCase {
         }
     }
 }
+#endif
