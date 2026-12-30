@@ -28,6 +28,7 @@ mod journey;
 mod playback;
 mod playing;
 mod real_playback;
+mod session_progress;
 mod wall;
 
 // `webdav.rs` expects this from the module that includes it.
