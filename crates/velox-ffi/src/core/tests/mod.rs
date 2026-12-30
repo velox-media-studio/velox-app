@@ -19,6 +19,9 @@ mod webdav;
 mod behaviour;
 mod flow;
 
+// `webdav.rs` expects this from the module that includes it.
+use self::until as wait_until;
+
 #[derive(Clone, Default)]
 struct Secrets {
     values: Arc<Mutex<HashMap<String, String>>>,
