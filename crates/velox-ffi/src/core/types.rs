@@ -248,7 +248,15 @@ pub enum FfiRefreshProblem {
     Other,
 }
 
-/// A complete listing; each one replaces the previous.
+/// The folder as known so far; each snapshot replaces the previous one. The
+/// listing is over only when `next` returns nothing.
+///
+/// - `complete` false: the folder is still being read. The first snapshot may
+///   be empty.
+/// - `stale` true without a `refresh_problem`: what was read last time, shown
+///   while the folder is read again. It does not mean the source is offline.
+/// - `stale` true with a `refresh_problem`: reading again failed, and this is
+///   still what was read last time.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiFolderSnapshot {
     pub path: String,

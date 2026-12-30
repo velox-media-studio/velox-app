@@ -74,12 +74,18 @@ its `sha256`. For a saved source call `trustCertificate`, then `check`.
 
 ## Browsing
 
-Call `next()` until it returns nothing. Every answer is a **complete** snapshot
-that replaces the previous one: a cached listing may come first, then the fresh
-one. If `stale` is true the entries are from an earlier read, and
-`refreshProblem` says why they could not be refreshed. Offline sources show what
-was read last. `showAll` also returns files that are not video, audio or
-subtitles.
+Call `next()` until it returns nothing; only that means the listing is over.
+Every snapshot replaces the previous one. There are three cases to show
+differently:
+
+| Snapshot | Meaning |
+|---|---|
+| `complete` false | Still reading. The first snapshot may be empty, so do not show "empty folder" yet |
+| `stale` true, no `refreshProblem` | What was read last time, while the folder is read again. **Not** a sign of being offline |
+| `stale` true, with `refreshProblem` | Reading again failed; this is still the last listing |
+
+Offline sources show what was read last. `showAll` also returns files that are
+not video, audio or subtitles.
 
 ## Scanning
 

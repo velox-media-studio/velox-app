@@ -3,6 +3,7 @@
 use std::sync::Arc;
 
 use velox_model::library::Source;
+use velox_model::library::{LibraryFilter, LibraryQuery};
 use velox_sources::{ConnectionUpdate, Secret, SourceOptions, SourceState};
 
 use super::connect::FfiConnectAttempt;
@@ -24,10 +25,20 @@ async fn describe(core: &CoreShared, source: Source) -> Result<FfiSourceInfo, Ff
     let status = core.manager.source_status(source.id).await?;
     let db = Arc::clone(&core.db);
     let id = source.id;
-    let count = tokio::task::spawn_blocking(move || scan::library_items(&db, id))
-        .await
-        .map_err(|_| FfiSourceError::Storage)??
-        .len() as u64;
+    let count = tokio::task::spawn_blocking(move || {
+        // Only the total is wanted, so ask for the smallest page.
+        db.get_library_page(&LibraryQuery {
+            filter: LibraryFilter {
+                source_id: Some(id),
+                ..LibraryFilter::default()
+            },
+            limit: 1,
+            ..LibraryQuery::default()
+        })
+        .map(|page| page.total)
+    })
+    .await
+    .map_err(|_| FfiSourceError::Storage)??;
     let options = SourceOptions::from_json_str(&source.options);
     let (state, last_connected) = match status {
         Some(status) => (status.state, status.last_connected_at_epoch_sec),

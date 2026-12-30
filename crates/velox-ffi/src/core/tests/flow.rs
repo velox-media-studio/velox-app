@@ -254,3 +254,72 @@ async fn local_folder_with_an_opaque_address() {
     })
     .await;
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn listed_item_count_covers_movies_and_shows_of_one_source() {
+    let app = App::new();
+    app.local_folder(
+        "bookmark:1",
+        "First",
+        &[
+            "Movies/Test Clip Alpha (2019).mkv",
+            "Movies/Test Clip Beta (2021).mkv",
+            "Movies/Test Clip Gamma (2018).mkv",
+        ],
+    );
+    let series = app.dir.join("First/Shows/Test Series");
+    std::fs::create_dir_all(&series).unwrap();
+    std::fs::write(
+        series.join("tvshow.nfo"),
+        "<tvshow><title>Test Series</title></tvshow>",
+    )
+    .unwrap();
+    for episode in ["Test Series S01E01.mkv", "Test Series S01E02.mkv"] {
+        let file = std::fs::File::create(series.join(episode)).unwrap();
+        file.set_len(4 * 1024 * 1024).unwrap();
+    }
+    app.local_folder("bookmark:2", "Second", &["Test Clip Delta (2020).mkv"]);
+    app.local_folder("bookmark:3", "Third", &[]);
+    std::fs::create_dir_all(app.dir.join("Third")).unwrap();
+    let core = app.open().await;
+
+    let folder = |path: &str, kind| FfiFolderSelection {
+        path: path.into(),
+        kind,
+    };
+    for (address, selections) in [
+        (
+            "bookmark:1",
+            vec![
+                folder("Movies", FfiFolderKind::Movie),
+                folder("Shows", FfiFolderKind::Show),
+            ],
+        ),
+        ("bookmark:2", vec![folder("", FfiFolderKind::Movie)]),
+        ("bookmark:3", Vec::new()),
+    ] {
+        core.sources()
+            .start_connect(draft(FfiSourceKind::Local, address))
+            .result()
+            .await
+            .unwrap()
+            .save(address.into(), false, selections)
+            .await
+            .unwrap();
+    }
+    until("both scans", || app.events.finished_scans() == 2).await;
+
+    let counts: HashMap<String, u64> = core
+        .sources()
+        .list()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|source| (source.name, source.library_item_count))
+        .collect();
+    // Three movies and one show of two episodes; the others are not mixed in.
+    assert_eq!(counts["bookmark:1"], 4);
+    assert_eq!(counts["bookmark:2"], 1);
+    assert_eq!(counts["bookmark:3"], 0);
+    assert_eq!(library_total(&core).await, 5);
+}
