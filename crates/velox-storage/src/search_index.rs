@@ -163,9 +163,7 @@ impl<'c> Entries<'c> {
         browsed: bool,
     ) -> Result<(), StorageError> {
         let mut path = folder;
-        while !path.is_empty()
-            && self.folders.insert((source_id, path.to_string()))
-        {
+        while !path.is_empty() && self.folders.insert((source_id, path.to_string())) {
             self.insert(source_id, path, true, 0, None, browsed)?;
             path = folder_of_locator(path);
         }
@@ -314,16 +312,16 @@ impl VeloxDatabase {
             let new: Vec<&BrowsedEntry> = entries
                 .iter()
                 .filter(|entry| !entry.name.is_empty() && !entry.name.contains('/'))
-                .filter(|entry| {
-                    match known.get(&(entry.name.clone(), entry.is_dir)) {
+                .filter(
+                    |entry| match known.get(&(entry.name.clone(), entry.is_dir)) {
                         Some(old) => {
                             !old.browsed
                                 || (old.file_id.is_none()
                                     && old.size_bytes != entry.size_bytes as i64)
                         }
                         None => true,
-                    }
-                })
+                    },
+                )
                 .collect();
             let gone: Vec<(String, bool)> = known
                 .iter()
@@ -442,7 +440,13 @@ mod tests {
         ] {
             assert!(is_placeholder_title(&search_fold(title)), "{title}");
         }
-        for title in ["第三个人", "雾中来客", "Episode of Fog", "第一次集合", "Eden"] {
+        for title in [
+            "第三个人",
+            "雾中来客",
+            "Episode of Fog",
+            "第一次集合",
+            "Eden",
+        ] {
             assert!(!is_placeholder_title(&search_fold(title)), "{title}");
         }
     }

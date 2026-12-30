@@ -16,8 +16,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use velox_model::library::{
     ImageKind, MediaRef, MediaType, SearchEpisode, SearchFile, SearchFileOwner, SearchGroup,
-    SearchMedia, SearchPerson, SearchProgress, SearchQuery, SearchResults, IN_PROGRESS_MIN_POSITION_MS,
-    WATCHED_PERCENT,
+    SearchMedia, SearchPerson, SearchProgress, SearchQuery, SearchResults,
+    IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT,
 };
 
 /// Above this many matching people, their works are checked one by one.
@@ -137,7 +137,9 @@ fn text_of<'r>(row: &'r rusqlite::Row<'_>, column: usize) -> rusqlite::Result<&'
 }
 
 fn exists(conn: &Connection, sql: &str, id: i64) -> Result<bool, StorageError> {
-    Ok(conn.prepare_cached(sql)?.query_row([id], |row| row.get(0))?)
+    Ok(conn
+        .prepare_cached(sql)?
+        .query_row([id], |row| row.get(0))?)
 }
 
 fn id_set(conn: &Connection, sql: &str) -> Result<HashSet<i64>, StorageError> {
@@ -347,8 +349,12 @@ impl Search<'_> {
             ),
         ] {
             let mut values = Vec::new();
-            let condition =
-                terms.condition("search_text", Some("search_pinyin"), Some("year"), &mut values);
+            let condition = terms.condition(
+                "search_text",
+                Some("search_pinyin"),
+                Some("year"),
+                &mut values,
+            );
             let mut stmt = self.conn.prepare(&format!(
                 "SELECT id, search_text, search_pinyin, title, sort_key FROM {table}
                  WHERE {condition}"
@@ -513,8 +519,12 @@ impl Search<'_> {
             return Ok(());
         };
         let mut values = Vec::new();
-        let condition =
-            terms.condition("search_text", Some("search_pinyin"), Some("year"), &mut values);
+        let condition = terms.condition(
+            "search_text",
+            Some("search_pinyin"),
+            Some("year"),
+            &mut values,
+        );
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, search_text, search_pinyin, title, sort_key FROM shows WHERE {condition}"
         ))?;
@@ -608,12 +618,14 @@ impl Search<'_> {
             "SELECT id FROM files WHERE in_library = 0 OR missing_since_epoch_sec IS NOT NULL",
         )?;
         let scope = match &query.scope {
-            Some(scope) => Some((scope.source_id as i64, normalize_folder_path(&scope.folder)?)),
+            Some(scope) => Some((
+                scope.source_id as i64,
+                normalize_folder_path(&scope.folder)?,
+            )),
             None => None,
         };
         let mut values = Vec::new();
-        let condition =
-            terms.condition("search_text", Some("search_pinyin"), None, &mut values);
+        let condition = terms.condition("search_text", Some("search_pinyin"), None, &mut values);
         let mut stmt = self.conn.prepare(&format!(
             "SELECT id, source_id, folder, name, is_dir, file_id, browsed, depth, sort_key,
                     search_text, search_pinyin
@@ -634,9 +646,9 @@ impl Search<'_> {
             let browsed: bool = row.get(6)?;
             let depth: i64 = row.get(7)?;
             let sort_key = text_of(row, 8)?;
-            let inside = scope
-                .as_ref()
-                .is_some_and(|(wanted, under)| source == *wanted && path_within_folder(folder, under));
+            let inside = scope.as_ref().is_some_and(|(wanted, under)| {
+                source == *wanted && path_within_folder(folder, under)
+            });
             let (top, head) = if inside {
                 (&mut here, [0, depth as u32, 0])
             } else {
@@ -653,7 +665,9 @@ impl Search<'_> {
                 continue;
             }
             let present = match file_id {
-                _ if is_dir => browsed || self.folder_has_files(source, folder, text_of(row, 3)?)?,
+                _ if is_dir => {
+                    browsed || self.folder_has_files(source, folder, text_of(row, 3)?)?
+                }
                 Some(file) => !missing.contains(&file),
                 None => browsed,
             };
@@ -1014,7 +1028,11 @@ fn load_media(
                 )?,
                 None,
             ),
-            MediaType::Show => (None, watched_shows.contains(&id), next_up.remove(&(id as u64))),
+            MediaType::Show => (
+                None,
+                watched_shows.contains(&id),
+                next_up.remove(&(id as u64)),
+            ),
         };
         let item = conn
             .prepare_cached(&format!(

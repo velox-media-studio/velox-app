@@ -455,9 +455,26 @@ async fn open_creates_parent_directory_and_queries_return_library_data() {
     let long = library.get_long_unwatched(5, 10).await.expect("long");
     assert!(long.iter().any(|item| item.id == ids.archive_movie_id));
 
-    let search = library.search("Fixture".into(), 10).await.expect("search");
-    assert!(search.media.iter().any(|hit| hit.title == "Fixture Film"));
-    assert!(search.media.iter().any(|hit| hit.title == "Fixture Show"));
+    let search = library
+        .search("Fixture".into(), None, 10)
+        .await
+        .expect("search");
+    let titles: Vec<&str> = search
+        .best
+        .iter()
+        .chain(&search.media.items)
+        .map(|hit| hit.title.as_str())
+        .collect();
+    assert!(titles.contains(&"Fixture Film"));
+    assert!(titles.contains(&"Fixture Show"));
+
+    // The earlier of two calls stops; the later one answers.
+    let (first, second) = tokio::join!(
+        library.search("Fixture".into(), None, 10),
+        library.search("Fixture".into(), None, 10),
+    );
+    assert!(matches!(first, Err(FfiLibraryError::Superseded)));
+    assert!(second.expect("latest").best.is_some());
 
     let movie = library
         .get_movie_detail(ids.movie_id)

@@ -815,3 +815,60 @@ async fn summaries_continue_after_single_unreadable_folder_and_stop_on_offline()
     );
     assert!(summarizer.next().await.is_none());
 }
+
+/// Search finds what a visit showed, once the record has been written.
+async fn wait_for_search(db: &Arc<VeloxDatabase>, text: &str, expected: &[&str]) {
+    let deadline = std::time::Instant::now() + WAIT;
+    loop {
+        let query = velox_model::library::SearchQuery {
+            text: text.to_string(),
+            scope: None,
+            limit: 20,
+        };
+        let found: Vec<String> = db
+            .search(db.begin_search(), &query)
+            .expect("search")
+            .files
+            .items
+            .into_iter()
+            .map(|file| file.path)
+            .collect();
+        if found == expected {
+            return;
+        }
+        assert!(std::time::Instant::now() < deadline, "found {found:?}");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+}
+
+#[tokio::test]
+async fn a_browsed_folder_is_found_by_search_until_it_is_gone() {
+    let _limit = time_limit();
+    let clock = FakeClock::new(1_700_000_000);
+    let fs = FakeFs::new(Some(Arc::new(clock.clone())));
+    fs.set_dir(
+        "movies",
+        vec![
+            make_file("harbor.mkv", "movies/harbor.mkv", 100, Some(10)),
+            make_file("harbor.jpg", "movies/harbor.jpg", 5, Some(10)),
+            make_file(".harbor.mkv", "movies/.harbor.mkv", 5, Some(10)),
+        ],
+    );
+    let (manager, db, _) = manager_with_fs(fs.clone(), &clock, None, MemorySecretStore::new());
+    let id = add_source_fake(&db, "browse-search");
+
+    let mut cursor = manager
+        .open_folder(id, "movies", FolderQuery::default())
+        .await
+        .expect("open");
+    while cursor.next().await.is_some() {}
+    wait_for_search(&db, "harbor", &["movies/harbor.mkv"]).await;
+
+    fs.set_list_error("movies", FakeError::NotFound);
+    let mut cursor = manager
+        .open_folder(id, "movies", FolderQuery::default())
+        .await
+        .expect("open");
+    while cursor.next().await.is_some() {}
+    wait_for_search(&db, "harbor", &[]).await;
+}

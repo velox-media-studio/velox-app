@@ -588,10 +588,7 @@ pub(crate) fn load_show_next_ups(
         ))?;
         let rows = stmt.query_map([], |row| {
             Ok((
-                (
-                    row.get::<_, i64>(7)? as u64,
-                    row.get::<_, i64>(0)? as u64,
-                ),
+                (row.get::<_, i64>(7)? as u64, row.get::<_, i64>(0)? as u64),
                 ItemProgress {
                     file_id: row.get::<_, i64>(1)? as u64,
                     position_ms: row.get::<_, i64>(2)?.max(0) as u64,
