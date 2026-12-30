@@ -1,9 +1,10 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
+use crate::films::split_own_films;
 use velox_metadata::naming::ExternalIds;
 use velox_metadata::{
-    normalize_title, parse_folder, parse_nfo_documents, Confidence, NfoMetadata, NfoRootKind,
+    base_file_stem, normalize_title, parse_folder, parse_nfo_documents, Confidence, NfoMetadata, NfoRootKind,
     Numbering, ParsedKind, ParsedMedia, TitleOrigin,
 };
 use velox_model::library::{
@@ -22,6 +23,10 @@ pub(crate) struct GroupFile {
     pub is_pending: bool,
     pub nfo: Option<NfoMetadata>,
     pub links: Option<FileLinkInfo>,
+    /// The user set this file's folder to hold shows.
+    pub show_rule: bool,
+    /// The file has its own NFO that was not read in this pass.
+    pub unread_own_nfo: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -48,6 +53,8 @@ pub(crate) struct MatchGroup {
     pub season_max_episodes: Vec<(u32, u32)>,
     pub max_running_number: Option<u32>,
     pub query_titles: Vec<String>,
+    /// Files whose movie also holds files that left for another group.
+    pub separated: Vec<u64>,
 }
 
 impl MatchGroup {
@@ -177,7 +184,7 @@ fn clean_query_title(
     Some(trimmed)
 }
 
-fn confidence_rank(confidence: Confidence) -> u8 {
+pub(crate) fn confidence_rank(confidence: Confidence) -> u8 {
     match confidence {
         Confidence::High => 3,
         Confidence::Medium => 2,
@@ -210,7 +217,7 @@ fn show_root_for(folder: &str, parsed: &ParsedMedia) -> String {
 
 /// Returns the folder above BDMV/VIDEO_TS for disc structures, otherwise the
 /// folder itself.
-fn display_folder_for(folder: &str, parsed: &ParsedMedia) -> String {
+pub(crate) fn display_folder_for(folder: &str, parsed: &ParsedMedia) -> String {
     if !matches!(parsed.kind, ParsedKind::Disc)
         && !folder
             .split('/')
@@ -228,7 +235,7 @@ fn display_folder_for(folder: &str, parsed: &ParsedMedia) -> String {
     folder.to_string()
 }
 
-fn primary_title(parsed: &ParsedMedia) -> String {
+pub(crate) fn primary_title(parsed: &ParsedMedia) -> String {
     parsed
         .titles
         .first()
@@ -398,6 +405,73 @@ pub(crate) fn nfo_for_episode(nfos: &[NfoMetadata], episode: u32) -> Option<&Nfo
     })
 }
 
+fn trailing_number(stem: &str) -> Option<(&str, &str)> {
+    let head = stem.trim_end_matches(|c: char| c.is_ascii_digit());
+    let number = &stem[head.len()..];
+    let base = head.trim_end_matches([' ', '.', '_', '-']);
+    let separated = base.len() < head.len();
+    ((1..=4).contains(&number.len()) && separated && !base.is_empty()).then_some((base, number))
+}
+
+/// Whether a folder is the own folder of the film called `base`.
+fn is_film_folder(folder: &str, base: &str) -> bool {
+    let name = file_name_of(folder);
+    let without_year = name
+        .trim_end_matches([')', ']', '）', ' '])
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .trim_end_matches(['(', '[', '（', ' ', '.', '_', '-']);
+    normalize_title(name) == base || normalize_title(without_year) == base
+}
+
+/// In a film folder, `Name 1`, `Name 2`, ... are different films unless the
+/// names mark them as parts, the folder belongs to that one film, or the folder
+/// has a `movie.nfo`. Each keeps its number in the title.
+async fn keep_film_numbers(
+    db: &Arc<VeloxDatabase>,
+    source_id: u64,
+    folder: &str,
+    names: &[String],
+    parsed: &mut [ParsedMedia],
+) {
+    let mut series: HashMap<String, Vec<(usize, String)>> = HashMap::new();
+    for (index, (name, item)) in names.iter().zip(parsed.iter()).enumerate() {
+        if item.part.is_some() || item.kind != ParsedKind::Movie {
+            continue;
+        }
+        let stem = base_file_stem(name, false);
+        let Some((base, number)) = trailing_number(&stem) else {
+            continue;
+        };
+        let key = normalize_title(base);
+        let number_is_year = item.year.is_some_and(|year| number == year.to_string());
+        if key.is_empty() || number_is_year || normalize_title(&primary_title(item)) != key {
+            continue;
+        }
+        series.entry(key).or_default().push((index, number.into()));
+    }
+    series.retain(|key, members| {
+        members.iter().any(|(_, number)| *number != members[0].1) && !is_film_folder(folder, key)
+    });
+    if series.is_empty()
+        || load_attachments(db, source_id, folder)
+            .await
+            .iter()
+            .any(|item| item.name.eq_ignore_ascii_case("movie.nfo"))
+    {
+        return;
+    }
+    for (index, number) in series.into_values().flatten() {
+        let item = &mut parsed[index];
+        let text = format!("{} {number}", primary_title(item));
+        if let Some(mut title) = item.titles.first().cloned() {
+            title.text = text.clone();
+            title.origin = TitleOrigin::File;
+            item.titles = vec![title];
+        }
+        item.display_name = text;
+    }
+}
+
 async fn load_folder_data(
     db: &Arc<VeloxDatabase>,
     source_id: u64,
@@ -419,6 +493,10 @@ async fn load_folder_data(
         .collect();
     let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
     let parsed = parse_folder(folder, &name_refs, kind);
+    let mut parsed = parsed;
+    if kind == FolderKind::Movie {
+        keep_film_numbers(db, source_id, folder, &names, &mut parsed).await;
+    }
     let entries: Vec<FolderEntry> = files
         .into_iter()
         .zip(parsed)
@@ -473,7 +551,7 @@ async fn load_group_nfos(
     source_id: u64,
     group: &mut MatchGroup,
     cancel: &CancellationToken,
-) {
+) -> FolderNfos {
     let mut folders: HashSet<String> = HashSet::new();
     for item in &group.files {
         folders.insert(item.file.folder.clone());
@@ -541,14 +619,9 @@ async fn load_group_nfos(
                 if matching.is_empty() {
                     continue;
                 }
-                let has_links = |item: &&&GroupFile| {
-                    item.links
-                        .as_ref()
-                        .is_some_and(|link| link.movie_id.is_some() || !link.episodes.is_empty())
-                };
-                let any_fresh = matching
-                    .iter()
-                    .any(|item| item.is_pending && !has_links(item));
+                // A pending file is always read: a changed NFO sends
+                // matched files back to pending.
+                let any_fresh = matching.iter().any(|item| item.is_pending);
                 let any_unusable = matching.iter().any(|item| !numbering_usable(&item.parsed));
                 if !any_fresh && !any_unusable {
                     continue;
@@ -643,6 +716,27 @@ async fn load_group_nfos(
         None
     };
 
+    let unread: HashSet<u64> = group
+        .files
+        .iter()
+        .filter(|item| {
+            let folder = &item.file.folder;
+            let stem = filename_stem(file_name_of(&item.file.locator));
+            attachments.get(folder).is_some_and(|list| {
+                list.iter().any(|attachment| {
+                    attachment.kind == AttachmentKind::Nfo
+                        && filename_stem(&attachment.name).eq_ignore_ascii_case(stem)
+                        && !nfo_cache.contains_key(&(folder.clone(), attachment.name.clone()))
+                })
+            })
+        })
+        .map(|item| item.file.id)
+        .collect();
+    let folder_nfos = FolderNfos {
+        movie: lookup(&group.folder, "movie.nfo"),
+        tvshow: lookup(&group.folder, "tvshow.nfo"),
+    };
+
     let mut treat_as_show = group.target == ReviewTarget::Show;
     if group.target != ReviewTarget::Show {
         let mut has_episode_nfo = false;
@@ -685,6 +779,11 @@ async fn load_group_nfos(
             ));
         }
         for (file_id, folder, docs, season_meta) in found {
+            if let Some(item) = group.files.iter_mut().find(|item| item.file.id == file_id) {
+                if docs.first().and_then(|doc| doc.kind) == Some(NfoRootKind::Movie) {
+                    item.nfo = docs.first().cloned();
+                }
+            }
             let episode_docs: Vec<NfoMetadata> =
                 docs.into_iter().filter(episode_like_nfo).collect();
             if !episode_docs.is_empty() {
@@ -724,7 +823,8 @@ async fn load_group_nfos(
                 group.nfo = Some(synthetic);
             }
         }
-        return;
+        mark_unread(group, &unread);
+        return folder_nfos;
     }
 
     // Movie or unknown without episode NFOs.
@@ -751,6 +851,20 @@ async fn load_group_nfos(
         if let Some(meta) = lookup(&folder, "tvshow.nfo") {
             group.nfo = Some(meta);
         }
+    }
+    mark_unread(group, &unread);
+    folder_nfos
+}
+
+/// The NFO files that describe a group's folder rather than one file.
+pub(crate) struct FolderNfos {
+    pub movie: Option<NfoMetadata>,
+    pub tvshow: Option<NfoMetadata>,
+}
+
+fn mark_unread(group: &mut MatchGroup, unread: &HashSet<u64>) {
+    for item in &mut group.files {
+        item.unread_own_nfo = unread.contains(&item.file.id);
     }
 }
 
@@ -935,6 +1049,8 @@ pub(crate) async fn build_groups(
                 is_pending: entry.is_pending,
                 nfo: None,
                 links: None,
+                show_rule: data.kind == FolderKind::Show,
+                unread_own_nfo: false,
             };
             if let Some(index) = index {
                 let group = &mut groups[index];
@@ -978,6 +1094,7 @@ pub(crate) async fn build_groups(
                     season_max_episodes: Vec::new(),
                     max_running_number: None,
                     query_titles: Vec::new(),
+                    separated: Vec::new(),
                 });
                 match target {
                     ReviewTarget::Show => {
@@ -1071,6 +1188,8 @@ pub(crate) async fn build_groups(
                 is_pending: false,
                 nfo: None,
                 links: None,
+                show_rule: data.kind == FolderKind::Show,
+                unread_own_nfo: false,
             });
         }
         groups[index].files.extend(additions);
@@ -1097,17 +1216,22 @@ pub(crate) async fn build_groups(
 }
 
 /// Loads NFO metadata for one group and finalizes its query fields. Called
-/// from the per-group task so NFO reads overlap with matching work.
+/// from the per-group task so NFO reads overlap with matching work. Films that
+/// bring their own NFO leave the group, so one group may come back as several.
 pub(crate) async fn prepare_group_metadata(
     db: &Arc<VeloxDatabase>,
     fs: &Arc<dyn FileSystem>,
     source_id: u64,
     source_address: &str,
-    group: &mut MatchGroup,
+    mut group: MatchGroup,
     cancel: &CancellationToken,
-) {
-    load_group_nfos(db, fs, source_id, group, cancel).await;
-    finalize_group_metadata(group, source_address);
+) -> Vec<MatchGroup> {
+    let folder_nfos = load_group_nfos(db, fs, source_id, &mut group, cancel).await;
+    let mut groups = split_own_films(group, folder_nfos);
+    for group in &mut groups {
+        finalize_group_metadata(group, source_address);
+    }
+    groups
 }
 
 fn finalize_group_metadata(group: &mut MatchGroup, source_address: &str) {

@@ -15,6 +15,7 @@ pub use matching::{
     SourceDetails,
 };
 pub use naming::{
+    base_file_stem,
     parse_folder, season_folder_title, Confidence, ExternalIds, ExtraKind, Numbering, ParsedKind,
     ParsedMedia, ParsedTitle, ReleaseInfo, TitleOrigin, TitleScript,
 };

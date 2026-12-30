@@ -1,11 +1,11 @@
-use crate::plan::{build_groups, prepare_group_metadata};
+use crate::plan::{build_groups, prepare_group_metadata, MatchGroup};
 use crate::progress::ProgressSink;
-use crate::resolve::resolve_group;
+use crate::resolve::{resolve_group, ResolvedGroup};
 use crate::tmdb::TmdbSession;
 use crate::types::{
     LibraryError, LibraryOptions, LibraryProgress, LibraryStage, RunReport, TmdbStatus,
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
@@ -1132,19 +1132,24 @@ impl LibraryPipeline {
             }
         }
 
+        let old_map = Arc::new(old_map);
         let now = now_epoch_sec();
         let limit = self.options.max_concurrent_groups.max(1);
         let mut iter = groups.into_iter();
+        // Groups split off while reading NFO files wait here to be matched.
+        let mut prepared: VecDeque<MatchGroup> = VecDeque::new();
         let mut set = JoinSet::new();
         loop {
             while set.len() < limit {
-                let Some(mut group) = iter.next() else {
-                    break;
+                let (mut group, ready) = match prepared.pop_front() {
+                    Some(group) => (group, true),
+                    None => match iter.next() {
+                        Some(group) => (group, false),
+                        None => break,
+                    },
                 };
-                let old_review = group
-                    .pending_ids()
-                    .into_iter()
-                    .find_map(|file_id| old_map.get(&file_id).map(|g| (**g).clone()));
+                let old_review = old_review_for(&group, &old_map);
+                let old_map = Arc::clone(&old_map);
                 let session = session.clone();
                 let fs = Arc::clone(&job.fs);
                 let db = Arc::clone(&self.db);
@@ -1154,18 +1159,28 @@ impl LibraryPipeline {
                 set.spawn(async move {
                     let touched = group.pending_ids();
                     let inner = tokio::spawn(async move {
-                        prepare_group_metadata(
-                            &db,
-                            &fs,
-                            source_id,
-                            &source_address,
-                            &mut group,
-                            &cancel,
-                        )
-                        .await;
-                        if cancel.is_cancelled() {
-                            return None;
+                        let mut old_review = old_review;
+                        if !ready {
+                            let mut groups = prepare_group_metadata(
+                                &db,
+                                &fs,
+                                source_id,
+                                &source_address,
+                                group,
+                                &cancel,
+                            )
+                            .await;
+                            if cancel.is_cancelled() {
+                                return None;
+                            }
+                            if groups.len() != 1 {
+                                return Some(Step::Split(groups));
+                            }
+                            group = groups.remove(0);
+                            old_review = old_review_for(&group, &old_map);
                         }
+                        let touched = group.pending_ids();
+                        let separated = group.separated.clone();
                         let resolved = resolve_group(
                             group,
                             &session,
@@ -1180,10 +1195,10 @@ impl LibraryPipeline {
                         if cancel.is_cancelled() {
                             return None;
                         }
-                        Some(resolved)
+                        Some(Step::Resolved(touched, separated, Box::new(resolved)))
                     });
                     match inner.await {
-                        Ok(resolved) => (touched, resolved, false),
+                        Ok(step) => (touched, step, false),
                         Err(_) => (touched, None, true),
                     }
                 });
@@ -1198,7 +1213,7 @@ impl LibraryPipeline {
                 }
                 joined = set.join_next() => joined,
             };
-            let (touched, resolved, crashed) = match joined {
+            let (mut touched, step, crashed) = match joined {
                 Some(Ok(triple)) => triple,
                 Some(Err(_)) => {
                     stats.skipped_groups += 1;
@@ -1216,10 +1231,21 @@ impl LibraryPipeline {
                 job.publish_throttled(&snapshot, false);
                 continue;
             }
-            let Some(resolved) = resolved else {
-                continue;
+            let separated;
+            let resolved = match step {
+                Some(Step::Resolved(ids, apart, resolved)) => {
+                    touched = ids;
+                    separated = apart;
+                    *resolved
+                }
+                Some(Step::Split(groups)) => {
+                    prepared.extend(groups);
+                    continue;
+                }
+                None => continue,
             };
             let resolved = Arc::new(resolved);
+            let separated = Arc::new(separated);
             let touched = Arc::new(touched);
             let applied = loop {
                 if job.cancel.is_cancelled() {
@@ -1228,6 +1254,7 @@ impl LibraryPipeline {
                 let db_apply = Arc::clone(&self.db);
                 let touched_apply = Arc::clone(&touched);
                 let resolved_apply = Arc::clone(&resolved);
+                let separated_apply = Arc::clone(&separated);
                 let cancel_apply = job.cancel.clone();
                 let result = tokio::task::spawn_blocking(move || {
                     if cancel_apply.is_cancelled() {
@@ -1237,6 +1264,7 @@ impl LibraryPipeline {
                         source_id,
                         touched_file_ids: &touched_apply,
                         disconnect_auto_files: &resolved_apply.disconnect_auto_files,
+                        separated_files: &separated_apply,
                         write: resolved_apply.write.as_ref(),
                         review: resolved_apply.review.as_ref(),
                         now,
@@ -1364,6 +1392,24 @@ impl LibraryPipeline {
         }
         Ok(())
     }
+}
+
+/// What a matching task hands back.
+enum Step {
+    /// Reading the NFO files turned one group into several.
+    Split(Vec<MatchGroup>),
+    /// The touched files, those separated from a shared movie, and the result.
+    Resolved(Vec<u64>, Vec<u64>, Box<ResolvedGroup>),
+}
+
+fn old_review_for(
+    group: &MatchGroup,
+    old_map: &HashMap<u64, Arc<velox_model::library::ReviewGroup>>,
+) -> Option<velox_model::library::ReviewGroup> {
+    group
+        .pending_ids()
+        .into_iter()
+        .find_map(|file_id| old_map.get(&file_id).map(|g| (**g).clone()))
 }
 
 async fn complete_movie_item(

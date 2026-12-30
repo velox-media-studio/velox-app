@@ -581,6 +581,62 @@ fn find_show_by_external_ids(
     Ok(None)
 }
 
+/// Takes files off their movie when it is not the one `scrape` describes.
+/// Used for files that shared a movie with what turned out to be another film.
+/// Returns how many links were removed.
+pub(crate) fn leave_other_movie(
+    conn: &Connection,
+    file_ids: &[u64],
+    scrape: &MovieScrape,
+) -> Result<usize, StorageError> {
+    let title = normalize_search(&scrape.title);
+    let mut leaving = Vec::new();
+    for file_id in file_ids {
+        let current = conn
+            .query_row(
+                "SELECT m.title_search, m.year, m.tmdb_id, m.imdb_id FROM movie_files mf
+                 JOIN movies m ON m.id = mf.movie_id
+                 WHERE mf.file_id = ?1",
+                params![*file_id as i64],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<i64>>(1)?,
+                        row.get::<_, Option<i64>>(2)?,
+                        row.get::<_, Option<String>>(3)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((old_title, year, tmdb, imdb)) = current else {
+            continue;
+        };
+        let tmdb = tmdb.map(|v| v.max(0) as u64);
+        let same_year = match (year, scrape.year) {
+            (Some(left), Some(right)) => left == i64::from(right),
+            _ => true,
+        };
+        let same_title = old_title == title
+            && same_year
+            && external_ids_compatible(
+                tmdb,
+                imdb.as_deref(),
+                scrape.tmdb_id,
+                scrape.imdb_id.as_deref(),
+            );
+        let same_ids = external_ids_match(
+            tmdb,
+            imdb.as_deref(),
+            scrape.tmdb_id,
+            scrape.imdb_id.as_deref(),
+        );
+        if !same_title && !same_ids {
+            leaving.push(*file_id);
+        }
+    }
+    crate::links::disconnect_auto_links_in_tx(conn, &leaving)
+}
+
 fn find_movie_identity(
     conn: &Connection,
     scrape: &MovieScrape,
