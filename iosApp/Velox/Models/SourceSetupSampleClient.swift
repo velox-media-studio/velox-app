@@ -90,16 +90,21 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
         SuggestedFolder(path: "备份", name: "备份", locked: true),
     ])
 
-    func nearbyServers() -> AsyncStream<[NearbyServer]> {
+    func nearbyServers() -> AsyncStream<NearbyUpdate> {
         AsyncStream { continuation in
+            #if DEBUG
+            if ProcessInfo.processInfo.arguments.contains("-uiNearbyDenied") {
+                return _ = continuation.yield(NearbyUpdate(denied: true))
+            }
+            #endif
             let search = Task {
                 try await Task.sleep(for: .milliseconds(500))
-                continuation.yield([
+                continuation.yield(NearbyUpdate(servers: [
                     NearbyServer(id: "nas", name: "Living-NAS", address: "192.168.1.20", kind: .smb),
                     NearbyServer(
                         id: "study", name: "study-server", address: "192.168.1.31", kind: .jellyfin,
                         note: "Jellyfin"),
-                ])
+                ]))
             }
             continuation.onTermination = { _ in search.cancel() }
         }

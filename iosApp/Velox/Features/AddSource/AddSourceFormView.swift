@@ -179,6 +179,12 @@ struct AddSourceFormView: View {
             Text(verbatim: strings.message(problem))
                 .addSourceNote(style, color: style.danger)
                 .accessibilityIdentifier("addError")
+            if case .noLocalNetwork = problem {
+                Button(strings("localNetwork.open")) { LocalNetworkSettings.open() }
+                    .buttonStyle(AddSourceButtonStyle(kind: .quiet, fills: false))
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("addOpenSettings")
+            }
             if case .alreadyAdded = problem {
                 Button(strings("error.showExisting")) { model.showExisting() }
                     .buttonStyle(AddSourceButtonStyle(kind: .quiet, fills: false))

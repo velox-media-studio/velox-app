@@ -165,26 +165,31 @@ final class SourcesUITests: XCTestCase {
         }
     }
 
+    /// How far a slow swipe has to travel is the system's choice and differs
+    /// between widths, so only the two ends are checked.
     @MainActor
-    private func halfSwipes(_ app: XCUIApplication) {
-        for round in 1...10 {
+    private func nudgesAndLongSwipes(_ app: XCUIApplication) {
+        for round in 1...5 {
             let start = round.isMultiple(of: 2) ? 0.3 : 0.01
-            // Slow enough to count as let go rather than thrown.
-            drag(app, from: CGVector(dx: start, dy: 0.5), to: CGVector(dx: start + 0.27, dy: 0.5), velocity: 80)
+            drag(app, from: CGVector(dx: start, dy: 0.5), to: CGVector(dx: start + 0.08, dy: 0.5), velocity: 80)
             sleep(1)
-            expectPage(app, "电影", "half a swipe springs back, round \(round)")
+            expectPage(app, "电影", "a nudge springs back, round \(round)")
+            drag(app, from: CGVector(dx: start, dy: 0.5), to: CGVector(dx: start + 0.65, dy: 0.5))
+            expectPage(app, "影音", "a long swipe goes back, round \(round)")
+            row(app, "电影").tap()
+            expectPage(app, "电影", "down again, round \(round)")
         }
     }
 
     @MainActor
-    func testHalfSwipeSpringsBack() throws {
+    func testANudgeStaysAndALongSwipeGoesBack() throws {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "default"])
         openMovies(app)
-        halfSwipes(app)
+        nudgesAndLongSwipes(app)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        halfSwipes(app)
+        nudgesAndLongSwipes(app)
         XCUIDevice.shared.orientation = .portrait
     }
 

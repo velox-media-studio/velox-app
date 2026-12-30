@@ -152,7 +152,8 @@ struct RootView: View {
     /// `nil` until the sources have been read, so that nothing flashes by.
     private var wantsFirstRun: Bool? {
         let store = app.sources.store
-        return store.loaded ? store.state.sources.isEmpty : nil
+        guard store.loaded else { return nil }
+        return FirstRun.wanted(sources: store.state.sources, appFolderHasContent: app.appFolderHasContent)
     }
 
     /// Changing the layout now would take away what the user is using.

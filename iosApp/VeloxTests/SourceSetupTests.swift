@@ -121,6 +121,8 @@ private nonisolated final class FakeClient: SourceSetupClient, @unchecked Sendab
     private(set) var drafts: [SourceDraft] = []
     private(set) var attempts: [FakeAttempt] = []
     var servers: [NearbyServer] = []
+    var denied = false
+    private(set) var searches = 0
 
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt {
         drafts.append(draft)
@@ -128,10 +130,13 @@ private nonisolated final class FakeClient: SourceSetupClient, @unchecked Sendab
         return attempts[attempts.count - 1]
     }
 
-    func nearbyServers() -> AsyncStream<[NearbyServer]> {
-        let servers = servers
+    func localNetworkDenied() async -> Bool { denied }
+
+    func nearbyServers() -> AsyncStream<NearbyUpdate> {
+        let update = NearbyUpdate(servers: servers, denied: denied)
+        searches += 1
         return AsyncStream { continuation in
-            if !servers.isEmpty { continuation.yield(servers) }
+            if update != NearbyUpdate() { continuation.yield(update) }
         }
     }
 
@@ -500,6 +505,41 @@ struct SourceSetupTests {
         #expect(SourceSetupRules.host(of: "https://[fe80::1]:8443/dav") == "fe80::1")
         #expect(SourceSetupRules.host(of: "\\\\nas\\share") == "nas")
         #expect(SourceSetupRules.grouped(fingerprint: "ab:12:cd:34:ef") == "AB12 CD34 EF")
+    }
+
+    @Test func aRefusedSearchSaysSoAndRunsAgainAfterwards() async {
+        let client = FakeClient()
+        client.denied = true
+        let model = SourceSetupModel(client: client)
+        model.start()
+        for _ in 0..<200 where !model.nearbyDenied { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.nearbyDenied && !model.searching)
+        client.denied = false
+        model.searchAgain()
+        #expect(client.searches == 2)
+        #expect(!model.nearbyDenied && model.searching)
+        model.searchAgain()
+        #expect(client.searches == 2)
+        model.discard()
+    }
+
+    @Test(arguments: [
+        ("nas.local", true, SetupProblem.noLocalNetwork),
+        ("192.168.1.20", true, .noLocalNetwork),
+        ("192.168.1.20", false, .unreachable(address: "192.168.1.20")),
+        ("nas.example.com", true, .unreachable(address: "nas.example.com")),
+    ])
+    func aRefusalExplainsAFailedLocalConnection(address: String, denied: Bool, expected: SetupProblem) async {
+        let client = FakeClient()
+        client.denied = denied
+        let model = SourceSetupModel(client: client)
+        model.chooseNetworkShare()
+        model.address = address
+        model.connect()
+        client.attempts[0].gate.open(.failure(SourceError.offline))
+        await model.connectTask?.value
+        #expect(model.problem == expected)
+        model.discard()
     }
 
     @Test func nearbyServersLeaveOutWhatCannotBeAdded() async {

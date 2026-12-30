@@ -1123,6 +1123,57 @@
         }
       }
     },
+    "a.localNetwork.open": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open Settings"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "打开设置"
+          }
+        }
+      }
+    },
+    "a.localNetwork.text": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velox can’t find or connect to devices at home right now. Turn on “Local Network” in system settings."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Velox 现在找不到、也连不上家里的设备。请在系统设置里打开“本地网络”。"
+          }
+        }
+      }
+    },
+    "a.localNetwork.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No Local Network Permission"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有本地网络权限"
+          }
+        }
+      }
+    },
     "a.manual": {
       "extractionState": "manual",
       "localizations": {
@@ -1153,6 +1204,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "在局域网里找到了"
+          }
+        }
+      }
+    },
+    "a.nearby.added": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "already added"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已经加过了"
           }
         }
       }

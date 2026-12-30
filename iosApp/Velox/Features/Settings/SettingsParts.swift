@@ -3,7 +3,7 @@ import SwiftUI
 
 /// The least height of a row; a pointer needs less than a finger.
 #if os(macOS)
-nonisolated let settingsTwoLineRowHeight: CGFloat = 52
+nonisolated let settingsTwoLineRowHeight: CGFloat = 59
 nonisolated let settingsRowHeight: CGFloat = 44
 #else
 nonisolated let settingsTwoLineRowHeight: CGFloat = 66

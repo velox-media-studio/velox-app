@@ -148,7 +148,7 @@ private nonisolated final class NoSwitchSetup: SourceSetupClient {
     let base: SampleSourceSetupClient
     init(_ base: SampleSourceSetupClient) { self.base = base }
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt { base.startConnect(draft) }
-    func nearbyServers() -> AsyncStream<[NearbyServer]> { base.nearbyServers() }
+    func nearbyServers() -> AsyncStream<NearbyUpdate> { base.nearbyServers() }
     func rename(source: UInt64, name: String) async throws { try await base.rename(source: source, name: name) }
     func updateConnection(source: UInt64, update: ConnectionUpdate) -> any SetupOperation<Void> {
         base.updateConnection(source: source, update: update)
