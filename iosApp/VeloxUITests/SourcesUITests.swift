@@ -5,6 +5,8 @@ final class SourcesUITests: XCTestCase {
     @MainActor
     private func launch(_ arguments: [String]) -> XCUIApplication {
         continueAfterFailure = false
+        // Earlier tests can leave the phone on its side; these are written for upright.
+        if UIDevice.current.userInterfaceIdiom == .phone { XCUIDevice.shared.orientation = .portrait }
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-uiLang", "zh-Hans", "-uiPage", "sources",
