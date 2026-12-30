@@ -96,6 +96,14 @@ struct AddSourceSheet: View {
 
     private var horizontal: CGFloat { style.compact ? 20 : 26 }
 
+    private var titleSize: CGFloat {
+        #if os(macOS)
+        26
+        #else
+        22
+        #endif
+    }
+
     private var header: some View {
         HStack(spacing: 4) {
             if model.page != .choose {
@@ -103,7 +111,7 @@ struct AddSourceSheet: View {
                     .padding(.leading, -12)
             }
             Text(verbatim: title)
-                .sourceFont(22, .bold, style: .title2)
+                .sourceFont(titleSize, .bold, style: .title2)
                 .foregroundStyle(style.palette.text)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
