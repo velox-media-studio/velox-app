@@ -35,23 +35,52 @@ jobs:
           sw_vers
           xcode-select -p
           xcodebuild -version
+          echo "MODULE_KEY=$(xcodebuild -version | awk '/Build version/ {print $3}')-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Restore system module cache
+        id: modules
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+            ${{ runner.temp }}/dd-device/ModuleCache.noindex
+            ${{ runner.temp }}/dd-device/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd-device/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd-device/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+          key: apple-modules-mac-${{ env.MODULE_KEY }}
       - name: Build the Mac app and unit tests
         run: >
           xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
-          -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd"
-          -only-testing:VeloxTests -quiet build-for-testing
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/dd"
+          -only-testing:VeloxTests -showBuildTimingSummary build-for-testing
       - name: Run unit tests on macOS
         run: >
           xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
-          -destination 'platform=macOS' -derivedDataPath "$RUNNER_TEMP/dd"
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/dd"
           -only-testing:VeloxTests -resultBundlePath "$RUNNER_TEMP/results/mac-unit.xcresult"
           test-without-building
       - name: Build Release for a real iOS device (unsigned)
         run: >
           xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Release
           -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd-device"
-          CODE_SIGNING_ALLOWED=NO -quiet build
-      - name: Upload test results
+          CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build
+      - name: Save system module cache
+        if: steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+            ${{ runner.temp }}/dd-device/ModuleCache.noindex
+            ${{ runner.temp }}/dd-device/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd-device/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd-device/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+          key: apple-modules-mac-${{ env.MODULE_KEY }}
+      - name: Upload test results and screenshots
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -60,25 +89,12 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # One build for every simulator test. The build runs before any simulator boots,
+  # so a booting simulator does not compete with the compiler for CPU.
   simulator:
-    name: iOS 27.0 simulator, ${{ matrix.name }}
+    name: iOS 27.0 simulator tests
     runs-on: xcode-27
-    timeout-minutes: 25
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - id: behaviour
-            name: unit and behaviour tests
-            tests: -only-testing:VeloxTests -only-testing:VeloxUITests/VeloxUITests
-          - id: appearance
-            name: appearance tests
-            tests: -only-testing:VeloxUITests/AppearanceUITests
-          - id: screenshots
-            name: screenshot tests
-            tests: -only-testing:VeloxUITests/ScreenshotUITests
-    env:
-      TESTS: ${{ matrix.tests }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -88,27 +104,66 @@ jobs:
           sw_vers
           xcode-select -p
           xcodebuild -version
-          xcrun simctl list runtimes
+          echo "MODULE_KEY=$(xcodebuild -version | awk '/Build version/ {print $3}')-${ImageVersion:-unknown}" >> "$GITHUB_ENV"
+      - name: Restore system module cache
+        id: modules
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+          key: apple-modules-simulator-${{ env.MODULE_KEY }}
+      - name: Build the app and tests
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd"
+          ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO
+          -showBuildTimingSummary build-for-testing
+      - name: Save system module cache
+        if: steps.modules.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ${{ runner.temp }}/dd/ModuleCache.noindex
+            ${{ runner.temp }}/dd/SDKStatCaches.noindex
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/ExplicitPrecompiledModules
+            ${{ runner.temp }}/dd/Build/Intermediates.noindex/SwiftExplicitPrecompiledModules
+          key: apple-modules-simulator-${{ env.MODULE_KEY }}
       - name: Boot an iPhone simulator
+        id: boot
         run: |
           UDID="$(.github/scripts/simulator-udid.py 'iPhone 17')"
           echo "UDID=$UDID" >> "$GITHUB_ENV"
           xcrun simctl bootstatus "$UDID" -b
-      - name: Build the app and tests
+      - name: Run unit and behaviour tests
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         run: >
           xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
           -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd"
-          ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO -quiet build-for-testing
-      - name: Run tests
+          -parallel-testing-enabled NO -only-testing:VeloxTests -only-testing:VeloxUITests/VeloxUITests
+          -resultBundlePath "$RUNNER_TEMP/results/behaviour.xcresult"
+          test-without-building
+      - name: Run appearance tests
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         run: >
           xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
           -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd"
-          -parallel-testing-enabled NO $TESTS
-          -resultBundlePath "$RUNNER_TEMP/results/${{ matrix.id }}.xcresult"
+          -parallel-testing-enabled NO -only-testing:VeloxUITests/AppearanceUITests
+          -resultBundlePath "$RUNNER_TEMP/results/appearance.xcresult"
+          test-without-building
+      - name: Run screenshot tests
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd"
+          -parallel-testing-enabled NO -only-testing:VeloxUITests/ScreenshotUITests
+          -resultBundlePath "$RUNNER_TEMP/results/screenshots.xcresult"
           test-without-building
       # The sidebar test skips itself on a phone, so it gets an iPad of its own.
       - name: Run the iPad sidebar test
-        if: matrix.id == 'behaviour'
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
         run: |
           xcrun simctl shutdown "$UDID"
           UDID="$(.github/scripts/simulator-udid.py 'iPad Pro 11-inch (M5)')"
@@ -136,7 +191,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
-          name: apple-${{ matrix.id }}-results
+          name: apple-simulator-results
           path: ${{ runner.temp }}/results
           if-no-files-found: ignore
           retention-days: 7

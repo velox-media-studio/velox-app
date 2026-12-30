@@ -46,6 +46,15 @@ xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
   CODE_SIGNING_ALLOWED=NO test
 ```
 
+## Logic tests without Xcode
+
+`Package.swift` builds `Velox/Models` and `Velox/Support` with their tests, so anything placed in those folders must not need UIKit or SwiftUI. It needs Swift 6.2 or newer and also runs on Linux. From the repository root:
+
+```sh
+python3 iosApp/scripts/generate-strings.py
+swift test --package-path iosApp
+```
+
 ## Debug launch arguments
 
 The Debug build supports direct navigation for screenshots:
