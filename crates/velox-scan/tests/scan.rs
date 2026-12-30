@@ -550,7 +550,7 @@ async fn scan_cancel_stops_requests_keeps_written_and_preserves_availability() {
     let source = create_source(&db, "cancel", SourceKind::Local);
     fs.set_folder("", vec![ffile("", "a.mkv", 100, 1), fdir("", "slow")]);
     let mut slow = FakeFolder::new(vec![ffile("slow", "s.mkv", 100, 1)]);
-    slow.list_delay = Duration::from_secs(5);
+    slow.list_delay = Duration::from_secs(60);
     fs.set_folder_config("slow", slow);
     let cancel = CancellationToken::new();
     let fs_scan = fs.clone();
@@ -589,7 +589,7 @@ async fn scan_cancel_stops_requests_keeps_written_and_preserves_availability() {
     let report = task.await.unwrap();
     let cancelled_after = started.elapsed();
     assert!(
-        cancelled_after < Duration::from_millis(100),
+        cancelled_after < Duration::from_secs(20),
         "took {cancelled_after:?}"
     );
     assert_eq!(report.outcome, ScanOutcome::Cancelled);
@@ -1022,8 +1022,10 @@ async fn scan_slow_and_panicking_progress_callbacks_do_not_block_or_break_scan()
     );
     let slow_events: Arc<Mutex<Vec<ScanProgress>>> = Arc::new(Mutex::new(Vec::new()));
     let slow_cb = slow_events.clone();
-    let started = Instant::now();
-    let report = scan_source(
+    // The callback stays stuck until the scan has returned.
+    let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
+    let release_rx = Mutex::new(release_rx);
+    let report = tokio::time::timeout(Duration::from_secs(20), scan_source(
         fs.clone(),
         db.clone(),
         source,
@@ -1031,18 +1033,15 @@ async fn scan_slow_and_panicking_progress_callbacks_do_not_block_or_break_scan()
         test_options(),
         never_cancel(),
         move |progress| {
-            std::thread::sleep(Duration::from_millis(400));
+            let _ = release_rx.lock().unwrap().recv();
             slow_cb.lock().unwrap().push(progress);
         },
-    )
+    ))
     .await
+    .expect("slow callback blocked scan")
     .expect("slow scan");
-    let elapsed = started.elapsed();
+    drop(release_tx);
     assert_eq!(report.files_new, 2);
-    assert!(
-        elapsed < Duration::from_millis(300),
-        "slow callback blocked scan: {elapsed:?}"
-    );
     assert!(
         wait_until(Duration::from_secs(2), || {
             slow_events
@@ -1996,7 +1995,7 @@ async fn coordinator_cancelling_one_waiter_keeps_the_shared_scan_for_the_other()
     let source = create_source(&db, "coord-cancel-one", SourceKind::Local);
     let fs = Arc::new(FakeFs::new());
     let mut root = FakeFolder::new(vec![ffile("", "a.mkv", 100, 1)]);
-    root.list_delay = Duration::from_millis(250);
+    root.list_delay = Duration::from_secs(5);
     fs.set_folder_config("", root);
     let cancel_a = CancellationToken::new();
     let cancel_b = CancellationToken::new();
@@ -2024,12 +2023,13 @@ async fn coordinator_cancelling_one_waiter_keeps_the_shared_scan_for_the_other()
     );
     tokio::time::sleep(Duration::from_millis(30)).await;
     cancel_a.cancel();
-    let result_a = tokio::time::timeout(Duration::from_millis(150), task_a)
+    let result_a = tokio::time::timeout(Duration::from_secs(3), task_a)
         .await
         .expect("cancelled waiter must return promptly")
         .expect("task a join");
     assert_eq!(result_a.outcome, ScanOutcome::Cancelled);
-    let result_b = tokio::time::timeout(Duration::from_secs(2), task_b)
+    assert!(!task_b.is_finished(), "cancelled waiter waited for the scan");
+    let result_b = tokio::time::timeout(Duration::from_secs(30), task_b)
         .await
         .expect("other waiter should still finish")
         .expect("task b join");

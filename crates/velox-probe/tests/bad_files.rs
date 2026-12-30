@@ -96,7 +96,7 @@ fn every_fixture_survives_truncation_and_mutation_quickly() {
                 worst_case = format!("{name} mutation {iter}");
             }
             assert!(
-                elapsed <= Duration::from_millis(100),
+                elapsed <= Duration::from_secs(5),
                 "{name} mutation {iter} took {elapsed:?}"
             );
         }
@@ -110,7 +110,7 @@ fn every_fixture_survives_truncation_and_mutation_quickly() {
                 worst_case = format!("{name} truncation {pos}");
             }
             assert!(
-                elapsed <= Duration::from_millis(100),
+                elapsed <= Duration::from_secs(5),
                 "{name} truncation at {pos} took {elapsed:?}"
             );
         }

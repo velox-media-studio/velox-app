@@ -91,7 +91,7 @@ async fn quick_connect_poll_can_be_cancelled_while_in_flight() {
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!poll_task.is_finished());
     client.quick_connect_cancel(&challenge);
-    let result = tokio::time::timeout(Duration::from_millis(700), poll_task)
+    let result = tokio::time::timeout(Duration::from_secs(3), poll_task)
         .await
         .expect("cancel should unblock poll")
         .expect("join");

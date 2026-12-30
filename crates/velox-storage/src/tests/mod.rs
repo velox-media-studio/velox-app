@@ -1899,6 +1899,7 @@ fn home_and_library_reads_do_not_wait_for_bulk_scan_writes() {
     let source_id = source.id;
     let (tx, rx) = mpsc::channel();
     let writer = Arc::clone(&db);
+    let (read_tx, read_rx) = std::sync::mpsc::channel::<()>();
     let handle = std::thread::spawn(move || {
         let mut conn = writer.write_conn().expect("writer conn");
         let tx_write = conn.transaction().expect("writer tx");
@@ -1920,7 +1921,8 @@ fn home_and_library_reads_do_not_wait_for_bulk_scan_writes() {
             }
         }
         tx.send(()).expect("signal started");
-        std::thread::sleep(Duration::from_millis(1_000));
+        // Commits only after the reads are done, or after giving up on them.
+        let _ = read_rx.recv_timeout(Duration::from_secs(30));
         tx_write.commit().expect("commit bulk");
     });
 
@@ -1938,12 +1940,14 @@ fn home_and_library_reads_do_not_wait_for_bulk_scan_writes() {
         })
         .expect("library");
     let elapsed = start.elapsed();
+    assert!(!handle.is_finished(), "home/library reads waited for writer");
+    let _ = read_tx.send(());
     assert!(recent.is_empty());
     assert!(continuing.is_empty());
     assert!(long.is_empty());
     assert_eq!(page.total, 0);
     assert!(
-        elapsed < Duration::from_millis(500),
+        elapsed < Duration::from_secs(20),
         "home/library reads waited for writer: {elapsed:?}"
     );
     handle.join().expect("writer thread");
