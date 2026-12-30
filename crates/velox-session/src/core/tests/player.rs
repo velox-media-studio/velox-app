@@ -268,16 +268,14 @@ impl FakePlayer {
         self.change_all();
     }
 
-    /// One turn of the player's own loop, `elapsed` later. Returns the
-    /// descriptor it took ownership of.
-    pub fn turn(&mut self, elapsed: u64, sources: &Sources) -> Option<DescriptorId> {
+    /// One turn of the player's own loop, `elapsed` later.
+    pub fn turn(&mut self, elapsed: u64, sources: &Sources) {
         if self.file.is_some() && (self.stopping || self.queued.is_some()) {
             self.end_file(EndFileReason::Stop, 0);
-            return None;
+            return;
         }
         if let Some((entry, params)) = self.queued.take() {
             let facts = sources.facts(&params.url);
-            let descriptor = sources.descriptor(&params.url);
             self.events
                 .push_back(PlayerEvent::StartFile { entry_id: entry });
             self.paused = params.paused;
@@ -295,10 +293,12 @@ impl FakePlayer {
                 tracks: Vec::new(),
             });
             self.change_all();
-            return descriptor;
+            return;
         }
         self.start_seek();
-        let file = self.file.as_mut()?;
+        let Some(file) = self.file.as_mut() else {
+            return;
+        };
         // Where the data stops right now, and whether the player sees an end.
         let (limit, cut) = sources.reach(&file.params.url, file.position, &file.facts);
         match file.stage {
@@ -360,7 +360,6 @@ impl FakePlayer {
                 }
             }
         }
-        None
     }
 
     fn read(&self, slot: Slot) -> Prop {

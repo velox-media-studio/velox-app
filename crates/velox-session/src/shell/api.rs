@@ -525,15 +525,6 @@ impl PlayerSession {
 
     /// Forwards an mpv event from the event thread.
     pub fn on_event(&self, event: PlayerEvent) -> Result<(), SessionError> {
-        match &event {
-            PlayerEvent::StartFile { entry_id } => {
-                self.inner.resources.note_started(*entry_id);
-            }
-            PlayerEvent::EndFile { entry_id, .. } => {
-                self.inner.resources.note_ended(*entry_id);
-            }
-            _ => {}
-        }
         self.inner
             .feed_input(crate::core::types::Input::Player(PlayerSignal::Event(
                 event,

@@ -323,11 +323,14 @@ pub(super) struct Held {
     pub until: Option<CommandId>,
 }
 
-/// A descriptor passed to the player that it may or may not have opened.
+/// A descriptor the player was told to read. It stays ours, and is closed once
+/// the player is done with the entry or will never start it.
 pub(super) struct Unsettled {
     pub descriptor: DescriptorId,
     pub command: CommandId,
     pub entry: Option<i64>,
+    /// The player began the entry, so only its end lets the descriptor go.
+    pub started: bool,
     /// Command that superseded the load, and the fence queued right after it.
     pub fence: Option<(CommandId, u64)>,
 }
@@ -846,6 +849,7 @@ impl<R: Clone> SessionCore<R> {
                 descriptor,
                 command: id,
                 entry: None,
+                started: false,
                 fence: None,
             });
         }

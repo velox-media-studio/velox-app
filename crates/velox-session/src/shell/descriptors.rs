@@ -6,8 +6,7 @@ use crate::session::{MediaLocation, ResolvedMedia};
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// Duplicated descriptors the shell still owns (not yet handed to the player).
-/// Used by the shell workers once the public API is wired to the core.
+/// Duplicated descriptors. The player reads them and never closes them.
 #[derive(Default)]
 pub(crate) struct Descriptors {
     next: AtomicU64,
@@ -35,7 +34,9 @@ impl Descriptors {
         let raw = copy.into_raw_fd();
         let id = DescriptorId(self.next.fetch_add(1, Ordering::Relaxed) + 1);
         self.open.insert(id, raw);
-        Ok((id, format!("fdclose://{raw}")))
+        // Not `fdclose://`: the player can give up an entry before it opens the
+        // descriptor, and then nobody would close it.
+        Ok((id, format!("fd://{raw}")))
     }
 
     #[cfg(not(unix))]
@@ -74,15 +75,9 @@ impl Descriptors {
             .find_map(|(id, &value)| (value == raw).then_some(*id))
     }
 
-    /// Forgets a descriptor the player took ownership of, without closing it.
-    pub(crate) fn remove_taken(&mut self, id: DescriptorId) -> bool {
-        self.passed.remove(&id);
-        self.open.remove(&id).is_some()
-    }
-
-    /// Closes what only the shell can own, after a close that timed out. A
-    /// descriptor passed to a load may be the player's by now; leaking it is
-    /// harmless next to closing a number the process has since reused.
+    /// Closes what no load was given, after a close that timed out. The player
+    /// may still be reading the others; leaking those is harmless next to
+    /// closing a number the process has since reused.
     pub(crate) fn close_unpassed(&mut self) {
         let ids = self.open.keys().filter(|id| !self.passed.contains(id));
         for id in ids.copied().collect::<Vec<_>>() {
@@ -172,8 +167,8 @@ mod tests {
 
         for (id, url) in [(first, &first_url), (second, &second_url)] {
             let raw: i32 = url
-                .strip_prefix("fdclose://")
-                .expect("fdclose url")
+                .strip_prefix("fd://")
+                .expect("fd url")
                 .parse()
                 .expect("raw fd");
             let file = unsafe { std::fs::File::from_raw_fd(raw) };

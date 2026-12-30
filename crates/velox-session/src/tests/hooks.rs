@@ -56,7 +56,7 @@ impl MpvBridge for HookBridge {
         if self.hold_fds.load(Ordering::SeqCst) {
             if let Some(raw) = args
                 .get(1)
-                .and_then(|url| url.strip_prefix("fdclose://"))
+                .and_then(|url| url.strip_prefix("fd://"))
                 .and_then(|raw| raw.parse::<i32>().ok())
             {
                 self.held_fds.lock().unwrap().push(raw);

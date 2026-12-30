@@ -64,6 +64,24 @@ impl Sink {
         }
     }
 
+    fn wait_end(&self, entry: i64) {
+        let start = Instant::now();
+        let mut records = self.records.lock().unwrap();
+        while !records.iter().any(|record| {
+            matches!(record, Record::Event(PlayerEvent::EndFile { entry_id, .. }) if *entry_id == entry)
+        }) {
+            assert!(
+                start.elapsed() < Duration::from_secs(3),
+                "entry {entry} never ended; records: {records:?}"
+            );
+            let (guard, _) = self
+                .wake
+                .wait_timeout(records, Duration::from_millis(20))
+                .unwrap();
+            records = guard;
+        }
+    }
+
     fn snapshot(&self) -> Vec<Record> {
         self.records.lock().unwrap().clone()
     }
@@ -358,7 +376,7 @@ fn open_fd_for(path: &Path) -> PendingFd {
 }
 
 /// 200 random "load, immediately replace, stop" histories with real
-/// `fdclose://` descriptors, closed by the core's rule.
+/// `fd://` descriptors, closed by the core's rule.
 #[cfg(unix)]
 fn run_descriptor_scenarios(lib: &Path) {
     let mut h = Harness::new(lib, "real-fence-fd");
@@ -384,7 +402,7 @@ fn run_descriptor_scenarios(lib: &Path) {
         h.number += 1;
         let fence_number = h.number;
         let mut current = open_fd_for(&h.first);
-        let url = format!("fdclose://{}", current.raw);
+        let url = format!("fd://{}", current.raw);
         current.entry = load_url(&h.bridge, &url);
         let mut superseded: Vec<PendingFd> = Vec::new();
         if let Some(previous) = active.take() {
@@ -394,7 +412,7 @@ fn run_descriptor_scenarios(lib: &Path) {
             0 => {
                 // Immediately replaced by another descriptor.
                 let mut replacement = open_fd_for(&h.second);
-                let url = format!("fdclose://{}", replacement.raw);
+                let url = format!("fd://{}", replacement.raw);
                 replacement.entry = load_url(&h.bridge, &url);
                 superseded.push(current);
                 active = Some(replacement);
@@ -407,7 +425,7 @@ fn run_descriptor_scenarios(lib: &Path) {
             _ => {
                 // Another load then stop.
                 let mut replacement = open_fd_for(&h.second);
-                let url = format!("fdclose://{}", replacement.raw);
+                let url = format!("fd://{}", replacement.raw);
                 replacement.entry = load_url(&h.bridge, &url);
                 superseded.push(current);
                 h.bridge.command(&["stop".into()]).expect("stop");
@@ -418,11 +436,11 @@ fn run_descriptor_scenarios(lib: &Path) {
         let at = h.sink.wait_fence(fence_number);
         let records = h.sink.snapshot();
         for mut item in superseded {
-            if check_replaced(&records, item.entry, at) {
-                // The player owns the descriptor from StartFile on.
-                continue;
-            }
             item.fence = fence_number;
+            // A started entry is done with its descriptor once it has ended.
+            if check_replaced(&records, item.entry, at) {
+                h.sink.wait_end(item.entry);
+            }
             close_ours(item);
         }
     }
@@ -434,9 +452,10 @@ fn run_descriptor_scenarios(lib: &Path) {
         fence(&h.bridge, fence_number);
         let at = h.sink.wait_fence(fence_number);
         let records = h.sink.snapshot();
-        if !check_replaced(&records, item.entry, at) {
-            close_ours(item);
+        if check_replaced(&records, item.entry, at) {
+            h.sink.wait_end(item.entry);
         }
+        close_ours(item);
     }
     eprintln!("descriptor ownership: 200 checks passed");
     h.finish();

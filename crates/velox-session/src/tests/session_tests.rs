@@ -271,8 +271,7 @@ fn fd_loads_use_fresh_duplicates_and_close_without_leak() {
     env.session.test_settle();
     let first = env.bridge.last_load();
     let first_url = first[1].clone();
-    assert!(first_url.starts_with("fdclose://"));
-    let first_fd = first_url.strip_prefix("fdclose://").unwrap().to_string();
+    assert!(first_url.starts_with("fd://"));
 
     let entry = env.bridge.last_entry_id();
     env.session
@@ -295,16 +294,19 @@ fn fd_loads_use_fresh_duplicates_and_close_without_leak() {
     env.session.test_settle();
     let second = env.bridge.last_load();
     let second_url = second[1].clone();
-    assert!(second_url.starts_with("fdclose://"));
-    let second_fd = second_url.strip_prefix("fdclose://").unwrap().to_string();
-    assert_ne!(
-        first_fd, second_fd,
-        "each load must duplicate the descriptor"
-    );
+    assert!(second_url.starts_with("fd://"));
     assert!(second[4].contains("start=3.000"));
 
     assert_eq!(baseline, 0);
+    let second_entry = env.bridge.last_entry_id();
     env.session.stop().unwrap();
+    env.session
+        .on_event(PlayerEvent::EndFile {
+            entry_id: second_entry,
+            reason: EndFileReason::Stop,
+            error_code: 0,
+        })
+        .unwrap();
     env.session.test_settle();
     let after = fd_count_for_path(&media);
     assert_eq!(

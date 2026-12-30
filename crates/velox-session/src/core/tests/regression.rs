@@ -47,7 +47,7 @@ impl World {
     /// Lets the player play for a while, then everything else settle.
     pub fn play(&mut self, ms: u64) {
         self.now += ms;
-        assert_eq!(self.player.turn(ms, &self.sources), None);
+        self.player.turn(ms, &self.sources);
         self.settle_all();
     }
 
@@ -420,18 +420,19 @@ fn reload_must_not_override_a_subtitle_picked_after_the_reload() {
 
 // 10
 #[test]
-fn stop_must_not_close_a_descriptor_the_player_already_owns() {
+fn a_descriptor_is_closed_once_the_player_is_done_with_it() {
     let releases = |world: &World| {
         let taken = |line: &&String| line.contains("Release(Descriptor");
         world.log.iter().filter(taken).count()
     };
-    // Taken by the player before the stop: only the player closes it.
+    // Read by the player: closed when its entry ends, never by the player.
     let mut world = world();
     world.open_queue(&[("a", DESCRIPTOR_45S)], StartAt::Beginning);
     world.settle_all();
+    assert_eq!(releases(&world), 0);
     world.must(Command::Stop);
     world.settle_all();
-    assert_eq!(releases(&world), 0);
+    assert_eq!(releases(&world), 1);
     world.end();
     // Stopped before the player opened it: released exactly once.
     let mut world = self::world();

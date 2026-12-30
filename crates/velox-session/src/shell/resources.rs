@@ -116,12 +116,6 @@ impl SubtitleCache {
     }
 }
 
-#[derive(Default)]
-pub(crate) struct EntryTracker {
-    by_entry: HashMap<i64, Option<DescriptorId>>,
-    started_early: std::collections::HashSet<i64>,
-}
-
 pub(crate) struct Resources {
     pub media: Mutex<HashMap<MediaId, Arc<ResolvedMedia>>>,
     pub registrations: Mutex<HashMap<RegistrationId, Registration>>,
@@ -137,7 +131,6 @@ pub(crate) struct Resources {
             ),
         >,
     >,
-    pub entries: Mutex<EntryTracker>,
     pub proxy: Mutex<Option<Arc<LocalRangeProxy>>>,
     pub http: Mutex<Option<Arc<velox_protocol::HttpClient>>>,
     next_media: AtomicU64,
@@ -154,7 +147,6 @@ impl Resources {
             subtitles: Mutex::new(SubtitleCache::new()),
             subtitle_sources: Mutex::new(HashMap::new()),
             pending_health: Mutex::new(HashMap::new()),
-            entries: Mutex::new(EntryTracker::default()),
             proxy: Mutex::new(None),
             http: Mutex::new(None),
             next_media: AtomicU64::new(0),
@@ -243,7 +235,7 @@ impl Resources {
             .descriptors
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
-        url.strip_prefix("fdclose://")
+        url.strip_prefix("fd://")
             .and_then(|rest| rest.parse::<i32>().ok())
             .and_then(|raw| descriptors.id_for_raw(raw))
     }
@@ -253,54 +245,6 @@ impl Resources {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .pass_to_player(descriptor);
-    }
-
-    pub fn note_entry(&self, entry: i64, descriptor: Option<DescriptorId>) {
-        let mut tracker = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        if tracker.started_early.remove(&entry) {
-            if let Some(descriptor) = descriptor {
-                self.descriptors
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner())
-                    .remove_taken(descriptor);
-            }
-            return;
-        }
-        tracker.by_entry.insert(entry, descriptor);
-    }
-
-    pub fn note_started(&self, entry: i64) {
-        let descriptor = {
-            let mut tracker = self
-                .entries
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            match tracker.by_entry.remove(&entry) {
-                Some(descriptor) => descriptor,
-                None => {
-                    tracker.started_early.insert(entry);
-                    return;
-                }
-            }
-        };
-        if let Some(descriptor) = descriptor {
-            self.descriptors
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner())
-                .remove_taken(descriptor);
-        }
-    }
-
-    pub fn note_ended(&self, entry: i64) {
-        let mut tracker = self
-            .entries
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        tracker.by_entry.remove(&entry);
-        tracker.started_early.remove(&entry);
     }
 
     pub fn release_subtitle(&self, id: FileId) {

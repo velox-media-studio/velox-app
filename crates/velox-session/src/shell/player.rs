@@ -142,11 +142,6 @@ pub(crate) fn spawn(
                                 None => Err(PlayerError::InvalidState("player is closed".into())
                                     .to_string()),
                             };
-                        if let (Some(descriptor), Ok(PlayerReply::Entry(entry))) =
-                            (descriptor, &result)
-                        {
-                            inner.resources.note_entry(*entry, Some(descriptor));
-                        }
                         inner.feed_input(crate::core::types::Input::PlayerReply { id, result });
                     }
                 }

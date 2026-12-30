@@ -16,7 +16,6 @@ pub type Check = Result<(), String>;
 pub enum Life {
     Live,
     Released,
-    Taken,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -209,11 +208,7 @@ impl World {
 
     fn turn(&mut self, elapsed: u64) -> Check {
         self.now += elapsed;
-        if let Some(descriptor) = self.player.turn(elapsed, &self.sources) {
-            let resource = Resource::Descriptor(descriptor);
-            self.must_live(resource, "the player")?;
-            self.ledger.insert(resource, Life::Taken);
-        }
+        self.player.turn(elapsed, &self.sources);
         self.fire_timer()
     }
 

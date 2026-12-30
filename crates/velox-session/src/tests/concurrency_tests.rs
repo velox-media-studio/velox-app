@@ -37,19 +37,25 @@ struct ThreadedFakeCurrent {
     next_emit: std::time::Instant,
     next_decision: std::time::Instant,
     position: f64,
-    /// Named by the load. The player owns it only once the entry starts.
-    #[cfg(unix)]
-    pending_fd: Option<i32>,
+}
+
+impl ThreadedFakeState {
+    fn give_up_current(&mut self) {
+        if let Some(previous) = self.current.take().filter(|previous| previous.started) {
+            self.ends.push(previous.entry_id);
+        }
+    }
 }
 
 struct ThreadedFakeState {
     next_entry: i64,
     current: Option<ThreadedFakeCurrent>,
-    #[cfg(unix)]
-    current_fd: Option<std::os::unix::io::OwnedFd>,
     pause_calls: usize,
     stop_calls: usize,
     load_log: Vec<(i64, String, String)>,
+    /// Started entries that were stopped or replaced; their end is still to be
+    /// reported.
+    ends: Vec<i64>,
     /// Entries a `StartFile` was reported for.
     started: Vec<i64>,
     pending_title: Option<String>,
@@ -70,13 +76,12 @@ impl ThreadedFakeBridge {
             state: Arc::new(Mutex::new(ThreadedFakeState {
                 next_entry: 0,
                 current: None,
-                #[cfg(unix)]
-                current_fd: None,
                 pause_calls: 0,
                 stop_calls: 0,
                 fence: None,
                 load_log: Vec::new(),
                 started: Vec::new(),
+                ends: Vec::new(),
                 pending_title: None,
                 current_key: None,
                 rng: 0x5eed_1234_abcd_ef01,
@@ -136,6 +141,13 @@ impl ThreadedFakeBridge {
                     let mut actions = Vec::new();
                     {
                         let mut state = bridge.state.lock().unwrap();
+                        for entry_id in state.ends.drain(..) {
+                            actions.push(Action::Event(PlayerEvent::EndFile {
+                                entry_id,
+                                reason: EndFileReason::Stop,
+                                error_code: 0,
+                            }));
+                        }
                         if let Some(fence) = state.fence.take() {
                             actions
                                 .push(Action::Property(FENCE_PROPERTY, PropertyValue::Text(fence)));
@@ -143,16 +155,6 @@ impl ThreadedFakeBridge {
                         local_rng = local_rng
                             .wrapping_mul(6364136223846793005)
                             .wrapping_add(1442695040888963407);
-                        #[cfg(unix)]
-                        if let Some(raw) = state
-                            .current
-                            .as_mut()
-                            .filter(|current| now >= current.load_time)
-                            .and_then(|current| current.pending_fd.take())
-                        {
-                            use std::os::unix::io::{FromRawFd, OwnedFd};
-                            state.current_fd = Some(unsafe { OwnedFd::from_raw_fd(raw) });
-                        }
                         // Reported below, in this same iteration.
                         if let Some(entry) = state
                             .current
@@ -295,12 +297,8 @@ impl MpvBridge for ThreadedFakeBridge {
         if args.first().map(String::as_str) == Some("stop") {
             let mut state = self.state.lock().unwrap();
             state.stop_calls += 1;
-            state.current = None;
+            state.give_up_current();
             state.current_key = None;
-            #[cfg(unix)]
-            {
-                state.current_fd = None;
-            }
         }
         Ok(())
     }
@@ -328,10 +326,7 @@ impl MpvBridge for ThreadedFakeBridge {
         let key_index = key_from_title.or(key_from_url).unwrap_or(0);
         state.current_key = Some(format!("k{key_index}"));
         // The previous file is closed; the new one is not open yet.
-        #[cfg(unix)]
-        {
-            state.current_fd = None;
-        }
+        state.give_up_current();
         state.next_entry += 1;
         let entry_id = state.next_entry;
         state.rng = state
@@ -354,10 +349,6 @@ impl MpvBridge for ThreadedFakeBridge {
             tick: 0,
             next_emit: now,
             next_decision: now + Duration::from_millis(25),
-            #[cfg(unix)]
-            pending_fd: url
-                .strip_prefix("fdclose://")
-                .and_then(|raw| raw.parse().ok()),
         });
         state
             .load_log

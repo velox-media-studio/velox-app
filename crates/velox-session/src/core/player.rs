@@ -366,7 +366,7 @@ impl<R: Clone> SessionCore<R> {
                 PlayerSignal::Event(event) => self.on_player_event(event),
                 PlayerSignal::Prop(prop) => self.on_property(prop),
                 PlayerSignal::Fence(fence) => self.release_unsettled(|unsettled| {
-                    unsettled.fence.is_some_and(|(_, number)| number <= fence)
+                    !unsettled.started && unsettled.fence.is_some_and(|(_, number)| number <= fence)
                 }),
             }
         }
@@ -420,9 +420,10 @@ impl<R: Clone> SessionCore<R> {
 
     fn on_start_file(&mut self, entry: i64) {
         self.stream_entry = Some(entry);
-        // The player owns a descriptor from here on. Older entries that never
-        // started never will.
-        self.unsettled.retain(|item| item.entry != Some(entry));
+        // Older entries are over by now, or will never start.
+        for item in &mut self.unsettled {
+            item.started |= item.entry == Some(entry);
+        }
         self.release_unsettled(|item| item.entry.is_some_and(|older| older < entry));
         if let Some(attempt) = self.attempt.as_mut() {
             if attempt.redirected && attempt.entry.is_some_and(|old| old < entry) {
@@ -489,7 +490,7 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn on_end_file(&mut self, entry: i64, reason: EndFileReason, code: i64) {
-        self.unsettled.retain(|item| item.entry != Some(entry));
+        self.release_unsettled(|item| item.entry == Some(entry));
         if self.player_entry == Some(entry) && reason != EndFileReason::Redirect {
             self.player_file = PlayerFile::None;
         }

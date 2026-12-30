@@ -1148,7 +1148,7 @@ impl FfiPlayerSession {
     }
 
     /// Opens an owned file descriptor. Each load duplicates it and passes
-    /// `fdclose://` to mpv. On non-Unix returns `Unsupported`.
+    /// `fd://` to mpv. On non-Unix returns `Unsupported`.
     ///
     /// Thread-safe. Validates the descriptor and returns the new `open_id`;
     /// the file is loaded in the background.
