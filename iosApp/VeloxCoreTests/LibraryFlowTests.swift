@@ -129,6 +129,8 @@ extension CoreSuite {
                         answers.append("connected")
                     } catch FfiSourceError.Cancelled {
                         answers.append("cancelled")
+                    } catch FfiSourceError.Closed {
+                        answers.append("closed")
                     } catch {
                         answers.append("\(error)")
                     }

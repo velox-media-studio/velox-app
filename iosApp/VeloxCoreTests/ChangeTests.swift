@@ -82,5 +82,29 @@ extension CoreSuite {
             try await settle()
             #expect(count.started == 1)
         }
+
+        @Test(.timeLimit(.minutes(1))) func waitingForAnOpeningCoreIsBounded() async throws {
+            let gate = CoreGate()
+            gate.begin()
+            let answers = CountingBookmarks()
+            let started = Date()
+            Thread.detachNewThread {
+                _ = gate.wait(upTo: 0.3)
+                _ = answers.startAccess(to: URL(fileURLWithPath: "/"))
+            }
+            try await eventually("the wait to give up") { answers.started == 1 }
+            #expect(Date().timeIntervalSince(started) >= 0.3)
+
+            // The end of the attempt releases a waiter long before its limit.
+            gate.begin()
+            Thread.detachNewThread {
+                _ = gate.wait(upTo: 600)
+                _ = answers.startAccess(to: URL(fileURLWithPath: "/"))
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            #expect(answers.started == 1)
+            #expect(gate.settle(nil))
+            try await eventually("the waiter") { answers.started == 2 }
+        }
     }
 }
