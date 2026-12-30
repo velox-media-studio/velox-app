@@ -187,7 +187,9 @@ fn numbering_marker_in_title(media: &ParsedMedia) -> bool {
             season, episodes, ..
         } => (Some(*season), episodes.clone()),
         Numbering::Running { episodes } => (None, episodes.clone()),
-        Numbering::Date { season, .. } => (*season, Vec::new()),
+        Numbering::Date { season, .. } | Numbering::MonthDay { season, .. } => {
+            (*season, Vec::new())
+        }
         _ => (None, Vec::new()),
     };
     if let Some(s) = season {
@@ -822,10 +824,13 @@ fn numbering_numbers_present(file: &str, media: &ParsedMedia) -> bool {
     let present_ep = |v: u32| present(v) || title_digits_attached_allow(stem, media, v);
     let season_value = match &media.numbering {
         Numbering::Season { season, .. } => Some(*season),
-        Numbering::Date { season, .. } => *season,
+        Numbering::Date { season, .. } | Numbering::MonthDay { season, .. } => *season,
         _ => None,
     };
-    let is_date = matches!(media.numbering, Numbering::Date { .. });
+    let is_date = matches!(
+        media.numbering,
+        Numbering::Date { .. } | Numbering::MonthDay { .. }
+    );
     let has_season_marker = name_has_season_marker(stem);
     static SXXEXX: OnceLock<Regex> = OnceLock::new();
     let has_sxxexx =
@@ -871,7 +876,7 @@ fn numbering_numbers_present(file: &str, media: &ParsedMedia) -> bool {
                 }
             }
         }
-        Numbering::Date { issue, .. } => {
+        Numbering::Date { issue, .. } | Numbering::MonthDay { issue, .. } => {
             if let Some(issue) = issue {
                 if *issue != 0
                     && !present(*issue)
@@ -983,7 +988,9 @@ fn check_one(
         folder_kind == FolderKind::Movie || segs.iter().any(|s| is_movie_category(s));
     let has_structured_number = matches!(
         &media.numbering,
-        Numbering::Special { .. } | Numbering::Date { issue: Some(_), .. }
+        Numbering::Special { .. }
+            | Numbering::Date { issue: Some(_), .. }
+            | Numbering::MonthDay { issue: Some(_), .. }
     );
     // Images, documents and the like are unknown whatever their names say.
     let non_media = [".nfo", ".txt", ".jpg", ".png", ".pdf", ".torrent"]

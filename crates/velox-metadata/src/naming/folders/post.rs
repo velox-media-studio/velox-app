@@ -389,9 +389,12 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                 .map(|&i| comparison_tokens(&analyses[i].stem))
                 .collect();
             let same_len = token_lists.iter().all(|t| t.len() == token_lists[0].len());
-            let any_date = relevant
-                .iter()
-                .any(|&i| matches!(analyses[i].media.numbering, Numbering::Date { .. }));
+            let any_date = relevant.iter().any(|&i| {
+                matches!(
+                    analyses[i].media.numbering,
+                    Numbering::Date { .. } | Numbering::MonthDay { .. }
+                )
+            });
             if same_len && !any_date && !token_lists[0].is_empty() {
                 let len = token_lists[0].len();
                 let mut varying: Vec<usize> = Vec::new();
@@ -561,7 +564,10 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                     Numbering::Running { episodes } if episodes.len() == 1 => {
                         (100..=999).contains(&episodes[0])
                     }
-                    Numbering::None | Numbering::Season { .. } | Numbering::Date { .. } => true,
+                    Numbering::None
+                    | Numbering::Season { .. }
+                    | Numbering::Date { .. }
+                    | Numbering::MonthDay { .. } => true,
                     _ => false,
                 }
             });
@@ -754,7 +760,9 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                         Numbering::Season { episodes, .. } | Numbering::Running { episodes } => {
                             !episodes.is_empty()
                         }
-                        Numbering::Date { .. } | Numbering::Special { .. } => true,
+                        Numbering::Date { .. }
+                        | Numbering::MonthDay { .. }
+                        | Numbering::Special { .. } => true,
                         Numbering::None => false,
                     };
                     if !has_real_numbering && path_is_series && !path_is_movie {

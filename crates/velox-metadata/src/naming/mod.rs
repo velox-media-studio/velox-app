@@ -107,6 +107,14 @@ pub enum Numbering {
         number: Option<u32>,
         label: String,
     },
+    /// A broadcast day without a year, as variety shows are often named.
+    MonthDay {
+        season: Option<u32>,
+        month: u8,
+        day: u8,
+        part: Option<u32>,
+        issue: Option<u32>,
+    },
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

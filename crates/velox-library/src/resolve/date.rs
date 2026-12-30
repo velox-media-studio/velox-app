@@ -55,27 +55,9 @@ pub(super) fn days_from_civil(year: i32, month: u32, day: u32) -> i64 {
     era * 146097 + doe - 719468
 }
 
-pub(super) async fn map_date_numbering(
-    show: &LibraryShow,
-    show_tmdb: u64,
-    session: &TmdbSession,
-    numbering: &Numbering,
-    part_override: Option<u32>,
-    cache: &mut HashMap<u32, LibrarySeason>,
-) -> Result<Option<Vec<(u32, u32)>>, TmdbError> {
-    let Numbering::Date {
-        season,
-        year,
-        month,
-        day,
-        part,
-        issue,
-    } = numbering
-    else {
-        return Ok(None);
-    };
-    let mut season_numbers: Vec<u32> = match season {
-        Some(season) => vec![*season],
+fn dated_seasons(show: &LibraryShow, written: Option<u32>) -> Vec<u32> {
+    let mut season_numbers: Vec<u32> = match written {
+        Some(season) => vec![season],
         None => show
             .seasons
             .iter()
@@ -84,9 +66,20 @@ pub(super) async fn map_date_numbering(
             .collect(),
     };
     season_numbers.sort_unstable();
-    let target_days = days_from_civil(*year as i32, *month as u32, *day as u32);
-    let mut episodes: Vec<(u32, u32, i64)> = Vec::new();
-    for season_number in &season_numbers {
+    season_numbers
+}
+
+type AirDate = (i32, u32, u32);
+
+/// `(season, episode, air date)` of every dated episode in the seasons.
+async fn air_dates(
+    show_tmdb: u64,
+    session: &TmdbSession,
+    season_numbers: &[u32],
+    cache: &mut HashMap<u32, LibrarySeason>,
+) -> Result<Vec<(u32, u32, AirDate)>, TmdbError> {
+    let mut episodes = Vec::new();
+    for season_number in season_numbers {
         let season_data = if let Some(cached) = cache.get(season_number) {
             cached.clone()
         } else {
@@ -110,15 +103,106 @@ pub(super) async fn map_date_numbering(
             fetched
         };
         for episode in &season_data.episodes {
-            if let Some((y, m, d)) = episode.air_date.as_deref().and_then(parse_date) {
-                episodes.push((
-                    *season_number,
-                    episode.episode_number,
-                    days_from_civil(y, m, d),
-                ));
+            if let Some(date) = episode.air_date.as_deref().and_then(parse_date) {
+                episodes.push((*season_number, episode.episode_number, date));
             }
         }
     }
+    Ok(episodes)
+}
+
+/// Years written by the other dated files of a folder.
+pub(super) fn folder_years(group: &MatchGroup, folder: &str) -> Vec<i32> {
+    let mut years: Vec<i32> = group
+        .files
+        .iter()
+        .filter(|item| item.file.folder == folder)
+        .filter_map(|item| match item.parsed.numbering {
+            Numbering::Date { year, .. } => Some(i32::from(year)),
+            _ => None,
+        })
+        .collect();
+    years.sort_unstable();
+    years.dedup();
+    years
+}
+
+/// Links a month and day only when a single episode aired on it. Years from
+/// the folder narrow the choice; a run that crosses New Year may be one off.
+pub(super) async fn map_month_day(
+    show: &LibraryShow,
+    show_tmdb: u64,
+    session: &TmdbSession,
+    numbering: &Numbering,
+    part_override: Option<u32>,
+    years: &[i32],
+    cache: &mut HashMap<u32, LibrarySeason>,
+) -> Result<Option<Vec<(u32, u32)>>, TmdbError> {
+    let Numbering::MonthDay {
+        season,
+        month,
+        day,
+        part,
+        ..
+    } = numbering
+    else {
+        return Ok(None);
+    };
+    let season_numbers = dated_seasons(show, *season);
+    let on_day: Vec<(u32, u32, AirDate)> = air_dates(show_tmdb, session, &season_numbers, cache)
+        .await?
+        .into_iter()
+        .filter(|(_, _, (_, m, d))| *m == u32::from(*month) && *d == u32::from(*day))
+        .collect();
+    let within = |reach: u32| -> Vec<(u32, u32, AirDate)> {
+        on_day
+            .iter()
+            .filter(|(_, _, (year, ..))| years.iter().any(|known| known.abs_diff(*year) <= reach))
+            .copied()
+            .collect()
+    };
+    let mut chosen = if years.is_empty() {
+        on_day.clone()
+    } else {
+        Some(within(0))
+            .filter(|found| !found.is_empty())
+            .unwrap_or_else(|| within(1))
+    };
+    chosen.sort_unstable();
+    let one_day = chosen.windows(2).all(|pair| pair[0].2 == pair[1].2);
+    let pick = match (*part).or(part_override) {
+        Some(part) if one_day => chosen.get((part as usize).saturating_sub(1)),
+        _ => chosen.first().filter(|_| chosen.len() == 1),
+    };
+    Ok(pick.map(|(season, episode, _)| vec![(*season, *episode)]))
+}
+
+pub(super) async fn map_date_numbering(
+    show: &LibraryShow,
+    show_tmdb: u64,
+    session: &TmdbSession,
+    numbering: &Numbering,
+    part_override: Option<u32>,
+    cache: &mut HashMap<u32, LibrarySeason>,
+) -> Result<Option<Vec<(u32, u32)>>, TmdbError> {
+    let Numbering::Date {
+        season,
+        year,
+        month,
+        day,
+        part,
+        issue,
+    } = numbering
+    else {
+        return Ok(None);
+    };
+    let season_numbers = dated_seasons(show, *season);
+    let target_days = days_from_civil(*year as i32, *month as u32, *day as u32);
+    let episodes: Vec<(u32, u32, i64)> = air_dates(show_tmdb, session, &season_numbers, cache)
+        .await?
+        .into_iter()
+        .map(|(season, episode, (y, m, d))| (season, episode, days_from_civil(y, m, d)))
+        .collect();
     let part = (*part).or(part_override);
     let mut exact: Vec<(u32, u32)> = episodes
         .iter()
@@ -162,80 +246,6 @@ pub(super) async fn map_date_numbering(
         }
     }
     Ok(None)
-}
-
-#[derive(Debug)]
-pub(super) enum SingleMap {
-    Mapped(Vec<(u32, u32)>),
-    NeedsConversion,
-    Unknown,
-}
-
-pub(super) fn map_single_numbering(
-    show: &LibraryShow,
-    numbering: &Numbering,
-    final_season: bool,
-) -> SingleMap {
-    match numbering {
-        Numbering::Season {
-            season, episodes, ..
-        } => {
-            if *season == 0 {
-                return SingleMap::Mapped(episodes.iter().map(|ep| (0, *ep)).collect());
-            }
-            if let Some(count) = season_count(show, *season) {
-                let too_high = episodes.iter().any(|ep| *ep > count);
-                if !too_high {
-                    SingleMap::Mapped(episodes.iter().map(|ep| (*season, *ep)).collect())
-                } else {
-                    let regular = regular_seasons(show);
-                    let has_later =
-                        !final_season && regular.iter().any(|(number, _)| *number > *season);
-                    if has_later {
-                        SingleMap::NeedsConversion
-                    } else {
-                        SingleMap::Mapped(episodes.iter().map(|ep| (*season, *ep)).collect())
-                    }
-                }
-            } else {
-                SingleMap::Unknown
-            }
-        }
-        Numbering::Running { episodes } => {
-            let regular = regular_seasons(show);
-            if regular.is_empty() || episodes.is_empty() {
-                return SingleMap::Unknown;
-            }
-            if final_season {
-                let last = regular[regular.len() - 1].0;
-                return SingleMap::Mapped(episodes.iter().map(|ep| (last, *ep)).collect());
-            }
-            let first_season = regular[0].0;
-            let first_count = regular[0].1;
-            if episodes.iter().all(|ep| *ep <= first_count) {
-                SingleMap::Mapped(episodes.iter().map(|ep| (first_season, *ep)).collect())
-            } else if regular.len() == 1 {
-                let excess = episodes
-                    .iter()
-                    .map(|ep| ep.saturating_sub(first_count))
-                    .max()
-                    .unwrap_or(0);
-                if excess <= 3 {
-                    SingleMap::Mapped(episodes.iter().map(|ep| (first_season, *ep)).collect())
-                } else {
-                    SingleMap::Unknown
-                }
-            } else {
-                let mapped = map_running_numbers(&regular, episodes);
-                if mapped.iter().all(Option::is_some) {
-                    SingleMap::NeedsConversion
-                } else {
-                    SingleMap::Unknown
-                }
-            }
-        }
-        _ => SingleMap::Unknown,
-    }
 }
 
 pub(super) fn regular_seasons(show: &LibraryShow) -> Vec<(u32, u32)> {

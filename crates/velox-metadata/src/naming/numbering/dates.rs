@@ -148,6 +148,29 @@ pub(crate) fn detect_month_day(work: &str) -> Option<(u8, u8, usize, usize)> {
     None
 }
 
+/// `0315期`: four digits that read as a month and a day, marked as an
+/// episode. `第315期` counts issues and is not one.
+pub(crate) fn detect_mmdd_marker(work: &str) -> Option<(u8, u8, usize, usize)> {
+    if !work.contains('期') {
+        return None;
+    }
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = re_cell(&RE, r"(?:^|[^0-9第\s])\s*(\d{4})(\s*期)");
+    for cap in re.captures_iter(work) {
+        let digits = cap.get(1).unwrap();
+        let month = digits.as_str()[..2].parse::<u32>().ok()?;
+        let day = digits.as_str()[2..].parse::<u32>().ok()?;
+        if !valid_calendar_date(2024, month, day)
+            || work[..digits.start()].trim_end().ends_with('第')
+        {
+            continue;
+        }
+        let end = cap.get(2).unwrap().end();
+        return Some((month as u8, day as u8, digits.start(), end));
+    }
+    None
+}
+
 pub(crate) fn detect_mmdd(text: &str, year: u16) -> Option<(u8, u8, usize, usize)> {
     let trimmed = text.trim();
     if trimmed.len() != 4 || !trimmed.chars().all(|c| c.is_ascii_digit()) {

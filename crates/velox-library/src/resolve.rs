@@ -11,8 +11,8 @@ use tokio_util::sync::CancellationToken;
 use velox_metadata::naming::ExternalIds;
 use velox_metadata::tmdb::{LibrarySeason, LibraryShow};
 use velox_metadata::{
-    map_running_numbers, Candidate, Confidence, MatchDecision, MatchKind, MatchQuery, NfoMetadata,
-    NfoRootKind, Numbering, TmdbClient, TmdbError,
+    Candidate, Confidence, MatchDecision, MatchKind, MatchQuery, NfoMetadata, NfoRootKind,
+    Numbering, TmdbClient, TmdbError,
 };
 use velox_model::library::{
     EpisodeScrape, FileMatchState, MovieScrape, NewReviewGroup, ReviewCandidate, ReviewGroup,
@@ -257,13 +257,17 @@ fn error_resolved(group: &MatchGroup, error: &TmdbError, now: i64) -> ResolvedGr
 /// Global positions in the regular seasons for a filename that carries
 /// regular episode numbering. Specials, dates and unnumbered files return
 /// `None`.
+mod convert;
 mod date;
 mod follow;
 mod handlers;
+mod title_season;
 
+use convert::*;
 use date::*;
 use follow::*;
 use handlers::*;
+use title_season::match_title_season;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn resolve_group(
@@ -359,6 +363,13 @@ pub(crate) async fn resolve_group(
     if cancel.is_cancelled() {
         return ResolvedGroup::default();
     }
+    match match_title_season(&group, &decision, session).await {
+        Ok(Some((tmdb_id, season))) => {
+            return handle_show_accept(&group, tmdb_id, session, Some(season), now).await;
+        }
+        Ok(None) => {}
+        Err(error) => return error_resolved(&group, &error, now),
+    }
     match decision {
         MatchDecision::Accept(candidate) => {
             if group.confidence == Confidence::Low && !group.has_external_ids() && !nfo_evidence {
@@ -405,17 +416,27 @@ pub(crate) async fn resolve_group(
             };
             let tmdb_id = candidate.tmdb_id;
             match target {
-                ReviewTarget::Show => handle_show_accept(&group, tmdb_id, session, now).await,
+                ReviewTarget::Show => handle_show_accept(&group, tmdb_id, session, None, now).await,
                 _ => handle_movie_accept(&group, tmdb_id, session, cancel, now).await,
             }
         }
         MatchDecision::Ask(candidates) => {
             let mut with_seasons: Vec<(Candidate, Vec<(u32, u32)>)> = Vec::new();
             for candidate in candidates.into_iter().take(8) {
-                let seasons = match candidate_seasons(&candidate, session).await {
+                let mut seasons = match candidate_seasons(&candidate, session).await {
                     Ok(seasons) => seasons,
                     Err(error) => return error_resolved(&group, &error, now),
                 };
+                if group.target != ReviewTarget::Movie
+                    && candidate_identity_matches(&group, &candidate)
+                    && !candidate_fits_group(&group, &candidate, &seasons)
+                    && session.refresh_show(candidate.tmdb_id).await.is_some()
+                {
+                    seasons = match candidate_seasons(&candidate, session).await {
+                        Ok(seasons) => seasons,
+                        Err(error) => return error_resolved(&group, &error, now),
+                    };
+                }
                 with_seasons.push((candidate, seasons));
             }
             if group.target != ReviewTarget::Movie {
@@ -442,8 +463,14 @@ pub(crate) async fn resolve_group(
                     };
                     match target {
                         ReviewTarget::Show => {
-                            return handle_show_accept(&group, candidate.tmdb_id, session, now)
-                                .await
+                            return handle_show_accept(
+                                &group,
+                                candidate.tmdb_id,
+                                session,
+                                None,
+                                now,
+                            )
+                            .await
                         }
                         _ => {
                             return handle_movie_accept(

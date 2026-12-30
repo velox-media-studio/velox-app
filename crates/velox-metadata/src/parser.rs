@@ -76,7 +76,9 @@ pub fn parse_media_filename(input: &str) -> ParsedFilename {
                 None
             },
         ),
-        Numbering::Date { season, .. } => (*season, None, None),
+        Numbering::Date { season, .. } | Numbering::MonthDay { season, .. } => {
+            (*season, None, None)
+        }
         Numbering::Special { number, .. } => (None, *number, None),
         Numbering::None => (None, None, None),
     };
