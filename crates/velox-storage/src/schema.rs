@@ -339,9 +339,19 @@ CREATE TABLE IF NOT EXISTS images (
     size_bytes INTEGER NOT NULL DEFAULT 0,
     last_used_at_epoch_sec INTEGER NOT NULL,
     user_generated INTEGER NOT NULL DEFAULT 0,
-    created_at_epoch_sec INTEGER NOT NULL
+    created_at_epoch_sec INTEGER NOT NULL,
+    source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+    source_path TEXT,
+    source_size_bytes INTEGER,
+    source_modified_at_epoch_sec INTEGER,
+    source_etag TEXT,
+    sidecar_rank INTEGER NOT NULL DEFAULT 0,
+    covers_width INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_images_owner ON images(owner_type, owner_id, kind);
+CREATE INDEX IF NOT EXISTS idx_images_remote ON images(remote_url);
+CREATE INDEX IF NOT EXISTS idx_images_source ON images(source_id, source_path);
+CREATE INDEX IF NOT EXISTS idx_images_local ON images(local_path);
 
 CREATE TRIGGER IF NOT EXISTS trg_files_delete_cleanup
 AFTER DELETE ON files

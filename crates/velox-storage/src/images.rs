@@ -5,12 +5,16 @@ use crate::util::{
 use crate::{StorageError, VeloxDatabase};
 use rusqlite::{params, Connection, OptionalExtension, Row};
 use std::collections::{HashMap, HashSet};
-use velox_model::library::{ArtRef, EvictionResult, ImageInput, ImageKind, ImageRecord, MediaRef};
+use velox_model::library::{
+    ArtRef, EvictionResult, ImageInput, ImageKind, ImageRecord, MediaRef, SidecarFile,
+};
 
-const IMAGE_COLUMNS: &str = "id, owner_type, owner_id, kind, remote_url, local_path, width, \
-    height, size_bytes, last_used_at_epoch_sec, user_generated, created_at_epoch_sec";
+pub(crate) const IMAGE_COLUMNS: &str =
+    "id, owner_type, owner_id, kind, remote_url, local_path, width, \
+    height, size_bytes, last_used_at_epoch_sec, user_generated, created_at_epoch_sec, source_id, \
+    source_path, source_size_bytes, source_modified_at_epoch_sec, source_etag, covers_width";
 
-fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRecord> {
+pub(crate) fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRecord> {
     let id: i64 = row.get(0)?;
     let owner_type: String = row.get(1)?;
     let owner_id: i64 = row.get(2)?;
@@ -31,6 +35,22 @@ fn image_from_row(row: &Row<'_>) -> rusqlite::Result<ImageRecord> {
         last_used_at_epoch_sec: row.get(9)?,
         user_generated: row.get::<_, i64>(10)? != 0,
         created_at_epoch_sec: row.get(11)?,
+        sidecar: match (
+            row.get::<_, Option<i64>>(12)?,
+            row.get::<_, Option<String>>(13)?,
+        ) {
+            (Some(source_id), Some(path)) => Some(SidecarFile {
+                source_id: source_id as u64,
+                path,
+                size_bytes: row.get::<_, Option<i64>>(14)?.unwrap_or(0).max(0) as u64,
+                modified_at_epoch_sec: row.get(15)?,
+                etag: row.get(16)?,
+            }),
+            _ => None,
+        },
+        covers_width: row
+            .get::<_, Option<i64>>(17)?
+            .map(|v| v.clamp(0, i64::from(u32::MAX)) as u32),
     })
 }
 
@@ -69,7 +89,7 @@ pub(crate) fn save_image_on(
         .query_row(
             "SELECT id, local_path FROM images
              WHERE owner_type = ?1 AND owner_id = ?2 AND kind = ?3
-               AND remote_url IS ?4
+               AND remote_url IS ?4 AND source_id IS NULL
                AND (?4 IS NOT NULL OR local_path IS ?5)
              ORDER BY id ASC LIMIT 1",
             params![
@@ -267,7 +287,8 @@ pub(crate) fn load_pause_frame(
 
 /// Loads the best image reference for each requested owner and kind.
 ///
-/// Local images without a remote URL win; ties use the earliest created row.
+/// Local images without a remote URL win, in their discovery order; ties use
+/// the earliest created row.
 pub(crate) fn load_art_refs(
     conn: &Connection,
     targets: &[(MediaRef, ImageKind)],
@@ -296,7 +317,7 @@ pub(crate) fn load_art_refs(
              WHERE owner_type = ?1 AND owner_id IN ({placeholders})
              ORDER BY owner_id ASC, kind ASC,
                       CASE WHEN remote_url IS NULL THEN 0 ELSE 1 END,
-                      created_at_epoch_sec ASC, id ASC"
+                      sidecar_rank ASC, created_at_epoch_sec ASC, id ASC"
         );
         let mut values: Vec<rusqlite::types::Value> =
             vec![rusqlite::types::Value::Text(owner_type.to_string())];
@@ -647,6 +668,18 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn evict_images(&self, max_total_bytes: u64) -> Result<EvictionResult, StorageError> {
+        self.evict_images_keeping(max_total_bytes, &HashSet::new())
+    }
+
+    /// Like [`Self::evict_images`], but files listed in `keep` stay, while
+    /// still counting toward the total.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn evict_images_keeping(
+        &self,
+        max_total_bytes: u64,
+        keep: &HashSet<String>,
+    ) -> Result<EvictionResult, StorageError> {
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
         struct Row {
@@ -654,7 +687,8 @@ impl VeloxDatabase {
             evictable: bool,
         }
         let sql = format!(
-            "SELECT {IMAGE_COLUMNS}, remote_url IS NOT NULL AND user_generated = 0
+            "SELECT {IMAGE_COLUMNS},
+                 (remote_url IS NOT NULL OR source_id IS NOT NULL) AND user_generated = 0
              FROM images WHERE local_path IS NOT NULL
              ORDER BY last_used_at_epoch_sec ASC, id ASC"
         );
@@ -663,7 +697,7 @@ impl VeloxDatabase {
             let mapped = stmt.query_map([], |row| {
                 Ok(Row {
                     record: image_from_row(row)?,
-                    evictable: row.get::<_, i64>(12)? != 0,
+                    evictable: row.get::<_, i64>(18)? != 0,
                 })
             })?;
             let mut list = Vec::new();
@@ -722,13 +756,18 @@ impl VeloxDatabase {
             if total <= limit {
                 break;
             }
+            if keep.contains(&group.path) {
+                continue;
+            }
             let record = group
                 .records
                 .iter()
                 .max_by_key(|row| row.record.size_bytes)
                 .map(|row| row.record.clone());
-            let mut stmt =
-                tx.prepare("UPDATE images SET local_path = NULL, size_bytes = 0 WHERE id = ?1")?;
+            let mut stmt = tx.prepare(
+                "UPDATE images SET local_path = NULL, size_bytes = 0, covers_width = NULL
+                 WHERE id = ?1",
+            )?;
             for row in &group.records {
                 stmt.execute(params![row.record.id as i64])?;
             }

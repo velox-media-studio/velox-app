@@ -7,7 +7,7 @@ pub mod subtitles;
 pub use progress::{InMemoryProgressStore, ProgressSample, ProgressStore};
 pub use session::{
     Clock, ManualClock, MediaHold, MediaLocation, OpenRequest, PendingOpen, PlayerSession,
-    SessionError, SessionOptions, StartAt, SubtitleLocation, SystemClock,
+    PlayingMark, SessionError, SessionOptions, StartAt, SubtitleLocation, SystemClock,
 };
 pub use subtitles::{
     classify_subtitle_suffix, is_subtitle_extension, preferred_language, scan_companion_subtitles,

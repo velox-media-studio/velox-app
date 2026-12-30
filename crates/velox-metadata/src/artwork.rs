@@ -100,12 +100,17 @@ impl ImageFormat {
 impl ImageStore {
     /// Creates a store rooted at `root`. Directories are created on demand.
     pub fn new(root: impl AsRef<Path>) -> Self {
+        Self::with_timeouts(root, Duration::from_secs(10), Duration::from_secs(60))
+    }
+
+    /// Like [`Self::new`], with limits for connecting and for a whole download.
+    pub fn with_timeouts(root: impl AsRef<Path>, connect: Duration, total: Duration) -> Self {
         let root = root.as_ref().to_path_buf();
         let _ = fs::create_dir_all(&root);
         let http = Client::builder()
             .user_agent(format!("Velox/{}", env!("CARGO_PKG_VERSION")))
-            .connect_timeout(Duration::from_secs(10))
-            .timeout(Duration::from_secs(60))
+            .connect_timeout(connect)
+            .timeout(total)
             .build()
             .unwrap_or_else(|_| Client::new());
         Self {
@@ -182,9 +187,21 @@ impl ImageStore {
             .acquire()
             .await
             .map_err(|_| ImageError::Offline)?;
+        let bytes = self.fetch(url).await?;
+        let (format, width, height) = inspect_image(&bytes)?;
+        self.write_image(hash, format, width, height, &bytes)
+    }
+
+    /// Downloads an image without storing it. Dropping the future closes the
+    /// connection. Callers limit how many run at once.
+    pub async fn fetch(&self, url: &str) -> Result<Vec<u8>, ImageError> {
+        let parsed = reqwest::Url::parse(url).map_err(|_| ImageError::InvalidUrl)?;
+        if !matches!(parsed.scheme(), "http" | "https") {
+            return Err(ImageError::InvalidUrl);
+        }
         let response = self
             .http
-            .get(url)
+            .get(parsed)
             .header("Accept", "image/jpeg,image/png,image/webp,*/*;q=0.1")
             .send()
             .await
@@ -209,11 +226,52 @@ impl ImageStore {
             }
             bytes.extend_from_slice(&chunk);
         }
-        if bytes.len() as u64 > MAX_IMAGE_BYTES {
-            return Err(ImageError::TooLarge);
+        Ok(bytes)
+    }
+
+    /// Stores bytes fetched from `url` where [`Self::stored_for_url`] finds
+    /// them. Blocking.
+    pub fn store_downloaded(&self, url: &str, bytes: &[u8]) -> Result<StoredImage, ImageError> {
+        let (format, width, height) = inspect_image(bytes)?;
+        self.write_image(&hash_hex(url.as_bytes()), format, width, height, bytes)
+    }
+
+    /// The intact file already stored for `url`, if any. Blocking.
+    pub fn stored_for_url(&self, url: &str) -> Result<Option<StoredImage>, ImageError> {
+        self.find_existing_for_hash(&hash_hex(url.as_bytes()))
+    }
+
+    /// The directory the store writes into.
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// Bytes used by the files the store wrote, except the listed ones.
+    /// Blocking.
+    pub fn disk_usage(&self, except: &HashSet<String>) -> u64 {
+        let mut total = 0;
+        let Ok(dirs) = fs::read_dir(self.root.as_path()) else {
+            return 0;
+        };
+        for dir in dirs.flatten() {
+            let name = dir.file_name();
+            let name = name.to_string_lossy();
+            if !is_lower_hex(&name, 2) {
+                continue;
+            }
+            let Ok(files) = fs::read_dir(dir.path()) else {
+                continue;
+            };
+            for file in files.flatten() {
+                let relative = format!("{name}/{}", file.file_name().to_string_lossy());
+                if (is_own_stored_path(&relative) || is_own_temp_path(&relative))
+                    && !except.contains(&relative)
+                {
+                    total += file.metadata().map(|m| m.len()).unwrap_or(0);
+                }
+            }
         }
-        let (format, width, height) = inspect_image(&bytes)?;
-        self.write_image(hash, format, width, height, &bytes)
+        total
     }
 
     fn write_image(
@@ -325,7 +383,8 @@ impl ImageStore {
         Ok(None)
     }
 
-    fn cached_failure(&self, url: &str) -> Option<ImageError> {
+    /// The failure remembered for `url` (or another key), while it is fresh.
+    pub fn cached_failure(&self, url: &str) -> Option<ImageError> {
         let mut failures = self
             .failures
             .lock()
@@ -339,7 +398,8 @@ impl ImageStore {
         None
     }
 
-    fn clear_failure(&self, url: &str) {
+    /// Forgets the failure remembered for `url`.
+    pub fn clear_failure(&self, url: &str) {
         let mut failures = self
             .failures
             .lock()
@@ -347,7 +407,25 @@ impl ImageStore {
         failures.remove(url);
     }
 
-    fn record_failure(&self, url: &str, error: ImageError) {
+    /// Forgets the failures that may not last, after the network changed: an
+    /// unreachable or struggling server.
+    pub fn clear_offline_failures(&self) {
+        self.failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .retain(|_, entry| !is_passing(&entry.error));
+    }
+
+    /// Forgets every remembered failure.
+    pub fn clear_failures(&self) {
+        self.failures
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clear();
+    }
+
+    /// Remembers a failure for as long as that kind of error is worth it.
+    pub fn record_failure(&self, url: &str, error: ImageError) {
         let Some(ttl) = failure_ttl(&error) else {
             return;
         };
@@ -506,9 +584,18 @@ fn failure_ttl(error: &ImageError) -> Option<Duration> {
     match error {
         ImageError::Io(_) => None,
         ImageError::NotFound => Some(NOT_FOUND_TTL),
-        ImageError::Offline => Some(OFFLINE_TTL),
+        error if is_passing(error) => Some(OFFLINE_TTL),
         _ => Some(OTHER_FAILURE_TTL),
     }
+}
+
+/// Whether the same request may well succeed shortly: the server could not be
+/// reached, asked to slow down, or failed on its side.
+fn is_passing(error: &ImageError) -> bool {
+    matches!(
+        error,
+        ImageError::Offline | ImageError::HttpStatus(429 | 500..=599)
+    )
 }
 
 fn io_err(error: std::io::Error) -> ImageError {
@@ -974,8 +1061,16 @@ mod tests {
         assert_eq!(failure_ttl(&ImageError::Offline), Some(OFFLINE_TTL));
         assert_eq!(OFFLINE_TTL, Duration::from_secs(20));
         assert_eq!(failure_ttl(&ImageError::Io("disk".into())), None);
+        for status in [429, 500, 503, 599] {
+            let error = ImageError::HttpStatus(status);
+            assert_eq!(failure_ttl(&error), Some(OFFLINE_TTL), "{status}");
+        }
         assert_eq!(
-            failure_ttl(&ImageError::HttpStatus(500)),
+            failure_ttl(&ImageError::HttpStatus(403)),
+            Some(OTHER_FAILURE_TTL)
+        );
+        assert_eq!(
+            failure_ttl(&ImageError::InvalidImage),
             Some(OTHER_FAILURE_TTL)
         );
     }

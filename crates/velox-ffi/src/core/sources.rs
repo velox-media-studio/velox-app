@@ -250,6 +250,9 @@ impl FfiSources {
             .run(async move {
                 core.manager.remove_source(source_id).await?;
                 scan::forget(&core, source_id);
+                // The source is gone either way; a leftover file is cleaned
+                // up later.
+                let _ = core.images.remove_unused().await;
                 Ok(())
             })
             .await
