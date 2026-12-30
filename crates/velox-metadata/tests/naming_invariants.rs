@@ -27,6 +27,8 @@ struct Counts {
     check8: usize,
     check9: usize,
     check10: usize,
+    check11: usize,
+    check12: usize,
     files: usize,
     mutants: usize,
 }
@@ -163,7 +165,19 @@ fn int_to_cn(n: u32) -> String {
 fn numbering_marker_in_title(media: &ParsedMedia) -> bool {
     let title = first_title(media);
     let lower = title.to_lowercase();
+    let standalone_final = matches!(
+        lower.trim(),
+        "最终季"
+            | "最終季"
+            | "最终章"
+            | "最終章"
+            | "final season"
+            | "the final season"
+            | "final chapters"
+            | "the final chapters"
+    );
     if media.final_season
+        && !standalone_final
         && (title.contains("最终季") || title.contains("最終季") || lower.contains("final season"))
     {
         return true;
@@ -601,13 +615,314 @@ fn title_differs_from_folder(folder: &str, media: &ParsedMedia) -> bool {
     })
 }
 
+fn marker_only_title(title: &str) -> bool {
+    static NOISE: OnceLock<Regex> = OnceLock::new();
+    static MARKS: OnceLock<Regex> = OnceLock::new();
+    let t = title.trim();
+    if t.is_empty() {
+        return false;
+    }
+    let noise = re_cell_inv(
+        &NOISE,
+        r"TC抢先版|超前点映|合集版|珍藏版|完整版|未删减版|导演剪辑版|加长版|(?:4K|4k|数码|数字)?修复版|(?:4K|4k|数码|数字)?修复(?:[\s._\-\[\]\(\)【】：:]+|$)|超清版|高清版|蓝光版|无水印版|收藏版|国语版|粤语版|双语版|抢先版|加更版|纯享版|更新版|正式版|(?:双音轨|三音轨|多音轨|(?:[国粤英日韩中法德西意俄泰港台美越印尼语語文]{1,6})(?:音轨|双语|三语|多语|双字|中字|字幕|配音))|简繁字幕|简繁内封|特效字幕|外挂字幕|简中|繁中|中字|国语|粤语|韩语|简繁|中英|双语|字幕|内嵌|嵌字|无水印|未删减|高码率|高清|超清|蓝光|先导片|完结",
+    ).replace_all(t, " ");
+    let marks = re_cell_inv(
+        &MARKS,
+        r"(?i)(?:第\s*[0-9零〇一二两兩三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰]+\s*[季部集话話回期]|全\s*\d+\s*[集话話期]|S\d{1,2}(?:[ ._-]*(?:EP|E)[ ._-]?\d{1,4})?|(?:Season|Series|Staffel|Saison|Temporada|Stagione|Seizoen|Sezon|Сезон|시즌|Phan|Musim)(?:[ ._-]*[0-9]{1,2})?|\d{1,2}[ ._-]*(?:Season|Series|Staffel|Saison|Temporada|Stagione|Seizoen|Sezon|Сезон|시즌)|\d{1,4}\s*(?:화|회|Tap|Tập|Folge|Staffel|Season|Saison|Sezon)|(?:Episode|Ep\.?|Folge|Capítulo|Capitulo|Cap\.?|Episódio|Episodio|Puntata|Серия|Tập|Aflevering|Odcinek|Bölüm|Bolum)(?:[ ._-]*\d{1,4})?|最终季|最終季|最终章|最終章|(?:The[ ._-]+)?Final[ ._-]+(?:Season|Chapters)|OVA|OAD|SP\d*|大结局|完结|完|番外篇?|特别篇|特別篇|预告片?|先导片?|花絮|幕后|特典|总集篇|正片|加更版|纯享版|会员版|修复版?|超清版?|高清版?|蓝光版?|收藏版|完整版|无水印版?|\d{3,4}[pi]|4K|4k|UHD|HDR10\+?|HEVC|AVC|x26[45]|WEB-?DL|WEBRip|Blu-?Ray|BDRip|REMUX|HDTV|DVD)",
+    ).replace_all(&noise, " ");
+    marks.chars().all(|c| !c.is_alphanumeric())
+}
+
+fn parse_cn_value(token: &str) -> Option<u32> {
+    if token.is_empty() || token.chars().all(|c| c.is_ascii_digit()) {
+        return token.parse::<u32>().ok();
+    }
+    let mut total = 0u32;
+    let mut current = 0u32;
+    let mut saw = false;
+    for ch in token.chars() {
+        let digit = match ch {
+            '零' | '〇' => Some(0),
+            '一' | '壹' => Some(1),
+            '二' | '两' | '兩' | '贰' | '貳' => Some(2),
+            '三' | '叁' | '參' => Some(3),
+            '四' | '肆' => Some(4),
+            '五' | '伍' => Some(5),
+            '六' | '陆' | '陸' => Some(6),
+            '七' | '柒' => Some(7),
+            '八' | '捌' => Some(8),
+            '九' | '玖' => Some(9),
+            _ => None,
+        };
+        if let Some(d) = digit {
+            current = d;
+            saw = true;
+            continue;
+        }
+        match ch {
+            '十' | '拾' => {
+                total += if current == 0 { 1 } else { current } * 10;
+                current = 0;
+                saw = true;
+            }
+            '百' | '佰' => {
+                total += if current == 0 { 1 } else { current } * 100;
+                current = 0;
+                saw = true;
+            }
+            _ => return None,
+        }
+    }
+    saw.then_some(total + current)
+}
+
+fn cn_tokens_in(stem: &str) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    let is_cn_char =
+        |c: char| "零〇一二两兩三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰".contains(c);
+    for ch in stem.chars().chain(std::iter::once(' ')) {
+        if is_cn_char(ch) {
+            current.push(ch);
+        } else if !current.is_empty() {
+            if let Some(v) = parse_cn_value(&current) {
+                out.push(v);
+            }
+            current.clear();
+        }
+    }
+    out
+}
+
+fn digit_runs_in(stem: &str) -> Vec<u32> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in stem.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_digit() {
+            current.push(ch);
+        } else if !current.is_empty() {
+            if let Ok(v) = current.parse::<u32>() {
+                out.push(v);
+            }
+            current.clear();
+        }
+    }
+    out
+}
+
+fn digit_run_strings_in(stem: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut current = String::new();
+    for ch in stem.chars().chain(std::iter::once(' ')) {
+        if ch.is_ascii_digit() {
+            current.push(ch);
+        } else if !current.is_empty() {
+            out.push(std::mem::take(&mut current));
+        }
+    }
+    out
+}
+
+fn title_digits_attached_allow(stem: &str, media: &ParsedMedia, value: u32) -> bool {
+    let title = first_title(media);
+    let title_digits: String = title.chars().filter(|c| c.is_ascii_digit()).collect();
+    if title_digits.is_empty() {
+        return false;
+    }
+    let value_digits = value.to_string();
+    let run_strings = digit_run_strings_in(stem);
+    run_strings.iter().any(|run| {
+        if !run.starts_with(&title_digits) || run.len() <= title_digits.len() {
+            return false;
+        }
+        let suffix = &run[title_digits.len()..];
+        suffix.starts_with('0')
+            && suffix.parse::<u32>().ok() == Some(value)
+            && suffix.ends_with(&value_digits)
+    })
+}
+
+fn name_has_season_marker(stem: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = re_cell_inv(
+        &RE,
+        r"(?i)(?:^|[^A-Za-z0-9])S\d{1,2}|Season[ ._-]*\d|Series[ ._-]*\d|Staffel|Saison|Temporada|Stagione|Seizoen|Sezon|Сезон|시즌|Phần|Phan|Musim|第\s*[0-9零〇一二两兩三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰]+\s*[季部]",
+    );
+    re.is_match(stem)
+}
+
+fn range_or_collection_allow(stem: &str, value: u32, runs: &[u32]) -> bool {
+    static COLLECTION: OnceLock<Regex> = OnceLock::new();
+    static RANGE: OnceLock<Regex> = OnceLock::new();
+    let collection = re_cell_inv(&COLLECTION, r"(?:全|共)\s*(\d{1,3})\s*[话話集期]");
+    for cap in collection.captures_iter(stem) {
+        if let Some(n) = cap.get(1).and_then(|m| m.as_str().parse::<u32>().ok()) {
+            if (1..=n).contains(&value) {
+                return true;
+            }
+        }
+    }
+    let has_range = re_cell_inv(
+        &RANGE,
+        r"\d{1,4}\s*[-~至到]\s*(?:第|EP|E)?\s*\d{1,4}|(?i)(?:E|EP)\s*\d{1,4}\s*[-~]\s*(?:E|EP)?\s*\d{1,4}",
+    )
+    .is_match(stem);
+    if has_range && !runs.is_empty() {
+        let lo = *runs.iter().min().unwrap();
+        let hi = *runs.iter().max().unwrap();
+        if value >= lo && value <= hi {
+            return true;
+        }
+    }
+    false
+}
+
+/// A short meaningless file name takes `SxxExx` from its folder.
+fn number_from_folder_code(folder: &str, media: &ParsedMedia) -> bool {
+    let Numbering::Season {
+        season, episodes, ..
+    } = &media.numbering
+    else {
+        return false;
+    };
+    let code = format!("S{season:02}E{:02}", episodes.first().copied().unwrap_or(0));
+    folder
+        .rsplit('/')
+        .next()
+        .is_some_and(|last| last.to_uppercase().contains(&code))
+}
+
+/// `Part III - subtitle` numbers the part in roman digits.
+fn roman_part_number(file: &str, media: &ParsedMedia) -> bool {
+    let Numbering::Running { episodes } = &media.numbering else {
+        return false;
+    };
+    let lower = test_normalize_fullwidth(file).to_lowercase();
+    ["i", "ii", "iii", "iv", "v", "vi", "vii", "viii", "ix", "x"]
+        .iter()
+        .zip(1u32..)
+        .any(|(roman, value)| {
+            episodes.as_slice() == [value]
+                && ["part ", "part.", "part_", "pt ", "pt."]
+                    .iter()
+                    .any(|word| {
+                        lower
+                            .split_once(&format!("{word}{roman}"))
+                            .is_some_and(|(_, rest)| !rest.starts_with(['i', 'v', 'x']))
+                    })
+        })
+}
+
+fn numbering_numbers_present(file: &str, media: &ParsedMedia) -> bool {
+    let normalized = test_normalize_fullwidth(file);
+    let stem = split_ext(&normalized).0;
+    let runs = digit_runs_in(stem);
+    let cn_values = cn_tokens_in(stem);
+    let present = |v: u32| runs.contains(&v) || cn_values.contains(&v);
+    let present_ep = |v: u32| present(v) || title_digits_attached_allow(stem, media, v);
+    let season_value = match &media.numbering {
+        Numbering::Season { season, .. } => Some(*season),
+        Numbering::Date { season, .. } => *season,
+        _ => None,
+    };
+    let is_date = matches!(media.numbering, Numbering::Date { .. });
+    let has_season_marker = name_has_season_marker(stem);
+    static SXXEXX: OnceLock<Regex> = OnceLock::new();
+    let has_sxxexx =
+        re_cell_inv(&SXXEXX, r"(?i)S\d{1,2}[ ._-]*(?:EP|E)[ ._-]?\d{1,4}").is_match(stem);
+    static FINAL_LABEL: OnceLock<Regex> = OnceLock::new();
+    let has_final_inference = re_cell_inv(&FINAL_LABEL, r"最終話|最终话|大结局").is_match(stem);
+    let split_ok = |season: u32, ep: u32| {
+        runs.iter()
+            .any(|r| *r == season.saturating_mul(100).saturating_add(ep))
+    };
+    match &media.numbering {
+        Numbering::Season {
+            season, episodes, ..
+        } => {
+            if has_season_marker
+                && !present(*season)
+                && !is_date
+                && !episodes.iter().any(|ep| split_ok(*season, *ep))
+                && !has_sxxexx
+            {
+                return false;
+            }
+            for ep in episodes {
+                if !present_ep(*ep)
+                    && !split_ok(*season, *ep)
+                    && !is_date
+                    && !range_or_collection_allow(stem, *ep, &runs)
+                    && !has_sxxexx
+                    && !has_final_inference
+                {
+                    return false;
+                }
+            }
+        }
+        Numbering::Running { episodes } => {
+            for ep in episodes {
+                if !present_ep(*ep)
+                    && !range_or_collection_allow(stem, *ep, &runs)
+                    && !has_sxxexx
+                    && !has_final_inference
+                {
+                    return false;
+                }
+            }
+        }
+        Numbering::Date { issue, .. } => {
+            if let Some(issue) = issue {
+                if *issue != 0
+                    && !present(*issue)
+                    && !range_or_collection_allow(stem, *issue, &runs)
+                {
+                    return false;
+                }
+            }
+            if let Some(season) = season_value {
+                if has_season_marker && !present(season) && !has_sxxexx {
+                    return false;
+                }
+            }
+        }
+        Numbering::Special { number, .. } => {
+            if let Some(number) = number {
+                if !present(*number) && !range_or_collection_allow(stem, *number, &runs) {
+                    return false;
+                }
+            }
+        }
+        Numbering::None => {}
+    }
+    true
+}
+
+fn marker_title_should_have_fallback(folder: &str, media: &ParsedMedia) -> bool {
+    let title = first_title(media);
+    if !marker_only_title(title) {
+        return false;
+    }
+    let Some(seg) = nearest_work_segment(folder) else {
+        return false;
+    };
+    let core = seg.split(['(', '（', '[']).next().unwrap_or(seg).trim();
+    if core.is_empty() || marker_only_title(core) || marker_only_title(seg) {
+        return false;
+    }
+    if core.chars().all(|c| !c.is_alphanumeric()) {
+        return false;
+    }
+    true
+}
+
 fn check_one(
     folder: &str,
     file: &str,
     media: &ParsedMedia,
     skip_chinese_check: bool,
     folder_kind: FolderKind,
-    _folder_file_count: usize,
+    folder_file_count: usize,
     counts: &mut Counts,
 ) {
     counts.files += 1;
@@ -670,7 +985,12 @@ fn check_one(
         &media.numbering,
         Numbering::Special { .. } | Numbering::Date { issue: Some(_), .. }
     );
-    if explicit_episode_marker(file)
+    // Images, documents and the like are unknown whatever their names say.
+    let non_media = [".nfo", ".txt", ".jpg", ".png", ".pdf", ".torrent"]
+        .iter()
+        .any(|ext| file.to_lowercase().ends_with(ext));
+    if !non_media
+        && explicit_episode_marker(file)
         && !has_episode_number(media)
         && !has_structured_number
         && !matches!(media.kind, ParsedKind::Extra(_))
@@ -691,7 +1011,16 @@ fn check_one(
             let stem = split_ext(&normalized_file).0;
             static RE_YEAR: OnceLock<Regex> = OnceLock::new();
             let has_year = re_cell_inv(&RE_YEAR, r"(?:19|20)\d{2}").is_match(stem);
-            let allowed = stem_says_movie(file)
+            // One film (and its subtitle) under a category that holds both
+            // films and series.
+            let lone_film = folder_file_count <= 3
+                && segs.iter().any(|s| {
+                    ["纪录片", "记录片", "documentary", "documentaries", "动画"]
+                        .iter()
+                        .any(|c| s.eq_ignore_ascii_case(c))
+                });
+            let allowed = lone_film
+                || stem_says_movie(file)
                 || (has_year && title_differs_from_folder(folder, media))
                 || has_date_like_code(test_normalize_fullwidth(file).as_str());
             if !allowed {
@@ -712,6 +1041,24 @@ fn check_one(
                 "C10 folder={folder:?} file={file:?} num={:?}",
                 media.numbering
             );
+        }
+    }
+    if !numbering_numbers_present(file, media)
+        && !number_from_folder_code(folder, media)
+        && !roman_part_number(file, media)
+    {
+        counts.check11 += 1;
+        if counts.check11 <= 8 {
+            eprintln!(
+                "C11 folder={folder:?} file={file:?} num={:?}",
+                media.numbering
+            );
+        }
+    }
+    if marker_title_should_have_fallback(folder, media) {
+        counts.check12 += 1;
+        if counts.check12 <= 8 {
+            eprintln!("C12 folder={folder:?} file={file:?} title={title:?}");
         }
     }
 }
@@ -1015,7 +1362,9 @@ fn output_invariants() {
                     &mut counts,
                 );
                 let orig = &original[idx];
-                let title_changed = title_norm(first_title(orig)) != title_norm(first_title(media));
+                let title_changed = title_norm(first_title(orig)) != title_norm(first_title(media))
+                    && !(marker_only_title(first_title(orig))
+                        && marker_only_title(first_title(media)));
                 let numbering_changed = numbering_identity(orig) != numbering_identity(media);
                 if title_changed || numbering_changed {
                     counts.check7 += 1;
@@ -1028,7 +1377,7 @@ fn output_invariants() {
     }
 
     eprintln!(
-        "INVARIANTS files={} mutants={} check1={} check2={} check3={} check4={} check5={} check6={} check7={} check8={} check9={} check10={}",
+        "INVARIANTS files={} mutants={} check1={} check2={} check3={} check4={} check5={} check6={} check7={} check8={} check9={} check10={} check11={} check12={}",
         counts.files,
         counts.mutants,
         counts.check1,
@@ -1040,7 +1389,9 @@ fn output_invariants() {
         counts.check7,
         counts.check8,
         counts.check9,
-        counts.check10
+        counts.check10,
+        counts.check11,
+        counts.check12
     );
     assert_eq!(counts.check1, 0, "check1 unbalanced/broken title brackets");
     assert_eq!(counts.check2, 0, "check2 role-word-only title");
@@ -1063,6 +1414,14 @@ fn output_invariants() {
     assert_eq!(
         counts.check10, 0,
         "check10 non-contiguous episodes that were not explicitly written"
+    );
+    assert_eq!(
+        counts.check11, 0,
+        "check11 numbering number not backed by a full filename digit run"
+    );
+    assert_eq!(
+        counts.check12, 0,
+        "check12 marker-only title instead of folder title"
     );
 }
 

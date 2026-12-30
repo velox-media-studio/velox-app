@@ -36,7 +36,7 @@ pub(super) fn detect_disc(segments: &[&str]) -> Option<DiscContext> {
     let mut work_parent: Option<(usize, &str)> = None;
     for (i, seg) in parents.iter().enumerate().rev() {
         if is_disc_classification(seg)
-            || crate::naming::round6::is_disc_part_folder(seg)
+            || crate::naming::folder_roles::is_disc_part_folder(seg)
             || crate::naming::titles::is_meaningless_folder(seg)
         {
             continue;
@@ -130,7 +130,12 @@ pub(super) fn detect_extra_folder(segments: &[&str]) -> Option<ExtraKind> {
             "extras" | "extra" | "bonus" | "bonus features" | "花絮" | "幕后" | "特典"
             | "特典映像" | "映像特典" | "特典影像" | "花絮特典" | "预告花絮" | "sps" | "scans"
             | "scan" | "メイキング" | "making" | "making of" | "behind the scenes"
-            | "behindthescenes" | "behind_the_scenes" => Some(ExtraKind::Other),
+            | "behindthescenes" | "behind_the_scenes" | "behind the scene" | "deleted scenes"
+            | "deleted scene" | "deleted_scenes" | "interviews" | "interview" | "scenes"
+            | "scene" | "shorts" | "short" | "clips" | "clip" | "other" | "others"
+            | "backdrops" | "backdrop" | "删减片段" | "删减" | "采访" | "片场" => {
+                Some(ExtraKind::Other)
+            }
             "featurettes" | "featurette" => Some(ExtraKind::Featurette),
             "trailers" | "trailer" | "预告" | "pv" => Some(ExtraKind::Trailer),
             "sample" | "samples" => Some(ExtraKind::Sample),
@@ -148,6 +153,12 @@ pub(super) fn detect_extra_folder(segments: &[&str]) -> Option<ExtraKind> {
         }
         if raw.chars().count() > 2 && raw.ends_with("预告片") {
             return Some(ExtraKind::Trailer);
+        }
+        if raw.chars().count() > 2 && raw.ends_with("删减片段") {
+            return Some(ExtraKind::Other);
+        }
+        if raw.chars().count() > 2 && raw.ends_with("片场") {
+            return Some(ExtraKind::Other);
         }
     }
     None

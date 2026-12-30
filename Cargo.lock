@@ -2499,6 +2499,7 @@ name = "velox-metadata"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
+ "libc",
  "quick-xml",
  "regex",
  "reqwest",

@@ -3,10 +3,17 @@
 //! The parser is deliberately pure and side-effect free: it works on a
 //! relative folder path plus the video file names inside that folder.
 
+mod folder_numbers;
+mod folder_prefix;
+mod folder_roles;
 mod folders;
+mod input;
+mod language_markers;
 mod numbering;
+mod protected_titles;
 mod release;
-mod round6;
+mod roman_seasons;
+mod title_checks;
 mod titles;
 mod tokens;
 
@@ -147,10 +154,46 @@ pub struct ParsedMedia {
 /// Parse every video file in one folder together.
 ///
 /// `folder` is the path relative to the source root, separated by `/`; the
-/// root itself is the empty string. `file_names` are the video file names in
-/// that folder, and the returned vector matches them one-to-one in order.
+/// root itself is the empty string. `file_names` are the video and subtitle
+/// file names in that folder, and the returned vector matches them one-to-one
+/// in order. Any other file comes back as [`ParsedKind::Unknown`] with low
+/// confidence and takes no part in judging its siblings.
 pub fn parse_folder(folder: &str, file_names: &[&str], kind: FolderKind) -> Vec<ParsedMedia> {
-    folders::parse_folder_impl(folder, file_names, kind)
+    let media: Vec<&str> = file_names
+        .iter()
+        .copied()
+        .filter(|name| !input::is_non_media(name))
+        .collect();
+    let dates = if kind == FolderKind::Movie || folders::is_movie_path(folder) {
+        Vec::new()
+    } else {
+        input::rewrite_year_last_dates(&media)
+    };
+    let prepared: Vec<&str> = media
+        .iter()
+        .enumerate()
+        .map(|(i, name)| match dates.get(i) {
+            Some(Some(rewritten)) => rewritten.name.as_str(),
+            _ => name,
+        })
+        .collect();
+    let mut parsed = folders::parse_folder_impl(folder, &prepared, kind);
+    for (result, date) in parsed.iter_mut().zip(&dates) {
+        if date.as_ref().is_some_and(|d| d.guessed) {
+            result.confidence = Confidence::Low;
+        }
+    }
+    let mut parsed = parsed.into_iter();
+    file_names
+        .iter()
+        .filter_map(|name| {
+            if input::is_non_media(name) {
+                Some(input::non_media_result(name))
+            } else {
+                parsed.next()
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

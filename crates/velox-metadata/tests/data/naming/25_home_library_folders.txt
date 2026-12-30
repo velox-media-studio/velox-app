@@ -1,0 +1,353 @@
+# Folder layouts people commonly keep: downloads, show folders, films.
+
+# 纯数字文件名，剧名和集数信息全在文件夹
+@folder 下载/青瓷渡 (2023) 全36集
+01.mp4	kind=episode	title=青瓷渡	year=2023	e=1
+02.mp4	kind=episode	title=青瓷渡	year=2023	e=2
+03.mp4	kind=episode	title=青瓷渡	year=2023	e=3
+36.mp4	kind=episode	title=青瓷渡	year=2023	e=36
+海报.jpg	kind=unknown	conf=low
+35.mp4	kind=episode	title=青瓷渡	year=2023	e=35
+# 中文“第N集”写法加画质标注
+@folder 电视剧/灯火长巷
+灯火长巷.第01集.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=1
+灯火长巷.第02集.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=2
+灯火长巷.第10集.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=10
+灯火长巷.第11集大结局.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=11
+灯火长巷.第03集.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=3
+灯火长巷.第04集.1080p.mp4	kind=episode	title=灯火长巷	year=-	e=4
+# 剧名后直接跟两位数
+@folder 网盘/追剧/白鹭洲头
+白鹭洲头01.mkv	kind=episode	title=白鹭洲头	year=-	e=1
+白鹭洲头02.mkv	kind=episode	title=白鹭洲头	year=-	e=2
+白鹭洲头03.mkv	kind=episode	title=白鹭洲头	year=-	e=3
+白鹭洲头03.chs.srt	kind=episode	title=白鹭洲头	year=-	e=3
+白鹭洲头04.mkv	kind=episode	title=白鹭洲头	year=-	e=4
+# 中文季数在文件夹名里（第二部）
+@folder 剧集/北巷刑侦录 第二部
+北巷刑侦录第二部01.mp4	kind=episode	title=北巷刑侦录	year=-	s=2	e=1
+北巷刑侦录第二部02.mp4	kind=episode	title=北巷刑侦录	year=-	s=2	e=2
+北巷刑侦录第二部03.mp4	kind=episode	title=北巷刑侦录	year=-	s=2	e=3
+更多好剧请访问 果仁资源站.txt	kind=unknown	conf=low
+北巷刑侦录第二部04.mp4	kind=episode	title=北巷刑侦录	year=-	s=2	e=4
+# 文件名带网站广告前缀
+@folder 下载/【高清剧集网www.guozi8.example】小城账房先生
+【www.guozi8.example】小城账房先生.2024.EP01.HD1080P.国语中字.mp4	kind=episode	title=小城账房先生	year=2024	e=1
+【www.guozi8.example】小城账房先生.2024.EP02.HD1080P.国语中字.mp4	kind=episode	title=小城账房先生	year=2024	e=2
+【www.guozi8.example】小城账房先生.2024.EP03.HD1080P.国语中字.mp4	kind=episode	title=小城账房先生	year=2024	e=3
+最新网址收藏.url	kind=unknown	conf=low
+# 剧名本身带数字
+@folder 国产剧/南门1987号
+南门1987号.E01.mkv	kind=episode	title=南门1987号	year=-	e=1
+南门1987号.E02.mkv	kind=episode	title=南门1987号	year=-	e=2
+南门1987号.E03.mkv	kind=episode	title=南门1987号	year=-	e=3
+poster.jpg	kind=unknown	conf=low
+南门1987号.E04.mkv	kind=episode	title=南门1987号	year=-	e=4
+# 拼音发布组命名 剧名.S01E.4K
+@folder TV/The.Salt.Merchants.Daughter.S01.2160p.WEB-DL.H265-QIUYE
+The.Salt.Merchants.Daughter.S01E01.2160p.WEB-DL.H265-QIUYE.mkv	kind=episode	title=The Salt Merchants Daughter	year=-	s=1	e=1
+The.Salt.Merchants.Daughter.S01E02.2160p.WEB-DL.H265-QIUYE.mkv	kind=episode	title=The Salt Merchants Daughter	year=-	s=1	e=2
+The.Salt.Merchants.Daughter.S01E03.2160p.WEB-DL.H265-QIUYE.mkv	kind=episode	title=The Salt Merchants Daughter	year=-	s=1	e=3
+The.Salt.Merchants.Daughter.S01E01.2160p.WEB-DL.H265-QIUYE.nfo	kind=unknown	conf=low
+The.Salt.Merchants.Daughter.S01E04.2160p.WEB-DL.H265-QIUYE.mkv	kind=episode	title=The Salt Merchants Daughter	year=-	s=1	e=4
+# “集数 画质”裸数字加4K
+@folder 云盘下载/渡口人家
+01 4K.mp4	kind=episode	title=渡口人家	year=-	e=1
+02 4K.mp4	kind=episode	title=渡口人家	year=-	e=2
+03 4K.mp4	kind=episode	title=渡口人家	year=-	e=3
+04 4K.mp4	kind=episode	title=渡口人家	year=-	e=4
+05 4K.mp4	kind=episode	title=渡口人家	year=-	e=5
+# 更新中的剧 文件夹带“更新至”
+@folder 追更/长河落日圆【更新至12集】
+10.mkv	kind=episode	title=长河落日圆	year=-	e=10
+11.mkv	kind=episode	title=长河落日圆	year=-	e=11
+12.mkv	kind=episode	title=长河落日圆	year=-	e=12
+09.mkv	kind=episode	title=长河落日圆	year=-	e=9
+更新时间每周五.jpg	kind=unknown	conf=low
+# 中英双语剧名点号连接
+@folder 剧/雾港疑云.Mist.Harbor.Case.2022
+雾港疑云.Mist.Harbor.Case.2022.EP01.WEB-DL.1080p.mkv	kind=episode	title=雾港疑云	year=2022	e=1
+雾港疑云.Mist.Harbor.Case.2022.EP02.WEB-DL.1080p.mkv	kind=episode	title=雾港疑云	year=2022	e=2
+雾港疑云.Mist.Harbor.Case.2022.EP03.WEB-DL.1080p.mkv	kind=episode	title=雾港疑云	year=2022	e=3
+# 标准 SxxExx 带集标题和发布组
+@folder TV Shows/Copper Lantern/Season 1
+Copper.Lantern.S01E01.Pilot.720p.HDTV.x264-ORBIT.mkv	kind=episode	title=Copper Lantern	year=-	s=1	e=1
+Copper.Lantern.S01E02.The.Long.Night.720p.HDTV.x264-ORBIT.mkv	kind=episode	title=Copper Lantern	year=-	s=1	e=2
+Copper.Lantern.S01E03.Ashes.720p.HDTV.x264-ORBIT.mkv	kind=episode	title=Copper Lantern	year=-	s=1	e=3
+Copper.Lantern.S01E01.720p.HDTV.x264-ORBIT.sample.mkv	kind=extra
+# NxNN 写法
+@folder Series/Marrow Street
+Marrow Street - 3x01 - Homecoming.avi	kind=episode	title=Marrow Street	year=-	s=3	e=1
+Marrow Street - 3x02 - The Tenant.avi	kind=episode	title=Marrow Street	year=-	s=3	e=2
+Marrow Street - 3x03 - Paper Walls.avi	kind=episode	title=Marrow Street	year=-	s=3	e=3
+Marrow Street - 3x03 - Paper Walls.en.srt	kind=episode	title=Marrow Street	year=-	s=3	e=3
+Marrow Street - 3x04 - Night Shift.avi	kind=episode	title=Marrow Street	year=-	s=3	e=4
+# 文件名只有 Episode N，季在文件夹
+@folder Shows/The Quiet Parish/Season 2
+Episode 1.mkv	kind=episode	title=The Quiet Parish	year=-	s=2	e=1
+Episode 2.mkv	kind=episode	title=The Quiet Parish	year=-	s=2	e=2
+Episode 3.mkv	kind=episode	title=The Quiet Parish	year=-	s=2	e=3
+folder.jpg	kind=unknown	conf=low
+Episode 4.mkv	kind=episode	title=The Quiet Parish	year=-	s=2	e=4
+# 片名带年份区分新旧版
+@folder TV/Harrow & Finch (2019)/Season 01
+Harrow & Finch (2019) - S01E01 - First Light.mkv	kind=episode	title=Harrow & Finch	year=2019	s=1	e=1
+Harrow & Finch (2019) - S01E02 - Low Tide.mkv	kind=episode	title=Harrow & Finch	year=2019	s=1	e=2
+Harrow & Finch (2019) - S01E03 - Salt.mkv	kind=episode	title=Harrow & Finch	year=2019	s=1	e=3
+# 一个文件两集
+@folder TV/Night Ferry/S02
+Night.Ferry.S02E01E02.1080p.WEB.h264-PLOVER.mkv	kind=episode	title=Night Ferry	year=-	s=2	e=1,2
+Night.Ferry.S02E03.1080p.WEB.h264-PLOVER.mkv	kind=episode	title=Night Ferry	year=-	s=2	e=3
+Night.Ferry.S02E04.1080p.WEB.h264-PLOVER.mkv	kind=episode	title=Night Ferry	year=-	s=2	e=4
+# 英剧 Series 写法
+@folder UK Drama/Admiral's Gate Series 3
+Admirals Gate Series 3 - 1of6 - The Arrival.mp4	kind=episode	title=Admiral's Gate	year=-	s=3	e=1
+Admirals Gate Series 3 - 2of6 - The Debt.mp4	kind=episode	title=Admiral's Gate	year=-	s=3	e=2
+Admirals Gate Series 3 - 3of6 - The Vote.mp4	kind=episode	title=Admiral's Gate	year=-	s=3	e=3
+# 三位数 S/E 压缩写法 101 102
+@folder TV/Dustbowl Diner
+dustbowl.diner.101.hdtv-wren2x.avi	kind=episode	title=Dustbowl Diner	year=-	s=1	e=1
+dustbowl.diner.102.hdtv-wren2x.avi	kind=episode	title=Dustbowl Diner	year=-	s=1	e=2
+dustbowl.diner.103.hdtv-wren2x.avi	kind=episode	title=Dustbowl Diner	year=-	s=1	e=3
+dustbowl.diner.110.hdtv-wren2x.avi	kind=episode	title=Dustbowl Diner	year=-	s=1	e=10
+# 整季合集文件夹，季号在文件夹 S01-S03 多季
+@folder 美剧/Glass Orchard S01-S03/S03
+Glass.Orchard.S03E01.mkv	kind=episode	title=Glass Orchard	year=-	s=3	e=1
+Glass.Orchard.S03E02.mkv	kind=episode	title=Glass Orchard	year=-	s=3	e=2
+Glass.Orchard.S03E03.mkv	kind=episode	title=Glass Orchard	year=-	s=3	e=3
+Glass.Orchard.S03E01.srt	kind=episode	title=Glass Orchard	year=-	s=3	e=1
+Glass.Orchard.S03E02.srt	kind=episode	title=Glass Orchard	year=-	s=3	e=2
+# 中文剧名加英文原名的美剧
+@folder 美剧/夜航者.The.Night.Pilots.S02.中英字幕
+夜航者.The.Night.Pilots.S02E01.中英字幕.WEBrip.720p-果仁字幕组.mp4	kind=episode	title=夜航者	year=-	s=2	e=1
+夜航者.The.Night.Pilots.S02E02.中英字幕.WEBrip.720p-果仁字幕组.mp4	kind=episode	title=夜航者	year=-	s=2	e=2
+夜航者.The.Night.Pilots.S02E03.中英字幕.WEBrip.720p-果仁字幕组.mp4	kind=episode	title=夜航者	year=-	s=2	e=3
+# 小写全称 season episode
+@folder videos/tinsmith road
+tinsmith road season 1 episode 1.mp4	kind=episode	title=Tinsmith Road	year=-	s=1	e=1
+tinsmith road season 1 episode 2.mp4	kind=episode	title=Tinsmith Road	year=-	s=1	e=2
+tinsmith road season 1 episode 3.mp4	kind=episode	title=Tinsmith Road	year=-	s=1	e=3
+# 日剧 第N話 日文
+@folder 日剧/夜明けの食堂
+夜明けの食堂 第1話.mp4	kind=episode	title=夜明けの食堂	year=-	e=1
+夜明けの食堂 第2話.mp4	kind=episode	title=夜明けの食堂	year=-	e=2
+夜明けの食堂 第3話.mp4	kind=episode	title=夜明けの食堂	year=-	e=3
+夜明けの食堂 最終話.mp4	kind=episode	title=夜明けの食堂	year=-
+夜明けの食堂 第4話.mp4	kind=episode	title=夜明けの食堂	year=-	e=4
+# 日剧 EpNN 带放送档期文件夹
+@folder 日剧/2023春/坂の上の薬局
+坂の上の薬局.Ep01.Chi_Jap.HDTVrip.1280X720-樱桃字幕组.mp4	kind=episode	title=坂の上の薬局	year=-	e=1
+坂の上の薬局.Ep02.Chi_Jap.HDTVrip.1280X720-樱桃字幕组.mp4	kind=episode	title=坂の上の薬局	year=-	e=2
+坂の上の薬局.Ep03.Chi_Jap.HDTVrip.1280X720-樱桃字幕组.mp4	kind=episode	title=坂の上の薬局	year=-	e=3
+# 韩剧 E01.日期 写法
+@folder 韩剧/月光裁缝店
+月光裁缝店.E01.240309.1080p.mp4	kind=episode	title=月光裁缝店	year=-	e=1
+月光裁缝店.E02.240310.1080p.mp4	kind=episode	title=月光裁缝店	year=-	e=2
+月光裁缝店.E03.240316.1080p.mp4	kind=episode	title=月光裁缝店	year=-	e=3
+月光裁缝店.E01.240309.1080p.srt	kind=episode	title=月光裁缝店	year=-	e=1
+月光裁缝店.E04.240317.1080p.mp4	kind=episode	title=月光裁缝店	year=-	e=4
+# 韩剧 韩文剧名 화
+@folder 드라마/바람의 정원
+바람의 정원 1화.mkv	kind=episode	title=바람의 정원	year=-	e=1
+바람의 정원 2화.mkv	kind=episode	title=바람의 정원	year=-	e=2
+바람의 정원 3화.mkv	kind=episode	title=바람의 정원	year=-	e=3
+바람의 정원 4화.mkv	kind=episode	title=바람의 정원	year=-	e=4
+# 韩剧英文名点号 发布组
+@folder 韩剧/海外/Amber.Willow.Ward.2024
+Amber.Willow.Ward.E01.1080p.WEB-DL.AAC2.0.H.264-PLOVER.mkv	kind=episode	title=Amber Willow Ward	year=2024	e=1
+Amber.Willow.Ward.E02.1080p.WEB-DL.AAC2.0.H.264-PLOVER.mkv	kind=episode	title=Amber Willow Ward	year=2024	e=2
+Amber.Willow.Ward.E16.END.1080p.WEB-DL.AAC2.0.H.264-PLOVER.mkv	kind=episode	title=Amber Willow Ward	year=2024	e=16
+# 中文译名韩剧第二季
+@folder 韩剧/顶楼的邻居 第二季
+顶楼的邻居S2.EP01.韩语中字.mp4	kind=episode	title=顶楼的邻居	year=-	s=2	e=1
+顶楼的邻居S2.EP02.韩语中字.mp4	kind=episode	title=顶楼的邻居	year=-	s=2	e=2
+顶楼的邻居S2.EP03.韩语中字.mp4	kind=episode	title=顶楼的邻居	year=-	s=2	e=3
+顶楼的邻居S2.EP04.韩语中字.mp4	kind=episode	title=顶楼的邻居	year=-	s=2	e=4
+# 特别篇混在正片里
+@folder 日剧/雨宿り探偵
+雨宿り探偵 #01.mp4	kind=episode	title=雨宿り探偵	year=-	e=1
+雨宿り探偵 #02.mp4	kind=episode	title=雨宿り探偵	year=-	e=2
+雨宿り探偵 #03.mp4	kind=episode	title=雨宿り探偵	year=-	e=3
+雨宿り探偵 SP.mp4	kind=episode	title=雨宿り探偵	year=-
+# 方括号分段的字幕组日剧
+@folder 日剧/[樱桃字幕组][郵便屋の休日][720P]
+[樱桃字幕组][郵便屋の休日][01][720P].mp4	kind=episode	title=郵便屋の休日	year=-	e=1
+[樱桃字幕组][郵便屋の休日][02][720P].mp4	kind=episode	title=郵便屋の休日	year=-	e=2
+[樱桃字幕组][郵便屋の休日][03][720P].mp4	kind=episode	title=郵便屋の休日	year=-	e=3
+# 字幕组标准写法 [组] 片名 - 01 [1080p]
+@folder 动画/[MoriSubs] Hoshizora Courier [1080p]
+[MoriSubs] Hoshizora Courier - 01 [1080p][A1B2C3D4].mkv	kind=episode	title=Hoshizora Courier	year=-	e=1
+[MoriSubs] Hoshizora Courier - 02 [1080p][9F8E7D6C].mkv	kind=episode	title=Hoshizora Courier	year=-	e=2
+[MoriSubs] Hoshizora Courier - 03 [1080p][0C0FFEE1].mkv	kind=episode	title=Hoshizora Courier	year=-	e=3
+[MoriSubs] Hoshizora Courier - 01 [1080p][A1B2C3D4].chs.ass	kind=episode	title=Hoshizora Courier	year=-	e=1
+[MoriSubs] Hoshizora Courier - 04 [1080p][BEEF1234].mkv	kind=episode	title=Hoshizora Courier	year=-	e=4
+# 中日双语片名斜杠用下划线，全部方括号
+@folder 动漫/[星屑汉化组] 魔女的面包房
+[星屑汉化组][魔女的面包房_Majo no Panya][01][GB][1080P].mp4	kind=episode	title=魔女的面包房	year=-	e=1
+[星屑汉化组][魔女的面包房_Majo no Panya][02][GB][1080P].mp4	kind=episode	title=魔女的面包房	year=-	e=2
+[星屑汉化组][魔女的面包房_Majo no Panya][12END][GB][1080P].mp4	kind=episode	title=魔女的面包房	year=-	e=12
+# 片名后 S2 表示第二季
+@folder Anime/Kaiju Kindergarten S2
+[Nagi-Raws] Kaiju Kindergarten S2 - 01 (BD 1080p HEVC).mkv	kind=episode	title=Kaiju Kindergarten	year=-	s=2	e=1
+[Nagi-Raws] Kaiju Kindergarten S2 - 02 (BD 1080p HEVC).mkv	kind=episode	title=Kaiju Kindergarten	year=-	s=2	e=2
+[Nagi-Raws] Kaiju Kindergarten S2 - 03 (BD 1080p HEVC).mkv	kind=episode	title=Kaiju Kindergarten	year=-	s=2	e=3
+# 长篇动画四位集数
+@folder 动画/航海修理工
+航海修理工 1001.mp4	kind=episode	title=航海修理工	year=-	e=1001
+航海修理工 1002.mp4	kind=episode	title=航海修理工	year=-	e=1002
+航海修理工 1003.mp4	kind=episode	title=航海修理工	year=-	e=1003
+航海修理工 999.mp4	kind=episode	title=航海修理工	year=-	e=999
+航海修理工 1000.mp4	kind=episode	title=航海修理工	year=-	e=1000
+# v2 修正版和无字幕OP/ED
+@folder Anime/Tsukimi Garden
+[KumaSubs] Tsukimi Garden - 05v2 [720p].mkv	kind=episode	title=Tsukimi Garden	year=-	e=5
+[KumaSubs] Tsukimi Garden - 06 [720p].mkv	kind=episode	title=Tsukimi Garden	year=-	e=6
+[KumaSubs] Tsukimi Garden - NCOP [720p].mkv	kind=extra
+[KumaSubs] Tsukimi Garden - NCED [720p].mkv	kind=extra
+# 第三季 中文写法 话
+@folder 动画片/森林小邮差 第三季
+森林小邮差 第1话 迷路的信.mp4	kind=episode	title=森林小邮差	year=-	s=3	e=1
+森林小邮差 第2话 下雨天.mp4	kind=episode	title=森林小邮差	year=-	s=3	e=2
+森林小邮差 第3话 生日包裹.mp4	kind=episode	title=森林小邮差	year=-	s=3	e=3
+森林小邮差 第4话 过冬.mp4	kind=episode	title=森林小邮差	year=-	s=3	e=4
+# 儿童动画纯序号加单集标题
+@folder 儿童/团团熊的厨房
+01.学做汤圆.mp4	kind=episode	title=团团熊的厨房	year=-	e=1
+02.西红柿不见了.mp4	kind=episode	title=团团熊的厨房	year=-	e=2
+03.爷爷的锅.mp4	kind=episode	title=团团熊的厨房	year=-	e=3
+04.大扫除.mp4	kind=episode	title=团团熊的厨房	year=-	e=4
+# OVA 放在正片旁
+@folder Anime/Clockwork Shrine
+[MoriSubs] Clockwork Shrine - 01 [1080p].mkv	kind=episode	title=Clockwork Shrine	year=-	e=1
+[MoriSubs] Clockwork Shrine - 02 [1080p].mkv	kind=episode	title=Clockwork Shrine	year=-	e=2
+[MoriSubs] Clockwork Shrine - OVA 1 [1080p].mkv	kind=episode	title=Clockwork Shrine	year=-	spnum=1
+# 动画剧场版单文件带字幕组
+@folder 动画电影/风车镇的夏天 剧场版
+[星屑汉化组] 风车镇的夏天 剧场版 [1080p][简中].mp4	kind=movie	title=风车镇的夏天 剧场版	year=-
+[星屑汉化组] 风车镇的夏天 剧场版 [1080p][简中].ass	kind=movie	title=风车镇的夏天 剧场版	year=-
+封面.png	kind=unknown	conf=low
+# 按期数加日期，分上下
+@folder 综艺/周末露营记
+周末露营记.20240105.第1期上.mp4	kind=episode	title=周末露营记	date=2024-01-05	issue=1	part=1
+周末露营记.20240106.第1期下.mp4	kind=episode	title=周末露营记	date=2024-01-06	issue=1	part=2
+周末露营记.20240112.第2期上.mp4	kind=episode	title=周末露营记	date=2024-01-12	issue=2	part=1
+周末露营记.20240113.第2期下.mp4	kind=episode	title=周末露营记	date=2024-01-13	issue=2	part=2
+周末露营记.20240119.第3期上.mp4	kind=episode	title=周末露营记	date=2024-01-19	issue=3	part=1
+# 文件名只有日期
+@folder 综艺/深夜聊天室 2023
+2023-03-04.mp4	kind=episode	title=深夜聊天室	date=2023-03-04
+2023-03-11.mp4	kind=episode	title=深夜聊天室	date=2023-03-11
+2023-03-18.mp4	kind=episode	title=深夜聊天室	date=2023-03-18
+2023-03-25.mp4	kind=episode	title=深夜聊天室	date=2023-03-25
+# 第N季综艺，期数
+@folder 综艺/厨神来敲门 第四季
+厨神来敲门.第01期.mp4	kind=episode	title=厨神来敲门	s=4	e=1
+厨神来敲门.第02期.mp4	kind=episode	title=厨神来敲门	s=4	e=2
+厨神来敲门.第03期.mp4	kind=episode	title=厨神来敲门	s=4	e=3
+厨神来敲门.先导片.mp4	kind=episode	title=厨神来敲门
+厨神来敲门.第04期.mp4	kind=episode	title=厨神来敲门	s=4	e=4
+# 中文月日写法
+@folder 综艺/合唱吧邻居 2024
+合唱吧邻居 6月7日.mp4	kind=episode	title=合唱吧邻居	date=2024-06-07
+合唱吧邻居 6月14日.mp4	kind=episode	title=合唱吧邻居	date=2024-06-14
+合唱吧邻居 6月21日.mp4	kind=episode	title=合唱吧邻居	date=2024-06-21
+合唱吧邻居 6月21日 加更版.mp4	kind=episode	title=合唱吧邻居	date=2024-06-21
+# 韩综 E编号加日期
+@folder 韩综/Running Errands
+Running Errands E601 240414 1080p.mp4	kind=episode	title=Running Errands	date=2024-04-14	issue=601
+Running Errands E602 240421 1080p.mp4	kind=episode	title=Running Errands	date=2024-04-21	issue=602
+Running Errands E603 240428 1080p.mp4	kind=episode	title=Running Errands	date=2024-04-28	issue=603
+# 欧美脱口秀 日期点分
+@folder TV/The Late Lantern Show
+The.Late.Lantern.Show.2024.02.05.Guest.Name.720p.WEB.h264-EGRET.mkv	kind=episode	title=The Late Lantern Show	date=2024-02-05
+The.Late.Lantern.Show.2024.02.06.Another.Guest.720p.WEB.h264-EGRET.mkv	kind=episode	title=The Late Lantern Show	date=2024-02-06
+The.Late.Lantern.Show.2024.02.07.720p.WEB.h264-EGRET.mkv	kind=episode	title=The Late Lantern Show	date=2024-02-07
+# 综艺纯享版/花絮与正片混放
+@folder 综艺/唱作新声
+唱作新声 第1期.mp4	kind=episode	title=唱作新声	e=1
+唱作新声 第2期.mp4	kind=episode	title=唱作新声	e=2
+唱作新声 第3期.mp4	kind=episode	title=唱作新声	e=3
+唱作新声 花絮合集.mp4	kind=extra
+# 分集带副标题的中文纪录片
+@folder 纪录片/舌尖之外的村庄
+舌尖之外的村庄.第1集.盐.mp4	kind=episode	title=舌尖之外的村庄	year=-	e=1
+舌尖之外的村庄.第2集.米.mp4	kind=episode	title=舌尖之外的村庄	year=-	e=2
+舌尖之外的村庄.第3集.茶.mp4	kind=episode	title=舌尖之外的村庄	year=-	e=3
+舌尖之外的村庄.第4集.酒.mp4	kind=episode	title=舌尖之外的村庄	year=-	e=4
+宣传海报.png	kind=unknown	conf=low
+# 英文纪录片 NofN
+@folder Documentaries/Frozen Frontiers
+Frozen.Frontiers.1of3.Ice.1080p.BluRay.x264.mkv	kind=episode	title=Frozen Frontiers	year=-	e=1
+Frozen.Frontiers.2of3.Wind.1080p.BluRay.x264.mkv	kind=episode	title=Frozen Frontiers	year=-	e=2
+Frozen.Frontiers.3of3.Light.1080p.BluRay.x264.mkv	kind=episode	title=Frozen Frontiers	year=-	e=3
+# 带机构前缀的系列纪录片 Part
+@folder Docs/The Deep River
+The Deep River - Part 1 - Source.mp4	kind=episode	title=The Deep River	year=-	e=1
+The Deep River - Part 2 - Delta.mp4	kind=episode	title=The Deep River	year=-	e=2
+The Deep River - Part 3 - Sea.mp4	kind=episode	title=The Deep River	year=-	e=3
+# 单部纪录电影带年份
+@folder 纪录片/最后的灯塔看守人 (2018)
+最后的灯塔看守人.2018.1080p.中字.mkv	kind=movie	title=最后的灯塔看守人	year=2018
+最后的灯塔看守人.2018.1080p.中字.srt	kind=movie	title=最后的灯塔看守人	year=2018
+poster.jpg	kind=unknown	conf=low
+# 序号.标题 剧名只在上级目录
+@folder 纪录片/候鸟的地图/正片
+1-启程.mkv	kind=episode	title=候鸟的地图	year=-	e=1
+2-湿地.mkv	kind=episode	title=候鸟的地图	year=-	e=2
+3-越冬.mkv	kind=episode	title=候鸟的地图	year=-	e=3
+4-归来.mkv	kind=episode	title=候鸟的地图	year=-	e=4
+# 标准 片名.年份.参数-组
+@folder Movies/The.Cartographers.Widow.2021.1080p.BluRay.x264-HERON
+The.Cartographers.Widow.2021.1080p.BluRay.x264-HERON.mkv	kind=movie	title=The Cartographers Widow	year=2021
+sample/heron-sample.mkv	kind=extra
+The.Cartographers.Widow.2021.1080p.BluRay.x264-HERON.nfo	kind=unknown	conf=low
+Subs/English.srt	kind=movie	conf=low
+# 中文片名括号年份
+@folder 电影/春天的邮差 (2015)
+春天的邮差 (2015).mp4	kind=movie	title=春天的邮差	year=2015
+# 片名本身是年份式数字
+@folder Movies/2077 Harbor (2019)
+2077.Harbor.2019.2160p.UHD.BluRay.x265-TERN.mkv	kind=movie	title=2077 Harbor	year=2019
+2077.Harbor.2019.trailer.mp4	kind=extra
+# 中英文名+年份+分辨率 网盘常见
+@folder 网盘/电影
+雨夜便利店.Midnight.Mart.2022.BD1080p.中英双字.mp4	kind=movie	title=雨夜便利店	year=2022
+[高清电影www.guozi8.example]铁皮鼓手.2019.HD1080p.国语中字.mp4	kind=movie	title=铁皮鼓手	year=2019
+山那边的学校.4K修复版.mkv	kind=movie	title=山那边的学校	year=-
+The Lighthouse Accountant (2003).avi	kind=movie	title=The Lighthouse Accountant	year=2003
+# 上下两个碟 CD1 CD2
+@folder Movies/Orchard of Glass (1998)
+Orchard.of.Glass.1998.CD1.DVDRip.XviD.avi	kind=movie	title=Orchard of Glass	year=1998	part=1
+Orchard.of.Glass.1998.CD2.DVDRip.XviD.avi	kind=movie	title=Orchard of Glass	year=1998	part=2
+Orchard.of.Glass.1998.CD1.DVDRip.XviD.srt	kind=movie	title=Orchard of Glass	year=1998	part=1
+# 加长版/导演剪辑版标注
+@folder 电影/沙海灯塔
+沙海灯塔.2016.导演剪辑版.1080p.mkv	kind=movie	title=沙海灯塔	year=2016
+沙海灯塔.2016.花絮.mp4	kind=extra
+沙海灯塔.jpg	kind=unknown	conf=low
+# 续集数字片名
+@folder Movies
+Barnyard Heist 2 (2014).mkv	kind=movie	title=Barnyard Heist 2	year=2014
+Barnyard Heist 3 (2017).mkv	kind=movie	title=Barnyard Heist 3	year=2017
+Seven Paper Cranes.mp4	kind=movie	title=Seven Paper Cranes	year=-
+夺宝小队2.2020.mp4	kind=movie	title=夺宝小队2	year=2020
+# 日文电影无年份单文件夹
+@folder 映画/海辺の写真館
+海辺の写真館.mp4	kind=movie	title=海辺の写真館	year=-
+# 系列电影合集文件夹，序号前缀
+@folder 电影/机关城系列合集
+1.机关城.2008.mkv	kind=movie	title=机关城	year=2008
+2.机关城2：暗门.2011.mkv	kind=movie	title=机关城2：暗门	year=2011
+3.机关城3：终局.2014.mkv	kind=movie	title=机关城3：终局	year=2014
+合集说明.txt	kind=unknown	conf=low
+# 导演作品合集，年份开头
+@folder 合集/陆小满导演作品
+2001 - 小站.mkv	kind=movie	title=小站	year=2001
+2005 - 长堤.mkv	kind=movie	title=长堤	year=2005
+2012 - 旧信.mkv	kind=movie	title=旧信	year=2012
+2016 - 渡船.mkv	kind=movie	title=渡船	year=2016
+# 英文三部曲合集文件夹
+@folder Collections/The Ember Trilogy
+The Ember Crown (2010).mkv	kind=movie	title=The Ember Crown	year=2010
+The Ember Throne (2012).mkv	kind=movie	title=The Ember Throne	year=2012
+The Ember Heir (2015).mkv	kind=movie	title=The Ember Heir	year=2015

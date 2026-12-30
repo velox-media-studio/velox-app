@@ -394,15 +394,15 @@ pub(crate) fn parse_number_token(token: &str) -> Option<u32> {
     for ch in token.chars() {
         let digit = match ch {
             '零' | '〇' => Some(0),
-            '一' => Some(1),
-            '二' | '两' => Some(2),
-            '三' => Some(3),
-            '四' => Some(4),
-            '五' => Some(5),
-            '六' => Some(6),
-            '七' => Some(7),
-            '八' => Some(8),
-            '九' => Some(9),
+            '一' | '壹' => Some(1),
+            '二' | '两' | '兩' | '贰' | '貳' => Some(2),
+            '三' | '叁' | '參' => Some(3),
+            '四' | '肆' => Some(4),
+            '五' | '伍' => Some(5),
+            '六' | '陆' | '陸' => Some(6),
+            '七' | '柒' => Some(7),
+            '八' | '捌' => Some(8),
+            '九' | '玖' => Some(9),
             _ => None,
         };
         if let Some(d) = digit {
@@ -411,13 +411,13 @@ pub(crate) fn parse_number_token(token: &str) -> Option<u32> {
             continue;
         }
         match ch {
-            '十' => {
+            '十' | '拾' => {
                 let base = if current == 0 { 1 } else { current };
                 total += base * 10;
                 current = 0;
                 saw_any = true;
             }
-            '百' => {
+            '百' | '佰' => {
                 let base = if current == 0 { 1 } else { current };
                 total += base * 100;
                 current = 0;
@@ -596,6 +596,71 @@ pub(crate) fn lowercase_key(s: &str) -> String {
     s.chars().flat_map(|c| c.to_lowercase()).collect()
 }
 
+fn valid_calendar_parts(year: u32, month: u32, day: u32) -> bool {
+    if !(1..=12).contains(&month) || day == 0 {
+        return false;
+    }
+    let leap = (year.is_multiple_of(4) && !year.is_multiple_of(100)) || year.is_multiple_of(400);
+    let max_day = match month {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if leap => 29,
+        2 => 28,
+        _ => return false,
+    };
+    day <= max_day
+}
+
+/// Phone/camera clips embed a full date and a valid wall-clock time.
+pub(crate) fn is_camera_timestamp_stem(stem: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = re_cell(
+        &RE,
+        r"^(?:(?P<y1>(?:19|20)\d{2})(?P<m1>\d{2})(?P<d1>\d{2})|(?P<y2>(?:19|20)\d{2})[./_-](?P<m2>\d{1,2})[./_-](?P<d2>\d{1,2}))[ ._-]*(?:(?P<h1>\d{2})(?P<mi1>\d{2})(?P<s1>\d{2})|(?P<h2>\d{1,2})[.:_-](?P<mi2>\d{1,2})[.:_-](?P<s2>\d{1,2}))(?:[ ._-]*[\(（]\s*\d{1,3}\s*[\)）])?$",
+    );
+    let trimmed = stem.trim();
+    if !trimmed
+        .as_bytes()
+        .first()
+        .is_some_and(|b| b.is_ascii_digit())
+    {
+        return false;
+    }
+    let Some(cap) = re.captures(trimmed) else {
+        return false;
+    };
+    let pick = |a: &str, b: &str| -> Option<&str> {
+        cap.name(a).or_else(|| cap.name(b)).map(|m| m.as_str())
+    };
+    let (Some(y), Some(mo), Some(d)) = (
+        pick("y1", "y2").and_then(|s| s.parse::<u32>().ok()),
+        pick("m1", "m2").and_then(|s| s.parse::<u32>().ok()),
+        pick("d1", "d2").and_then(|s| s.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    let (Some(h), Some(mi), Some(s)) = (
+        pick("h1", "h2").and_then(|s| s.parse::<u32>().ok()),
+        pick("mi1", "mi2").and_then(|s| s.parse::<u32>().ok()),
+        pick("s1", "s2").and_then(|s| s.parse::<u32>().ok()),
+    ) else {
+        return false;
+    };
+    valid_calendar_parts(y, mo, d) && h <= 23 && mi <= 59 && s <= 59
+}
+
+/// Chat and phone exports: a word for the kind of file, a date and a time,
+/// e.g. `video_2024-02-11_20-15-33`.
+fn is_typed_export_stem(stem: &str) -> bool {
+    static RE: OnceLock<Regex> = OnceLock::new();
+    let re = re_cell(
+        &RE,
+        r"(?i)^(?:[a-z]+[ _.-])?(?:video|vid|movie|mov|clip|record|recording|rec|screen|screencast|capture|camera|cam|animation|live|视频|短视频|录像|录制|拍摄)[ _.-]*(?:19|20)\d{2}[-_.]?(?:0[1-9]|1[0-2])[-_.]?(?:0[1-9]|[12]\d|3[01])(?:[ _.T-]*|[ _.-]at[ _.-])(?:[01]\d|2[0-3])[-_.:h]?[0-5]\d(?:[-_.:m]?[0-5]\d)?(?:[ _.-]*\d{1,6})?(?:[ _]*[\(（]\d{1,3}[\)）])?$",
+    );
+    // A date and a time are at least twelve digits.
+    stem.bytes().filter(u8::is_ascii_digit).count() >= 12 && re.is_match(stem)
+}
+
 /// Detect a camcorder, screen recording, or random hex garbage stem.
 pub(crate) fn is_camcorder_or_garbage(stem: &str) -> bool {
     static CAM_RE: OnceLock<Regex> = OnceLock::new();
@@ -604,6 +669,9 @@ pub(crate) fn is_camcorder_or_garbage(stem: &str) -> bool {
         r"(?i)^(?:VID|IMG|DSC|PXL|MOV|MVI|MVIMG|WP|Screenshot|Screen[ _-]?Recording|录屏|屏幕录制|mmexport|新建文件夹|RPReplay[._-]?Final|DJI|GOPR|GX\d+|ch\d{1,3})(?:[ ._-]?\d{4,}|[ ._-].*|\d+)?$",
     );
     let mut trimmed = stem.trim();
+    if is_camera_timestamp_stem(trimmed) || is_typed_export_stem(trimmed) {
+        return true;
+    }
     if trimmed
         .chars()
         .next_back()

@@ -18,7 +18,7 @@ fn bracket_is_episode_like(content: &str) -> bool {
     static RE_CN_EP: OnceLock<Regex> = OnceLock::new();
     let cn_ep = re_cell(
         &RE_CN_EP,
-        r"(?i)^第\s*[0-9零〇一二两三四五六七八九十百]+\s*(?:[集话話回期]|季\s*第?\s*[0-9零〇一二两三四五六七八九十百]+\s*[集话話回期])(?:\s*(?:END|FIN|完|完结))?$",
+        r"(?i)^第\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*(?:[集话話回期]|季\s*第?\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*[集话話回期])(?:\s*(?:END|FIN|完|完结))?$",
     );
     if cn_ep.is_match(s) {
         return true;
@@ -233,10 +233,10 @@ fn remainder_looks_like_title(remainder: &str) -> bool {
         return false;
     }
     if trimmed.starts_with("第")
-        && trimmed
-            .chars()
-            .nth(1)
-            .is_some_and(|c| c.is_ascii_digit() || "零〇一二两三四五六七八九十百".contains(c))
+        && trimmed.chars().nth(1).is_some_and(|c| {
+            c.is_ascii_digit()
+                || "零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩".contains(c)
+        })
     {
         return false;
     }

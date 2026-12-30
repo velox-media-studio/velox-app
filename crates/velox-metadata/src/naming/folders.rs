@@ -1,4 +1,5 @@
 use std::borrow::Cow;
+use std::collections::HashSet;
 use std::sync::OnceLock;
 
 use regex::Regex;
@@ -27,12 +28,24 @@ use super::{
 
 mod disc;
 mod helpers;
+mod numbering;
+mod paren;
+mod shapes;
 
 use disc::*;
 use helpers::*;
+use numbering::*;
+use paren::*;
+use shapes::*;
 mod post;
+mod post_support;
 
 use post::*;
+use post_support::*;
+
+pub(crate) fn is_movie_path(folder: &str) -> bool {
+    folder.split('/').any(is_movie_category)
+}
 
 pub(crate) fn parse_folder_impl(
     folder: &str,
@@ -137,7 +150,7 @@ pub(crate) fn parse_folder_impl(
     let seg_count = segments.len();
     let special_subfolder_label = segments
         .last()
-        .and_then(|seg| super::round6::special_subfolder_label(seg));
+        .and_then(|seg| super::folder_roles::special_subfolder_label(seg));
     let mut work_segments: Vec<(usize, String, super::titles::FolderSegmentInfo)> = Vec::new();
     for (i, seg) in segments.iter().enumerate() {
         if seg.bytes().any(|b| b.is_ascii_alphabetic()) {
@@ -171,6 +184,36 @@ pub(crate) fn parse_folder_impl(
             convert_bu_season(seg)
         };
         let mut info = parse_folder_segment(&seg_for_parse);
+        let bare_numeric_season = seg.trim().chars().all(|c| c.is_ascii_digit())
+            || seg
+                .trim()
+                .chars()
+                .all(|c| "壹贰貳叁參参肆伍陆陸柒捌玖拾佰".contains(c));
+        if bare_numeric_season
+            && !seg.trim().is_empty()
+            && super::tokens::parse_number_token(seg.trim()).is_some()
+        {
+            let value = super::tokens::parse_number_token(seg.trim()).unwrap_or(0);
+            if (1..=99).contains(&value) {
+                let parent_has_title = i > 0 && {
+                    let prev_raw = segments[i - 1];
+                    let prev_seg = if path_is_movie {
+                        prev_raw.to_owned()
+                    } else {
+                        convert_bu_season(prev_raw)
+                    };
+                    !parse_folder_segment(&prev_seg).titles.is_empty()
+                };
+                if parent_has_title {
+                    info.season = Some(FolderSeason::Regular(value));
+                    info.titles.clear();
+                    info.loose_titles.clear();
+                    info.year = None;
+                } else {
+                    info.season = None;
+                }
+            }
+        }
         if special_subfolder_label.is_some() && i + 1 == seg_count {
             info.titles.clear();
             info.loose_titles.clear();
@@ -231,15 +274,18 @@ pub(crate) fn parse_folder_impl(
                 );
                 re.is_match(seg)
             };
-            if series_folder_year_is_title(
-                year,
-                file_names,
-                path_is_series,
-                path_is_movie,
-                path_is_variety,
-                wrapped,
-                release_pack,
-            ) {
+            // A year after a two-language name is a tag of the work.
+            if !is_bilingual(&info.titles)
+                && series_folder_year_is_title(
+                    year,
+                    file_names,
+                    path_is_series,
+                    path_is_movie,
+                    path_is_variety,
+                    wrapped,
+                    release_pack,
+                )
+            {
                 if let Some(base) = info.titles.first().cloned() {
                     let full = format!("{} {}", base, year);
                     let mut new_titles = vec![full];
@@ -321,18 +367,55 @@ pub(crate) fn parse_folder_impl(
 
     let (collection_candidates, collection_group_strip, serial_strip, direct_cjk_allow) =
         prepare_file_groups(file_names, path_is_movie);
+    let paren_episode = paren_episode_groups(file_names);
+    let folder_in_personal_capture = segments.iter().any(|seg| {
+        let lower = seg.to_ascii_lowercase();
+        lower.contains("相册")
+            || lower.contains("相机")
+            || lower.contains("手机")
+            || lower.contains("dcim")
+            || lower.contains("备份")
+            || lower.contains("导入")
+            || lower.contains("camera")
+            || lower.contains("backup")
+            || lower.contains("album")
+    });
 
     let folder_title_keys = build_folder_title_keys(&folder_titles, &folder_year_titles);
-    let folder_prefix_index = super::round6::folder_prefix_index(&folder_titles);
-    let season_episode_group = super::round6::have_season_episode_shape(file_names);
+    let folder_prefix_index = super::folder_prefix::folder_prefix_index(&folder_titles);
+    let season_episode_group = super::folder_numbers::have_season_episode_shape(file_names);
     let fallback_prefix_keys = if folder_titles.is_empty() && folder_loose_titles.is_empty() {
-        super::round6::fallback_prefix_keys(file_names)
+        super::folder_prefix::fallback_prefix_keys(file_names)
     } else {
-        Vec::new()
+        Default::default()
     };
     let date_context = compute_date_context(&segments, folder_year, file_names);
 
-    let mut attached_cache: Option<AttachedCache> = None;
+    let mut weak_sibling_cache = WeakSiblingCache::new();
+
+    let middle_part_keys: HashSet<String> = if folder_has_middle {
+        static RE_COPY_SUFFIX: OnceLock<Regex> = OnceLock::new();
+        let copy_re = re_cell(&RE_COPY_SUFFIX, r"(?:\s+\(\s*\d{1,3}\s*\))+\s*$");
+        file_names
+            .iter()
+            .filter_map(|other| {
+                let raw = file_stem(other);
+                let no_emoji = strip_emoji(raw);
+                let norm = normalize_fullwidth(&no_emoji).into_owned();
+                let cleaned = copy_re.replace(&norm, "").into_owned();
+                let (_, true, _, s2, e2) = find_part_marker(&cleaned)? else {
+                    return None;
+                };
+                let mut ob = String::new();
+                ob.push_str(&cleaned[..s2]);
+                ob.push(' ');
+                ob.push_str(&cleaned[e2..]);
+                Some(title_fold_key(ob.trim()))
+            })
+            .collect()
+    } else {
+        HashSet::new()
+    };
 
     let mut analyses: Vec<Analysis> = Vec::with_capacity(file_names.len());
     for (i, file) in file_names.iter().enumerate() {
@@ -367,8 +450,23 @@ pub(crate) fn parse_folder_impl(
             Cow::Borrowed(stem_pre_norm)
         };
         let normalized_fw = normalize_fullwidth(stem_no_emoji.as_ref());
-        let normalized_copy = strip_copy_markers(normalized_fw.as_ref());
-        let normalized_stem = clean_trailing_suffixes(normalized_copy.as_ref());
+        let forced_paren_episode = paren_episode[i];
+        let paren_base = forced_paren_episode
+            .and_then(|episode| strip_paren_episode_base(normalized_fw.as_ref(), episode));
+        let normalized_base: Cow<'_, str> = match &paren_base {
+            Some(base) => Cow::Owned(base.clone()),
+            None => Cow::Borrowed(normalized_fw.as_ref()),
+        };
+        let normalized_copy: Cow<'_, str> = if forced_paren_episode.is_some() {
+            Cow::Borrowed(normalized_base.as_ref())
+        } else {
+            strip_copy_markers(normalized_base.as_ref())
+        };
+        let normalized_stem: Cow<'_, str> = if forced_paren_episode.is_some() {
+            Cow::Borrowed(normalized_copy.as_ref())
+        } else {
+            clean_trailing_suffixes(normalized_copy.as_ref())
+        };
         let mut base_owned: Option<String> = None;
         if serial_strip[i] {
             if let Some((_, end)) = leading_serial_parts(normalized_stem.as_ref()) {
@@ -381,7 +479,13 @@ pub(crate) fn parse_folder_impl(
         static RE_COPY_SUFFIX: OnceLock<Regex> = OnceLock::new();
         let copy_re = re_cell(&RE_COPY_SUFFIX, r"(?:\s+\(\s*\d{1,3}\s*\))+\s*$");
         let mut stem_buf: Option<String> = None;
-        {
+        if forced_paren_episode.is_some() {
+            static RE_PAREN_SUFFIX: OnceLock<Regex> = OnceLock::new();
+            let paren_re = re_cell(&RE_PAREN_SUFFIX, r"\s*[\(（]\s*\d{1,4}\s*[\)）]\s*$");
+            let base_stem: &str = base_owned.as_deref().unwrap_or(normalized_stem.as_ref());
+            let replaced = paren_re.replace(base_stem, "");
+            stem_buf = Some(replaced.into_owned());
+        } else {
             let base_stem: &str = base_owned.as_deref().unwrap_or(normalized_stem.as_ref());
             if base_stem.contains('(') || base_stem.contains('（') {
                 let replaced = copy_re.replace(base_stem, "");
@@ -403,30 +507,7 @@ pub(crate) fn parse_folder_impl(
                 base_buf.push(' ');
                 base_buf.push_str(&stem_src[end..]);
                 let base_key = title_fold_key(base_buf.trim());
-                let mut has_middle = folder_has_middle;
-                if has_middle {
-                    has_middle = false;
-                    for (j, other) in file_names.iter().enumerate() {
-                        if j == i {
-                            continue;
-                        }
-                        let raw = file_stem(other);
-                        let no_emoji = strip_emoji(raw);
-                        let norm = normalize_fullwidth(&no_emoji).into_owned();
-                        let copy_re = re_cell(&RE_COPY_SUFFIX, r"(?:\s+\(\s*\d{1,3}\s*\))+\s*$");
-                        let cleaned = copy_re.replace(&norm, "").into_owned();
-                        if let Some((_, true, _, s2, e2)) = find_part_marker(&cleaned) {
-                            let mut ob = String::new();
-                            ob.push_str(&cleaned[..s2]);
-                            ob.push(' ');
-                            ob.push_str(&cleaned[e2..]);
-                            if title_fold_key(ob.trim()) == base_key {
-                                has_middle = true;
-                                break;
-                            }
-                        }
-                    }
-                }
+                let has_middle = folder_has_middle && middle_part_keys.contains(&base_key);
                 part_value = if has_middle { 3 } else { 2 };
             }
             let marker_slice = &stem_src[start..end];
@@ -454,7 +535,15 @@ pub(crate) fn parse_folder_impl(
         let single_collection_candidate =
             !collection_group_strip[i] && collection_candidates[i].is_some();
 
-        if is_camcorder_or_garbage(stem) {
+        let pure_date_info = super::folder_numbers::pure_date_file(stem);
+        let pure_date_usable =
+            pure_date_info.is_some() && !folder_titles.is_empty() && !folder_in_personal_capture;
+        let pure_date_marker = pure_date_info
+            .as_ref()
+            .and_then(|(_, marker)| marker.clone());
+        if (is_camcorder_or_garbage(stem) && !pure_date_usable)
+            || (pure_date_info.is_some() && !pure_date_usable)
+        {
             let display = fallback_display_name(stem);
             analyses.push(Analysis {
                 media: ParsedMedia {
@@ -530,18 +619,23 @@ pub(crate) fn parse_folder_impl(
         let work_stereo = strip_stereo_tags(&work_converted);
         let work_stripped_tail = strip_trailing_language_completion(work_stereo.as_ref());
         let work_base: &str = work_stripped_tail.as_ref();
-        let (leading_date, work_after_date) = super::round6::split_leading_date(work_base);
+        let (leading_date, work_after_date) = super::folder_numbers::split_leading_date(work_base);
         let work: &str = work_after_date.as_deref().unwrap_or(work_base);
         let protected_prefix =
             resolve_protected_prefix(work, &folder_prefix_index, &fallback_prefix_keys);
         let masked_work_owned = protected_prefix
             .as_ref()
-            .map(|(end, _)| super::round6::mask_prefix(work, *end));
+            .map(|(end, _)| super::folder_prefix::mask_prefix(work, *end));
         let work_num: &str = masked_work_owned.as_deref().unwrap_or(work);
         let edition_tag = stripped.edition_tag;
 
         let mut hit = detect_numbering_ctx(work_num, direct_cjk_allow);
-        hit = super::round6::apply_season_episode_override(hit, work_num, season_episode_group);
+        hit = super::folder_numbers::apply_season_episode_override(
+            hit,
+            work_num,
+            season_episode_group,
+        );
+        hit = apply_forced_numbering(hit, forced_paren_episode, stem, work_num, folder_season);
         let full_date_hit = detect_full_date(work_num);
         let mut date_title: Option<String> = None;
         let mut force_low = false;
@@ -609,14 +703,14 @@ pub(crate) fn parse_folder_impl(
                 });
             }
         }
-        hit = super::round6::apply_ep_prefix_short_date(
+        hit = super::folder_numbers::apply_ep_prefix_short_date(
             hit.take(),
             work_num,
             parts[i],
             folder_season,
         );
         if let Some(ld) = leading_date {
-            hit = Some(super::round6::apply_leading_date(
+            hit = Some(super::folder_numbers::apply_leading_date(
                 hit.take(),
                 ld,
                 work_num,
@@ -624,141 +718,38 @@ pub(crate) fn parse_folder_impl(
                 folder_season,
             ));
         }
-        if hit.is_none() {
-            if let Some(year_dir) = path_year_dir {
-                if date_context {
-                    let md_source = if stem.len() > 4 {
-                        trim_trailing_noise_for_extra(stem)
-                    } else {
-                        stem
-                    };
-                    if let Some((month, day, start, end)) = detect_mmdd(md_source, year_dir) {
-                        let mut numbering = Numbering::Date {
-                            season: None,
-                            year: year_dir,
-                            month,
-                            day,
-                            part: None,
-                            issue: detect_issue(work),
-                        };
-                        numbering = apply_folder_season(numbering, folder_season);
-                        hit = Some(NumberingHit {
-                            numbering,
-                            start,
-                            end,
-                            strength: HitStrength::Weak,
-                            extra_part: None,
-                        });
-                    }
-                }
-            }
+        if let Some((pure_date, _)) = &pure_date_info {
+            hit = Some(NumberingHit {
+                numbering: Numbering::Date {
+                    season: None,
+                    year: pure_date.year,
+                    month: pure_date.month,
+                    day: pure_date.day,
+                    part: parts[i],
+                    issue: detect_issue(work),
+                },
+                start: work_num.len(),
+                end: work_num.len(),
+                strength: HitStrength::Strong,
+                extra_part: parts[i],
+            });
         }
         if hit.is_none() {
-            if let Some((episodes, marker_start, marker_end)) = find_weak_trailing_number(work) {
-                let value = episodes.first().copied().unwrap_or(0);
-                let prefix_key = title_fold_key(work[..marker_start].trim());
-                let folder_match = folder_title_keys.contains(&prefix_key);
-                let sep_char = work[marker_start..].chars().next();
-                let sep_is_dot = sep_char == Some('.') || sep_char == Some('_');
-                let mut sibling_match = false;
-                if !folder_match {
-                    for (j, other) in file_names.iter().enumerate() {
-                        if j == i {
-                            continue;
-                        }
-                        let prepared = prepare_stem_for_weak(other);
-                        if let Some((other_eps, start, _)) = find_weak_trailing_number(&prepared) {
-                            if other_eps != episodes
-                                && title_fold_key(prepared[..start].trim()) == prefix_key
-                            {
-                                sibling_match = true;
-                                break;
-                            }
-                        }
-                    }
-                }
-                let dot_anime_number = sep_is_dot
-                    && ((100..=1999).contains(&value) || find_release_start(work).is_some());
-                if folder_match || sibling_match || dot_anime_number {
-                    hit = Some(NumberingHit {
-                        numbering: Numbering::Running { episodes },
-                        start: marker_start,
-                        end: marker_end,
-                        strength: HitStrength::Weak,
-                        extra_part: None,
-                    });
-                }
-            }
-        }
-        if hit.is_none() && !path_is_movie {
-            let (attached_siblings, year_distinct_collection) =
-                attached_cache.get_or_insert_with(|| {
-                    let clean_attached_stems: Vec<String> = file_names
-                        .iter()
-                        .map(|file| {
-                            let raw = file_stem(file);
-                            let no_emoji = strip_emoji(raw);
-                            let fw = normalize_fullwidth(&no_emoji).into_owned();
-                            let no_copy = strip_copy_markers(&fw).into_owned();
-                            strip_trailing_language_completion(&no_copy)
-                                .trim()
-                                .to_owned()
-                        })
-                        .collect();
-                    let siblings: Vec<Option<(String, u32)>> = clean_attached_stems
-                        .iter()
-                        .map(|cleaned| {
-                            attached_title_number(cleaned)
-                                .or_else(|| folder_title_attached(cleaned, &folder_titles))
-                                .map(|(prefix, _, value, _, _)| (title_fold_key(&prefix), value))
-                        })
-                        .collect();
-                    static RE_YEAR: OnceLock<Regex> = OnceLock::new();
-                    let re = re_cell(&RE_YEAR, r"(?:19|20)\d{2}");
-                    let mut years: Vec<u32> = Vec::new();
-                    let mut all_have_year = !clean_attached_stems.is_empty();
-                    for stem in &clean_attached_stems {
-                        if let Some(m) = re.find(stem) {
-                            if let Ok(y) = m.as_str().parse::<u32>() {
-                                if !years.contains(&y) {
-                                    years.push(y);
-                                }
-                                continue;
-                            }
-                        }
-                        all_have_year = false;
-                    }
-                    (siblings, all_have_year && years.len() >= 2)
-                });
-            if !*year_distinct_collection {
-                if let Some((prefix, digits, value, cstart, cend)) = attached_title_number(work)
-                    .or_else(|| folder_title_attached(work, &folder_titles))
-                {
-                    let prefix_key = title_fold_key(&prefix);
-                    let sibling_diff = attached_siblings.iter().enumerate().any(|(j, s)| {
-                        j != i
-                            && s.as_ref()
-                                .is_some_and(|(k, v)| *k == prefix_key && *v != value)
-                    });
-                    let folder_match = folder_title_keys.contains(&prefix_key);
-                    let zero_padded = digits.len() >= 2 && digits.starts_with('0');
-                    if sibling_diff
-                        || (folder_match && zero_padded)
-                        || folder_says_episode_count
-                        || path_is_series
-                    {
-                        hit = Some(NumberingHit {
-                            numbering: Numbering::Running {
-                                episodes: vec![value],
-                            },
-                            start: cstart,
-                            end: cend,
-                            strength: HitStrength::Weak,
-                            extra_part: None,
-                        });
-                    }
-                }
-            }
+            hit = detect_weak_sibling_hit(
+                stem,
+                work,
+                i,
+                date_context,
+                path_year_dir,
+                folder_season,
+                &folder_titles,
+                &folder_title_keys,
+                path_is_movie,
+                path_is_series,
+                folder_says_episode_count,
+                &mut weak_sibling_cache,
+                file_names,
+            );
         }
         let extra_work = trim_trailing_noise_for_extra(work);
         let filename_extra = detect_filename_extra(extra_work, hit.as_ref());
@@ -817,7 +808,9 @@ pub(crate) fn parse_folder_impl(
             loose_cut = loose_cut.min(end);
         }
         let loose_titles = loose_title_candidates(&work[..loose_cut.min(work.len())]);
-        let title_region = &work[..title_cut.min(work.len())];
+        let raw_title_region = &work[..title_cut.min(work.len())];
+        let cleaned_title_region = super::titles::strip_year_release_languages(raw_title_region);
+        let title_region = cleaned_title_region.as_str();
         let normal_extracted = extract_titles_from_region(title_region);
         let has_other_year = folder_wrapped_year.is_some_and(|fy| {
             static RE_4D: OnceLock<Regex> = OnceLock::new();
@@ -839,7 +832,7 @@ pub(crate) fn parse_folder_impl(
             .as_ref()
             .is_some_and(|(pend, folder_match)| {
                 folder_match.as_ref().is_some_and(|t| {
-                    !super::round6::title_needs_protection(t)
+                    !super::folder_prefix::title_needs_protection(t)
                         && title_region
                             .get(*pend..)
                             .is_some_and(|rest| rest.trim().is_empty())
@@ -848,7 +841,7 @@ pub(crate) fn parse_folder_impl(
         let extracted = if simple_protected {
             normal_extracted
         } else if let Some((pend, folder_match)) = &protected_prefix {
-            super::round6::extract_protected_titles(
+            super::protected_titles::extract_protected_titles(
                 title_region,
                 *pend,
                 folder_match.as_deref(),
@@ -865,7 +858,7 @@ pub(crate) fn parse_folder_impl(
             normal_extracted
         };
         let mut own_titles = extracted.titles.clone();
-        let (roman_alt, roman_season) = super::round6::apply_roman_season(
+        let (roman_alt, roman_season) = super::roman_seasons::apply_roman_season(
             &mut own_titles,
             hit.as_ref(),
             work_num,
@@ -1003,7 +996,7 @@ pub(crate) fn parse_folder_impl(
             .is_some_and(|label| label != "SP")
             && !work.trim().is_empty()
             && work.trim().chars().all(|c| c.is_ascii_digit());
-        let mut converted_from_special_dir = super::round6::convert_bare_special_folder(
+        let mut converted_from_special_dir = super::folder_roles::convert_bare_special_folder(
             &mut numbering,
             special_subfolder_label.as_deref(),
             bare_special_folder_file,
@@ -1029,7 +1022,9 @@ pub(crate) fn parse_folder_impl(
                         work.get(h.start..h.end)
                             .is_some_and(|m| m.chars().any(|c| c.is_ascii_digit()))
                     });
-                    if marker_has_digit && !label.contains('.') {
+                    let keep_file_extra_label = special_subfolder_label.as_deref() == Some("番外")
+                        && hit.as_ref().is_some_and(|h| h.start > 0);
+                    if marker_has_digit && !label.contains('.') && !keep_file_extra_label {
                         if let Some(n) = number {
                             numbering = Numbering::Season {
                                 season: 0,
@@ -1089,7 +1084,7 @@ pub(crate) fn parse_folder_impl(
             }
         }
         if episode_title.is_none() {
-            episode_title = date_title.clone();
+            episode_title = date_title.clone().or_else(|| pure_date_marker.clone());
         }
         if let Some(t) = &mut episode_title {
             *t = title_case_if_all_lower(t);

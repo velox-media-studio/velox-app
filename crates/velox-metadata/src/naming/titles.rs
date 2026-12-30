@@ -12,9 +12,11 @@ use super::tokens::{
 };
 use super::{ExternalIds, ParsedTitle, TitleOrigin};
 
+mod extract;
 mod folders;
 mod groups;
 
+pub(crate) use extract::*;
 pub(crate) use folders::*;
 pub(crate) use groups::strip_leading_groups;
 
@@ -180,7 +182,7 @@ pub(crate) fn strip_annotations(text: &str) -> Cow<'_, str> {
     }
     let re = re_cell(
         &RE_ANNOT,
-        r"(?:全|共)\s*\d+\s*[集话期]|更新至?\s*\d+\s*集|完结",
+        r"(?:全|共)\s*\d+\s*[集话期]|更新至?\s*\d+\s*集|(?:【|\[|（|\()\s*完结\s*(?:】|\]|）|\))",
     );
     re.replace_all(text, " ")
 }
@@ -189,15 +191,14 @@ fn title_noise_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re_cell(
         &RE,
-        r"TC抢先版|国语版|粤语版|双语版|合集版|珍藏版|高清版|完整版|未删减版|修复版|重制版|抢先版|加更版|纯享版|更新版|正式版|国粤英三语|国粤英|国粤双语|国英双语|国语配音|粤语配音|韩语中字|韩语字幕|中英双字|中英字幕|中文字幕|双语字幕|简繁字幕|简繁内封|简英字幕|繁英字幕|特效字幕|外挂字幕|国语中字|超前点映|简中|繁中|中字|国语|粤语|韩语|简繁|中英|双语|字幕|内嵌|嵌字|无水印|未删减|高码率|高清|超清|双音轨|蓝光|先导片|加长版",
+        r"TC抢先版|超前点映|合集版|珍藏版|完整版|未删减版|导演剪辑版|加长版|(?:4K|4k|数码|数字)?修复版|(?:4K|4k|数码|数字)?修复(?:[\s._\-\[\]\(\)【】：:]+|$)|超清版|高清版|蓝光版|无水印版|收藏版|国语版|粤语版|双语版|抢先版|加更版|纯享版|更新版|正式版|(?:双音轨|三音轨|多音轨|(?:[国粤英日韩中法德西意俄泰港台美越印尼语語文]{1,6})(?:音轨|双语|三语|多语|双字|中字|字幕|配音))|简繁字幕|简繁内封|特效字幕|外挂字幕|简中|繁中|中字|国语|粤语|韩语|简繁|中英|双语|字幕|内嵌|嵌字|无水印|未删减|高码率|高清|超清|蓝光|先导片|完结",
     )
 }
-
 fn edition_re() -> &'static Regex {
     static RE: OnceLock<Regex> = OnceLock::new();
     re_cell(
         &RE,
-        r"(?i)终极剪辑版?|导演剪辑版?|剪辑版|加长版|未删减版?|完整版|修复版|重制版|珍藏版|Extended(?:[ .]+(?:Cut|Edition))?|Director'?s?[ .]+Cut|Uncut|UNRATED|Theatrical(?:[ .]+Cut)?|Final[ .]+Cut|Remastered|IMAX|Special[ .]+Edition",
+        r"(?i)终极剪辑版?|导演剪辑版?|剪辑版|加长版|未删减版?|完整版|修复版|珍藏版|Extended(?:[ .]+(?:Cut|Edition))?|Director'?s?[ .]+Cut|Uncut|UNRATED|Theatrical(?:[ .]+Cut)?|Final[ .]+Cut|Remastered|IMAX|Special[ .]+Edition",
     )
 }
 
@@ -233,6 +234,29 @@ pub(crate) fn is_tag_only_text(text: &str) -> bool {
     rest.is_empty()
 }
 
+pub(crate) fn is_marker_only_text(text: &str) -> bool {
+    static RE_MARKERS: OnceLock<Regex> = OnceLock::new();
+    let trimmed = text.trim();
+    if trimmed.is_empty() {
+        return false;
+    }
+    const CUES: &str = "加先大完超修预番特花幕第全正高蓝收无国粤英日韩中双简繁片版集季期话話回纯会录精重新老电纪结终終最";
+    let has_cue = trimmed
+        .chars()
+        .any(|c| c.is_ascii_alphabetic() || CUES.contains(c));
+    if !has_cue {
+        return false;
+    }
+    let noise = title_noise_re().replace_all(trimmed, " ");
+    let edition = edition_re().replace_all(&noise, " ");
+    let re = re_cell(
+        &RE_MARKERS,
+        r"(?i)(?:第\s*[0-9零〇一二两兩三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰]+\s*[季部集话話回期]|全\s*\d+\s*[集话話期]|S\d{1,2}(?:[ ._-]*(?:EP|E)[ ._-]?\d{1,4})?|(?:Season|Series|Staffel|Saison|Temporada|Stagione|Seizoen|Sezon|Сезон|시즌|Phan|Musim)(?:[ ._-]*[0-9]{1,2})?|\d{1,2}[ ._-]*(?:Season|Series|Staffel|Saison|Temporada|Stagione|Seizoen|Sezon|Сезон|시즌)|\d{1,4}\s*(?:화|회|Tap|Tập|Folge|Staffel|Season|Saison|Sezon)|(?:Episode|Ep\.?|Folge|Capítulo|Capitulo|Cap\.?|Episódio|Episodio|Puntata|Серия|Tập|Aftlevering|Aflevering|Odcinek|Bölüm|Bolum)(?:[ ._-]*\d{1,4})?|最终季|最終季|最终章|最終章|(?:The[ ._-]+)?Final[ ._-]+(?:Season|Chapters?)|OVA|OAD|SP\d*|大结局|完结|完|番外篇?|特别篇|特別篇|预告片?|先导片?|花絮|幕后|特典|总集篇|正片|加更版|纯享版|会员版|修复版?|超清版?|高清版?|蓝光版?|收藏版|完整版|无水印版?|\d{3,4}[pi]|4K|4k|UHD|HDR10\+?|HEVC|AVC|x26[45])",
+    );
+    let rest = re.replace_all(&edition, " ");
+    rest.chars().all(|c| !c.is_alphanumeric())
+}
+
 pub(crate) fn has_edition_hint(text: &str) -> bool {
     text.contains('版')
         || text.contains("导演")
@@ -257,7 +281,7 @@ pub(crate) fn detect_edition(text: &str) -> Option<String> {
     }
     let re_dir = re_cell(
         &RE_ED_DIR,
-        r"终极剪辑版?|导演剪辑版?|剪辑版|加长版|未删减版?|完整版|修复版|重制版|珍藏版|(?i:UNRATED|UNCUT)",
+        r"终极剪辑版?|导演剪辑版?|剪辑版|加长版|未删减版?|完整版|修复版|重制版|新版|老版|珍藏版|(?i:UNRATED|UNCUT)",
     );
     let edition_ok = |m: regex::Match<'_>| -> bool {
         if m.start() == 0 {
@@ -684,8 +708,20 @@ pub(crate) fn split_title_candidates(region: &str) -> Vec<String> {
             .or_else(|| c.strip_suffix(" 续"))
             .map(|base| base.trim_end_matches([' ', '-', '·']).to_owned())
             .filter(|base| !base.is_empty());
+        let version_base = ["电影版", "纪录片", "新版", "重制版", "老版"]
+            .iter()
+            .find_map(|suffix| {
+                c.strip_suffix(suffix).map(|base| {
+                    base.trim_end_matches([' ', '-', '·', '.', '_', '：', ':'])
+                        .to_owned()
+                })
+            })
+            .filter(|base| !base.is_empty());
         push_unique(&mut out, &mut seen, c);
         if let Some(base) = suffix_trimmed {
+            push_unique(&mut out, &mut seen, base);
+        }
+        if let Some(base) = version_base {
             push_unique(&mut out, &mut seen, base);
         }
     }
@@ -698,8 +734,27 @@ pub(crate) struct YearExtract {
 }
 
 fn starts_with_version_tag(rest: &str) -> bool {
-    const TAGS: [&str; 19] = [
+    static RE_LANG_TAG: OnceLock<Regex> = OnceLock::new();
+    let lang_tag = re_cell(
+        &RE_LANG_TAG,
+        r"^(?:双音轨|三音轨|多音轨|(?:[国粤英日韩中法德西意俄泰港台美越印尼语語文]{1,6})(?:音轨|双语|三语|多语|双字|中字|字幕|配音))",
+    );
+    if lang_tag.is_match(rest.trim_start()) {
+        return true;
+    }
+    const TAGS: [&str; 30] = [
         "修复版",
+        "修复",
+        "数码修复",
+        "4K修复",
+        "4k修复",
+        "超清版",
+        "蓝光版",
+        "高清版",
+        "完整版",
+        "无水印版",
+        "收藏版",
+        "版",
         "国语版",
         "粤语版",
         "双语版",
@@ -872,15 +927,18 @@ pub(crate) fn extract_year(region: &str) -> YearExtract {
         };
     }
     let trimmed_after = after.trim_start();
-    let after = if trimmed_after.starts_with('年') || trimmed_after.starts_with('号') {
+    let mut after = if trimmed_after.starts_with('年') || trimmed_after.starts_with('号') {
         &trimmed_after[trimmed_after
             .chars()
             .next()
             .map(|c| c.len_utf8())
             .unwrap_or(0)..]
     } else {
-        after
+        trimmed_after
     };
+    if let Some(rest) = after.strip_prefix('版') {
+        after = rest;
+    }
     let mut out = String::with_capacity(region.len());
     out.push_str(before);
     out.push(' ');
@@ -895,206 +953,6 @@ pub(crate) struct ExtractedTitles {
     pub titles: Vec<String>,
     pub year: Option<u16>,
     pub edition: Option<String>,
-}
-
-fn stereo_token_qualifies(tail: &str) -> bool {
-    let trimmed = tail.trim_start_matches([' ', '.', '_', '-', '\t']);
-    if trimmed.is_empty() {
-        return false;
-    }
-    static RE_YEAR: OnceLock<Regex> = OnceLock::new();
-    let year_re = re_cell(&RE_YEAR, r"^(?:19|20)\d{2}(?:$|[^0-9])");
-    if year_re.is_match(trimmed) {
-        return true;
-    }
-    if find_release_start_anywhere(trimmed) == Some(0) {
-        return true;
-    }
-    static RE_STEREO: OnceLock<Regex> = OnceLock::new();
-    let stereo_re = re_cell(
-        &RE_STEREO,
-        r"(?i)^(3D|HSBS|H-SBS|Half-SBS|SBS|HOU|Half-OU)(?:$|[^A-Za-z0-9])",
-    );
-    if let Some(cap) = stereo_re.captures(trimmed) {
-        let full = cap.get(0).unwrap();
-        let token = cap.get(1).unwrap();
-        let after = &trimmed[token.end()..];
-        let _ = full;
-        return stereo_token_qualifies(after);
-    }
-    false
-}
-
-pub(crate) fn strip_stereo_tags(region: &str) -> Cow<'_, str> {
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(
-        &RE,
-        r"(?i)(?:^|[^A-Za-z0-9])(3D|HSBS|H-SBS|Half-SBS|SBS|HOU|Half-OU)",
-    );
-    if !region
-        .as_bytes()
-        .iter()
-        .any(|b| matches!(b.to_ascii_lowercase(), b'3' | b's' | b'h'))
-    {
-        return Cow::Borrowed(region);
-    }
-    if !(contains_ascii_ci(region, "3d")
-        || contains_ascii_ci(region, "sbs")
-        || contains_ascii_ci(region, "hou")
-        || contains_ascii_ci(region, "half"))
-    {
-        return Cow::Borrowed(region);
-    }
-    let mut ranges: Vec<(usize, usize)> = Vec::new();
-    let mut search = 0usize;
-    while search < region.len() {
-        let Some(cap) = re.captures(&region[search..]) else {
-            break;
-        };
-        let token = cap.get(1).unwrap();
-        let abs_start = search + token.start();
-        let abs_end = search + token.end();
-        let after_ok = region[abs_end..]
-            .chars()
-            .next()
-            .is_none_or(|c| !c.is_ascii_alphanumeric());
-        if after_ok && stereo_token_qualifies(&region[abs_end..]) {
-            ranges.push((abs_start, abs_end));
-        }
-        let next = abs_end.max(search + 1);
-        if next <= search {
-            break;
-        }
-        search = next;
-    }
-    if ranges.is_empty() {
-        return Cow::Borrowed(region);
-    }
-    let mut out = String::with_capacity(region.len());
-    let mut cursor = 0;
-    for (start, end) in ranges {
-        if start < cursor {
-            continue;
-        }
-        out.push_str(&region[cursor..start]);
-        out.push(' ');
-        cursor = end;
-    }
-    out.push_str(&region[cursor..]);
-    Cow::Owned(out)
-}
-
-pub(crate) fn strip_folder_annotations(text: &str) -> Cow<'_, str> {
-    static RE_RATING: OnceLock<Regex> = OnceLock::new();
-    static RE_COUNT: OnceLock<Regex> = OnceLock::new();
-    static RE_RANGE: OnceLock<Regex> = OnceLock::new();
-    let mut current = text.to_owned();
-    let mut changed = false;
-    let rating = re_cell(
-        &RE_RATING,
-        r"(?i)[\[\(（【]?\s*(?:\x{8C46}\x{74E3}|IMDb|IMDB|imdb)\s*(?:评分)?\s*[:：]?\s*\d+(?:\.\d+)?\s*分?\s*[\]\)）】]?",
-    );
-    let count = re_cell(
-        &RE_COUNT,
-        r"(?:(?:全|共)\s*\d{1,4}\s*[集话話期]|更新至?\s*\d{1,4}\s*[集话話期]|\d{1,4}\s*[-~–—至到]\s*\d{1,4}\s*[集话話期])",
-    );
-    let range = re_cell(
-        &RE_RANGE,
-        r"(?:^|[\s._\-\(（【])\d{1,2}\s*[-~–—]\s*\d{1,3}(?:$|[\s._\-\]）】\)])",
-    );
-    if current.contains('豆') || contains_ascii_ci(&current, "imdb") {
-        let replaced = rating.replace_all(&current, " ");
-        if replaced != current {
-            current = replaced.into_owned();
-            changed = true;
-        }
-    }
-    if current.contains('集')
-        || current.contains('话')
-        || current.contains('話')
-        || current.contains('期')
-        || current.contains("更新")
-    {
-        let replaced = count.replace_all(&current, " ");
-        if replaced != current {
-            current = replaced.into_owned();
-            changed = true;
-        }
-    }
-    if current.contains('-')
-        || current.contains('~')
-        || current.contains('–')
-        || current.contains('—')
-        || current.contains('至')
-        || current.contains('到')
-    {
-        let replaced = range.replace_all(&current, " ");
-        if replaced != current {
-            current = replaced.into_owned();
-            changed = true;
-        }
-    }
-    if changed {
-        Cow::Owned(current)
-    } else {
-        Cow::Borrowed(text)
-    }
-}
-
-pub(crate) fn extract_titles_from_region(region: &str) -> ExtractedTitles {
-    let stereo = strip_stereo_tags(region);
-    let ye = extract_year(stereo.as_ref());
-    let year = ye.year;
-    let edition = detect_edition(stereo.as_ref());
-    let titles = split_title_candidates(&ye.remaining);
-    ExtractedTitles {
-        titles,
-        year,
-        edition,
-    }
-}
-
-pub(crate) fn clean_episode_title(tail: &str) -> Option<String> {
-    let cut = find_release_start_anywhere(tail).unwrap_or(tail.len());
-    let candidate = &tail[..cut];
-    let candidate = strip_emoji(candidate);
-    let replaced = candidate.replace(
-        [
-            '.', '_', '．', '·', '[', ']', '【', '】', '(', ')', '（', '）', '「', '」', '『',
-            '』', '“', '”', '‘', '’', '"', '\'',
-        ],
-        " ",
-    );
-    let without_noise = title_noise_re().replace_all(&replaced, " ");
-    let mut cleaned = normalize_spaces(&without_noise);
-    cleaned = cleaned
-        .trim_matches(|c: char| {
-            c.is_whitespace()
-                || matches!(
-                    c,
-                    '-' | '–'
-                        | '—'
-                        | '_'
-                        | '.'
-                        | ','
-                        | '，'
-                        | '。'
-                        | ':'
-                        | '：'
-                        | '['
-                        | ']'
-                        | '('
-                        | ')'
-                        | '/'
-                        | '\\'
-                )
-        })
-        .to_owned();
-    if cleaned.is_empty() {
-        None
-    } else {
-        Some(cleaned)
-    }
 }
 
 #[cfg(test)]
