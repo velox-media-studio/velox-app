@@ -30,12 +30,14 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         try await libraryCall {
             let services = try await host.openServices()
             let detail = try await services.library.getMovieDetail(movieId: id)
-            // The artwork fields are still `String?`; they stay empty until
-            // they take `ImageRef`.
-            return MovieDetail(
+            let movie = MovieDetail(
                 movie: Movie(detail.movie), versions: detail.versions.map(MovieVersion.init),
                 people: detail.people.map(Credit.init),
-                progress: detail.progress.map(PlaybackProgress.init))
+                progress: detail.progress.map(PlaybackProgress.init),
+                backdropImage: picture(detail.backdrop), posterImage: picture(detail.poster),
+                titleLogoImage: picture(detail.logo))
+            Self.readFirst(movie.filesLackingMediaInfo, services)
+            return movie
         }
     }
 
@@ -58,9 +60,12 @@ nonisolated final class CoreLibraryClient: LibraryClient {
                     fileId: next.action.fileId, startMs: next.action.startMs,
                     inProgress: next.action.kind == .resume, available: next.action.available)
             }
-            return ShowDetail(
+            let show = ShowDetail(
                 show: Show(detail.show), seasons: seasons, people: detail.people.map(Credit.init),
-                nextUp: next)
+                nextUp: next, backdropImage: picture(detail.backdrop),
+                posterImage: picture(detail.poster), titleLogoImage: picture(detail.logo))
+            Self.readFirst(show.filesLackingMediaInfo, services)
+            return show
         }
     }
 
@@ -102,6 +107,13 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         }
     }
 
+    /// Returns at once; what is read arrives as a library change.
+    private static func readFirst(_ fileIds: [UInt64], _ services: CoreServices) {
+        if !fileIds.isEmpty {
+            services.core.readMediaInfo(fileIds: fileIds)
+        }
+    }
+
     private static func episode(_ value: FfiEpisodeWithProgress) -> EpisodeWithProgress {
         // The list carries size and colour of a file; `fileDetail` has the rest.
         var file: LibraryFile?
@@ -114,7 +126,7 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         return EpisodeWithProgress(
             episode: Episode(value.episode),
             progress: value.progress.map(PlaybackProgress.init), available: value.available,
-            fileId: value.fileId, file: file,
+            fileId: value.fileId, stillImage: picture(value.still), file: file,
             sourceName: value.sourceName, fileName: value.fileName, folder: value.folder,
             resolution: value.resolution.map(ResolutionBucket.init),
             hasAtmos: value.hasAtmos, bitRateBps: value.bitRateBps,

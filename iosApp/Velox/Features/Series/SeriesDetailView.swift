@@ -41,7 +41,7 @@ struct SeriesDetailScreen: View {
             }
             .sheet(isPresented: $showFileInfo) {
                 if case .loaded(let detail) = model.state, let episode = fileInfoEpisode(in: detail), let file = episode.file {
-                    let sheetScheme: ColorScheme = isCompact ? colorScheme : (detail.backdropImage != nil ? .dark : colorScheme)
+                    let sheetScheme: ColorScheme = isCompact ? colorScheme : (Artwork.present(detail.backdropImage) != nil ? .dark : colorScheme)
                     FileInfoSheet(
                         fileName: MovieDetailScreen.fileName(file.locator),
                         folder: MovieDetailScreen.parentPath(file.locator),
@@ -176,6 +176,9 @@ struct SeriesDetailLoadedView: View {
     @State private var regularRightScrolled = false
     @State private var seasonJumpToken = 0
     @State private var toastMessage: String?
+    /// Pictures of this page that turned out not to be had.
+    @State private var gone: Set<ImageRef> = []
+    @Environment(\.displayScale) private var displayScale
 
     init(
         detail: ShowDetail,
@@ -226,12 +229,12 @@ struct SeriesDetailLoadedView: View {
             if scrolledPastHero {
                 return colorScheme == .dark ? .dark : .light
             }
-            if hasBackdrop, let backdrop = detail.backdropImage {
+            if let backdrop {
                 let light = colorScheme == .light
                 let heroHeight = light ? VeloxMetrics.phoneHeroLightHeight : VeloxMetrics.phoneHeroHeight
                 let endFraction: CGFloat = light ? 0.34 : 0.22
                 return TopStripAnalyzer.phoneStatusScheme(
-                    assetName: backdrop,
+                    ref: backdrop,
                     scrimAlpha: light ? 0.5 : 0.42,
                     gradientHeight: heroHeight * endFraction,
                     stripHeight: VeloxWindow.safeAreaTop > 0 ? VeloxWindow.safeAreaTop : 54,
@@ -381,8 +384,19 @@ struct SeriesDetailLoadedView: View {
 
     // MARK: Phone
 
-    private var hasBackdrop: Bool { detail.backdropImage != nil }
-    private var hasPoster: Bool { detail.posterImage != nil }
+    private var backdrop: ImageRef? { Artwork.present(detail.backdropImage, unless: gone) }
+    private var poster: ImageRef? { Artwork.present(detail.posterImage, unless: gone) }
+    private var hasBackdrop: Bool { backdrop != nil }
+    private var hasPoster: Bool { poster != nil }
+
+    private func backdropPixels(width: CGFloat, height: CGFloat) -> Double {
+        ArtworkRequest.pixels(frameWidth: width, frameHeight: height, aspect: 16 / 9, scale: displayScale)
+    }
+
+    private func compactPixels(_ width: CGFloat) -> Double {
+        backdropPixels(width: width,
+                       height: isLightPhone ? VeloxMetrics.phoneHeroLightHeight : VeloxMetrics.phoneHeroHeight)
+    }
 
     private var compactHeroHeight: CGFloat {
         if !hasBackdrop { return 0 }
@@ -403,7 +417,7 @@ struct SeriesDetailLoadedView: View {
             let navBottom = topInset + 44
             ZStack(alignment: .top) {
                 if hasBackdrop || hasPoster {
-                    AmbientBackdrop(assetName: detail.backdropImage ?? detail.posterImage)
+                    AmbientBackdrop(ref: backdrop ?? poster)
                 } else {
                     VeloxDesign.artworkFallbackGradient(for: palette)
                 }
@@ -411,7 +425,7 @@ struct SeriesDetailLoadedView: View {
                     ScrollView {
                         ZStack(alignment: .top) {
                             if hasBackdrop {
-                                compactHero
+                                compactHero(pixels: compactPixels(root.size.width))
                             }
                             VStack(alignment: .leading, spacing: 0) {
                                 seriesInfo(palette: palette, compact: true, availableWidth: root.size.width - VeloxMetrics.phoneHorizontal * 2)
@@ -455,13 +469,20 @@ struct SeriesDetailLoadedView: View {
                     TopScrollMask(palette: palette, topInset: topInset)
                 }
             }
+            .followArtwork(detail.backdropImage, pixels: compactPixels(root.size.width), gone: $gone)
+            .followArtwork(hasBackdrop ? nil : detail.posterImage, pixels: 176 * displayScale, gone: $gone)
+            .task(id: detail.backdropImage) {
+                if let backdrop = detail.backdropImage {
+                    await Artwork.facts.prepare(.topStrip, of: backdrop)
+                }
+            }
         }
     }
 
-    private var compactHero: some View {
+    private func compactHero(pixels: Double) -> some View {
         ZStack {
             if hasBackdrop {
-                ArtworkView(assetName: detail.backdropImage, palette: palette)
+                ArtworkView(ref: backdrop, palette: palette, pixels: pixels)
                     .frame(maxWidth: .infinity)
                     .frame(height: compactHeroHeight)
                     .mask(
@@ -534,8 +555,8 @@ struct SeriesDetailLoadedView: View {
         return ZStack(alignment: .topLeading) {
             if usesDarkBackdropPage {
                 VeloxPalette.dark.background.ignoresSafeArea()
-            } else if let poster = detail.posterImage {
-                AmbientBackdrop(assetName: poster)
+            } else if let poster {
+                AmbientBackdrop(ref: poster)
             } else {
                 regPalette.background.ignoresSafeArea()
             }
@@ -575,6 +596,19 @@ struct SeriesDetailLoadedView: View {
         #if os(iOS)
         .ignoresSafeArea()
         #endif
+        .followArtwork(detail.backdropImage, pixels: regularHeroPixels(wide: wide, size: size), gone: $gone)
+    }
+
+    /// The pixels of the backdrop in the panel beside or above the episodes.
+    private func regularHeroPixels(wide: Bool, size: CGSize) -> Double {
+        #if os(macOS)
+        if VeloxMetrics.usesMacDetailSingleScroll(width: size.width, height: size.height) {
+            return backdropPixels(width: size.width, height: min(440, max(320, size.height * 0.55)))
+        }
+        #endif
+        return wide
+            ? backdropPixels(width: panelWidth, height: size.height)
+            : backdropPixels(width: size.width, height: VeloxMetrics.seriesPortraitHero)
     }
 
     #if os(macOS)
@@ -589,7 +623,7 @@ struct SeriesDetailLoadedView: View {
                         .padding(.bottom, 8)
                     EpisodeRows(
                         episodes: selectedSeason?.episodes ?? [],
-                        showBackdrop: detail.backdropImage,
+                        showBackdrop: backdrop,
                         palette: panelPalette,
                         compact: false,
                         onPlay: playEpisode
@@ -609,8 +643,8 @@ struct SeriesDetailLoadedView: View {
 
     private func leftPanel(height: CGFloat, width: CGFloat, wide: Bool, palette panelPalette: VeloxPalette) -> some View {
         ZStack(alignment: .bottomLeading) {
-            if hasBackdrop, let backdrop = detail.backdropImage {
-                ArtworkView(assetName: backdrop, palette: .dark)
+            if let backdrop {
+                ArtworkView(ref: backdrop, palette: .dark, pixels: backdropPixels(width: width, height: height))
                     .frame(width: width, height: height)
                     .clipped()
                 if wide {
@@ -635,7 +669,7 @@ struct SeriesDetailLoadedView: View {
                     endPoint: .bottom
                 )
                 VStack(spacing: 0) {
-                    TopStatusScrim(assetName: backdrop, height: 110, maxOpacity: 0.6)
+                    TopStatusScrim(ref: backdrop, height: 110, maxOpacity: 0.6)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -666,7 +700,7 @@ struct SeriesDetailLoadedView: View {
         return ZStack(alignment: .top) {
             EpisodeList(
                 episodes: selectedSeason?.episodes ?? [],
-                showBackdrop: detail.backdropImage,
+                showBackdrop: backdrop,
                 palette: regPalette,
                 compact: false,
                 currentEpisodeId: currentEpisode(in: selectedSeason)?.episode.id,
@@ -694,9 +728,9 @@ struct SeriesDetailLoadedView: View {
 
     private func seriesInfo(palette: VeloxPalette, compact: Bool, availableWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !hasBackdrop, let poster = detail.posterImage, compact {
+            if !hasBackdrop, let poster, compact {
                 ZStack {
-                    ArtworkView(assetName: poster, palette: palette)
+                    ArtworkView(ref: poster, palette: palette, pixels: 176 * displayScale, aspect: 2 / 3)
                         .frame(width: 176, height: 264)
                         .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
                         .shadow(color: .black.opacity(0.4), radius: 18, x: 0, y: 10)
@@ -1008,7 +1042,7 @@ struct SeriesDetailLoadedView: View {
                 .padding(.bottom, 6)
             EpisodeRows(
                 episodes: selectedSeason?.episodes ?? [],
-                showBackdrop: detail.backdropImage,
+                showBackdrop: backdrop,
                 palette: palette,
                 compact: compact,
                 onPlay: playEpisode
@@ -1020,7 +1054,7 @@ struct SeriesDetailLoadedView: View {
 
 struct EpisodeRows: View {
     let episodes: [EpisodeWithProgress]
-    let showBackdrop: String?
+    let showBackdrop: ImageRef?
     let palette: VeloxPalette
     let compact: Bool
     let onPlay: (EpisodeWithProgress) -> Void
@@ -1043,7 +1077,7 @@ struct EpisodeRows: View {
 
 struct EpisodeList<Header: View>: View {
     let episodes: [EpisodeWithProgress]
-    let showBackdrop: String?
+    let showBackdrop: ImageRef?
     let palette: VeloxPalette
     let compact: Bool
     let currentEpisodeId: UInt64?
@@ -1062,7 +1096,7 @@ struct EpisodeList<Header: View>: View {
 
     init(
         episodes: [EpisodeWithProgress],
-        showBackdrop: String?,
+        showBackdrop: ImageRef?,
         palette: VeloxPalette,
         compact: Bool,
         currentEpisodeId: UInt64?,
@@ -1151,11 +1185,12 @@ struct EpisodeList<Header: View>: View {
 
 struct EpisodeRow: View {
     let item: EpisodeWithProgress
-    let showBackdrop: String?
+    let showBackdrop: ImageRef?
     let palette: VeloxPalette
     let compact: Bool
     let onPlay: () -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.displayScale) private var displayScale
 
     private var progress: PlaybackProgress? { item.progress }
     private var isInProgress: Bool { PlaybackRule.isInProgress(progress) }
@@ -1226,26 +1261,35 @@ struct EpisodeRow: View {
         return base
     }
 
+    /// Stands in for a still: a part of the show's backdrop, a different one
+    /// for each episode.
+    private func backdropCrop(number: Int, height: CGFloat) -> some View {
+        ArtworkView(ref: showBackdrop, palette: palette, pixels: thumbWidth * 1.25 * displayScale)
+            .frame(width: thumbWidth, height: height)
+            .scaleEffect(1.25)
+            .offset(x: CGFloat((number * 37) % 30 - 15), y: CGFloat((number * 23) % 20 - 10))
+            .clipped()
+    }
+
     private var thumbnail: some View {
         let height = thumbWidth * 9 / 16
         let number = Int(item.episode.episodeNumber)
-        let hasArtwork = item.stillImage != nil || showBackdrop != nil
+        let still = Artwork.present(item.stillImage)
+        let hasArtwork = still != nil || showBackdrop != nil
         return ZStack(alignment: .bottomLeading) {
             if !hasArtwork && palette.isLight {
                 Color.black.opacity(0.05)
             } else {
                 palette.raisedSurface
             }
-            if let still = item.stillImage {
-                ArtworkView(assetName: still, palette: palette)
-                    .frame(width: thumbWidth, height: height)
-                    .clipped()
+            if let still {
+                ArtworkView(ref: still, palette: palette, pixels: thumbWidth * displayScale) {
+                    backdropCrop(number: number, height: height)
+                }
+                .frame(width: thumbWidth, height: height)
+                .clipped()
             } else {
-                ArtworkView(assetName: showBackdrop, palette: palette)
-                    .frame(width: thumbWidth, height: height)
-                    .scaleEffect(1.25)
-                    .offset(x: CGFloat((number * 37) % 30 - 15), y: CGFloat((number * 23) % 20 - 10))
-                    .clipped()
+                backdropCrop(number: number, height: height)
             }
             if let progress, isInProgress {
                 GeometryReader { proxy in

@@ -16,7 +16,7 @@ nonisolated func libraryCall<T>(_ work: () async throws -> T) async throws -> T 
 }
 
 /// Pictures are always asked for by number: the core finds or fetches the file.
-nonisolated private func picture(_ art: FfiArtRef?) -> ImageRef? {
+nonisolated func picture(_ art: FfiArtRef?) -> ImageRef? {
     art.map { .core($0.imageId) }
 }
 

@@ -2475,6 +2475,7 @@ dependencies = [
 name = "velox-library"
 version = "0.1.0"
 dependencies = [
+ "bytes",
  "rusqlite",
  "serde",
  "serde_json",

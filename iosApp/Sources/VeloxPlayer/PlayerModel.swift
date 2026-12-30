@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 @preconcurrency import VeloxCoreBindings
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// Position-only observable object. Updating it every ~250 ms invalidates only
 /// views that read these fields (the progress bar), not the whole player page.
@@ -9,14 +14,15 @@ import Observation
 public final class PlayerPosition {
     public var positionMs: UInt64 = 0
     public var bufferedMs: UInt64?
-    public var isScrubbing = false
-    public var scrubMs: UInt64 = 0
+    var scrub = Scrub()
+    public var isScrubbing: Bool { scrub.targetMs != nil }
+    /// What the progress bar and the time beside it show.
+    public var shownMs: UInt64 { scrub.targetMs ?? positionMs }
 
     func reset() {
         positionMs = 0
         bufferedMs = nil
-        isScrubbing = false
-        scrubMs = 0
+        scrub.drop()
     }
 }
 
@@ -50,6 +56,28 @@ struct PlayerOpenGate {
     }
 }
 
+/// A file of a source, as it was asked for.
+public struct SourceFileRequest: Sendable {
+    public let core: FfiCore
+    public let sourceId: UInt64
+    public let path: String
+    public let fileId: UInt64?
+    public let title: String
+    public let startAt: SourcePlayStart
+
+    public init(
+        core: FfiCore, sourceId: UInt64, path: String, fileId: UInt64?, title: String,
+        startAt: SourcePlayStart = .resume
+    ) {
+        self.core = core
+        self.sourceId = sourceId
+        self.path = path
+        self.fileId = fileId
+        self.title = title
+        self.startAt = startAt
+    }
+}
+
 /// Main-actor playback model wrapping the shared single engine/session/layer.
 /// The real player screen (and future prototype screens) should talk to this
 /// model only; all blocking session calls are funneled through `PlayerEngine`'s
@@ -63,6 +91,7 @@ public final class PlayerModel {
     public let layerHost = PlayerLayerHost()
 
     public private(set) var status: PlayerPlaybackStatus = .idle
+    public private(set) var connection: PlayerConnection = .ok
     public private(set) var title: String?
     public private(set) var durationMs: UInt64?
     public private(set) var paused = false
@@ -88,6 +117,13 @@ public final class PlayerModel {
     public private(set) var isShutDown = false
     public private(set) var debugCallbackCount = 0
     public private(set) var debugSeekCompletions = 0
+    /// The file of a source that is open or being opened; nil for local files.
+    public private(set) var sourceFile: SourceFileRequest?
+    /// The source is being reached and nothing is loaded yet.
+    public private(set) var isConnecting = false
+    /// Why the source file did not open.
+    public private(set) var sourceFailure: FfiSourceError?
+    private var sourceOpens = SourceOpenTracker()
     private var pendingSeekTargetMs: UInt64?
 
     // Security-scoped access bookkeeping (test-visible).
@@ -109,7 +145,18 @@ public final class PlayerModel {
     private var didDispatchOpen = false
     private var currentFileId: UInt64?
 
-    private init() {}
+    private init() {
+        // On a Mac an app counts as in the background while it is hidden.
+        #if os(macOS)
+        let leftScreen = NSApplication.didHideNotification
+        #else
+        let leftScreen = UIApplication.didEnterBackgroundNotification
+        #endif
+        // Kept for the life of the app, like this model.
+        _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrubCancelled() }
+        }
+    }
 
     // MARK: - Opening and closing files
 
@@ -125,6 +172,8 @@ public final class PlayerModel {
         releaseSecurityScope()
         generation &+= 1
         let currentGeneration = generation
+        forgetSource()
+        sourceOpens.replaced()
 
         if let title, !title.isEmpty {
             displayTitle = title
@@ -181,8 +230,92 @@ public final class PlayerModel {
         open(url: URL(fileURLWithPath: path), title: title, startAtMs: startAtMs, paused: paused)
     }
 
+    // MARK: - Files of a source
+
+    /// Plays a file of a source. Connecting can take long; `close` and every
+    /// later open make this one have no effect.
+    public func openSourceFile(_ file: SourceFileRequest, paused: Bool = false) {
+        openTask?.cancel()
+        openTask = nil
+        releaseSecurityScope()
+        generation &+= 1
+        currentURL = nil
+        currentFileId = file.fileId
+        displayTitle = file.title
+        didDispatchOpen = false
+        pendingSeekTargetMs = nil
+        cancelPendingFastSeek()
+        prepareLoadingState(title: file.title)
+        self.paused = paused
+        sourceFailure = nil
+        sourceFile = file
+        isConnecting = true
+        let ticket = sourceOpens.begin()
+        dispatchSourceOpen(file, ticket: ticket, startAt: file.startAt, paused: paused)
+    }
+
+    private func dispatchSourceOpen(
+        _ file: SourceFileRequest, ticket: Int, startAt: SourcePlayStart, paused: Bool
+    ) {
+        ensureEngine().openSource(file, startAt: startAt, paused: paused) { [weak self] result in
+            DispatchQueue.main.async { [weak self] in
+                MainActor.assumeIsolated {
+                    self?.finishSourceOpen(result, file: file, ticket: ticket, startAt: startAt, paused: paused)
+                }
+            }
+        }
+    }
+
+    private func finishSourceOpen(
+        _ result: Result<UInt64, FfiSourceError>, file: SourceFileRequest, ticket: Int,
+        startAt: SourcePlayStart, paused: Bool
+    ) {
+        let outcome: SourceOpenTracker.Outcome
+        switch result {
+        case .success: outcome = .opened
+        case .failure(.Cancelled): outcome = .cancelled
+        case .failure: outcome = .failed
+        }
+        switch sourceOpens.finished(ticket, outcome) {
+        case .adopt:
+            isConnecting = false
+            didDispatchOpen = true
+            if case .success(let openId) = result, let held = openGate.opened(openId) {
+                apply(held)
+            }
+        case .report:
+            dropScrub()
+            isConnecting = false
+            openGate.reset()
+            status = .error
+            if case .failure(let error) = result { sourceFailure = error }
+        case .reopen:
+            dispatchSourceOpen(file, ticket: ticket, startAt: startAt, paused: paused)
+        case .stop:
+            engine?.stop()
+        case .ignore:
+            break
+        }
+    }
+
+    private func forgetSource() {
+        sourceFile = nil
+        sourceFailure = nil
+        isConnecting = false
+    }
+
+    /// Stops and lets go of a file of this source; returns once the player no
+    /// longer reads from it.
+    public func closeSourceFile(of sourceId: UInt64) async {
+        guard sourceFile?.sourceId == sourceId else { return }
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            close { continuation.resume() }
+        }
+    }
+
     private func prepareLoadingState(title: String?) {
         status = .loading
+        connection = .ok
         self.title = title
         durationMs = nil
         paused = false
@@ -236,7 +369,10 @@ public final class PlayerModel {
 
     /// Stops playback and releases the current file/security scope. The single
     /// mpv session and metal layer stay alive for the next open.
-    public func close() {
+    /// `completion` runs once playback has stopped and progress is saved.
+    public func close(then completion: (@MainActor () -> Void)? = nil) {
+        sourceOpens.close()
+        forgetSource()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -249,6 +385,7 @@ public final class PlayerModel {
         cancelPendingFastSeek()
         position.reset()
         status = .idle
+        connection = .ok
         title = nil
         durationMs = nil
         paused = false
@@ -261,7 +398,16 @@ public final class PlayerModel {
         currentChapter = nil
         errorInfo = nil
         openGate.reset()
-        engine?.stop()
+        guard let engine else {
+            completion?()
+            return
+        }
+        guard let completion else { return engine.stop() }
+        engine.stop {
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { completion() }
+            }
+        }
     }
 
     public func cancelDownload() {
@@ -281,10 +427,13 @@ public final class PlayerModel {
     /// soon as that is done, on whichever thread did it: a caller that is
     /// quitting cannot count on the main queue still being served.
     public func shutdown(completion: (@Sendable () -> Void)? = nil) {
+        sourceOpens.close()
+        forgetSource()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
         isDownloading = false
+        dropScrub()
         releaseSecurityScope()
         let engine = self.engine
         self.engine = nil
@@ -318,8 +467,9 @@ public final class PlayerModel {
             onPosition: { [weak self] positionMs, bufferedMs, openId in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
-                        guard let self, self.currentURL != nil, !self.position.isScrubbing,
+                        guard let self, self.hasMedia, !self.position.isScrubbing,
                               self.openGate.openId == openId else { return }
+                        if self.status == .playing { self.sourceOpens.reached(positionMs) }
                         self.debugCallbackCount += 1
                         self.position.positionMs = positionMs
                         self.position.bufferedMs = bufferedMs
@@ -416,6 +566,7 @@ public final class PlayerModel {
     }
 
     private func failOpen(_ message: String) {
+        dropScrub()
         status = .error
         openGate.reset()
         errorInfo = PlayerErrorClassifier.presentation(kind: nil, code: 0, message: message)
@@ -433,7 +584,7 @@ public final class PlayerModel {
     // MARK: - State from session
 
     func apply(_ snapshot: PlayerSnapshot) {
-        guard currentURL != nil, let snapshot = openGate.admit(snapshot) else { return }
+        guard hasMedia, let snapshot = openGate.admit(snapshot) else { return }
         debugCallbackCount += 1
         if let target = pendingSeekTargetMs,
            !snapshot.seeking,
@@ -442,6 +593,14 @@ public final class PlayerModel {
             debugSeekCompletions += 1
         }
         status = snapshot.status
+        connection = snapshot.connection
+        // Not at the end of the film: a drag to the far right gets there and
+        // may come back.
+        if status == .error || status == .idle { dropScrub() }
+        if durationMs != snapshot.durationMs {
+            position.scrub.durationChanged(snapshot.durationMs)
+            if !position.isScrubbing { cancelPendingFastSeek() }
+        }
         if let snapshotTitle = snapshot.title, !snapshotTitle.isEmpty {
             title = snapshotTitle
         } else if title == nil {
@@ -463,10 +622,13 @@ public final class PlayerModel {
         chapters = snapshot.chapters
         currentChapter = snapshot.currentChapter
         if let message = snapshot.errorMessage, snapshot.status == .error {
+            // With the source gone the player only says that loading failed,
+            // which would read as a damaged file.
+            let sourceGone = sourceFile != nil && connection != .ok
             errorInfo = PlayerErrorClassifier.presentation(
-                kind: snapshot.errorKind,
-                code: snapshot.errorCode,
-                message: message
+                kind: sourceGone ? nil : snapshot.errorKind,
+                code: sourceGone ? 0 : snapshot.errorCode,
+                message: sourceGone ? "stream lost" : message
             )
         } else if snapshot.status != .error {
             errorInfo = nil
@@ -475,7 +637,17 @@ public final class PlayerModel {
             position.positionMs = snapshot.positionMs
             position.bufferedMs = snapshot.bufferedMs
         }
+        if snapshot.status == .playing || snapshot.status == .paused, snapshot.positionMs > 0 {
+            sourceOpens.reached(snapshot.positionMs)
+        }
     }
+
+    /// Nothing moves until more of the file arrives.
+    public var isWaitingForData: Bool {
+        status == .loading || status == .buffering || (seeking && status != .error)
+    }
+
+    private var hasMedia: Bool { currentURL != nil || sourceFile != nil }
 
     // MARK: - Playback controls
 
@@ -508,13 +680,12 @@ public final class PlayerModel {
         engine?.seekExact(to: target)
     }
 
-    /// Called continuously by the scrubbing slider: intermediate targets are
-    /// coalesced and only the newest target is sent, using mpv's fast seek.
-    public func seekDrag(to milliseconds: UInt64) {
-        let duration = durationMs ?? UInt64.max
-        let target = min(milliseconds, duration)
-        position.isScrubbing = true
-        position.scrubMs = target
+    /// A finger is on the progress bar, `fraction` of the way along. The player
+    /// follows with fast seeks: intermediate targets are coalesced and only the
+    /// newest one is sent.
+    public func scrubMoved(to fraction: Double) {
+        guard hasMedia, status != .error,
+              let target = position.scrub.move(to: fraction, durationMs: durationMs) else { return }
         pendingFastSeekMs = target
         guard fastSeekWorkItem == nil else { return }
         let item = DispatchWorkItem { [weak self] in
@@ -524,6 +695,30 @@ public final class PlayerModel {
         }
         fastSeekWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30), execute: item)
+    }
+
+    /// The finger was lifted: one frame-exact seek to where it was.
+    public func scrubEnded(at fraction: Double) {
+        guard let target = position.scrub.end(at: fraction, durationMs: durationMs) else { return }
+        finishScrub(at: target)
+    }
+
+    /// The drag stopped without being lifted; also safe to call when there is none.
+    public func scrubCancelled() {
+        guard let target = position.scrub.cancel() else { return }
+        finishScrub(at: target)
+    }
+
+    private func finishScrub(at target: UInt64) {
+        cancelPendingFastSeek()
+        position.positionMs = target
+        pendingSeekTargetMs = target
+        engine?.seekExact(to: target)
+    }
+
+    private func dropScrub() {
+        position.scrub.drop()
+        cancelPendingFastSeek()
     }
 
     private func flushFastSeek() {
@@ -539,17 +734,6 @@ public final class PlayerModel {
         pendingFastSeekMs = nil
         fastSeekWorkItem?.cancel()
         fastSeekWorkItem = nil
-    }
-
-    /// Called when scrubbing ends: send one frame-exact seek.
-    public func seekCommit(to milliseconds: UInt64) {
-        let duration = durationMs ?? UInt64.max
-        let target = min(milliseconds, duration)
-        cancelPendingFastSeek()
-        position.isScrubbing = false
-        position.positionMs = target
-        pendingSeekTargetMs = target
-        engine?.seekExact(to: target)
     }
 
     public func skip(by milliseconds: Int64) {
@@ -605,6 +789,15 @@ public final class PlayerModel {
         // The session reloads only after a failure or at the end; anywhere else
         // it does nothing, and the page must not switch to loading.
         guard status == .error || status == .ended else { return }
+        // A source is reached again from the start: reloading what the session
+        // holds would keep the old connection.
+        if status == .error, let file = sourceFile {
+            let start = sourceOpens.restart(file.startAt)
+            openSourceFile(SourceFileRequest(
+                core: file.core, sourceId: file.sourceId, path: file.path, fileId: file.fileId,
+                title: file.title, startAt: start))
+            return
+        }
         errorInfo = nil
         if didDispatchOpen, let engine {
             status = .loading

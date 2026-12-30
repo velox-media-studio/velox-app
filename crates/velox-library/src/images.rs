@@ -23,7 +23,8 @@ use velox_protocol::source::BoxFuture;
 use velox_storage::{CacheTarget, CachedFile, VeloxDatabase};
 
 use gate::Gate;
-pub use gate::PlayingSource;
+
+use crate::playing::{Playing, PlayingSource};
 
 /// The default size limit of the cache.
 pub const DEFAULT_CACHE_BYTES: u64 = 500 * 1024 * 1024;
@@ -205,6 +206,7 @@ struct Inner {
     config: ImageLoaderConfig,
     handle: Handle,
     gate: Arc<Gate>,
+    playing: Arc<Playing>,
     state: Mutex<State>,
     files: Mutex<Files>,
     /// Bumped by `clear`, so fetches started before it store nothing.
@@ -242,6 +244,7 @@ impl ImageLoader {
         config: ImageLoaderConfig,
         handle: Handle,
     ) -> Self {
+        let playing = Arc::new(Playing::default());
         let store = ImageStore::with_timeouts(
             &config.directory,
             config.connect_timeout,
@@ -252,7 +255,8 @@ impl ImageLoader {
             sources,
             store,
             handle,
-            gate: Arc::new(Gate::default()),
+            gate: Gate::new(Arc::clone(&playing)),
+            playing,
             state: Mutex::new(State::default()),
             files: Mutex::new(Files::default()),
             generation: AtomicU64::new(0),
@@ -295,7 +299,12 @@ impl ImageLoader {
     /// mark is dropped, only one image at a time is read from that source.
     /// Never blocks.
     pub fn playing_source(&self, source_id: u64) -> PlayingSource {
-        self.inner.gate.playing(source_id)
+        self.inner.playing.mark(source_id)
+    }
+
+    /// The record of what is playing, for other background readers.
+    pub fn playing(&self) -> Arc<Playing> {
+        Arc::clone(&self.inner.playing)
     }
 
     /// Forgets that servers and sources could not be reached.

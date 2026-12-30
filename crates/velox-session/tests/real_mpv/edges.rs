@@ -575,8 +575,14 @@ mod stress {
             real.mpv.get_property_string("sub-delay").unwrap().unwrap(),
             "-0.500000"
         );
+        // The error shows what was watched; retry goes where the user asked.
         assert!(
-            state.position_ms.abs_diff(failed.position_ms) < 3_000,
+            failed.position_ms < 3_000,
+            "failed at {}",
+            failed.position_ms
+        );
+        assert!(
+            state.position_ms.abs_diff(300_000) < 3_000,
             "failed at {} resumed at {}",
             failed.position_ms,
             state.position_ms

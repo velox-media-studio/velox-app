@@ -187,9 +187,9 @@ nonisolated struct MovieDetail: Codable, Hashable, Sendable {
     var people: [Credit]
     var progress: PlaybackProgress?
     // Fields not yet exposed by crates/velox-model/src/library.rs.
-    var backdropImage: String?
-    var posterImage: String?
-    var titleLogoImage: String?
+    var backdropImage: ImageRef?
+    var posterImage: ImageRef?
+    var titleLogoImage: ImageRef?
     var audioSummaryKey: String?
     var subtitleSummaryKey: String?
 }
@@ -222,7 +222,7 @@ nonisolated struct EpisodeWithProgress: Codable, Hashable, Sendable {
     var progress: PlaybackProgress?
     var available: Bool
     var fileId: UInt64? = nil
-    var stillImage: String? = nil
+    var stillImage: ImageRef? = nil
     var file: LibraryFile? = nil
     var sourceName: String? = nil
     var fileName: String? = nil
@@ -266,9 +266,9 @@ nonisolated struct ShowDetail: Codable, Hashable, Sendable {
     var people: [Credit]
     var nextUp: NextUp? = nil
     // Fields not yet exposed by crates/velox-model/src/library.rs.
-    var backdropImage: String?
-    var posterImage: String?
-    var titleLogoImage: String?
+    var backdropImage: ImageRef?
+    var posterImage: ImageRef?
+    var titleLogoImage: ImageRef?
 }
 
 nonisolated struct LibraryItem: Codable, Hashable, Identifiable, Sendable {
@@ -280,7 +280,7 @@ nonisolated struct LibraryItem: Codable, Hashable, Identifiable, Sendable {
     var watched: Bool
     var available: Bool
     // Missing from LibraryItem in library.rs: cached poster reference.
-    var posterImage: String?
+    var posterImage: ImageRef?
 }
 
 nonisolated struct ContinueWatchingItem: Codable, Hashable, Sendable {
@@ -292,7 +292,7 @@ nonisolated struct ContinueWatchingItem: Codable, Hashable, Sendable {
     var durationMs: UInt64
     var updatedAtEpochSec: Int64
     // Missing from ContinueWatchingItem in library.rs: cached artwork reference.
-    var posterImage: String?
+    var posterImage: ImageRef?
     var fileId: UInt64? = nil
 }
 
@@ -379,4 +379,26 @@ nonisolated enum LibraryRoute: Hashable, Sendable {
     case movie(UInt64)
     case show(UInt64)
     case player(PlayerContext)
+}
+
+// Files a page asks the core to read before the rest of the library. The core
+// ignores those it has already read.
+nonisolated extension MovieDetail {
+    var filesLackingMediaInfo: [UInt64] {
+        versions.filter { $0.file.metadata.durationMs == nil || $0.file.metadata.width == nil }
+            .map(\.file.id)
+    }
+}
+
+nonisolated extension ShowDetail {
+    /// The season the page opens on comes first. The core remembers 200.
+    var filesLackingMediaInfo: [UInt64] {
+        let opened = seasons.first { $0.season.id == nextUp?.seasonId } ?? seasons.first
+        let ordered = seasons.filter { $0.season.id == opened?.season.id }
+            + seasons.filter { $0.season.id != opened?.season.id }
+        let lacking = ordered.flatMap(\.episodes)
+            .filter { $0.durationMs == nil || $0.resolution == nil }
+            .compactMap(\.fileId)
+        return Array(lacking.prefix(200))
+    }
 }

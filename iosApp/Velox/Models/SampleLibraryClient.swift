@@ -389,7 +389,7 @@ nonisolated enum SampleData {
             result.movie.title = "青鸟与齿轮：一座倒着走的城与不会飞的机械鸟"
             result.titleLogoImage = nil
         case "colorTitle":
-            result.titleLogoImage = "title_color"
+            result.titleLogoImage = .asset("title_color")
             result.movie.title = "青鸟与齿轮"
             result.progress = nil
         case "englishLongTitle":
@@ -562,9 +562,9 @@ nonisolated enum SampleData {
             versions: adjustedVersions,
             people: makeCast(cast),
             progress: progress,
-            backdropImage: art,
-            posterImage: art,
-            titleLogoImage: logo,
+            backdropImage: .asset(art),
+            posterImage: .asset(art),
+            titleLogoImage: logo.map(ImageRef.asset),
             audioSummaryKey: "sample.audio.fog",
             subtitleSummaryKey: "sample.subtitle.zhEn"
         )
@@ -709,8 +709,8 @@ nonisolated enum SampleData {
                 SeasonDetail(season: Season(id: 101_002, showId: signalShowID, seasonNumber: 2, title: nil, overview: nil), episodes: season2Episodes)
             ],
             people: [],
-            backdropImage: "art_signal",
-            posterImage: "art_signal",
+            backdropImage: .asset("art_signal"),
+            posterImage: .asset("art_signal"),
             titleLogoImage: nil
         ))
     }
@@ -769,9 +769,9 @@ nonisolated enum SampleData {
                 SeasonDetail(season: Season(id: 102_001, showId: lanternShowID, seasonNumber: 1, title: nil, overview: nil), episodes: episodes)
             ],
             people: [],
-            backdropImage: "art_lantern",
-            posterImage: "art_lantern",
-            titleLogoImage: "title_lantern"
+            backdropImage: .asset("art_lantern"),
+            posterImage: .asset("art_lantern"),
+            titleLogoImage: .asset("title_lantern")
         ))
     }
 
@@ -817,8 +817,8 @@ nonisolated enum SampleData {
                 SeasonDetail(season: Season(id: 103_001, showId: whaleShowID, seasonNumber: 1, title: nil, overview: nil), episodes: episodes)
             ],
             people: [],
-            backdropImage: "art_whale",
-            posterImage: "art_whale",
+            backdropImage: .asset("art_whale"),
+            posterImage: .asset("art_whale"),
             titleLogoImage: nil
         ))
     }
@@ -854,8 +854,8 @@ nonisolated enum SampleData {
                 SeasonDetail(season: Season(id: 801_001, showId: thousandShowID, seasonNumber: 1, title: nil, overview: nil), episodes: episodes)
             ],
             people: [],
-            backdropImage: "art_signal",
-            posterImage: "art_signal",
+            backdropImage: .asset("art_signal"),
+            posterImage: .asset("art_signal"),
             titleLogoImage: nil
         ))
     }
@@ -900,8 +900,8 @@ nonisolated enum SampleData {
             ),
             seasons: seasons,
             people: [],
-            backdropImage: "art_camp",
-            posterImage: "art_camp",
+            backdropImage: .asset("art_camp"),
+            posterImage: .asset("art_camp"),
             titleLogoImage: nil
         ))
     }

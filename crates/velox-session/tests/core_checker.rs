@@ -247,6 +247,7 @@ impl World {
 
     fn finish_job(&mut self, job: JobId, work: Work<u64>) {
         let result = match work {
+            Work::MeasureFile { .. } => JobResult::Measured(None),
             Work::Resolve { source } => {
                 let media = self.fresh();
                 self.media.insert(media, source);

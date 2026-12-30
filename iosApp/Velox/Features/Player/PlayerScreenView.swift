@@ -18,12 +18,17 @@ struct PlayerScreenView: View {
     @State private var hideTask: Task<Void, Never>?
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
+    @Environment(AppModel.self) private var app: AppModel?
+    /// What the source says after playback of one of its files failed.
+    @State private var sourceError: SourceError?
 
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
             PlayerSurface(host: model.layerHost)
                 .ignoresSafeArea()
+            // The one video layer still holds the previous film's last frame.
+            if showsNothingYet { Color.black.ignoresSafeArea() }
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { showControls() }
@@ -32,8 +37,13 @@ struct PlayerScreenView: View {
             if model.isDownloading {
                 downloadingOverlay
             } else if showsError {
-                errorOverlay
-            } else if model.status == .loading || model.status == .buffering {
+                if let file = model.sourceFile, let problem = sourceProblem {
+                    sourceErrorOverlay(problem, file: file)
+                } else {
+                    errorOverlay
+                }
+            } else if model.status == .loading || model.status == .buffering
+                || (model.isWaitingForData && model.connection != .ok) {
                 loadingOverlay
             }
 
@@ -58,6 +68,96 @@ struct PlayerScreenView: View {
             showErrorDetails = false
             copiedErrorDetail = false
         }
+        .task(id: brokeWhilePlaying) { await askSource() }
+    }
+
+    private var showsNothingYet: Bool {
+        model.durationMs == nil && (model.status == .loading || model.status == .error)
+    }
+
+    /// A file of a source that had loaded and then failed.
+    private var brokeWhilePlaying: Bool {
+        model.sourceFile != nil && model.sourceFailure == nil && model.status == .error
+    }
+
+    /// The player only knows that the stream broke; the source knows why.
+    private func askSource() async {
+        sourceError = nil
+        guard brokeWhilePlaying, let file = model.sourceFile, let client = app?.sources.client else { return }
+        do {
+            try await client.reconnect(source: file.sourceId)
+        } catch {
+            if !Task.isCancelled { sourceError = SourceError.from(error) }
+        }
+    }
+
+    private var sourceProblem: PlaybackProblem? {
+        if let failure = model.sourceFailure { return PlaybackProblem(SourceError(failure)) }
+        return sourceError.flatMap(PlaybackProblem.init)
+    }
+
+    private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
+
+    private func sourceErrorOverlay(_ problem: PlaybackProblem, file: SourceFileRequest) -> some View {
+        let strings = sourceStrings
+        let source = app?.sources.store.state.source(file.sourceId).map(strings.sourceName) ?? ""
+        let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
+        func line(_ line: PlaybackProblem.Line) -> String {
+            switch line.argument {
+            case .none: strings(line.key)
+            case .sourceName: strings(line.key, source)
+            case .fileName: strings(line.key, name)
+            }
+        }
+        return VStack(spacing: 12) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .font(.system(size: 32))
+                .foregroundStyle(.yellow)
+            Text(verbatim: line(problem.title))
+                .font(.system(size: 17, weight: .semibold))
+                .foregroundStyle(.white)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("playerErrorTitle")
+            Text(verbatim: line(problem.text))
+                .font(.system(size: 14))
+                .foregroundStyle(.white.opacity(0.85))
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("playerErrorMessage")
+            HStack(spacing: 12) {
+                Button {
+                    hideTask?.cancel()
+                    onClose()
+                } label: {
+                    Text(L10n.string("player.close", locale: locale))
+                        .font(.system(size: 15, weight: .semibold))
+                        .padding(.horizontal, 12)
+                        .frame(minHeight: 44)
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .accessibilityIdentifier("playerErrorClose")
+                if problem.canRetry { retryButton }
+            }
+        }
+        .padding(24)
+        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 24)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playerError")
+    }
+
+    private var retryButton: some View {
+        Button {
+            model.retry()
+            showControls()
+        } label: {
+            Text(L10n.string("common.retry", locale: locale))
+                .font(.system(size: 15, weight: .semibold))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 44)
+        }
+        .buttonStyle(.borderedProminent)
+        .accessibilityIdentifier("playerRetry")
     }
 
     private var showsError: Bool {
@@ -152,7 +252,9 @@ struct PlayerScreenView: View {
                 .progressViewStyle(.circular)
                 .tint(.white)
                 .scaleEffect(1.2)
-            Text(L10n.string("player.loading", locale: locale))
+            Text(verbatim: model.isConnecting
+                ? sourceStrings("play.connecting")
+                : L10n.string("player.loading", locale: locale))
                 .font(.system(size: 15, weight: .medium))
                 .foregroundStyle(.white)
         }
@@ -202,7 +304,8 @@ struct PlayerScreenView: View {
                     .foregroundStyle(.white.opacity(0.85))
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("playerErrorMessage")
-                if !info.detail.isEmpty {
+                // A source's detail would show the address the file streams from.
+                if !info.detail.isEmpty, model.sourceFile == nil {
                     DisclosureGroup(isExpanded: $showErrorDetails) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(verbatim: info.detail)
@@ -235,17 +338,7 @@ struct PlayerScreenView: View {
                     .accessibilityIdentifier("playerErrorDetails")
                 }
             }
-            Button {
-                model.retry()
-                showControls()
-            } label: {
-                Text(L10n.string("common.retry", locale: locale))
-                    .font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 18)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("playerRetry")
+            retryButton
         }
         .padding(24)
         .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
@@ -372,6 +465,11 @@ struct PlayerScreenView: View {
             try? await Task.sleep(for: .seconds(3))
             guard !Task.isCancelled else { return }
             await MainActor.run {
+                // A finger resting on the progress bar keeps the controls up.
+                if model.position.isScrubbing {
+                    showControls()
+                    return
+                }
                 withAnimation(.easeInOut(duration: 0.18)) {
                     controlsVisible = false
                 }
@@ -388,7 +486,7 @@ private struct TransportControls: View {
     @Environment(\.locale) private var locale
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: 4) {
             HStack(spacing: 14) {
                 Text(verbatim: VeloxFormat.clock(milliseconds: currentMilliseconds))
                     .font(.system(size: 12, weight: .medium).monospacedDigit())
@@ -401,6 +499,8 @@ private struct TransportControls: View {
                     .accessibilityIdentifier("playerDuration")
             }
             .padding(.horizontal, 4)
+            // Time runs from left to right in every language.
+            .environment(\.layoutDirection, .leftToRight)
 
             HStack(spacing: 28) {
                 transportButton(
@@ -444,9 +544,7 @@ private struct TransportControls: View {
         .padding(.vertical, 10)
     }
 
-    private var currentMilliseconds: UInt64 {
-        model.position.isScrubbing ? model.position.scrubMs : model.position.positionMs
-    }
+    private var currentMilliseconds: UInt64 { model.position.shownMs }
 
     private var playPauseIcon: String {
         if model.status == .ended { return "arrow.counterclockwise" }
@@ -474,36 +572,86 @@ private struct TransportControls: View {
     }
 }
 
+/// The progress bar. It is not a system slider: when something takes the drag
+/// away from one, it never reports the end, and the time stays where it was left.
 private struct ProgressScrubber: View {
     let model: PlayerModel
     let onInteraction: () -> Void
+    @Environment(\.locale) private var locale
+    /// True while a finger is on the bar. SwiftUI puts it back however the
+    /// gesture stops, also when it reports no end.
+    @GestureState private var isTouching = false
+
+    /// Room at either end for the knob, which is this big at its largest.
+    private let inset: CGFloat = 9
 
     var body: some View {
-        let duration = Double(model.durationMs ?? 0)
-        let value = Double(model.position.isScrubbing ? model.position.scrubMs : model.position.positionMs)
-        Slider(
-            value: Binding(
-                get: { min(max(value, 0), max(duration, 1)) },
-                set: { newValue in
-                    model.seekDrag(to: UInt64(max(0, newValue)))
-                    onInteraction()
+        let duration = model.durationMs ?? 0
+        let isDragging = model.position.isScrubbing
+        let played = share(model.position.shownMs, of: duration)
+        let buffered = share(model.position.bufferedMs ?? 0, of: duration)
+        GeometryReader { geometry in
+            let width = geometry.size.width
+            let length = max(width - inset * 2, 0)
+            let thickness: CGFloat = isDragging ? 8 : 4
+            let knob: CGFloat = isDragging ? inset * 2 : 12
+            ZStack(alignment: .leading) {
+                ZStack(alignment: .leading) {
+                    Color.white.opacity(0.25)
+                    Color.white.opacity(0.3).frame(width: length * buffered)
+                    Color.white.frame(width: length * played)
                 }
-            ),
-            in: 0...max(duration, 1),
-            onEditingChanged: { editing in
-                if editing {
-                    onInteraction()
-                } else {
-                    let target = model.position.isScrubbing ? model.position.scrubMs : model.position.positionMs
-                    model.seekCommit(to: target)
-                    onInteraction()
-                }
+                .frame(width: length, height: thickness)
+                .clipShape(Capsule())
+                .offset(x: inset)
+                Circle()
+                    .fill(.white)
+                    .frame(width: knob, height: knob)
+                    .shadow(color: .black.opacity(0.35), radius: 2)
+                    .offset(x: inset + length * played - knob / 2)
+                    .opacity(duration > 0 ? 1 : 0)
             }
-        )
-        .tint(.white)
-        .disabled((model.durationMs ?? 0) == 0)
-        .accessibilityLabel(Text(verbatim: L10n.string("player.progress", locale: Locale.current)))
+            .frame(width: width, height: geometry.size.height, alignment: .leading)
+            .contentShape(Rectangle())
+            .animation(.easeOut(duration: 0.12), value: isDragging)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .updating($isTouching) { _, touching, _ in touching = true }
+                    .onChanged { drag in
+                        model.scrubMoved(to: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
+                    }
+                    .onEnded { drag in
+                        model.scrubEnded(at: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
+                        onInteraction()
+                    }
+            )
+        }
+        .frame(height: 44)
+        .disabled(duration == 0)
+        .onChange(of: isTouching) { _, touching in
+            if !touching { model.scrubCancelled() }
+            onInteraction()
+        }
+        .onDisappear { model.scrubCancelled() }
+        .accessibilityElement()
+        .accessibilityLabel(Text(verbatim: L10n.string("player.progress", locale: locale)))
+        .accessibilityValue(Text(verbatim: String(
+            format: L10n.template("player.progressValue", locale: locale),
+            VeloxFormat.clock(milliseconds: model.position.shownMs),
+            VeloxFormat.clock(milliseconds: duration))))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: model.skip(by: 10_000)
+            case .decrement: model.skip(by: -10_000)
+            @unknown default: break
+            }
+            onInteraction()
+        }
         .accessibilityIdentifier("playerProgress")
+    }
+
+    private func share(_ milliseconds: UInt64, of duration: UInt64) -> CGFloat {
+        duration == 0 ? 0 : min(CGFloat(milliseconds) / CGFloat(duration), 1)
     }
 }
 

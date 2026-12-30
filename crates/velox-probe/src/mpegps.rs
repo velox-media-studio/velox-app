@@ -9,6 +9,9 @@ use crate::reader::Reader;
 use crate::{Container, ProbeData, ProbeError, TrackInfo};
 
 const HEAD_LIMIT: u64 = 1024 * 1024;
+/// Read from the end first; the rest of `TAIL_LIMIT` only when a stream has no
+/// timestamp in it.
+const TAIL_FIRST: u64 = 256 * 1024;
 const TAIL_LIMIT: u64 = 2 * 1024 * 1024;
 const MAX_WRAP_MS: u64 = 12 * 60 * 60 * 1000;
 
@@ -186,7 +189,10 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
     // Duration from first/last PTS on each stream (head and tail windows),
     // with the same 12h wrap and bitrate sanity rules as transport streams.
     if !first_pts.is_empty() {
-        let last_pts = scan_tail_last_pts(reader, file_len).await?;
+        let mut last_pts = scan_tail_last_pts(reader, file_len, TAIL_FIRST).await?;
+        if !first_pts.keys().all(|key| last_pts.contains_key(key)) {
+            last_pts = scan_tail_last_pts(reader, file_len, TAIL_LIMIT).await?;
+        }
         let mut best: u64 = 0;
         for (key, &first) in &first_pts {
             let Some(&last) = last_pts.get(key) else {
@@ -217,9 +223,10 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
 async fn scan_tail_last_pts(
     reader: &mut Reader<'_>,
     file_len: u64,
+    window: u64,
 ) -> Result<HashMap<u32, u64>, ProbeError> {
     let mut out = HashMap::new();
-    let tail_len = file_len.min(TAIL_LIMIT) as usize;
+    let tail_len = file_len.min(window) as usize;
     if tail_len < 6 {
         return Ok(out);
     }

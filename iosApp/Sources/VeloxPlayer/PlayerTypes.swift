@@ -102,11 +102,20 @@ enum PlayerErrorClassifier {
     }
 }
 
+/// Whether the file of a source is being read.
+public enum PlayerConnection: Sendable, Equatable {
+    case ok
+    case reconnecting
+    /// Given up on, though what is buffered may still play.
+    case lost
+}
+
 /// Immutable state snapshot delivered from the Rust event thread to the main
 /// actor. Kept separate from the 250 ms position updates so SwiftUI only
 /// invalidates the progress bar when the position changes.
 struct PlayerSnapshot: Sendable, Equatable {
     var status: PlayerPlaybackStatus = .idle
+    var connection: PlayerConnection = .ok
     var title: String?
     var durationMs: UInt64?
     var positionMs: UInt64 = 0
@@ -133,6 +142,11 @@ struct PlayerSnapshot: Sendable, Equatable {
     init() {}
 
     init(_ state: FfiPlayerState) {
+        switch state.connection {
+        case .ok: connection = .ok
+        case .reconnecting: connection = .reconnecting
+        case .lost: connection = .lost
+        }
         switch state.status {
         case .idle: status = .idle
         case .loading: status = .loading
