@@ -5,6 +5,8 @@
 #[path = "../support/real_mpv.rs"]
 mod mpv;
 
+mod abuse;
+mod files;
 mod harness;
 mod network;
 mod server;
