@@ -128,7 +128,12 @@ final class VeloxUITests: XCTestCase {
         let play = app.buttons["playButton"]
         XCTAssertTrue(play.waitForExistence(timeout: 5))
         XCTAssertTrue((play.value as? String ?? "").contains("1:12:40"))
+        // A version row selects that version and plays it.
         app.buttons["versionRow-1002"].tap()
+        let back = app.buttons["placeholderBack"]
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        back.tap()
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
         XCTAssertTrue((play.value as? String ?? "").contains("20:00"), "Expected selected version resume position, got \(play.value ?? "")")
     }
 

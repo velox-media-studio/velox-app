@@ -49,6 +49,7 @@ struct PlayerPlaceholderView: View {
             .padding(32)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             GlassBackButton(palette: palette) { dismiss() }
+                .accessibilityIdentifier("placeholderBack")
                 .padding(.leading, VeloxMetrics.phoneBackLeading)
                 .padding(.top, VeloxMetrics.phoneBackTop)
         }
