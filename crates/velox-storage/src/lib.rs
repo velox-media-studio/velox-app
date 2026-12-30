@@ -243,7 +243,11 @@ impl VeloxDatabase {
         ];
 
         let image_read = Mutex::new(open_read()?);
-        let search_read = Mutex::new(open_read()?);
+        let search_read = open_read()?;
+        // A search reads most of the key tables. Mapping the file spares it
+        // copying every page again after each write.
+        search_read.execute_batch("PRAGMA mmap_size = 268435456;")?;
+        let search_read = Mutex::new(search_read);
         // Also covers rows left queued when the app stopped.
         search_index::flush_search_keys(&write)?;
 

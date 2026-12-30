@@ -690,13 +690,16 @@ impl Search<'_> {
         } else {
             format!("{parent}/{name}")
         };
-        // '0' is the character after '/'.
+        // '0' is the character after '/'. Two lookups, so that each can seek
+        // in the folder index.
         Ok(self
             .conn
             .prepare_cached(
-                "SELECT EXISTS (SELECT 1 FROM files
-                 WHERE source_id = ?1 AND (folder = ?2 OR (folder >= ?3 AND folder < ?4))
-                   AND missing_since_epoch_sec IS NULL)",
+                "SELECT EXISTS (SELECT 1 FROM files INDEXED BY idx_files_folder
+                     WHERE source_id = ?1 AND folder = ?2 AND missing_since_epoch_sec IS NULL)
+                 OR EXISTS (SELECT 1 FROM files INDEXED BY idx_files_folder
+                     WHERE source_id = ?1 AND folder >= ?3 AND folder < ?4
+                       AND missing_since_epoch_sec IS NULL)",
             )?
             .query_row(
                 params![source, path, format!("{path}/"), format!("{path}0")],
