@@ -1,3 +1,4 @@
+#if os(iOS) // UIKit and device rotation; the Mac build leaves these out.
 import XCTest
 import UIKit
 
@@ -482,3 +483,4 @@ struct ScreenPixels {
         return 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
     }
 }
+#endif

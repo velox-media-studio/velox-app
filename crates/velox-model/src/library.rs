@@ -3,6 +3,10 @@
 //! These types describe sources, scanned files, movies, shows, episodes,
 //! people, cached images, home screen entries and library queries.
 
+pub use crate::browse::{
+    GenreCount, LibraryCategory, LibraryOverview, LibrarySection, LibrarySections, OfflineSource,
+    SectionLabel, UnrecognizedSummary, YearCount,
+};
 use crate::HdrFormat;
 use serde::{Deserialize, Serialize};
 
@@ -851,6 +855,11 @@ pub struct ContinueWatchingItem {
     pub still: Option<ArtRef>,
     pub pause_frame: Option<ArtRef>,
     pub action: PlayAction,
+    /// Season of the episode finished just before this one, set when this
+    /// one has not been started.
+    pub previous_season_number: Option<u32>,
+    /// Number of that episode within its season.
+    pub previous_episode_number: Option<u32>,
 }
 
 /// Top-level media type shown in the library.
@@ -961,6 +970,12 @@ pub struct LibraryFilter {
     pub resolution: Option<ResolutionBucket>,
     pub hdr_format: Option<HdrFormat>,
     pub keyword: Option<String>,
+    /// Movies, shows or animation; `None` is everything.
+    pub category: Option<LibraryCategory>,
+    /// Added more than this many days ago and never opened.
+    pub long_unwatched_days: Option<u32>,
+    /// Has a file in any HDR format.
+    pub any_hdr: bool,
 }
 
 /// Sort field for library browsing.

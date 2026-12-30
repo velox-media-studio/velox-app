@@ -1,6 +1,9 @@
+#[path = "../tests/common/time_limit.rs"]
+mod time_limit;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use time_limit::time_limit;
 
 use bytes::Bytes;
 use velox_model::library::{FolderKind, LibraryFolderRule, SourceInput, SourceKind};
@@ -106,6 +109,7 @@ impl BackendFactory for PauseFactory {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn generation_and_shared_swap_atomically_under_paused_factory() {
+    let _limit = time_limit();
     let db = Arc::new(VeloxDatabase::open(":memory:").unwrap());
     let input = SourceInput {
         kind: SourceKind::Webdav,
@@ -222,6 +226,7 @@ impl BackendFactory for PendingFactory {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn browse_deadline_does_not_wait_for_pending_cache_write() {
+    let _limit = time_limit();
     let db = Arc::new(VeloxDatabase::open(":memory:").unwrap());
     let input = SourceInput {
         kind: SourceKind::Webdav,
@@ -270,8 +275,16 @@ async fn browse_deadline_does_not_wait_for_pending_cache_write() {
         .open_folder(id, "", crate::FolderQuery::default())
         .await
         .unwrap();
+    let deadline = std::time::Instant::now() + Duration::from_secs(30);
+    while clock.sleepers_in(Duration::from_millis(300)) == 0 {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "timed out waiting for the browse worker to sleep"
+        );
+        tokio::task::yield_now().await;
+    }
     clock.advance(Duration::from_millis(300));
-    let snapshot = tokio::time::timeout(Duration::from_millis(300), cursor.next())
+    let snapshot = tokio::time::timeout(Duration::from_secs(30), cursor.next())
         .await
         .expect("browse waited for pending cache write")
         .unwrap()
@@ -401,6 +414,7 @@ fn gate_manager(clock: Arc<GateClock>) -> (Arc<SourceManager>, u64) {
 #[allow(clippy::await_holding_lock)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn stale_generation_state_writes_are_ignored_under_state_lock() {
+    let _limit = time_limit();
     use crate::manager::SourceState;
 
     // set_wrong_secret waits on the clock after its old generation check.

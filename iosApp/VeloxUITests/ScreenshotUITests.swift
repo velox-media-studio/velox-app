@@ -1,3 +1,4 @@
+#if os(iOS) // UIKit and device rotation; the Mac build leaves these out.
 import XCTest
 
 final class ScreenshotUITests: XCTestCase {
@@ -86,3 +87,4 @@ final class ScreenshotUITests: XCTestCase {
         shoot("ios18-series-pad-landscape", arguments: ["-uiPage", "series", "-uiCase", "default", "-uiAppearance", "dark"], orientation: .landscapeLeft)
     }
 }
+#endif

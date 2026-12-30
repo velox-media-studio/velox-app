@@ -1,0 +1,434 @@
+//! Scan queue: at most one scan per source and two at once.
+
+use std::collections::{BTreeMap, HashSet, VecDeque};
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+use tokio_util::sync::CancellationToken;
+use velox_library::{LibraryError, LibraryProgress, LibraryStage};
+use velox_model::library::{LibraryFilter, LibraryQuery, MediaType};
+use velox_sources::{SourceOptions, SourceState};
+use velox_storage::VeloxDatabase;
+
+use super::types::{FfiScanFailure, FfiScanPhase, FfiScanState};
+use super::CoreShared;
+
+/// The pipeline runs this many jobs at once; the rest wait here as queued.
+const MAX_RUNNING: usize = 2;
+/// How long automatic scanning leaves a source alone after a failed scan.
+const FAILED_COOLDOWN: Duration = Duration::from_secs(5 * 60);
+/// The same after the user cancelled one.
+const CANCELLED_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+
+struct Running {
+    run_id: u64,
+    path: Option<String>,
+    cancel: CancellationToken,
+}
+
+#[derive(Default)]
+struct SourceScan {
+    state: Option<FfiScanState>,
+    running: Option<Running>,
+    pending: Vec<Option<String>>,
+    cooldown_until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct Queue {
+    sources: BTreeMap<u64, SourceScan>,
+    order: VecDeque<u64>,
+    running: usize,
+    next_run_id: u64,
+    /// Counts finished scans, to notice one ending while an automatic scan is
+    /// being decided.
+    finished: u64,
+}
+
+#[derive(Default)]
+pub(crate) struct ScanQueue {
+    queue: Mutex<Queue>,
+}
+
+impl ScanQueue {
+    fn lock(&self) -> MutexGuard<'_, Queue> {
+        self.queue
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+    }
+
+    pub(crate) fn states(&self) -> Vec<FfiScanState> {
+        self.lock()
+            .sources
+            .values()
+            .filter_map(|source| source.state.clone())
+            .collect()
+    }
+
+    pub(crate) fn finished_count(&self) -> u64 {
+        self.lock().finished
+    }
+
+    pub(crate) fn is_idle(&self) -> bool {
+        self.lock().running == 0
+    }
+
+    pub(crate) fn cancel_all(&self) {
+        let mut queue = self.lock();
+        queue.order.clear();
+        for source in queue.sources.values_mut() {
+            source.pending.clear();
+            if let Some(running) = &source.running {
+                running.cancel.cancel();
+            }
+        }
+    }
+}
+
+fn publish(
+    core: &CoreShared,
+    source: &mut SourceScan,
+    source_id: u64,
+    path: Option<String>,
+    phase: FfiScanPhase,
+) {
+    let state = FfiScanState {
+        source_id,
+        path,
+        phase,
+    };
+    if source.state.as_ref() != Some(&state) {
+        source.state = Some(state.clone());
+        core.events.scan_changed(state);
+    }
+}
+
+/// Queues a scan the user asked for.
+pub(crate) fn request(core: &Arc<CoreShared>, source_id: u64, path: Option<String>) {
+    let path = path
+        .map(|path| path.trim_matches('/').to_string())
+        .filter(|path| !path.is_empty());
+    let mut queue = core.scans.lock();
+    let source = queue.sources.entry(source_id).or_default();
+    source.cooldown_until = None;
+    let already_running = source
+        .running
+        .as_ref()
+        .is_some_and(|running| !running.cancel.is_cancelled() && running.path == path);
+    if already_running || source.pending.contains(&None) || source.pending.contains(&path) {
+        return;
+    }
+    enqueue(core, &mut queue, source_id, path);
+}
+
+/// Queues an automatic whole-source scan, unless one is already on its way,
+/// one finished since `finished_before` was read, or the source is cooling
+/// down.
+pub(crate) fn request_auto(core: &Arc<CoreShared>, source_id: u64, finished_before: u64) {
+    let mut queue = core.scans.lock();
+    if queue.finished != finished_before {
+        return;
+    }
+    let source = queue.sources.entry(source_id).or_default();
+    let cooling = source
+        .cooldown_until
+        .is_some_and(|until| Instant::now() < until);
+    if source.running.is_some() || !source.pending.is_empty() || cooling {
+        return;
+    }
+    enqueue(core, &mut queue, source_id, None);
+}
+
+fn enqueue(core: &Arc<CoreShared>, queue: &mut Queue, source_id: u64, path: Option<String>) {
+    let source = queue.sources.entry(source_id).or_default();
+    if path.is_none() {
+        source.pending.clear();
+    }
+    source.pending.push(path.clone());
+    if source.running.is_none() && source.pending.len() == 1 {
+        publish(core, source, source_id, path, FfiScanPhase::Queued);
+        queue.order.push_back(source_id);
+    }
+    pump(core, queue);
+}
+
+fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
+    while queue.running < MAX_RUNNING && !core.is_closed() {
+        let Some(source_id) = queue.order.pop_front() else {
+            return;
+        };
+        let run_id = queue.next_run_id;
+        let Some(source) = queue.sources.get_mut(&source_id) else {
+            continue;
+        };
+        if source.running.is_some() || source.pending.is_empty() {
+            continue;
+        }
+        let path = source.pending.remove(0);
+        let cancel = CancellationToken::new();
+        source.running = Some(Running {
+            run_id,
+            path: path.clone(),
+            cancel: cancel.clone(),
+        });
+        publish(core, source, source_id, path.clone(), FfiScanPhase::Listing);
+        queue.next_run_id += 1;
+        queue.running += 1;
+        let core_clone = Arc::clone(core);
+        core.handle.spawn(async move {
+            let work = Arc::clone(&core_clone);
+            // A separate task, so a panic still frees the slot.
+            let phase =
+                tokio::spawn(async move { run(&work, source_id, run_id, path, cancel).await })
+                    .await
+                    .unwrap_or_else(|_| failed(FfiScanFailure::Other));
+            finish(&core_clone, source_id, run_id, phase);
+        });
+    }
+}
+
+pub(crate) fn cancel(core: &Arc<CoreShared>, source_id: u64) {
+    let mut queue = core.scans.lock();
+    let Some(source) = queue.sources.get_mut(&source_id) else {
+        return;
+    };
+    source.pending.clear();
+    if let Some(running) = &source.running {
+        running.cancel.cancel();
+    } else if let Some(state) = source.state.clone() {
+        if state.phase == FfiScanPhase::Queued {
+            source.cooldown_until = Some(Instant::now() + CANCELLED_COOLDOWN);
+            publish(core, source, source_id, state.path, FfiScanPhase::Cancelled);
+        }
+    }
+    queue.order.retain(|id| *id != source_id);
+}
+
+/// Drops everything known about a removed source.
+pub(crate) fn forget(core: &Arc<CoreShared>, source_id: u64) {
+    let mut queue = core.scans.lock();
+    queue.order.retain(|id| *id != source_id);
+    if let Some(running) = queue
+        .sources
+        .remove(&source_id)
+        .and_then(|source| source.running)
+    {
+        running.cancel.cancel();
+    }
+    core.events.forget(source_id);
+}
+
+fn finish(core: &Arc<CoreShared>, source_id: u64, run_id: u64, phase: FfiScanPhase) {
+    let mut queue = core.scans.lock();
+    queue.running = queue.running.saturating_sub(1);
+    queue.finished += 1;
+    if let Some(source) = queue.sources.get_mut(&source_id) {
+        if source
+            .running
+            .as_ref()
+            .is_some_and(|running| running.run_id == run_id)
+        {
+            let path = source.running.take().and_then(|running| running.path);
+            source.cooldown_until = match phase {
+                FfiScanPhase::Failed { .. } => Some(Instant::now() + FAILED_COOLDOWN),
+                FfiScanPhase::Cancelled => Some(Instant::now() + CANCELLED_COOLDOWN),
+                _ => None,
+            };
+            publish(core, source, source_id, path, phase);
+            if let Some(next) = source.pending.first().cloned() {
+                publish(core, source, source_id, next, FfiScanPhase::Queued);
+                queue.order.push_back(source_id);
+            }
+        }
+    }
+    pump(core, &mut queue);
+}
+
+fn progress(core: &CoreShared, source_id: u64, run_id: u64, progress: LibraryProgress) {
+    if !matches!(
+        progress.stage,
+        LibraryStage::Scanning | LibraryStage::Matching
+    ) {
+        return;
+    }
+    let mut queue = core.scans.lock();
+    let Some(source) = queue.sources.get_mut(&source_id) else {
+        return;
+    };
+    let Some(path) = source
+        .running
+        .as_ref()
+        .filter(|running| running.run_id == run_id && !running.cancel.is_cancelled())
+        .map(|running| running.path.clone())
+    else {
+        return;
+    };
+    let identifying = progress.listing_done
+        || progress.files_done > 0
+        || progress.recognized_items > 0
+        || progress.stage == LibraryStage::Matching;
+    let phase = if identifying {
+        FfiScanPhase::Identifying {
+            recognized: progress.recognized_items,
+            files_done: progress.files_done,
+            files_total: progress.files_total,
+            listing_done: progress.listing_done,
+        }
+    } else {
+        FfiScanPhase::Listing
+    };
+    publish(core, source, source_id, path, phase);
+}
+
+/// Movies and shows of one source.
+pub(crate) fn library_items(
+    db: &VeloxDatabase,
+    source_id: u64,
+) -> Result<HashSet<(bool, u64)>, velox_storage::StorageError> {
+    let page = db.get_library_page(&LibraryQuery {
+        filter: LibraryFilter {
+            source_id: Some(source_id),
+            ..LibraryFilter::default()
+        },
+        limit: 1_000_000,
+        ..LibraryQuery::default()
+    })?;
+    Ok(page
+        .items
+        .iter()
+        .map(|item| (matches!(item.media_type, MediaType::Movie), item.id))
+        .collect())
+}
+
+async fn items(core: &CoreShared, source_id: u64) -> Option<HashSet<(bool, u64)>> {
+    let db = Arc::clone(&core.db);
+    tokio::task::spawn_blocking(move || library_items(&db, source_id).ok())
+        .await
+        .ok()
+        .flatten()
+}
+
+async fn run(
+    core: &Arc<CoreShared>,
+    source_id: u64,
+    run_id: u64,
+    path: Option<String>,
+    cancel: CancellationToken,
+) -> FfiScanPhase {
+    let Some(before) = items(core, source_id).await else {
+        return failed(FfiScanFailure::Storage);
+    };
+    let file_system = core.manager.file_system(source_id);
+    let weak = Arc::downgrade(core);
+    let result = core
+        .pipeline
+        .run(
+            source_id,
+            file_system,
+            path.as_deref().unwrap_or(""),
+            cancel.clone(),
+            move |update| {
+                if let Some(core) = weak.upgrade() {
+                    progress(&core, source_id, run_id, update);
+                }
+            },
+        )
+        .await;
+    if cancel.is_cancelled() {
+        return FfiScanPhase::Cancelled;
+    }
+    let report = match result {
+        Ok(report) => report,
+        Err(LibraryError::SourceNotFound { .. }) => return failed(FfiScanFailure::SourceRemoved),
+        Err(LibraryError::Storage(_)) => return failed(FfiScanFailure::Storage),
+        Err(_) => return failed(failure_reason(core, source_id, FfiScanFailure::Other).await),
+    };
+    use velox_scan::{ScanFailureKind, ScanOutcome};
+    let fallback = match report.scan.outcome {
+        ScanOutcome::Completed => {
+            let Some(after) = items(core, source_id).await else {
+                return failed(FfiScanFailure::Storage);
+            };
+            return FfiScanPhase::Completed {
+                added: after.difference(&before).count() as u64,
+                unmatched: report.files_in_review,
+                metadata: report.tmdb_status.into(),
+            };
+        }
+        ScanOutcome::Cancelled => return FfiScanPhase::Cancelled,
+        ScanOutcome::Offline => FfiScanFailure::Offline,
+        ScanOutcome::Failed => match report.scan.failure.map(|failure| failure.kind) {
+            Some(ScanFailureKind::Unauthorized) => FfiScanFailure::WrongPassword,
+            Some(ScanFailureKind::Network) => FfiScanFailure::Offline,
+            _ => FfiScanFailure::Other,
+        },
+    };
+    failed(failure_reason(core, source_id, fallback).await)
+}
+
+fn failed(reason: FfiScanFailure) -> FfiScanPhase {
+    FfiScanPhase::Failed { reason }
+}
+
+/// The connection state says more precisely why a scan could not read.
+async fn failure_reason(
+    core: &CoreShared,
+    source_id: u64,
+    fallback: FfiScanFailure,
+) -> FfiScanFailure {
+    match core.manager.source_status(source_id).await {
+        Ok(None) => FfiScanFailure::SourceRemoved,
+        Ok(Some(status)) => match status.state {
+            SourceState::Offline => FfiScanFailure::Offline,
+            SourceState::WrongPassword => FfiScanFailure::WrongPassword,
+            SourceState::CertificateUntrusted(_) | SourceState::CertificateChanged { .. } => {
+                FfiScanFailure::Certificate
+            }
+            SourceState::KeychainUnavailable => FfiScanFailure::KeychainUnavailable,
+            SourceState::NotFound => FfiScanFailure::NotFound,
+            SourceState::Unknown | SourceState::Connecting | SourceState::Online => fallback,
+        },
+        Err(_) => fallback,
+    }
+}
+
+/// Starts an automatic scan if the source is online, asks to be checked on
+/// open, has something in the library to scan and has not been fully scanned
+/// recently.
+pub(crate) async fn consider_auto(core: Arc<CoreShared>, source_id: u64) {
+    if !core.is_foreground() || core.is_closed() {
+        return;
+    }
+    let finished_before = core.scans.finished_count();
+    let online = matches!(
+        core.manager.source_status(source_id).await,
+        Ok(Some(status)) if status.state.is_online()
+    );
+    if !online {
+        return;
+    }
+    let db = Arc::clone(&core.db);
+    let rescan_after = core.rescan_after.as_secs() as i64;
+    let due = tokio::task::spawn_blocking(move || -> Result<bool, velox_storage::StorageError> {
+        let Some(source) = db.get_source(source_id)? else {
+            return Ok(false);
+        };
+        if !SourceOptions::from_json_str(&source.options).check_on_open {
+            return Ok(false);
+        }
+        let rules = db.list_library_folders(source_id)?;
+        if !rules.is_empty() && rules.iter().all(|rule| !rule.included) {
+            return Ok(false);
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map_or(0, |elapsed| elapsed.as_secs() as i64);
+        Ok(db
+            .last_completed_full_scan_at(source_id)?
+            .is_none_or(|at| now.saturating_sub(at) >= rescan_after))
+    })
+    .await;
+    if matches!(due, Ok(Ok(true))) && core.is_foreground() {
+        request_auto(&core, source_id, finished_before);
+    }
+}

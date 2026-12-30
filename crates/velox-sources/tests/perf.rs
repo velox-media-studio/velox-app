@@ -84,6 +84,7 @@ struct DurationReport {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn perf_5000_files_merge_and_sort_under_50ms_release() {
+    let _limit = time_limit();
     if cfg!(debug_assertions) {
         eprintln!("skipping perf threshold in debug build; run with --release");
         return;
@@ -99,6 +100,7 @@ async fn perf_5000_files_merge_and_sort_under_50ms_release() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn perf_50000_files_merge_and_sort_under_600ms_release() {
+    let _limit = time_limit();
     if cfg!(debug_assertions) {
         eprintln!("skipping perf threshold in debug build; run with --release");
         return;
@@ -114,6 +116,7 @@ async fn perf_50000_files_merge_and_sort_under_600ms_release() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn perf_online_file_system_read_overhead_under_5us() {
+    let _limit = time_limit();
     if cfg!(debug_assertions) {
         eprintln!("skipping perf overhead threshold in debug build; run with --release");
         return;

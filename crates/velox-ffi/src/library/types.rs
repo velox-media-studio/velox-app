@@ -1,5 +1,6 @@
 //! Plain data records and enums exposed to Swift and Kotlin.
 
+use super::FfiLibraryCategory;
 use velox_model::library as model;
 use velox_model::{HdrFormat, TrackPreference};
 
@@ -1054,6 +1055,13 @@ pub struct FfiContinueWatchingItem {
     pub still: Option<FfiArtRef>,
     pub pause_frame: Option<FfiArtRef>,
     pub action: FfiPlayAction,
+    /// Season of the episode finished just before `episode`, set together with
+    /// `previous_episode_number` while `episode` has not been started.
+    #[uniffi(default = None)]
+    pub previous_season_number: Option<u32>,
+    /// Number of the episode finished just before `episode`.
+    #[uniffi(default = None)]
+    pub previous_episode_number: Option<u32>,
 }
 
 impl From<model::ContinueWatchingItem> for FfiContinueWatchingItem {
@@ -1074,6 +1082,8 @@ impl From<model::ContinueWatchingItem> for FfiContinueWatchingItem {
             still: value.still.map(Into::into),
             pause_frame: value.pause_frame.map(Into::into),
             action: value.action.into(),
+            previous_season_number: value.previous_season_number,
+            previous_episode_number: value.previous_episode_number,
         }
     }
 }
@@ -1090,6 +1100,16 @@ pub struct FfiLibraryFilter {
     pub resolution: Option<FfiResolutionBucket>,
     pub hdr_format: Option<FfiHdrFormat>,
     pub keyword: Option<String>,
+    /// Films, series or animation; `None` is all of them. The three do not
+    /// overlap: anything with an animation genre is only animation.
+    #[uniffi(default = None)]
+    pub category: Option<FfiLibraryCategory>,
+    /// Only titles added at least this many days ago and never opened.
+    #[uniffi(default = None)]
+    pub long_unwatched_days: Option<u32>,
+    /// Only titles with a file in any HDR format.
+    #[uniffi(default = false)]
+    pub any_hdr: bool,
 }
 
 impl From<FfiLibraryFilter> for model::LibraryFilter {
@@ -1104,6 +1124,9 @@ impl From<FfiLibraryFilter> for model::LibraryFilter {
             resolution: value.resolution.map(Into::into),
             hdr_format: value.hdr_format.map(Into::into),
             keyword: value.keyword,
+            category: value.category.map(Into::into),
+            long_unwatched_days: value.long_unwatched_days,
+            any_hdr: value.any_hdr,
         }
     }
 }

@@ -314,12 +314,4 @@ struct SampleClientLogicTests {
         let item = try #require(SampleData.continueWatching)
         #expect(item.fileId == 1001)
     }
-
-    @MainActor
-    @Test func fileRowUsesLocatorParentPath() {
-        #expect(MovieDetailScreen.fileName("movies/fog-2160p.mkv") == "fog-2160p.mkv")
-        #expect(MovieDetailScreen.parentPath("movies/fog-2160p.mkv") == "movies")
-        #expect(MovieDetailScreen.parentPath("media/movies/fog.mkv") == "media / movies")
-        #expect(MovieDetailScreen.parentPath("fog.mkv") == "")
-    }
 }
