@@ -16,9 +16,15 @@ use crate::library::{FfiLibraryFilter, FfiLibraryQuery, FfiSourceKind};
 #[path = "../../../../velox-sources/tests/common/webdav.rs"]
 mod webdav;
 
+#[allow(dead_code)]
+#[path = "../../../../velox-player/tests/support/real_mpv.rs"]
+mod mpv;
+
 mod behaviour;
 mod flow;
 mod images;
+mod playback;
+mod real_playback;
 mod wall;
 
 // `webdav.rs` expects this from the module that includes it.
@@ -55,6 +61,11 @@ struct Roots {
     granted: Arc<AtomicUsize>,
     released: Arc<AtomicUsize>,
     broken: Arc<AtomicBool>,
+    /// Every returned token, in order.
+    returned: Arc<Mutex<Vec<String>>>,
+    /// While set, `resolve` does not answer.
+    hold: Arc<AtomicBool>,
+    held: Arc<AtomicUsize>,
 }
 
 impl FfiLocalRoots for Roots {
@@ -67,13 +78,20 @@ impl FfiLocalRoots for Roots {
             .get(&address)
             .cloned()
             .ok_or(FfiLocalRootError::NotFound)?;
-        self.granted.fetch_add(1, Ordering::SeqCst);
+        if self.hold.load(Ordering::SeqCst) {
+            self.held.fetch_add(1, Ordering::SeqCst);
+            while self.hold.load(Ordering::SeqCst) {
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+        let grant = self.granted.fetch_add(1, Ordering::SeqCst);
         Ok(FfiLocalRoot {
-            token: address,
+            token: format!("{address}{grant}"),
             path: folder.to_string_lossy().into_owned(),
         })
     }
-    fn release(&self, _token: String) {
+    fn release(&self, token: String) {
+        self.returned.lock().unwrap().push(token);
         self.released.fetch_add(1, Ordering::SeqCst);
     }
 }

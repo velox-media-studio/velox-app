@@ -87,6 +87,56 @@ differently:
 Offline sources show what was read last. `showAll` also returns files that are
 not video, audio or subtitles.
 
+## Playing a file
+
+```swift
+let openId = try await session.openSourceFile(
+    core: core, sourceId: sourceId, path: entry.path, fileId: entry.fileId,
+    title: entry.title, startAt: .resume, paused: false)
+```
+
+One call plays a file of any source. Create the session with
+`FfiPlayerSession.withLibrary(..., library: core.library())`, or progress is not
+saved. `path` is the path browsing gave: relative to the source, `/` separated,
+with no leading `/`. `openId` is the same number the other `open` methods return
+and every state and position carries.
+
+| Source | What the player gets |
+|---|---|
+| Local folder | The file's real path. Subtitles next to it are found. |
+| Anything else | A `http://127.0.0.1` address served by the session's proxy |
+
+Connecting runs on the core's threads; the caller only waits. What was playing
+carries on until the new file is loaded, and the listener hears nothing about
+the new one before that, so show your own loading indicator.
+
+**The later operation wins.** While the call is connecting, any other `open`,
+`stop` or `shutdown` on the session makes it fail with `Cancelled` (or `Closed`),
+and it never loads anything. Cancelling the Swift task is not the way to stop
+it; call `stop()`.
+
+**Folder grants.** Playing a local file asks `FfiLocalRoots.resolve` for a grant
+of its own. It is released once: when other media is opened, on `stop` or
+`shutdown`, or when the open fails or is cancelled. Removing the source or going
+to the background leaves the playing file readable. `release` can arrive during
+a call into the session, so do not call the session or the core from it.
+
+Removing a remote source is different: its stream can no longer be read.
+
+**Progress.** Pass `fileId` when the listing has one. Without it the core looks
+the file up by source and path, and records a new one with its size and
+modification time. A recorded file is not in the media library; its progress
+shows in folder listings, and a later scan of the same path adds it under the
+same record. If recording fails the file still plays, without saved progress.
+
+**Errors** are `FfiSourceError`: `Offline`, `WrongPassword`, `PermissionDenied`,
+`NotFound`, the certificate cases, `SourceRemoved`, `InvalidAddress`,
+`Cancelled` and `Closed`, among the others below. In all of these nothing was
+loaded. A failure of the player itself while loading is `Other`. Once the file
+is open, playback problems arrive on the player's listener.
+
+Keep the core open while playing something remote.
+
 ## The library wall
 
 The wall is `get_library_page` plus two calls around it. Each answers from one
@@ -216,6 +266,7 @@ store the key: set it after every `open`.
 | Listing, counting | `cursor.cancel()` | returns nothing |
 | `suggestFolders`, `check`, `reconnect`, `updateConnection` | the `FfiCancel` you passed | fails with `Cancelled` |
 | A scan | `core.cancelScan(sourceId)` | ends in `Cancelled` |
+| Opening a file | any other `open`, `stop` or `shutdown` on the session | fails with `Cancelled` or `Closed` |
 
 Cancelling `check` or `reconnect` only stops waiting. Cancelling
 `updateConnection` while it is connecting changes nothing; later than that it
@@ -247,7 +298,7 @@ or a full address.
 | `TemporarilyUnavailable` | The server asked to try later | Retry later |
 | `WrongPassword` | Login rejected | Ask for the password |
 | `PermissionDenied(account)` | This account may not do that | Name the account |
-| `NotFound` | No such folder or source | Refresh |
+| `NotFound` | No such folder, file or source | Refresh |
 | `CertificateUntrusted(certificate)` | Unknown certificate | Ask whether to trust it |
 | `CertificateChanged(expected, presented)` | The trusted certificate was replaced | Warn before trusting |
 | `ShareListingDenied` | SMB server will not list shares | Ask for the share name |

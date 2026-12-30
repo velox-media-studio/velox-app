@@ -4276,3 +4276,98 @@ fn events_of_a_replaced_load_do_not_reach_the_reload() {
     assert_eq!(env.session.state().status, PlaybackStatus::Playing);
     env.session.close().unwrap();
 }
+
+/// Counts how often a media hold was dropped.
+struct HoldProbe(Arc<AtomicUsize>);
+
+impl Drop for HoldProbe {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+fn hold_probe() -> (Arc<AtomicUsize>, Option<crate::MediaHold>) {
+    let dropped = Arc::new(AtomicUsize::new(0));
+    let hold: crate::MediaHold = Box::new(HoldProbe(Arc::clone(&dropped)));
+    (dropped, Some(hold))
+}
+
+#[test]
+fn pending_open_never_loads_after_a_later_operation() {
+    for action in ["open", "pending", "stop", "close"] {
+        let env = test_env();
+        let pending = env.session.begin_open().unwrap();
+        let cancel = pending.cancellation();
+        match action {
+            "open" => drop(
+                env.session
+                    .open_local(env.dir.path().join("later.mkv"), open_request_id(2)),
+            ),
+            "pending" => drop(env.session.begin_open().unwrap()),
+            "stop" => env.session.stop().unwrap(),
+            _ => env.session.close().unwrap(),
+        }
+        assert!(cancel.is_cancelled(), "{action}");
+        let loads = env.bridge.load_count();
+        let (dropped, hold) = hold_probe();
+        let path = env.dir.path().join("first.mkv");
+        let result = env
+            .session
+            .open_pending_local(pending, path, hold, open_request_id(1));
+        assert!(matches!(result, Err(SessionError::Cancelled)), "{action}");
+        assert_eq!(env.bridge.load_count(), loads, "{action}");
+        assert_eq!(dropped.load(Ordering::SeqCst), 1, "{action}");
+    }
+}
+
+#[test]
+fn media_hold_lasts_as_long_as_the_media_is_current() {
+    for action in ["open", "stop", "close", "drop"] {
+        let env = test_env();
+        let (dropped, hold) = hold_probe();
+        let pending = env.session.begin_open().unwrap();
+        let path = env.dir.path().join("held.mkv");
+        let first = env
+            .session
+            .open_pending_local(pending, path, hold, open_request_id(1))
+            .unwrap();
+        // Waiting for the next open leaves the playing media alone.
+        let waiting = env.session.begin_open().unwrap();
+        env.session.pause().unwrap();
+        assert_eq!(dropped.load(Ordering::SeqCst), 0, "{action}");
+        drop(waiting);
+        match action {
+            "open" => {
+                let next = env
+                    .session
+                    .open_local(env.dir.path().join("next.mkv"), open_request_id(2))
+                    .unwrap();
+                assert_eq!(next, first + 1);
+            }
+            "stop" => env.session.stop().unwrap(),
+            "close" => env.session.close().unwrap(),
+            _ => {}
+        }
+        let expected = usize::from(action != "drop");
+        assert_eq!(dropped.load(Ordering::SeqCst), expected, "{action}");
+        drop(env);
+        assert_eq!(dropped.load(Ordering::SeqCst), 1, "{action}");
+    }
+}
+
+#[test]
+fn open_url_is_cancelled_by_a_stop_while_it_is_being_set_up() {
+    let env = test_env();
+    let weak = Arc::downgrade(&env.session);
+    env.session
+        .set_test_open_before_probe_hook(Some(Arc::new(move || {
+            if let Some(session) = weak.upgrade() {
+                session.stop().unwrap();
+            }
+        })));
+    let result = env
+        .session
+        .open_url("http://127.0.0.1:1/video.mkv", open_request_id(1));
+    assert!(matches!(result, Err(SessionError::Cancelled)), "{result:?}");
+    assert_eq!(env.bridge.load_count(), 0);
+}

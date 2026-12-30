@@ -9,6 +9,7 @@ mod errors;
 mod events;
 mod images;
 mod platform;
+mod playback;
 mod scan;
 mod sources;
 mod types;
