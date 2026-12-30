@@ -338,6 +338,40 @@ struct PlayerOpenIdentityTests {
         #expect(model.errorInfo == nil)
         await close()
     }
+
+    @Test func nothingKeepsTheProgressBarHeld() async throws {
+        let url = temporaryFile("drag.wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence(to: url, seconds: 30)
+
+        model.open(url: url, title: "Drag", paused: true)
+        #expect(await wait { isLoaded(durationMs: 30_000) })
+        model.scrubMoved(to: 0.5)
+        #expect(model.position.isScrubbing)
+        #expect(model.position.shownMs == 15_000)
+
+        // Another film while the finger is still down.
+        model.open(url: url, title: "Next", paused: true)
+        #expect(!model.position.isScrubbing)
+        #expect(await wait { isLoaded(durationMs: 30_000) })
+        model.scrubMoved(to: 0.9)
+        #expect(!model.position.isScrubbing, "the old drag does not reach the next film")
+        model.scrubCancelled()
+
+        // The app leaving the screen ends the drag where it was.
+        model.scrubMoved(to: 0.5)
+        #if os(iOS)
+        NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
+        #else
+        NotificationCenter.default.post(name: NSApplication.didHideNotification, object: NSApp)
+        #endif
+        #expect(await wait { !model.position.isScrubbing })
+        #expect(await wait { abs(Int64(model.position.positionMs) - 15_000) < 200 })
+
+        model.scrubMoved(to: 0.2)
+        await close()
+        #expect(!model.position.isScrubbing)
+    }
 }
 
 nonisolated private final class WeakEngine: @unchecked Sendable {

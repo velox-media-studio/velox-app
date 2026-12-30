@@ -173,15 +173,7 @@ final class PlayerEngine: @unchecked Sendable {
         controlQueue.async { [weak self] in
             guard let self else { completion(nil, "Player session unavailable."); return }
             do {
-                // The library was not there for the last session but is now.
-                if self.session != nil, !self.savesProgress, self.library?(0) != nil {
-                    self.tearDownSession()
-                }
-                let session = try self.ensureSession()
-                if Self.muteOnOpen {
-                    // Tests must never make sound on the host machine.
-                    try? session.setVolume(volume: 0)
-                }
+                let session = try self.preparedSession()
                 let openId = try session.openLocal(
                     path: path,
                     fileId: fileId,
@@ -194,6 +186,55 @@ final class PlayerEngine: @unchecked Sendable {
                 completion(nil, Self.describe(error))
             }
         }
+    }
+
+    /// Opens a file of a source. The session is made on the control queue; the
+    /// connecting happens on the core's threads, so that `stop` is not held up.
+    func openSource(
+        _ file: SourceFileRequest,
+        startAt: SourcePlayStart,
+        paused: Bool,
+        completion: @escaping @Sendable (Result<UInt64, FfiSourceError>) -> Void
+    ) {
+        controlQueue.async { [weak self] in
+            guard let self else { return completion(.failure(.Closed)) }
+            let session: FfiPlayerSession
+            do {
+                session = try self.preparedSession()
+            } catch {
+                return completion(.failure(.Other))
+            }
+            let start: FfiStartAt
+            switch startAt {
+            case .resume: start = .resume
+            case .beginning: start = .beginning
+            case .position(let milliseconds): start = .position(positionMs: milliseconds)
+            }
+            Task.detached {
+                do {
+                    let openId = try await session.openSourceFile(
+                        core: file.core, sourceId: file.sourceId, path: file.path, fileId: file.fileId,
+                        title: file.title, startAt: start, paused: paused)
+                    completion(.success(openId))
+                } catch {
+                    completion(.failure(error as? FfiSourceError ?? .Other))
+                }
+            }
+        }
+    }
+
+    /// The session to open with. Only called on `controlQueue`.
+    private func preparedSession() throws -> FfiPlayerSession {
+        // The library was not there for the last session but is now.
+        if session != nil, !savesProgress, library?(0) != nil {
+            tearDownSession()
+        }
+        let session = try ensureSession()
+        if Self.muteOnOpen {
+            // Tests must never make sound on the host machine.
+            try? session.setVolume(volume: 0)
+        }
+        return session
     }
 
     func stop(completion: (@Sendable () -> Void)? = nil) {

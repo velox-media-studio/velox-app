@@ -20,9 +20,10 @@ nonisolated struct SetupFolder: Sendable, Hashable, Identifiable {
 
     var id: String { path }
 
-    /// "videos / movies"; the name for the root of the source.
-    var title: String {
-        path.isEmpty ? name : path.split(separator: "/").joined(separator: " / ")
+    /// "videos / movies". The root of a source comes without a name.
+    @MainActor func title(_ strings: SourceSetupStrings) -> String {
+        guard path.isEmpty else { return path.split(separator: "/").joined(separator: " / ") }
+        return name.isEmpty ? strings("folders.everything") : name
     }
 }
 
