@@ -257,6 +257,33 @@ described by an NFO file enter the library. Other files are counted as
 `unmatched` and are matched by a later scan once a key is set. The core does not
 store the key: set it after every `open`.
 
+## Media information
+
+The core reads resolution, HDR, codecs, channels, duration and tracks from the
+headers of every movie and episode file, newest first, and then of the files
+that were not recognized. Results arrive as `onLibraryChanged`, saved in batches
+of up to 50 files or 5 seconds.
+
+It reads only while the app is in the foreground, the source is online and the
+source is not queued or listing: one file at a time while titles are being
+identified, otherwise two per source and four in all. A source that a file is
+streaming from is left alone until playback ends. Nothing is polled, and nothing
+is asked of a server when there is nothing to read.
+
+`core.readMediaInfo(fileIds)` is for a page that is being shown. It returns at
+once; those files are read first and saved one by one. The latest request goes
+ahead of earlier ones and 200 files are remembered. These are still read during
+playback from the same source and on a metered network, one at a time. Files
+already read are ignored.
+
+`core.setNetworkMetered(true)` limits reading from servers to what pages ask
+for. Local folders are not affected.
+
+A network error or timeout is not held against a file; after three in a row the
+source is left until it comes online again or five minutes pass. A file that
+cannot be understood is not tried again until its size or modification time
+changes.
+
 ## Cancelling
 
 **Cancelling a Swift `Task` or a Kotlin coroutine does not stop the work.** Use:
