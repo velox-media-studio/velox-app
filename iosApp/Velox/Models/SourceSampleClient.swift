@@ -22,6 +22,8 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
     private var pins: [FolderRef]
     private var addedFolders: [SourceItem] = []
     private var listeners: [UUID: AsyncStream<SourcesUpdate>.Continuation] = [:]
+    /// Added sources that show the folders of another one.
+    private var aliases: [UInt64: UInt64] = [:]
 
     init(caseName: String = "default", locale: Locale = Locale(identifier: "zh-Hans")) {
         self.caseName = caseName
@@ -117,6 +119,18 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
         send(.library)
     }
 
+    /// Keeps a source added through `SampleSourceSetupClient`.
+    func add(_ source: SourceItem, showingFoldersOf other: UInt64, scanning: Bool) {
+        locked {
+            addedFolders.append(source)
+            aliases[source.id] = other
+        }
+        send(.library)
+        if scanning { send(.scan(ScanState(sourceId: source.id, phase: .listing))) }
+    }
+
+    private func treeSource(_ id: UInt64) -> UInt64 { locked { aliases[id] ?? id } }
+
     func reconnect(source: UInt64) async throws {
         if source == Self.webdavID {
             try await Task.sleep(for: .milliseconds(600))
@@ -169,7 +183,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
     func snapshot(_ folder: FolderRef, order: FolderOrder, showAll: Bool) throws -> FolderSnapshot {
         if caseName == "login", folder.sourceId == Self.nasID { throw SourceError.wrongPassword }
         if folder.sourceId == Self.webdavID, !folder.isRoot { throw SourceError.offline }
-        if folder.sourceId == Self.nasID, folder.path == "备份" {
+        if treeSource(folder.sourceId) == Self.nasID, folder.path == "备份" {
             throw SourceError.permissionDenied(account: "guest")
         }
         guard let all = entries(folder) else { throw SourceError.notFound }
@@ -192,11 +206,11 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
 
     func summary(_ folder: FolderRef) -> FolderSummary {
         var result = FolderSummary(path: folder.path)
-        if folder.sourceId == Self.nasID, folder.path == "备份" {
+        if treeSource(folder.sourceId) == Self.nasID, folder.path == "备份" {
             result.locked = true
             return result
         }
-        if let stated = SampleTree.counts[Self.key(folder)] {
+        if let stated = SampleTree.counts[Self.key(FolderRef(sourceId: treeSource(folder.sourceId), path: folder.path))] {
             (result.folderCount, result.videoCount, result.photoCount, result.otherCount) = stated
             return result
         }
@@ -227,7 +241,8 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
     }
 
     private func entries(_ folder: FolderRef) -> [FolderEntry]? {
-        guard var list = SampleTree.entries(folder) else { return nil }
+        let tree = FolderRef(sourceId: treeSource(folder.sourceId), path: folder.path)
+        guard var list = SampleTree.entries(tree) else { return nil }
         let (marks, included, pinned) = locked { (watched, library, pins) }
         for index in list.indices {
             let ref = FolderRef(sourceId: folder.sourceId, path: list[index].path)

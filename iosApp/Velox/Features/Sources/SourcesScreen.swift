@@ -32,6 +32,7 @@ struct SourcesScreen: View {
                 }
             }
             .task { session.store.start() }
+            .addSourceSheet(session: session)
     }
 
     @ViewBuilder

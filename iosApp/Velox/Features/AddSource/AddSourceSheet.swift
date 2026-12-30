@@ -1,0 +1,208 @@
+// The "add source" sheet: the header, the page the flow is on, and its dialogs.
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct AddSourceSheet: View {
+    @Bindable var model: SourceSetupModel
+    let session: SourcesSession
+    /// Closes the sheet and opens the file panel.
+    let openFile: () -> Void
+
+    @FocusState private var focus: SetupField?
+    @State private var picksFolder = false
+    @State private var contentHeight: CGFloat = 0
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var strings: SourceSetupStrings { SourceSetupStrings(locale: session.locale) }
+    private var style: AddSourceStyle {
+        AddSourceStyle(palette: .palette(for: colorScheme), compact: session.usesStack)
+    }
+
+    /// With the keyboard up the button would be behind it.
+    private var pinsButton: Bool {
+        #if os(iOS)
+        model.page == .form && focus != nil
+        #else
+        false
+        #endif
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            ScrollViewReader { scroller in
+                ScrollView {
+                    page
+                        .padding(.horizontal, horizontal)
+                        .padding(.top, 4)
+                        .padding(.bottom, 28)
+                        .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+                .onChange(of: focus) { _, field in
+                    guard let field else { return }
+                    // After the keyboard has taken its room.
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(350))
+                        withAnimation { scroller.scrollTo(field, anchor: .center) }
+                    }
+                }
+                .onChange(of: model.problem) { _, problem in
+                    guard let problem else { return }
+                    AccessibilityNotification.Announcement(strings.message(problem)).post()
+                    if problem.field != .general {
+                        withAnimation { scroller.scrollTo(problem.field, anchor: .center) }
+                    }
+                }
+            }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                if pinsButton {
+                    AddSourceConnectButton(model: model, focus: $focus)
+                        .padding(.horizontal, horizontal)
+                        .padding(.vertical, 10)
+                        .background(style.palette.sheet)
+                }
+            }
+        }
+        #if os(macOS)
+        .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
+        #else
+        .frame(idealWidth: 560, idealHeight: min(max(contentHeight + 84, 420), 760))
+        #endif
+        .background(style.palette.sheet)
+        .environment(\.addSourceStrings, strings)
+        .environment(\.addSourceCompact, style.compact)
+        .overlay { certificate }
+        .alert(strings("discard.title"), isPresented: $model.confirmingClose) {
+            Button(strings("discard.keep"), role: .cancel) {}
+            Button(strings("discard.drop"), role: .destructive) { model.confirmClose() }
+        }
+        .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
+            if case .success(let url) = result { session.addLocalSource(url) }
+        }
+        .onChange(of: model.outcome) { _, outcome in
+            if let outcome { session.finishAdding(outcome) }
+        }
+        .onChange(of: model.page) { focus = nil }
+        .task(id: model.page) {
+            guard model.page == .form, model.focusesUsername else { return }
+            // A field cannot take focus while the sheet is still moving.
+            try? await Task.sleep(for: .milliseconds(550))
+            if !Task.isCancelled { focus = .username }
+        }
+        .onAppear { model.start() }
+    }
+
+    private var horizontal: CGFloat { style.compact ? 20 : 26 }
+
+    private var header: some View {
+        HStack(spacing: 4) {
+            if model.page != .choose {
+                iconButton("chevron.left", label: strings("back"), identifier: "addBack") { model.back() }
+                    .padding(.leading, -12)
+            }
+            Text(verbatim: title)
+                .sourceFont(22, .bold, style: .title2)
+                .foregroundStyle(style.palette.text)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .accessibilityAddTraits(.isHeader)
+                .accessibilityIdentifier("addTitle")
+            iconButton("xmark", label: strings("close"), identifier: "addClose") { model.requestClose() }
+                .padding(.trailing, -10)
+                .keyboardShortcut(.cancelAction)
+        }
+        .padding(.horizontal, horizontal)
+        .padding(.top, style.compact ? 18 : 20)
+        .padding(.bottom, 12)
+    }
+
+    private func iconButton(
+        _ name: String, label: String, identifier: String, action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: name)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(style.palette.text)
+                .frame(width: 44, height: 44)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(model.isSaving)
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var title: String {
+        switch model.page {
+        case .choose: strings("title")
+        case .form: strings("share")
+        case .folders: strings("folders.title")
+        case .browse: strings("folders.other")
+        }
+    }
+
+    @ViewBuilder
+    private var page: some View {
+        switch model.page {
+        case .choose:
+            AddSourceChooseView(
+                model: model,
+                chooseLocalFolder: session.canChooseFolder ? { picksFolder = true } : nil,
+                openFile: openFile
+            )
+        case .form: AddSourceFormView(model: model, focus: $focus, pinsButton: pinsButton)
+        case .folders: AddSourceFoldersView(model: model)
+        case .browse: AddSourceBrowserView(model: model)
+        }
+    }
+
+    @ViewBuilder
+    private var certificate: some View {
+        if let prompt = model.certificatePrompt {
+            AddSourceDialog {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: strings("cert.title"))
+                        .sourceFont(17, .semibold, style: .headline)
+                        .foregroundStyle(style.palette.text)
+                        .accessibilityAddTraits(.isHeader)
+                        .accessibilityIdentifier("addCertificate")
+                    fact(strings("cert.server"), prompt.address)
+                    fact(
+                        strings("cert.valid"),
+                        strings("cert.range", prompt.certificate.notBefore, prompt.certificate.notAfter))
+                    fact(
+                        strings("cert.fingerprint"),
+                        SourceSetupRules.grouped(fingerprint: prompt.certificate.sha256), monospaced: true)
+                    Text(verbatim: strings("cert.text"))
+                        .sourceFont(14)
+                        .foregroundStyle(style.palette.secondaryText)
+                    Button(strings("cert.trust")) { model.trustCertificate() }
+                        .buttonStyle(AddSourceButtonStyle())
+                        .accessibilityIdentifier("addTrust")
+                    Button(strings("cancel")) { model.dismissCertificate() }
+                        .buttonStyle(AddSourceButtonStyle(kind: .quiet))
+                        .accessibilityIdentifier("addDistrust")
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .environment(\.addSourceCompact, style.compact)
+        }
+    }
+
+    private func fact(_ label: String, _ value: String, monospaced: Bool = false) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: label)
+                .sourceFont(13, style: .footnote)
+                .foregroundStyle(style.palette.dimText)
+            Text(verbatim: value)
+                .sourceFont(14)
+                .fontDesign(monospaced ? .monospaced : .default)
+                .foregroundStyle(style.palette.text)
+                .textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
