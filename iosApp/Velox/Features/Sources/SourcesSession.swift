@@ -60,6 +60,8 @@ final class SourcesSession {
     var addingSource: SourceSetupModel?
     /// `nil` when sources cannot be added; "+" then opens a file.
     @ObservationIgnored var setupClient: (any SourceSetupClient)?
+    /// The connection form opened from a folder, and what to do once it saved.
+    @ObservationIgnored var loginChange: (form: SourceSetupModel, saved: () -> Void)?
     /// The child to select after going up.
     var cameFrom: String?
     #if DEBUG
@@ -278,6 +280,22 @@ final class SourcesSession {
             await store.reload()
             if failed, model.isOffline { show("toast.stillOffline") }
         }
+    }
+
+    func canSwitchAccount(_ source: SourceItem?) -> Bool {
+        guard setupClient != nil, let source else { return false }
+        return SourceSetupRules.networkKinds.contains(source.kind)
+    }
+
+    /// Opens the source's connection form at the user name, and reads the
+    /// folder again once the new login is saved.
+    func switchAccount(for model: FolderModel) {
+        let source = store.state.source(model.folder.sourceId)
+        guard canSwitchAccount(source), let source, let setupClient else { return }
+        let form = SourceSetupModel(client: setupClient)
+        form.edit(source, focusingUsername: true)
+        loginChange = (form, { [weak self] in self?.retry(model) })
+        addingSource = form
     }
 
     func addFolder(_ url: URL) {

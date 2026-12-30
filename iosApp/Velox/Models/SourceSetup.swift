@@ -133,11 +133,17 @@ nonisolated protocol DraftConnection: Sendable {
 
 // MARK: - Client
 
+extension SourceSetupClient {
+    nonisolated func localNetworkDenied() async -> Bool { false }
+}
+
 nonisolated protocol SourceSetupClient: Sendable {
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt
     /// Servers on the local network. Each value replaces the one before; ending
     /// the iteration stops the search.
-    func nearbyServers() -> AsyncStream<[NearbyServer]>
+    func nearbyServers() -> AsyncStream<NearbyUpdate>
+    /// Whether the system keeps the app off the local network.
+    func localNetworkDenied() async -> Bool
 
     // Used by the settings page.
 
