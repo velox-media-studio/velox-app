@@ -290,11 +290,13 @@ async fn gives_up(deck: &Deck) -> u64 {
         ),
         "error {error:?}"
     );
-    assert!(
-        matches!(state.connection, FfiConnectionState::Lost { .. }),
-        "connection {:?}",
-        state.connection
-    );
+    // The player can stop while a last request is still being retried, so
+    // "can't connect" may follow a little later. It has to arrive.
+    let state = deck
+        .wait("can't connect", 60, |state| {
+            matches!(state.connection, FfiConnectionState::Lost { .. })
+        })
+        .await;
     assert!(
         state.position_ms >= 2_000 && state.position_ms < 90_000,
         "position {}",
