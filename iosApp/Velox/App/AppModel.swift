@@ -13,6 +13,7 @@ final class AppModel {
     let configuration: LaunchConfiguration
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
+    let sources: SourcesSession
 
     init(
         client: any LibraryClient,
@@ -25,6 +26,7 @@ final class AppModel {
         self.library = LibraryBrowseStore(client: browse)
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
+        sources = .forLaunch(configuration)
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true

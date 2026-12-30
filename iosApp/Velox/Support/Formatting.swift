@@ -25,7 +25,7 @@ enum L10n {
 }
 
 enum VeloxFormat {
-    static func clock(seconds: UInt64) -> String {
+    nonisolated static func clock(seconds: UInt64) -> String {
         let total = Int(seconds)
         let h = total / 3600
         let m = (total % 3600) / 60
@@ -36,7 +36,7 @@ enum VeloxFormat {
         return String(format: "%d:%02d", m, s)
     }
 
-    static func clock(milliseconds: UInt64) -> String {
+    nonisolated static func clock(milliseconds: UInt64) -> String {
         clock(seconds: milliseconds / 1000)
     }
 

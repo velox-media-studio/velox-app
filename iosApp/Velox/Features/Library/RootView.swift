@@ -14,6 +14,7 @@ struct RootView: View {
     @State private var pastHero = false
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
+    @State private var sourcePlay: SourcePlayRequest?
     #if os(macOS)
     @State private var showMacFilePicker = false
     #endif
@@ -22,6 +23,23 @@ struct RootView: View {
         case library
         case sources
         case search
+        /// A source picked in the iPad sidebar.
+        case source(UInt64)
+
+        init(page: LaunchPage) {
+            switch page {
+            case .sources: self = .sources
+            case .search: self = .search
+            default: self = .library
+            }
+        }
+
+        var isSources: Bool {
+            switch self {
+            case .sources, .source: true
+            case .library, .search: false
+            }
+        }
     }
 
     init(initialTab: AppTab = .library, initialLibraryPath: [LibraryRoute] = []) {
@@ -47,6 +65,17 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
+        .task { connectSources() }
+        #if os(macOS)
+        .sheet(item: $sourcePlay) { request in
+            PlayerPlaceholderView(context: request.playerContext)
+                .frame(minWidth: 800, minHeight: 500)
+        }
+        #else
+        .fullScreenCover(item: $sourcePlay) { request in
+            PlayerPlaceholderView(context: request.playerContext)
+        }
+        #endif
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .veloxOpenFile)) { _ in
             showMacFilePicker = true
@@ -86,13 +115,13 @@ struct RootView: View {
     private var platformContent: some View {
         #if os(macOS)
         HStack(spacing: 0) {
-            MacSidebar(selectedTab: $selectedTab)
+            MacSidebar(selectedTab: $selectedTab, sources: app.sources)
             Group {
                 switch selectedTab {
                 case .library:
                     libraryNavigation
-                case .sources:
-                    SourcesPlaceholderView()
+                case .sources, .source:
+                    sourcesScreen
                 case .search:
                     SearchPlaceholderView()
                 }
@@ -132,22 +161,71 @@ struct RootView: View {
     }
 
     private var tabView: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: tabSelection) {
             Tab("tab.library", systemImage: "square.grid.2x2", value: AppTab.library) {
                 libraryNavigation
             }
             Tab("tab.sources", systemImage: "externaldrive", value: AppTab.sources) {
-                SourcesPlaceholderView()
+                sourcesScreen
             }
             Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: searchRole) {
                 SearchPlaceholderView()
             }
+            TabSection {
+                ForEach(padSources) { source in
+                    Tab(value: AppTab.source(source.id)) {
+                        sourcesScreen
+                    } label: {
+                        Label { Text(verbatim: source.name) } icon: { Image(systemName: source.icon) }
+                    }
+                    .badge(Text(verbatim: source.online ? "●" : "○"))
+                    .accessibilityLabel(Text(verbatim: app.sources.strings.joined([
+                        source.name, app.sources.strings(source.online ? "state.online" : "state.offline"),
+                    ])))
+                }
+            } header: {
+                Text(verbatim: app.sources.strings("sources"))
+            }
+            .tabPlacement(.sidebarOnly)
         }
         .tabViewStyle(.sidebarAdaptable)
+        .defaultAdaptableTabBarPlacement(.sidebar)
         .tint(colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0))
         .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
     }
     #endif
+
+    #if !os(macOS)
+    private var padSources: [SidebarSource] {
+        UIDevice.current.userInterfaceIdiom == .pad ? app.sources.sidebarSources : []
+    }
+
+    /// Picking a source in the sidebar opens it; going back to the tab itself
+    /// shows all sources again.
+    private var tabSelection: Binding<AppTab> {
+        Binding(get: { selectedTab }, set: { tab in
+            if case .source(let id) = tab {
+                app.sources.openSidebar(id)
+            } else if tab == .sources, case .source = selectedTab {
+                app.sources.open(.home)
+            }
+            selectedTab = tab
+        })
+    }
+    #endif
+
+    private var sourcesScreen: some View {
+        SourcesScreen(session: app.sources, openFile: { app.openLocalFile($0) })
+    }
+
+    private func connectSources() {
+        app.sources.onPlay = { sourcePlay = $0 }
+        app.sources.onShowMovie = { movie in
+            selectedTab = .library
+            libraryPath = [.movie(movie)]
+        }
+        app.sources.store.start()
+    }
 
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
@@ -159,10 +237,11 @@ struct RootView: View {
         }
     }
 
-    /// Never over the big picture, which already offers the same thing, and
-    /// never on a pushed page.
+    /// Never over the big picture, which already offers the same thing, never
+    /// on a pushed page and never among the file sources.
     private var showsAccessory: Bool {
-        app.library.resumeItem != nil && libraryPath.isEmpty && (selectedTab != .library || pastHero)
+        app.library.resumeItem != nil && libraryPath.isEmpty && !selectedTab.isSources
+            && (selectedTab != .library || pastHero)
     }
 
     @ViewBuilder
@@ -217,6 +296,7 @@ struct RootView: View {
 #if os(macOS)
 struct MacSidebar: View {
     @Binding var selectedTab: RootView.AppTab
+    let sources: SourcesSession
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -225,6 +305,9 @@ struct MacSidebar: View {
         VStack(alignment: .leading, spacing: 2) {
             row(.library, icon: "square.grid.2x2", titleKey: "tab.library", palette: palette)
             row(.sources, icon: "externaldrive", titleKey: "tab.sources", palette: palette)
+            ForEach(sources.sidebarSources) { source in
+                sourceRow(source, palette: palette)
+            }
             row(.search, icon: "magnifyingglass", titleKey: "tab.search", palette: palette)
             Spacer(minLength: 0)
         }
@@ -240,8 +323,9 @@ struct MacSidebar: View {
     }
 
     private func row(_ tab: RootView.AppTab, icon: String, titleKey: String, palette: VeloxPalette) -> some View {
-        let selected = selectedTab == tab
+        let selected = selectedTab == tab && (tab != .sources || sources.currentSidebarID == nil)
         return Button {
+            if tab == .sources, selectedTab == .sources { sources.open(.home) }
             selectedTab = tab
         } label: {
             HStack(spacing: 12) {
@@ -264,6 +348,37 @@ struct MacSidebar: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("macSidebar-\(tab)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func sourceRow(_ source: SidebarSource, palette: VeloxPalette) -> some View {
+        let selected = selectedTab == .sources && sources.currentSidebarID == source.id
+        return Button {
+            selectedTab = .sources
+            sources.openSidebar(source.id)
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: source.name)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                SourceDot(online: source.online, palette: palette)
+            }
+            .foregroundStyle(selected ? palette.text : palette.secondaryText)
+            .padding(.leading, 42)
+            .padding(.trailing, 6)
+            .frame(minHeight: 30)
+            .background(
+                selected ? palette.onFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: sources.strings.joined([
+            source.name, sources.strings(source.online ? "state.online" : "state.offline"),
+        ])))
+        .accessibilityIdentifier("macSidebar-source-\(source.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
