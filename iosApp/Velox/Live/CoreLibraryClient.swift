@@ -3,9 +3,6 @@ import Foundation
 @preconcurrency import VeloxCoreBindings
 
 nonisolated final class CoreLibraryClient: LibraryClient {
-    /// Episode files read at a time.
-    private static let fileReads = 8
-
     private let host: CoreHost
 
     init(host: CoreHost) {
@@ -46,17 +43,13 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         try await libraryCall {
             let services = try await host.openServices()
             let detail = try await services.library.getShowDetail(showId: id)
-            let files = try await Self.files(
-                detail.seasons.flatMap(\.episodes).compactMap(\.fileId), services)
             let seasons = detail.seasons.map { season in
                 SeasonDetail(
                     season: Season(
                         id: season.season.id, showId: season.season.showId,
                         seasonNumber: season.season.seasonNumber, title: season.season.title,
                         overview: season.season.overview),
-                    episodes: season.episodes.map { episode in
-                        Self.episode(episode, file: episode.fileId.flatMap { files[$0] })
-                    })
+                    episodes: season.episodes.map(Self.episode))
             }
             let next = detail.nextUp.map { next in
                 NextUp(
@@ -100,42 +93,31 @@ nonisolated final class CoreLibraryClient: LibraryClient {
             fileId: fileId, title: text)
     }
 
-    private static func files(
-        _ ids: [UInt64], _ services: CoreServices
-    ) async throws -> [UInt64: FfiFileDetail] {
-        let found = FileDetailBox()
-        await forEachConcurrently(Array(Set(ids)), limit: fileReads) { id in
-            // A file that went away leaves its episode without the details.
-            if let detail = try? await services.library.getFileDetail(fileId: id) {
-                found.add(detail)
-            }
+    /// A file in full, with its tracks: what an episode list leaves out.
+    func fileDetail(fileId: UInt64) async throws -> (file: LibraryFile, tracks: [MediaTrack]) {
+        try await libraryCall {
+            let services = try await host.openServices()
+            let detail = try await services.library.getFileDetail(fileId: fileId)
+            return (LibraryFile(detail.file), detail.tracks.map(MediaTrack.init))
         }
-        try Task.checkCancellation()
-        return found.all
     }
 
-    private static func episode(
-        _ value: FfiEpisodeWithProgress, file: FfiFileDetail?
-    ) -> EpisodeWithProgress {
-        EpisodeWithProgress(
+    private static func episode(_ value: FfiEpisodeWithProgress) -> EpisodeWithProgress {
+        // The list carries size and colour of a file; `fileDetail` has the rest.
+        var file: LibraryFile?
+        if let id = value.fileId, let sourceId = value.sourceId, let locator = value.locator,
+           let size = value.sizeBytes {
+            file = LibraryFile(
+                id: id, sourceId: sourceId, locator: locator,
+                metadata: FileMetadata(sizeBytes: size, hdrFormat: value.hdrFormat.map(HdrFormat.init)))
+        }
+        return EpisodeWithProgress(
             episode: Episode(value.episode),
             progress: value.progress.map(PlaybackProgress.init), available: value.available,
-            fileId: value.fileId, file: file.map { LibraryFile($0.file) },
+            fileId: value.fileId, file: file,
             sourceName: value.sourceName, fileName: value.fileName, folder: value.folder,
-            resolution: file?.resolution.map(ResolutionBucket.init),
-            hasAtmos: file?.hasAtmos ?? false, bitRateBps: file?.bitRateBps,
-            tracks: file?.tracks.map(MediaTrack.init) ?? [],
+            resolution: value.resolution.map(ResolutionBucket.init),
+            hasAtmos: value.hasAtmos, bitRateBps: value.bitRateBps,
             sourceAvailable: value.sourceAvailable, durationMs: value.durationMs)
-    }
-}
-
-nonisolated private final class FileDetailBox: @unchecked Sendable {
-    private let lock = NSLock()
-    private var details: [UInt64: FfiFileDetail] = [:]
-
-    var all: [UInt64: FfiFileDetail] { lock.withLock { details } }
-
-    func add(_ detail: FfiFileDetail) {
-        lock.withLock { details[detail.file.id] = detail }
     }
 }

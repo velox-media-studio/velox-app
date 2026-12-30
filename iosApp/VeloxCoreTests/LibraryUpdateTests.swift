@@ -217,6 +217,43 @@ extension CoreSuite {
             print("1000 movies: " + timings.joined(separator: ", "))
         }
 
+        @Test(.timeLimit(.minutes(10))) func aShowOfAThousandEpisodesOpensQuickly() async throws {
+            let sandbox = try Sandbox()
+            defer { sandbox.remove() }
+            let series = try sandbox.folder("series")
+            let show = series.appendingPathComponent("Long Harbor", isDirectory: true)
+            for season in 1...40 {
+                let folder = show.appendingPathComponent("Season \(season)", isDirectory: true)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                for episode in 1...25 {
+                    let name = String(format: "Long Harbor S%02dE%02d.mkv", season, episode)
+                    try writeVideo(Data(), to: folder.appendingPathComponent(name))
+                }
+            }
+            try Data("<tvshow><title>Long Harbor</title></tvshow>".utf8)
+                .write(to: show.appendingPathComponent("tvshow.nfo"))
+            let (host, services) = try await openHost(sandbox)
+            defer { host.shutdown() }
+            let states = Recorder(host.events.scanChanges())
+            let address = try host.folders.add(series)
+            let draft = try await services.sources.startConnect(draft: localDraft(address)).result()
+            _ = try await draft.save(
+                name: "series", checkOnOpen: false, selections: [FfiFolderSelection(path: "", kind: .show)])
+            try await eventually("the scan", within: 400) { states.values.contains { $0.phase.isFinal } }
+
+            let item = try #require(try await CoreLibraryBrowseClient(host: host)
+                .page(WallQuery(), offset: 0, limit: 1).items.first)
+            var detail: ShowDetail?
+            let client = CoreLibraryClient(host: host)
+            let took = try await ContinuousClock().measure {
+                detail = try await client.fetchShowDetail(id: item.id)
+            }
+            print("1000 episodes: fetchShowDetail \(took.formatted(.units(allowed: [.milliseconds])))")
+            #expect(detail?.seasons.map(\.episodes.count) == Array(repeating: 25, count: 40))
+            #expect(detail?.seasons.last?.episodes.last?.file?.locator
+                == "Long Harbor/Season 40/Long Harbor S40E25.mkv")
+        }
+
         @Test func scansRunningTogetherAddUp() {
             func source(_ id: UInt64, _ name: String) -> FfiSource {
                 FfiSource(

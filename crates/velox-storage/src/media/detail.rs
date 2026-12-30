@@ -277,6 +277,9 @@ impl VeloxDatabase {
             duration_ms: Option<u64>,
             source_name: String,
             source_available: bool,
+            source_id: u64,
+            size_bytes: u64,
+            has_atmos: bool,
             candidate: FileCandidate,
         }
         let mut files_by_episode: HashMap<u64, Vec<EpisodeFile>> = HashMap::new();
@@ -284,7 +287,8 @@ impl VeloxDatabase {
             let mut stmt = conn.prepare(
                 "SELECT ef.episode_id, lf.id, lf.locator, lf.duration_ms, s.name, s.available,
                         lf.width, lf.height, lf.hdr_format, lf.bit_rate_bps, lf.size_bytes,
-                        ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
+                        ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec,
+                        lf.source_id, lf.has_atmos
                  FROM episodes e
                  CROSS JOIN episode_files ef ON ef.episode_id = e.id
                  CROSS JOIN library_files lf ON lf.id = ef.file_id
@@ -329,6 +333,9 @@ impl VeloxDatabase {
                         duration_ms,
                         source_name: row.get(4)?,
                         source_available: available,
+                        source_id: row.get::<_, i64>(13)? as u64,
+                        size_bytes,
+                        has_atmos: row.get::<_, i64>(14)? != 0,
                         candidate,
                     },
                 ))
@@ -420,6 +427,13 @@ impl VeloxDatabase {
                     source_available,
                     duration_ms,
                     still,
+                    source_id: chosen.map(|file| file.source_id),
+                    locator: chosen.map(|file| file.locator.clone()),
+                    size_bytes: chosen.map(|file| file.size_bytes),
+                    resolution: chosen.and_then(|file| file.candidate.resolution),
+                    hdr_format: chosen.and_then(|file| file.candidate.hdr_format),
+                    has_atmos: chosen.is_some_and(|file| file.has_atmos),
+                    bit_rate_bps: chosen.and_then(|file| file.candidate.bit_rate_bps),
                 });
             }
             let episode_count = episode_items.len() as u32;

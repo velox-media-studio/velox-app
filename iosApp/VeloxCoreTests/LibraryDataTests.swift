@@ -194,7 +194,15 @@ extension CoreSuite {
             #expect(pilot.sourceAvailable && pilot.available)
             #expect(pilot.file?.locator == "Harbor Lights/Season 1/Harbor Lights S01E01.mkv")
             #if canImport(SQLite3)
-            #expect(TrackSummary.audio(pilot.tracks, locale: english) == "English Stereo")
+            #expect(pilot.file?.metadata.hdrFormat == .sdr)
+            #expect(pilot.file?.metadata.sizeBytes == 4 * 1024 * 1024)
+            #expect(pilot.file?.sourceId == fixture.seriesId)
+            // 4 MiB in half an hour.
+            #expect(pilot.bitRateBps == 18_641)
+            #expect(pilot.tracks.isEmpty)
+            let full = try await details.fileDetail(fileId: try #require(pilot.fileId))
+            #expect(full.file.locator == pilot.file?.locator)
+            #expect(TrackSummary.audio(full.tracks, locale: english) == "English Stereo")
             #endif
 
             _ = try await fixture.services.library.markEpisodeWatched(episodeId: pilot.episode.id, watched: true)
