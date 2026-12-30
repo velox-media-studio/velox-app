@@ -155,6 +155,8 @@ pub(super) struct FakeBridge {
     pub(super) fail_missing_sub_add: AtomicBool,
     pub(super) next_entry: AtomicI64,
     pub(super) last_entry: AtomicI64,
+    /// The entry reported as started and not yet as ended.
+    started: Mutex<Option<i64>>,
     /// Where the events the player sends by itself go.
     pub(super) events: Mutex<std::sync::Weak<PlayerSession>>,
 }
@@ -167,6 +169,18 @@ impl FakeBridge {
 
     fn session(&self) -> Option<Arc<PlayerSession>> {
         self.events.lock().unwrap().upgrade()
+    }
+
+    /// Ends the started entry, as mpv does on a stop or a replacing load.
+    fn end_started(&self) {
+        let ended = self.started.lock().unwrap().take();
+        if let (Some(entry_id), Some(session)) = (ended, self.session()) {
+            let _ = session.on_event(PlayerEvent::EndFile {
+                entry_id,
+                reason: EndFileReason::Stop,
+                error_code: 0,
+            });
+        }
     }
 
     pub(super) fn new() -> Self {
@@ -186,6 +200,7 @@ impl FakeBridge {
             fail_missing_sub_add: AtomicBool::new(false),
             next_entry: AtomicI64::new(1),
             last_entry: AtomicI64::new(0),
+            started: Mutex::new(None),
         }
     }
 
@@ -314,6 +329,7 @@ impl MpvBridge for FakeBridge {
             return Err("simulated command failure".into());
         }
         if args.first().is_some_and(|arg| arg == "stop") {
+            self.end_started();
             self.close_storage();
         }
         if args.first().is_some_and(|arg| arg == "sub-add")
@@ -337,12 +353,14 @@ impl MpvBridge for FakeBridge {
         if self.fail_next_load.swap(false, Ordering::SeqCst) {
             return Err("simulated load failure".into());
         }
+        self.end_started();
         self.close_storage();
 
         // Like the real player, report the start and leave the descriptor open.
         let reads_descriptor = args.get(1).is_some_and(|url| url.starts_with("fd://"));
         let id = self.next_entry.fetch_add(1, Ordering::SeqCst);
         if let Some(session) = self.session().filter(|_| reads_descriptor) {
+            *self.started.lock().unwrap() = Some(id);
             let _ = session.on_event(PlayerEvent::StartFile { entry_id: id });
         }
         self.last_entry.store(id, Ordering::SeqCst);
