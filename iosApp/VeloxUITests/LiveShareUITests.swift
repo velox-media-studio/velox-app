@@ -133,6 +133,8 @@ final class LiveShareUITests: XCTestCase {
         if !start.isEnabled {
             for index in 0..<rows.count { rows.element(boundBy: index).tap() }
         }
+        // The sheet is still settling right after the folders arrive.
+        XCTAssertTrue(wait(20) { start.isHittable }, "the scan button can be tapped")
         start.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 30))
