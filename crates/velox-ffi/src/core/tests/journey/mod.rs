@@ -73,6 +73,7 @@ scenarios! {
     awkward_names on Local Webdav Smb;
     switching on Local Webdav Smb;
     source_removed_while_playing on Local Webdav Smb;
+    media_information on Local Webdav Smb;
 }
 
 fn seek_now(deck: &Deck, position_ms: u64) {
@@ -137,6 +138,61 @@ async fn proxied(url: &str, from: u64, len: usize) -> Vec<u8> {
     assert!(answer.starts_with(b"HTTP/1.1 206"), "not a partial answer");
     let body = answer.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
     answer[body..body + len].to_vec()
+}
+
+/// Every scanned file gets its information, and none is read from a server that
+/// a video is streaming from.
+async fn media_information(kind: Kind) {
+    let _turn = shared().await;
+    let Some(rig) = Rig::new(kind).await else {
+        return;
+    };
+    let first = rig.add_clip(&SHORT, "one.mkv");
+    rig.add_clip(&SHORT, "two.mkv");
+    let core = rig.app.open().await;
+    let source = rig.add(&core).await;
+    let described = |path: &str| {
+        core.shared
+            .db
+            .list_library_files_for_source(source)
+            .expect("files")
+            .iter()
+            .find(|file| file.locator == path)
+            .is_some_and(|file| {
+                file.metadata.width == Some(320)
+                    && file
+                        .metadata
+                        .duration_ms
+                        .is_some_and(|ms| ms / 1000 == SHORT.seconds())
+            })
+    };
+    within("both files described", 60, || {
+        described(&first) && described(&rig.path("two.mkv"))
+    })
+    .await;
+    // A local file is read directly, so nothing has to wait for it.
+    if kind == Kind::Local {
+        core.shutdown();
+        return;
+    }
+
+    let deck = Deck::new(&rig.app, &rig.library, &core);
+    deck.play(source, &first, FfiStartAt::Beginning)
+        .await
+        .expect("open the file");
+    deck.playing(500).await;
+    let third = rig.add_clip(&SHORT, "three.mkv");
+    let scans = rig.app.events.finished_scans();
+    core.start_scan(source, None).expect("scan");
+    within("the second scan", 120, || {
+        rig.app.events.finished_scans() > scans
+    })
+    .await;
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    assert!(!described(&third), "read while the source was playing");
+    stop(&deck);
+    within("the new file described", 60, || described(&third)).await;
+    quit(deck);
 }
 
 async fn from_connect_to_resume(kind: Kind) {

@@ -8,6 +8,7 @@ use tokio::sync::oneshot;
 use velox_metadata::MAX_CONCURRENT_DOWNLOADS;
 
 use super::lock;
+use crate::playing::Playing;
 
 struct Waiting {
     id: u64,
@@ -20,15 +21,13 @@ struct State {
     running: usize,
     /// Running reads per source.
     reading: HashMap<u64, usize>,
-    /// How many players are playing from each source.
-    playing: HashMap<u64, usize>,
     queue: VecDeque<Waiting>,
     next_id: u64,
 }
 
-#[derive(Default)]
 pub(super) struct Gate {
     state: Mutex<State>,
+    playing: Arc<Playing>,
 }
 
 /// One running fetch. Freed when dropped.
@@ -48,28 +47,6 @@ impl Drop for Slot {
                     if *count == 0 {
                         state.reading.remove(&source);
                     }
-                }
-            }
-        }
-        self.gate.dispatch();
-    }
-}
-
-/// Marks a source as being played until dropped, so that images are read from
-/// it one at a time. The source stays marked while any of its marks is alive.
-pub struct PlayingSource {
-    gate: Arc<Gate>,
-    source: u64,
-}
-
-impl Drop for PlayingSource {
-    fn drop(&mut self) {
-        {
-            let mut state = lock(&self.gate.state);
-            if let Some(count) = state.playing.get_mut(&self.source) {
-                *count -= 1;
-                if *count == 0 {
-                    state.playing.remove(&self.source);
                 }
             }
         }
@@ -107,12 +84,19 @@ impl Gate {
         granted.await.expect("the gate outlives its queue")
     }
 
-    pub(super) fn playing(self: &Arc<Self>, source: u64) -> PlayingSource {
-        *lock(&self.state).playing.entry(source).or_default() += 1;
-        PlayingSource {
-            gate: Arc::clone(self),
-            source,
-        }
+    pub(super) fn new(playing: Arc<Playing>) -> Arc<Self> {
+        let gate = Arc::new(Self {
+            state: Mutex::default(),
+            playing: Arc::clone(&playing),
+        });
+        let weak = Arc::downgrade(&gate);
+        // A released mark may let the next queued read start.
+        playing.on_change(move || {
+            if let Some(gate) = weak.upgrade() {
+                gate.dispatch();
+            }
+        });
+        gate
     }
 
     fn dispatch(self: &Arc<Self>) {
@@ -124,7 +108,7 @@ impl Gate {
                 }
                 let eligible = state.queue.iter().position(|waiting| {
                     waiting.source.is_none_or(|source| {
-                        !state.playing.contains_key(&source) || !state.reading.contains_key(&source)
+                        !self.playing.is_playing(source) || !state.reading.contains_key(&source)
                     })
                 });
                 let Some(waiting) = eligible.and_then(|index| state.queue.remove(index)) else {
