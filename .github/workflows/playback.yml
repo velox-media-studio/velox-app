@@ -109,7 +109,7 @@ jobs:
   session:
     name: Playback session (ubuntu-24.04-arm)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 12
+    timeout-minutes: 15
     container:
       image: public.ecr.aws/docker/library/rust@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
     steps:
@@ -143,7 +143,7 @@ jobs:
         shell: runuser -u velox -- bash -eo pipefail {0}
         env:
           HOME: /home/velox
-        run: cargo test --locked -p velox-session --test real_mpv --test real_fence --no-run
+        run: cargo test --locked -p velox-session --lib --test real_mpv --test real_fence --test user --no-run
       # Includes the ignored tests: idle wake-ups, repeated open and stop, and
       # random operations against the real player.
       - name: Session tests with a real player
@@ -155,3 +155,13 @@ jobs:
           cargo test --locked -p velox-session --test real_fence -- --test-threads=1
           cargo test --locked -p velox-session --test real_mpv \
             -- --include-ignored --test-threads=1
+      # What a viewer sees: errors, retries, settings. These mostly wait for
+      # the network to give up, so they run side by side.
+      - name: Viewer tests with a real player
+        timeout-minutes: 4
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: |
+          cargo test --locked -p velox-session --lib real_reconnect
+          cargo test --locked -p velox-session --test user -- --test-threads=12
