@@ -631,6 +631,11 @@ pub fn require_libmpv() -> Option<PathBuf> {
     match std::env::var_os("VELOX_LIBMPV") {
         Some(value) if !value.is_empty() => Some(PathBuf::from(value)),
         _ => {
+            // Where the tests must run, a missing library is a failure.
+            assert!(
+                std::env::var_os("VELOX_PLAYBACK_REQUIRED").is_none_or(|value| value.is_empty()),
+                "VELOX_PLAYBACK_REQUIRED is set but VELOX_LIBMPV is not"
+            );
             eprintln!("skipping real libmpv test: VELOX_LIBMPV is not set");
             None
         }
