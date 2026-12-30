@@ -158,6 +158,9 @@ final class CoreHost {
                 listener: events
             )
             protectDatabase(settings.databaseURL)
+            // The core does not keep the key, so every open sets it again. A
+            // key it cannot use only means no lookups.
+            try? core.setMetadataKey(key: settings.metadataKey)
             return .success(CoreServices(core: core))
         } catch FfiCoreError.Storage {
             return .failure(CoreOpenFailureError(failure: .storage))

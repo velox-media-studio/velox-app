@@ -31,6 +31,8 @@ nonisolated enum ImageRef: Hashable, Sendable {
     /// A file on this device.
     case file(String)
     case remote(URL)
+    /// An image the core knows by number; it fetches and caches the file.
+    case core(UInt64)
 }
 
 // MARK: - Query
@@ -161,8 +163,8 @@ nonisolated struct ContinueItem: Hashable, Sendable {
     /// The frame playback stopped on.
     var pauseFrame: ImageRef?
     var action: PlayAction
-    /// The episode that was finished before this one, when it is known. The
-    /// core's record does not carry it yet.
+    /// The episode that was finished before this one, when it is known.
+    var previousSeasonNumber: UInt32? = nil
     var previousEpisodeNumber: UInt32?
 
     /// An episode that is next in line and has not been started.
@@ -172,7 +174,7 @@ nonisolated struct ContinueItem: Hashable, Sendable {
         if let movie { return WallItemKey(mediaType: .movie, id: movie.id) }
         return WallItemKey(mediaType: .show, id: show?.id ?? episode?.showId ?? 0)
     }
-    var title: String { movie?.title ?? show?.title ?? "" }
+    var title: String { movie?.title ?? show?.title ?? file?.fileName ?? "" }
     var originalTitle: String? { movie?.originalTitle ?? show?.originalTitle }
     var remainingMs: UInt64 { durationMs > positionMs ? durationMs - positionMs : 0 }
     var progressRatio: Double {
