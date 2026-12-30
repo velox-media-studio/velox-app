@@ -288,3 +288,28 @@ fn mark_separated(groups: &mut [MatchGroup]) {
             .collect();
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ids(tmdb: Option<u64>, imdb: Option<&str>) -> ExternalIds {
+        ExternalIds {
+            tmdb,
+            imdb: imdb.map(str::to_string),
+            tvdb: None,
+        }
+    }
+
+    #[test]
+    fn ids_must_share_one_and_contradict_none() {
+        let mut film = Film::default();
+        film.add_ids(&ids(Some(1), Some("tt1")));
+        assert_eq!(film.same_ids(&ids(Some(1), None)), Some(true));
+        assert_eq!(film.same_ids(&ids(Some(1), Some("tt2"))), Some(false));
+        assert_eq!(film.same_ids(&ids(Some(2), Some("tt1"))), Some(false));
+        assert_eq!(film.same_ids(&ids(Some(2), None)), Some(false));
+        assert_eq!(film.same_ids(&ids(None, None)), None);
+        assert_eq!(Film::default().same_ids(&ids(Some(1), None)), None);
+    }
+}

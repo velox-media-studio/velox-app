@@ -198,18 +198,25 @@ async fn a_film_nfo_wins_over_a_name_that_looks_like_an_episode() {
 }
 
 /// Two files with their own NFO; returns how many files each movie holds.
+/// The names are tried both as variants of one name, which are grouped
+/// together before the NFO is read, and as unrelated names, which are not.
 async fn pair(first: (&str, &str), second: (&str, &str)) -> Vec<usize> {
-    let library = Library::new(FolderKind::Movie);
-    library.folder(
-        "Films",
-        &["alpha.mkv", "beta.mkv"],
-        &[
-            ("alpha.nfo", movie_nfo(first.0, first.1)),
-            ("beta.nfo", movie_nfo(second.0, second.1)),
-        ],
-    );
-    library.scan().await;
-    library.file_counts()
+    let mut results = Vec::new();
+    for [a, b] in [["clip 1080p", "clip 2160p"], ["alpha", "beta"]] {
+        let library = Library::new(FolderKind::Movie);
+        library.folder(
+            "Films",
+            &[&format!("{a}.mkv"), &format!("{b}.mkv")],
+            &[
+                (&format!("{a}.nfo"), movie_nfo(first.0, first.1)),
+                (&format!("{b}.nfo"), movie_nfo(second.0, second.1)),
+            ],
+        );
+        library.scan().await;
+        results.push(library.file_counts());
+    }
+    assert_eq!(results[0], results[1], "{first:?} {second:?}");
+    results.remove(0)
 }
 
 #[tokio::test]
