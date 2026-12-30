@@ -50,6 +50,7 @@ fn add_webdav_source(db: &VeloxDatabase, options: &str) -> u64 {
 
 #[tokio::test]
 async fn snapshot_filters_counts_hides_system_and_merges_db_metadata() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir(
@@ -148,6 +149,7 @@ async fn snapshot_filters_counts_hides_system_and_merges_db_metadata() {
 
 #[tokio::test]
 async fn sorting_folders_first_numeric_case_pinyin_and_directions() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     let mut entries = vec![
@@ -236,6 +238,7 @@ async fn sorting_folders_first_numeric_case_pinyin_and_directions() {
 
 #[tokio::test]
 async fn slow_listing_streams_partial_then_final_and_drop_cancels() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -247,18 +250,8 @@ async fn slow_listing_streams_partial_then_final_and_drop_cancels() {
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    let poll = async {
-        for _ in 0..100 {
-            if fs.list_count() > 0 {
-                return;
-            }
-            tokio::task::yield_now().await;
-        }
-    };
-    poll.await;
-    for _ in 0..5 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_millis(300)).await;
+    sleeping(&clock, Duration::from_secs(2)).await;
     // Advance past 300ms: a partial snapshot arrives.
     clock.advance(Duration::from_millis(400));
     let first = cursor.next().await.unwrap().unwrap();
@@ -285,22 +278,13 @@ async fn slow_listing_streams_partial_then_final_and_drop_cancels() {
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    for _ in 0..100 {
-        if fs.list_count() > list_before {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    for _ in 0..5 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(30)).await;
+    assert!(fs.list_count() > list_before);
     drop(cursor);
-    for _ in 0..100 {
-        if fs.list_dropped() > before {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    wait_until("the dropped cursor to cancel the list", || {
+        fs.list_dropped() > before
+    })
+    .await;
     assert!(
         fs.list_dropped() > before,
         "dropping cursor must cancel list"
@@ -309,6 +293,7 @@ async fn slow_listing_streams_partial_then_final_and_drop_cancels() {
 
 #[tokio::test]
 async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and_expires_lru() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("cache");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -354,15 +339,9 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    for _ in 0..100 {
-        if fs.list_count() > list_before {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    for _ in 0..5 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_millis(300)).await;
+    sleeping(&clock, Duration::from_secs(2)).await;
+    assert!(fs.list_count() > list_before);
     clock.advance(Duration::from_millis(400));
     let first = cursor.next().await.unwrap().unwrap();
     assert!(first.stale);
@@ -472,6 +451,7 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
 
 #[tokio::test]
 async fn cache_enforces_entry_limit_and_remove_source_deletes_cache() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let temp = TempDir::new("cache-limit");
     let cache = DirectoryCache::new(&temp.path);
@@ -491,6 +471,7 @@ async fn cache_enforces_entry_limit_and_remove_source_deletes_cache() {
 
 #[tokio::test]
 async fn summaries_are_ordered_limited_to_two_concurrent_flagged_and_cached() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "a");
@@ -519,12 +500,7 @@ async fn summaries_are_ordered_limited_to_two_concurrent_flagged_and_cached() {
         .await
         .unwrap();
     // Both workers start and hit their delays together, never more than two.
-    for _ in 0..100 {
-        if fs.list_count() >= 3 {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    sleeping_n(&clock, Duration::from_secs(1), 2).await;
     assert!(fs.max_active_lists() <= 2);
     clock.advance(Duration::from_secs(1));
     let first = summarizer.next().await.unwrap().unwrap();
@@ -565,6 +541,7 @@ async fn summaries_are_ordered_limited_to_two_concurrent_flagged_and_cached() {
 
 #[tokio::test]
 async fn summarizer_drop_stops_workers() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "slow");
@@ -576,25 +553,19 @@ async fn summarizer_drop_stops_workers() {
         .summarize(source_id, vec!["slow".into()])
         .await
         .unwrap();
-    for _ in 0..100 {
-        if fs.list_count() > 0 {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(30)).await;
     let before = fs.list_dropped();
     drop(summarizer);
-    for _ in 0..100 {
-        if fs.list_dropped() > before {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    wait_until("the dropped summarizer to cancel the list", || {
+        fs.list_dropped() > before
+    })
+    .await;
     assert!(fs.list_dropped() > before);
 }
 
 #[tokio::test]
 async fn suggest_folders_flattens_container_selects_categories_and_marks_locked() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "影音");
@@ -644,6 +615,7 @@ async fn suggest_folders_flattens_container_selects_categories_and_marks_locked(
 
 #[tokio::test]
 async fn suggest_folders_stops_at_call_budget_and_reports_incomplete() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     for i in 0..50 {
@@ -661,6 +633,7 @@ async fn suggest_folders_stops_at_call_budget_and_reports_incomplete() {
 
 #[tokio::test]
 async fn folder_metadata_marks_rules_and_pins() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "电影");
@@ -705,6 +678,7 @@ async fn folder_metadata_marks_rules_and_pins() {
 
 #[tokio::test]
 async fn cache_evicts_when_total_bytes_exceed_limit() {
+    let _limit = time_limit();
     let temp = TempDir::new("cache-bytes");
     let cache = DirectoryCache::new(&temp.path);
     let big_name = "x".repeat(3 * 1024 * 1024);
@@ -732,6 +706,7 @@ async fn cache_evicts_when_total_bytes_exceed_limit() {
 
 #[tokio::test]
 async fn suggest_depth_limit_and_whole_server_three_levels() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "A");
@@ -761,6 +736,7 @@ async fn suggest_depth_limit_and_whole_server_three_levels() {
 
 #[tokio::test]
 async fn offline_cached_snapshot_updates_source_status_offline() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache = TempDir::new("offline-status-cache");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));

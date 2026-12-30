@@ -14,16 +14,6 @@ use velox_protocol::{DirEntries, DirEntry, FileSystem, MediaSource, ProtocolErro
 use velox_sources::*;
 use velox_storage::VeloxDatabase;
 
-async fn yield_until(mut cond: impl FnMut() -> bool) {
-    for _ in 0..20_000 {
-        if cond() {
-            return;
-        }
-        tokio::task::yield_now().await;
-    }
-    panic!("condition not reached");
-}
-
 fn manager_with_fs(
     fs: Arc<FakeFs>,
     clock: &FakeClock,
@@ -62,7 +52,8 @@ fn add_source_fake(db: &VeloxDatabase, name: &str) -> u64 {
 }
 
 async fn wait_for_cache_file(dir: &std::path::Path) {
-    for _ in 0..200 {
+    let deadline = std::time::Instant::now() + WAIT;
+    while std::time::Instant::now() < deadline {
         let found = std::fs::read_dir(dir)
             .map(|rd| {
                 rd.flatten().any(|entry| {
@@ -87,6 +78,7 @@ async fn wait_for_cache_file(dir: &std::path::Path) {
 
 #[tokio::test]
 async fn cache_stores_raw_entries_and_rerenders_query_and_db_metadata() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("raw-cache");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -193,6 +185,7 @@ async fn cache_stores_raw_entries_and_rerenders_query_and_db_metadata() {
 
 #[tokio::test]
 async fn stale_snapshot_is_not_replaced_by_partial_listing() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("partial-cache");
     let fs1 = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -268,8 +261,9 @@ async fn stale_snapshot_is_not_replaced_by_partial_listing() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
+    sleeping(&clock2, Duration::from_millis(300)).await;
     clock2.advance(Duration::from_millis(300));
-    let stale = tokio::time::timeout(Duration::from_secs(1), cursor.next())
+    let stale = tokio::time::timeout(WAIT, cursor.next())
         .await
         .unwrap()
         .unwrap()
@@ -280,6 +274,7 @@ async fn stale_snapshot_is_not_replaced_by_partial_listing() {
     tx.send(Ok(vec![make_file("new1.mkv", "new1.mkv", 1, None)]))
         .await
         .unwrap();
+    // Absence check: the partial result must not reach the cursor.
     for _ in 0..10 {
         tokio::task::yield_now().await;
     }
@@ -293,7 +288,7 @@ async fn stale_snapshot_is_not_replaced_by_partial_listing() {
         .await
         .unwrap();
     drop(tx);
-    let final_snapshot = tokio::time::timeout(Duration::from_secs(1), async {
+    let final_snapshot = tokio::time::timeout(WAIT, async {
         loop {
             let snapshot = cursor.next().await.unwrap().unwrap();
             if snapshot.complete {
@@ -313,6 +308,7 @@ async fn stale_snapshot_is_not_replaced_by_partial_listing() {
 
 #[tokio::test]
 async fn missing_folder_returns_not_found_and_deletes_cached_entry() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("missing-cache");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -352,6 +348,7 @@ async fn missing_folder_returns_not_found_and_deletes_cached_entry() {
 
 #[tokio::test]
 async fn dot_symlinks_and_special_files_are_never_videos() {
+    let _limit = time_limit();
     use velox_protocol::{DirEntry, EntryKind};
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -464,6 +461,7 @@ async fn dot_symlinks_and_special_files_are_never_videos() {
 
 #[tokio::test]
 async fn folder_reader_truncates_at_fifty_thousand_visible_and_two_hundred_thousand_raw() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     let entries: Vec<DirEntry> = (0..50_005)
@@ -563,6 +561,7 @@ async fn folder_reader_truncates_at_fifty_thousand_visible_and_two_hundred_thous
 
 #[tokio::test]
 async fn pending_cache_write_blocks_load_until_finished_and_no_tasks_leak() {
+    let _limit = time_limit();
     let pending_dir = TempDir::new("pending-cache");
     let cache = DirectoryCache::new(&pending_dir.path);
     let guard = cache.begin_write(1, "");
@@ -570,18 +569,17 @@ async fn pending_cache_write_blocks_load_until_finished_and_no_tasks_leak() {
         let cache = Arc::clone(&cache);
         async move { cache.load_raw(1, "").await }
     });
+    // Absence check: the load must still be waiting for the write.
     tokio::time::sleep(Duration::from_millis(30)).await;
     assert!(!load.is_finished());
     drop(guard);
-    let value = tokio::time::timeout(Duration::from_secs(1), load)
-        .await
-        .unwrap()
-        .unwrap();
+    let value = tokio::time::timeout(WAIT, load).await.unwrap().unwrap();
     assert!(value.is_none());
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn dropping_cursors_leaves_no_tasks_behind() {
+    let _limit = time_limit();
     let baseline = tokio::runtime::Handle::current()
         .metrics()
         .num_alive_tasks();
@@ -599,7 +597,7 @@ async fn dropping_cursors_leaves_no_tasks_behind() {
         drop(cursor);
     }
     drop(manager);
-    let deadline = std::time::Instant::now() + Duration::from_secs(2);
+    let deadline = std::time::Instant::now() + WAIT;
     loop {
         if tokio::runtime::Handle::current()
             .metrics()
@@ -627,6 +625,7 @@ fn suggest_fs_manager(fs: Arc<FakeFs>, clock: &FakeClock) -> (Arc<SourceManager>
 
 #[tokio::test]
 async fn suggest_is_breadth_first_lists_unknown_counts_and_keeps_download_folder() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "下载");
@@ -680,6 +679,7 @@ async fn suggest_is_breadth_first_lists_unknown_counts_and_keeps_download_folder
 
 #[tokio::test]
 async fn suggest_uses_at_most_four_concurrent_list_requests() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     for index in 0..8 {
@@ -697,10 +697,15 @@ async fn suggest_uses_at_most_four_concurrent_list_requests() {
         let manager = Arc::clone(&manager);
         async move { manager.suggest_folders(id).await }
     });
-    yield_until(|| fs.max_active_lists() == 4).await;
+    wait_until("fs.max_active_lists() == 4", || fs.max_active_lists() == 4).await;
     assert!(fs.max_active_lists() <= 4);
+    sleeping_n(&clock, Duration::from_secs(1), 4).await;
     clock.advance_secs(1);
-    yield_until(|| fs.max_active_lists() > 0 && fs.list_count() >= 9).await;
+    wait_until("fs.max_active_lists() > 0 && fs.list_count() >= 9", || {
+        fs.max_active_lists() > 0 && fs.list_count() >= 9
+    })
+    .await;
+    sleeping_n(&clock, Duration::from_secs(1), 4).await;
     clock.advance_secs(1);
     let suggestions = task.await.unwrap().unwrap();
     assert!(fs.max_active_lists() <= 4);
@@ -711,6 +716,7 @@ async fn suggest_uses_at_most_four_concurrent_list_requests() {
 
 #[tokio::test]
 async fn suggest_vocabulary_and_english_word_boundaries() {
+    let _limit = time_limit();
     let cases: Vec<(&str, Option<velox_model::library::FolderKind>, bool)> = vec![
         ("国产剧", Some(velox_model::library::FolderKind::Show), true),
         ("港剧", Some(velox_model::library::FolderKind::Show), true),
@@ -787,6 +793,7 @@ async fn suggest_vocabulary_and_english_word_boundaries() {
 
 #[tokio::test]
 async fn summaries_continue_after_single_unreadable_folder_and_stop_on_offline() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.add_dir("", "bad");

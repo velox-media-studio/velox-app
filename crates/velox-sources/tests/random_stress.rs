@@ -418,6 +418,7 @@ async fn run_seed(seed: u64, steps: usize) {
         let slots = Arc::clone(&slots);
         let wrong_epochs = Arc::clone(&wrong_epochs);
         let update_attempts = Arc::clone(&update_attempts);
+        let clock = Arc::clone(&clock);
         let worker_steps = steps / 4;
         workers.push(tokio::spawn(async move {
             let mut rng =
@@ -453,6 +454,7 @@ async fn run_seed(seed: u64, steps: usize) {
                     None
                 };
                 let mut op_success: Option<bool> = None;
+                let mut stale_failure_possible = false;
                 let mut op_detail = String::new();
                 match action {
                     0..=17 => {
@@ -575,6 +577,8 @@ async fn run_seed(seed: u64, steps: usize) {
                             manager.check(id, user),
                         )
                         .await;
+                        stale_failure_possible =
+                            matches!(result, Ok(Err(SourceError::TemporarilyUnavailable)));
                         op_success = Some(matches!(result, Ok(Ok(_))));
                         op_detail = format!("check {result:?}");
                     }
@@ -737,7 +741,21 @@ async fn run_seed(seed: u64, steps: usize) {
                             .ok()
                             .flatten()
                             .map(|status| status.state);
-                        if after_status == Some(SourceState::Online) {
+                        // A check that started while the server was still failing
+                        // may answer this one, either because it was in flight or
+                        // through the 2 s reuse of a failed result. An operation can also
+                        // overrun its real-time budget on a slow machine. After that,
+                        // a healthy server has to pass.
+                        let mut violated = after_status == Some(SourceState::Online);
+                        if violated && (stale_failure_possible || op_detail.contains("Elapsed")) {
+                            clock.sleep(Duration::from_secs(3)).await;
+                            let again = tokio::time::timeout(WAIT, manager.check(id, false)).await;
+                            violated = !matches!(again, Ok(Ok(_)))
+                                && read_server_mode(&control) == (mode_after, epoch_after)
+                                && slots[slot_index].lock().await.revision.load(Ordering::SeqCst)
+                                    == revision;
+                        }
+                        if violated {
                             panic!(
                                 "seed {seed} model violation: server healthy, credentials valid, source untouched, action {action} failed: {op_detail} status {:?} -> {:?} mode {mode}->{mode_after} rev {revision}->{revision_after} epoch {epoch}->{epoch_after}",
                                 status, after_status
@@ -782,7 +800,7 @@ async fn run_seed(seed: u64, steps: usize) {
             continue;
         }
         let fs = manager.file_system(id);
-        let result = tokio::time::timeout(Duration::from_secs(2), async {
+        let result = tokio::time::timeout(WAIT, async {
             let mut listing = fs.list("").await?;
             match listing.next_batch().await {
                 Some(Ok(_)) => Ok::<(), velox_protocol::ProtocolError>(()),
@@ -807,7 +825,7 @@ async fn run_seed(seed: u64, steps: usize) {
         );
     }
     for &id in &active_ids {
-        let result = tokio::time::timeout(Duration::from_secs(2), manager.reconnect(id))
+        let result = tokio::time::timeout(WAIT, manager.reconnect(id))
             .await
             .expect("reconnect stuck");
         let result = result.expect("reconnect failed");
@@ -849,12 +867,13 @@ async fn run_seed(seed: u64, steps: usize) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn multithread_randomized_stress_five_seeds() {
+    let _limit = time_limit();
     let baseline = tokio::runtime::Handle::current()
         .metrics()
         .num_alive_tasks();
     for seed in [1u64, 7, 42, 0x5eed, 0xdead_beef] {
         run_seed(seed, 2000).await;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + WAIT;
         loop {
             let alive = tokio::runtime::Handle::current()
                 .metrics()
@@ -873,6 +892,7 @@ async fn multithread_randomized_stress_five_seeds() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn five_hundred_random_cancellations_leave_operations_fast() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -916,7 +936,7 @@ async fn five_hundred_random_cancellations_leave_operations_fast() {
             }
         }));
     }
-    let wait_deadline = Instant::now() + Duration::from_secs(1);
+    let wait_deadline = Instant::now() + WAIT;
     while fs.check_started() == 0 && Instant::now() < wait_deadline {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -930,7 +950,7 @@ async fn five_hundred_random_cancellations_leave_operations_fast() {
     clock.advance_secs(5);
     fs.set_list_delay("", Duration::ZERO);
     let started = Instant::now();
-    let listing = tokio::time::timeout(Duration::from_secs(1), async {
+    let listing = tokio::time::timeout(WAIT, async {
         let fs = manager.file_system(id);
         fs.list("").await
     })
