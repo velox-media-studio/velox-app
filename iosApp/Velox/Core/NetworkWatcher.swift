@@ -6,9 +6,12 @@ import Network
 nonisolated final class NetworkWatcher: Sendable {
     private let monitor = NWPathMonitor()
 
-    init(onChange: @escaping @Sendable () -> Void) {
+    init(
+        onMetered: @escaping @Sendable (Bool) -> Void = { _ in },
+        onChange: @escaping @Sendable () -> Void
+    ) {
         let queue = DispatchQueue(label: "velox-network")
-        let filter = NetworkChangeFilter(queue: queue, onChange: onChange)
+        let filter = NetworkChangeFilter(queue: queue, onMetered: onMetered, onChange: onChange)
         monitor.pathUpdateHandler = { path in
             filter.observe(Self.signature(of: path))
         }
@@ -26,7 +29,8 @@ nonisolated final class NetworkWatcher: Sendable {
         return NetworkSignature(
             reachable: path.status == .satisfied,
             interfaces: Set(kinds.filter { path.usesInterfaceType($0.0) }.map(\.1)),
-            cellular: path.usesInterfaceType(.cellular)
+            cellular: path.usesInterfaceType(.cellular),
+            metered: path.isExpensive || path.isConstrained
         )
     }
 }

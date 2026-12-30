@@ -52,7 +52,8 @@ var package = Package(
             exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift",
                       "SourcePlayAppleTests.swift", "LiveShareAppleTests.swift", "ViewRuleTests.swift"],
             sources: ["ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift", "FormattingTests.swift",
-                      "LibraryDataRuleTests.swift", "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
+                      "LibraryDataRuleTests.swift", "LibraryPlaybackTests.swift",
+                      "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
                       "ScrubTests.swift", "SettingsTests.swift"],
             swiftSettings: swiftSettings
         ),

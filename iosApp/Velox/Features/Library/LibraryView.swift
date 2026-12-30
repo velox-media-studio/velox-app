@@ -13,6 +13,10 @@ struct LibraryView: View {
     var covered = false
     /// Set where this page carries the gear, which is on a phone.
     var openSettings: (() -> Void)?
+    /// Carries on with a title, from the big picture or the row under it.
+    var onContinue: (ContinueItem) -> Void = { _ in }
+    /// This build can not look anything up online.
+    var missingKey = false
 
     @State private var store: LibraryBrowseStore
     @State private var scroll = LibraryScrollModel()
@@ -45,7 +49,9 @@ struct LibraryView: View {
         showSources: @escaping () -> Void,
         pastHero: Binding<Bool> = .constant(false),
         covered: Bool = false,
-        openSettings: (() -> Void)? = nil
+        openSettings: (() -> Void)? = nil,
+        onContinue: @escaping (ContinueItem) -> Void = { _ in },
+        missingKey: Bool = false
     ) {
         _store = State(initialValue: store)
         self.namespace = namespace
@@ -53,14 +59,25 @@ struct LibraryView: View {
         self.pastHero = pastHero
         self.covered = covered
         self.openSettings = openSettings
+        self.onContinue = onContinue
+        self.missingKey = missingKey
     }
 
     static func route(_ key: WallItemKey) -> LibraryRoute {
-        var id = key.id
+        route(key.mediaType == .movie ? .movie(key.id) : .show(key.id))
+    }
+
+    /// The generated sample wall has pages for only some of its titles.
+    static func route(_ route: LibraryRoute) -> LibraryRoute {
         #if DEBUG
-        id = SampleWall.detailID(id)
+        switch route {
+        case .movie(let id): return .movie(SampleWall.detailID(id))
+        case .show(let id): return .show(SampleWall.detailID(id))
+        case .player: return route
+        }
+        #else
+        return route
         #endif
-        return key.mediaType == .movie ? .movie(id) : .show(id)
     }
 
     private var palette: VeloxPalette { .palette(for: colorScheme) }
@@ -146,6 +163,13 @@ struct LibraryView: View {
                     symbol: "folder", title: text("unk.title"),
                     message: text.format("unk.message", found.sourceName, found.videoCount),
                     actionTitle: text("unk.open"), identifier: "libraryUnrecognized",
+                    footnote: missingKey ? text("unk.nokey") : nil,
+                    palette: palette, action: showSources
+                ))
+            } else if overview.isBare {
+                message(metrics, LibraryMessageView(
+                    symbol: "folder", title: text("bare.title"), message: text("bare.message"),
+                    actionTitle: text("unk.open"), identifier: "libraryBare",
                     palette: palette, action: showSources
                 ))
             } else {
@@ -225,8 +249,10 @@ struct LibraryView: View {
                     LibraryHero(
                         item: hero, image: split.heroImage, metrics: metrics,
                         height: heroHeight(metrics, offline: !overview.offlineSources.isEmpty),
-                        text: text, palette: .palette(for: .dark), detail: Self.route(hero.key),
-                        fades: metrics.isPhone && !palette.isLight
+                        text: text, palette: .palette(for: .dark),
+                        detail: hero.detailRoute.map(Self.route),
+                        fades: metrics.isPhone && !palette.isLight,
+                        onPlay: { onContinue(hero) }
                     )
                     .environment(\.colorScheme, .dark)
                     .overlay(alignment: .top) { spokenTitle(metrics) }
@@ -244,9 +270,9 @@ struct LibraryView: View {
                         .padding(.top, metrics.headerTop)
                 }
                 if !others.isEmpty {
-                    LibraryAlsoRow(items: others, metrics: metrics, text: text, palette: palette) {
-                        Self.route($0.key)
-                    }
+                    LibraryAlsoRow(
+                        items: others, metrics: metrics, text: text, palette: palette,
+                        onOpen: onContinue)
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     if let progress = overview.scan {

@@ -467,6 +467,38 @@ struct FailureStateView: View {
     }
 }
 
+/// A title that left the library while its page was open.
+struct RemovedStateView: View {
+    let palette: VeloxPalette
+    let back: () -> Void
+
+    var body: some View {
+        VStack(spacing: 10) {
+            Image(systemName: "film")
+                .font(.system(size: 30, weight: .regular))
+                .foregroundStyle(palette.dimText)
+            Text("detail.removed")
+                .veloxFont(.sectionTitle)
+                .foregroundStyle(palette.text)
+                .multilineTextAlignment(.center)
+                .accessibilityIdentifier("removedTitle")
+            Button(action: back) {
+                Text("a11y.back")
+                    .veloxFont(.button)
+                    .foregroundStyle(VeloxPalette.lampInk)
+                    .padding(.horizontal, 26)
+                    .padding(.vertical, 12)
+                    .background(palette.lamp, in: Capsule())
+            }
+            .buttonStyle(.plain)
+            .padding(.top, 8)
+            .accessibilityIdentifier("removedBack")
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
 struct LampPlayButtonModifier: ViewModifier {
     let palette: VeloxPalette
     let compact: Bool
@@ -694,6 +726,23 @@ struct FileInfoSheet: View {
         .presentationDragIndicator(.visible)
         #endif
         .accessibilityIdentifier("fileInfoSheet")
+    }
+}
+
+/// The panel for a file with everything known about it; lists carry only its
+/// size and colour.
+struct LibraryFileInfoSheet: View {
+    let client: any LibraryClient
+    let fileId: UInt64
+    let fileName: String
+    let folder: String
+    let sourceName: String
+    let metadata: FileMetadata
+    @State private var full: FileMetadata?
+
+    var body: some View {
+        FileInfoSheet(fileName: fileName, folder: folder, sourceName: sourceName, metadata: full ?? metadata)
+            .task(id: fileId) { full = try? await client.fileMetadata(fileId: fileId) }
     }
 }
 
