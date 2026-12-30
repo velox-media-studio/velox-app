@@ -1,4 +1,5 @@
 mod attachments;
+mod category;
 mod folder;
 mod folders;
 mod group_apply;
@@ -7,16 +8,19 @@ mod images;
 mod library;
 mod links;
 mod media;
+mod overview;
 mod progress;
 mod review;
 mod schema;
 mod search;
+mod sections;
 mod selection;
 mod sort;
 mod sources;
 mod tracks;
 mod util;
 mod visibility;
+mod wall_filter;
 
 pub use group_apply::{GroupApply, GroupLinkWrite};
 pub use sort::natural_sort_key;

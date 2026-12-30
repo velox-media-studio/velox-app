@@ -18,6 +18,7 @@ mod webdav;
 
 mod behaviour;
 mod flow;
+mod wall;
 
 // `webdav.rs` expects this from the module that includes it.
 use self::until as wait_until;
@@ -289,6 +290,9 @@ async fn library_total(core: &FfiCore) -> u64 {
                 resolution: None,
                 hdr_format: None,
                 keyword: None,
+                category: None,
+                long_unwatched_days: None,
+                any_hdr: false,
             },
             sort: crate::library::FfiLibrarySort::Title,
             direction: crate::library::FfiSortDirection::Asc,
@@ -310,10 +314,15 @@ struct Server {
 
 impl Server {
     async fn start() -> Self {
+        Self::start_on(None).await
+    }
+
+    /// `addr` restarts a stopped server where it was.
+    async fn start_on(addr: Option<std::net::SocketAddr>) -> Self {
         let password = Arc::new(Mutex::new("first".to_string()));
         let hang = Arc::new(AtomicBool::new(false));
         let (expected, hanging) = (Arc::clone(&password), Arc::clone(&hang));
-        let server = webdav::start_plain(Arc::new(move |request: webdav::RawRequest| {
+        let handler: webdav::Handler = Arc::new(move |request: webdav::RawRequest| {
             if hanging.load(Ordering::SeqCst) {
                 return webdav::TestResponse::Hang;
             }
@@ -333,8 +342,11 @@ impl Server {
                 return webdav::TestResponse::empty(404);
             }
             listing(&request)
-        }))
-        .await;
+        });
+        let server = match addr {
+            Some(addr) => webdav::start_plain_on(addr, handler).await,
+            None => webdav::start_plain(handler).await,
+        };
         Self {
             server,
             password,

@@ -3,6 +3,7 @@ use crate::media::{load_movie, load_show};
 use crate::sort::{index_letter, sort_fields};
 use crate::util::{current_revision, hdr_str, invalid_column, search_query_text};
 use crate::visibility::{show_state_cte, show_state_cte_for_ids, MOVIE_VISIBLE_M, SHOW_VISIBLE_S};
+use crate::wall_filter::{excludes_movies, excludes_shows, push_title_conditions, ANY_HDR_FILE};
 use crate::{StorageError, VeloxDatabase};
 use rusqlite::types::Value;
 use rusqlite::{params, params_from_iter, Connection, OptionalExtension};
@@ -127,30 +128,25 @@ fn movie_branch(
     filter: &LibraryFilter,
     params: &mut Vec<Value>,
     need_progress: bool,
+    now_epoch_sec: i64,
 ) -> (String, String) {
     let mut conditions = vec![MOVIE_VISIBLE.to_string()];
     let mut file_conditions: Vec<String> = Vec::new();
+    let mut file_params: Vec<Value> = Vec::new();
     if let Some(source_id) = filter.source_id {
         file_conditions.push("lf.source_id = ?".to_string());
-        params.push(Value::Integer(source_id as i64));
+        file_params.push(Value::Integer(source_id as i64));
     }
     if let Some(bucket) = filter.resolution {
         file_conditions.push(format!("{} = ?", resolution_sql("lf.width", "lf.height")));
-        params.push(Value::Integer(resolution_bucket_index(bucket) as i64));
+        file_params.push(Value::Integer(resolution_bucket_index(bucket) as i64));
     }
     if let Some(hdr) = filter.hdr_format {
         file_conditions.push("lf.hdr_format = ?".to_string());
-        params.push(Value::Text(hdr_str(hdr).to_string()));
+        file_params.push(Value::Text(hdr_str(hdr).to_string()));
     }
-    if !file_conditions.is_empty() {
-        conditions.push(format!(
-            "EXISTS (
-                SELECT 1 FROM movie_files mf
-                CROSS JOIN library_files lf ON lf.id = mf.file_id
-                WHERE mf.movie_id = m.id AND {}
-            )",
-            file_conditions.join(" AND ")
-        ));
+    if filter.any_hdr {
+        file_conditions.push(ANY_HDR_FILE.to_string());
     }
     if let Some(watched) = filter.watched {
         conditions.push("COALESCE(mp.watched, 0) = ?".to_string());
@@ -178,6 +174,22 @@ fn movie_branch(
         if let Some(condition) = keyword_condition("m", false, keyword, params) {
             conditions.push(condition);
         }
+    }
+    push_title_conditions(filter, false, now_epoch_sec, &mut conditions, params);
+    // Last, so the cheaper conditions are checked before any file is read.
+    if !file_conditions.is_empty() {
+        // A file that fits makes the title visible, so the first condition,
+        // which looks for any file, is not needed.
+        conditions.remove(0);
+        conditions.push(format!(
+            "EXISTS (
+                SELECT 1 FROM movie_files mf
+                CROSS JOIN library_files lf ON lf.id = mf.file_id
+                WHERE mf.movie_id = m.id AND {}
+            )",
+            file_conditions.join(" AND ")
+        ));
+        params.append(&mut file_params);
     }
     let from_where = if need_progress {
         format!(
@@ -214,31 +226,25 @@ fn show_branch(
     filter: &LibraryFilter,
     params: &mut Vec<Value>,
     need_progress: bool,
+    now_epoch_sec: i64,
 ) -> (String, String) {
     let mut conditions = vec![SHOW_VISIBLE.to_string()];
     let mut file_conditions: Vec<String> = Vec::new();
+    let mut file_params: Vec<Value> = Vec::new();
     if let Some(source_id) = filter.source_id {
         file_conditions.push("lf.source_id = ?".to_string());
-        params.push(Value::Integer(source_id as i64));
+        file_params.push(Value::Integer(source_id as i64));
     }
     if let Some(bucket) = filter.resolution {
         file_conditions.push(format!("{} = ?", resolution_sql("lf.width", "lf.height")));
-        params.push(Value::Integer(resolution_bucket_index(bucket) as i64));
+        file_params.push(Value::Integer(resolution_bucket_index(bucket) as i64));
     }
     if let Some(hdr) = filter.hdr_format {
         file_conditions.push("lf.hdr_format = ?".to_string());
-        params.push(Value::Text(hdr_str(hdr).to_string()));
+        file_params.push(Value::Text(hdr_str(hdr).to_string()));
     }
-    if !file_conditions.is_empty() {
-        conditions.push(format!(
-            "EXISTS (
-                SELECT 1 FROM episodes e
-                CROSS JOIN episode_files ef ON ef.episode_id = e.id
-                CROSS JOIN library_files lf ON lf.id = ef.file_id
-                WHERE e.show_id = s.id AND {}
-            )",
-            file_conditions.join(" AND ")
-        ));
+    if filter.any_hdr {
+        file_conditions.push(ANY_HDR_FILE.to_string());
     }
     if let Some(watched) = filter.watched {
         conditions.push("COALESCE(sp.watched, 0) = ?".to_string());
@@ -266,6 +272,22 @@ fn show_branch(
         if let Some(condition) = keyword_condition("s", true, keyword, params) {
             conditions.push(condition);
         }
+    }
+    push_title_conditions(filter, true, now_epoch_sec, &mut conditions, params);
+    // Last, so the cheaper conditions are checked before any file is read.
+    if !file_conditions.is_empty() {
+        // A file that fits makes the title visible, so the first condition,
+        // which looks for any file, is not needed.
+        conditions.remove(0);
+        conditions.push(format!(
+            "EXISTS (
+                SELECT 1 FROM episode_files ef
+                CROSS JOIN library_files lf ON lf.id = ef.file_id
+                WHERE ef.show_id = s.id AND {}
+            )",
+            file_conditions.join(" AND ")
+        ));
+        params.append(&mut file_params);
     }
     let from_where = if need_progress {
         format!(
@@ -347,18 +369,27 @@ fn progress_ctes(need_movie: bool, need_show: bool) -> String {
     }
 }
 
+/// Which of the movie and show branches a query needs. One is kept even when
+/// the filters leave nothing, so that the statement stays valid; its condition
+/// is then false.
+fn included_branches(filter: &LibraryFilter) -> (bool, bool) {
+    let include_show = !excludes_shows(filter);
+    (!excludes_movies(filter) || !include_show, include_show)
+}
+
 fn build_library_branches(
     filter: &LibraryFilter,
     count_only: bool,
     need_progress: bool,
+    now_epoch_sec: i64,
 ) -> (Vec<String>, Vec<Value>) {
     let mut params = Vec::new();
     let mut branches = Vec::new();
-    let include_movie = !matches!(filter.media_type, Some(MediaType::Show));
-    let include_show = !matches!(filter.media_type, Some(MediaType::Movie));
+    let (include_movie, include_show) = included_branches(filter);
     if include_movie {
         let mut movie_params = Vec::new();
-        let (select, from_where) = movie_branch(filter, &mut movie_params, need_progress);
+        let (select, from_where) =
+            movie_branch(filter, &mut movie_params, need_progress, now_epoch_sec);
         params.extend(movie_params);
         if count_only {
             branches.push(format!("SELECT 1 {from_where}"));
@@ -368,7 +399,8 @@ fn build_library_branches(
     }
     if include_show {
         let mut show_params = Vec::new();
-        let (select, from_where) = show_branch(filter, &mut show_params, need_progress);
+        let (select, from_where) =
+            show_branch(filter, &mut show_params, need_progress, now_epoch_sec);
         params.extend(show_params);
         if count_only {
             branches.push(format!("SELECT 1 {from_where}"));
@@ -379,44 +411,60 @@ fn build_library_branches(
     (branches, params)
 }
 
-#[cfg(test)]
-pub(crate) fn build_library_page_query(query: &LibraryQuery) -> (String, Vec<Value>) {
-    build_library_page_query_internal(query, false)
+/// The `WITH` clause, the rows that match `filter` and their parameters.
+pub(crate) fn library_union(
+    filter: &LibraryFilter,
+    need_progress: bool,
+    now_epoch_sec: i64,
+) -> (String, String, Vec<Value>) {
+    let (branches, params) = build_library_branches(filter, false, need_progress, now_epoch_sec);
+    let (include_movie, include_show) = included_branches(filter);
+    let with_clause = progress_ctes(
+        need_progress && include_movie,
+        need_progress && include_show,
+    );
+    (with_clause, branches.join(" UNION ALL "), params)
 }
 
-fn build_library_page_query_internal(
-    query: &LibraryQuery,
-    with_total: bool,
-) -> (String, Vec<Value>) {
-    let need_progress = query.filter.watched.is_some() || query.sort == LibrarySort::LastPlayed;
-    let (branches, mut params) = build_library_branches(&query.filter, false, need_progress);
-    let inner = branches.join(" UNION ALL ");
-    let sort_expr = match query.sort {
+/// The order of the wall. It is total, so every query using it sees the same
+/// sequence.
+pub(crate) fn order_clause(sort: LibrarySort, direction: SortDirection) -> String {
+    let sort_expr = match sort {
         LibrarySort::AddedAt => "added_at",
         LibrarySort::Title => "sort_key COLLATE NOCASE",
         LibrarySort::Year => "year",
         LibrarySort::Rating => "rating",
         LibrarySort::LastPlayed => "last_played",
     };
-    let direction = match query.direction {
+    let direction = match direction {
         SortDirection::Asc => "ASC",
         SortDirection::Desc => "DESC",
     };
-    let order_clause = match query.sort {
+    match sort {
         LibrarySort::Title => format!(
             "(CASE WHEN substr(sort_key, 1, 1) BETWEEN 'a' AND 'z' THEN 0 ELSE 1 END) ASC, sort_key COLLATE NOCASE {direction}, media_type ASC, id ASC"
         ),
         LibrarySort::Year | LibrarySort::Rating | LibrarySort::LastPlayed => format!(
             "(CASE WHEN {sort_expr} IS NULL THEN 1 ELSE 0 END) ASC, {sort_expr} {direction}, media_type ASC, id ASC"
         ),
-        _ => format!("{sort_expr} {direction}, media_type ASC, id ASC"),
-    };
-    let include_movie = !matches!(query.filter.media_type, Some(MediaType::Show));
-    let include_show = !matches!(query.filter.media_type, Some(MediaType::Movie));
-    let with_clause = progress_ctes(
-        need_progress && include_movie,
-        need_progress && include_show,
-    );
+        LibrarySort::AddedAt => format!("{sort_expr} {direction}, media_type ASC, id ASC"),
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn build_library_page_query(query: &LibraryQuery) -> (String, Vec<Value>) {
+    build_library_page_query_internal(query, false, crate::util::now_epoch_sec())
+}
+
+fn build_library_page_query_internal(
+    query: &LibraryQuery,
+    with_total: bool,
+    now_epoch_sec: i64,
+) -> (String, Vec<Value>) {
+    let need_progress = query.filter.watched.is_some() || query.sort == LibrarySort::LastPlayed;
+    let (with_clause, inner, mut params) =
+        library_union(&query.filter, need_progress, now_epoch_sec);
+    let order_clause = order_clause(query.sort, query.direction);
     let total_column = if with_total {
         ", COUNT(*) OVER () AS total_count"
     } else {
@@ -435,14 +483,16 @@ fn build_library_page_query_internal(
 
 #[cfg(test)]
 pub(crate) fn build_library_count_query(filter: &LibraryFilter) -> (String, Vec<Value>) {
-    build_library_count_query_internal(filter)
+    build_library_count_query_internal(filter, crate::util::now_epoch_sec())
 }
 
-fn build_library_count_query_internal(filter: &LibraryFilter) -> (String, Vec<Value>) {
+fn build_library_count_query_internal(
+    filter: &LibraryFilter,
+    now_epoch_sec: i64,
+) -> (String, Vec<Value>) {
     let need_progress = filter.watched.is_some();
-    let include_movie = !matches!(filter.media_type, Some(MediaType::Show));
-    let include_show = !matches!(filter.media_type, Some(MediaType::Movie));
-    let (branches, params) = build_library_branches(filter, true, need_progress);
+    let (include_movie, include_show) = included_branches(filter);
+    let (branches, params) = build_library_branches(filter, true, need_progress, now_epoch_sec);
     let with_clause = progress_ctes(
         need_progress && include_movie,
         need_progress && include_show,
@@ -732,14 +782,16 @@ pub(crate) fn populate_library_items(
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
             .join(",");
+        // CROSS JOIN fixes the join order here and below: left to itself the
+        // planner starts from every file in the library.
         let sql = format!(
             "SELECT e.show_id, e.id, e.season_number, e.episode_number,
                     ef.file_id, ps.position_ms, ps.duration_ms, ps.watched,
                     ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
              FROM episodes e
-             JOIN episode_files ef ON ef.episode_id = e.id
-             JOIN library_files lf ON lf.id = ef.file_id
-             JOIN play_states ps ON ps.file_id = ef.file_id
+             CROSS JOIN episode_files ef ON ef.episode_id = e.id
+             CROSS JOIN library_files lf ON lf.id = ef.file_id
+             CROSS JOIN play_states ps ON ps.file_id = ef.file_id
              WHERE e.show_id IN ({list})"
         );
         let mut stmt = conn.prepare(&sql)?;
@@ -830,8 +882,8 @@ pub(crate) fn populate_library_items(
                          )
                         THEN e.id END)
              FROM episodes e
-             JOIN episode_files ef ON ef.episode_id = e.id
-             JOIN library_files lf ON lf.id = ef.file_id
+             CROSS JOIN episode_files ef ON ef.episode_id = e.id
+             CROSS JOIN library_files lf ON lf.id = ef.file_id
              WHERE e.show_id IN ({list})
              GROUP BY e.show_id"
         );
@@ -948,11 +1000,23 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn get_library_page(&self, query: &LibraryQuery) -> Result<LibraryPage, StorageError> {
+        self.get_library_page_at(query, crate::util::now_epoch_sec())
+    }
+
+    /// [`Self::get_library_page`] with an explicit current time, which the
+    /// long-unwatched filter counts its days from.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn get_library_page_at(
+        &self,
+        query: &LibraryQuery,
+        now_epoch_sec: i64,
+    ) -> Result<LibraryPage, StorageError> {
         let mut conn = self.read_conn()?;
         let tx = conn.transaction()?;
         let revision = current_revision(&tx)?;
         let need_progress = query.filter.watched.is_some() || query.sort == LibrarySort::LastPlayed;
-        let (page_sql, page_params) = build_library_page_query_internal(query, true);
+        let (page_sql, page_params) = build_library_page_query_internal(query, true, now_epoch_sec);
         let mut stmt = tx.prepare(&page_sql)?;
         let rows = stmt.query_map(params_from_iter(page_params.iter()), |row| {
             let media_type_raw: String = row.get(0)?;
@@ -975,7 +1039,8 @@ impl VeloxDatabase {
         let total = if let Some(first) = rows_data.first() {
             first.4
         } else {
-            let (count_sql, count_params) = build_library_count_query_internal(&query.filter);
+            let (count_sql, count_params) =
+                build_library_count_query_internal(&query.filter, now_epoch_sec);
             tx.query_row(&count_sql, params_from_iter(count_params.iter()), |row| {
                 row.get(0)
             })?

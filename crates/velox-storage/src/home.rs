@@ -196,6 +196,8 @@ enum PendingEntry {
         available: bool,
         action: PlayAction,
         last_activity_at_epoch_sec: i64,
+        /// Season and number of the episode finished just before this one.
+        previous: Option<(u32, u32)>,
     },
 }
 
@@ -791,6 +793,14 @@ fn compact_show_start(rows: &[CompactProgressRow]) -> Option<(usize, i64)> {
     })
 }
 
+/// The finished episode that the walk to `next_id` started from.
+fn finished_before(rows: &[EpisodeRow], next_id: u64) -> Option<(u32, u32)> {
+    let (index, _) = find_real_start(rows, |_| true).or_else(|| find_marked_start(rows))?;
+    let row = &rows[index];
+    (row.episode.id != next_id && episode_is_watched(row))
+        .then_some((row.episode.season_number, row.episode.episode_number))
+}
+
 fn compute_show_entry(
     conn: &Connection,
     rows: &[EpisodeRow],
@@ -802,7 +812,13 @@ fn compute_show_entry(
     if !resolution.started || resolution.action.kind == PlayActionKind::Replay {
         return Ok(None);
     }
+    let previous = if resolution.action.kind == PlayActionKind::Play {
+        finished_before(rows, resolution.episode.id)
+    } else {
+        None
+    };
     Ok(Some(PendingEntry::Show {
+        previous,
         show_id,
         episode: resolution.episode,
         file_id: resolution.file_id,
@@ -940,6 +956,8 @@ impl VeloxDatabase {
                         still: None,
                         pause_frame: None,
                         action,
+                        previous_season_number: None,
+                        previous_episode_number: None,
                     })));
                 }
             }
@@ -999,6 +1017,8 @@ impl VeloxDatabase {
                         still: None,
                         pause_frame: None,
                         action,
+                        previous_season_number: None,
+                        previous_episode_number: None,
                     })));
                 }
             }
@@ -1054,6 +1074,7 @@ impl VeloxDatabase {
                     available,
                     action,
                     last_activity_at_epoch_sec,
+                    previous,
                 } => {
                     if let Some(show) = load_show(&conn, show_id)? {
                         items.push(ContinueWatchingItem {
@@ -1072,6 +1093,8 @@ impl VeloxDatabase {
                             still: None,
                             pause_frame: None,
                             action,
+                            previous_season_number: previous.map(|(season, _)| season),
+                            previous_episode_number: previous.map(|(_, number)| number),
                         });
                     }
                 }

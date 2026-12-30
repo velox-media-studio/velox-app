@@ -212,6 +212,18 @@ pub async fn start_plain(handler: Handler) -> TestServer {
     spawn_plain(listener, handler)
 }
 
+/// Starts a server on an address an earlier one gave up, which can take a
+/// moment to be free again.
+pub async fn start_plain_on(addr: SocketAddr, handler: Handler) -> TestServer {
+    for _ in 0..200 {
+        if let Ok(listener) = TcpListener::bind(addr).await {
+            return spawn_plain(listener, handler);
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    panic!("address {addr} stayed taken");
+}
+
 fn spawn_plain(listener: TcpListener, handler: Handler) -> TestServer {
     let addr = listener.local_addr().unwrap();
     let cancel = CancellationToken::new();

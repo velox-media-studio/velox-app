@@ -1,3 +1,4 @@
+use crate::category::is_animation_genre;
 use crate::home::show_next_up;
 use crate::images::{load_art_refs, replace_images_on};
 use crate::links::{apply_links_batch_in_tx, apply_links_in_tx, ensure_episode_placeholders};
@@ -285,6 +286,11 @@ fn replace_movie_genres(
             stmt.execute(params![movie_id as i64, trimmed])?;
         }
     }
+    let animation = genres.iter().any(|genre| is_animation_genre(genre));
+    conn.execute(
+        "UPDATE movies SET is_animation = ?1 WHERE id = ?2",
+        params![animation, movie_id as i64],
+    )?;
     Ok(())
 }
 
@@ -305,6 +311,11 @@ fn replace_show_genres(
             stmt.execute(params![show_id as i64, trimmed])?;
         }
     }
+    let animation = genres.iter().any(|genre| is_animation_genre(genre));
+    conn.execute(
+        "UPDATE shows SET is_animation = ?1 WHERE id = ?2",
+        params![animation, show_id as i64],
+    )?;
     Ok(())
 }
 
