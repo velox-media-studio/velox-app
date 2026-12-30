@@ -15,10 +15,6 @@ struct FirstRunView: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let insets = proxy.safeAreaInsets
-            let full = CGSize(
-                width: proxy.size.width + insets.leading + insets.trailing,
-                height: proxy.size.height + insets.top + insets.bottom)
             #if os(macOS)
             let wide = true
             #else
@@ -29,7 +25,10 @@ struct FirstRunView: View {
                     .frame(maxWidth: .infinity, minHeight: proxy.size.height, alignment: .bottom)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .background { picture(full, wide: wide).ignoresSafeArea() }
+            // Measured by itself: it reaches under the bars, the page does not.
+            .background {
+                GeometryReader { window in picture(window.size, wide: wide) }.ignoresSafeArea()
+            }
         }
         .hostedAddSource($adding)
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
@@ -147,7 +146,7 @@ struct FirstRunView: View {
             }
             .padding(.horizontal, wide ? 20 : 18)
             .padding(.vertical, wide ? 20 : 15)
-            .frame(maxWidth: .infinity, maxHeight: wide ? .infinity : nil, alignment: .topLeading)
+            .frame(maxWidth: .infinity, minHeight: wide ? 132 : 72, alignment: wide ? .topLeading : .leading)
             .background(palette.surface.opacity(0.92), in: shape)
             .overlay { shape.strokeBorder(palette.hairline, lineWidth: 0.5) }
             .contentShape(shape)

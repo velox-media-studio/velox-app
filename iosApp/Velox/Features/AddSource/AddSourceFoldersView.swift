@@ -35,14 +35,6 @@ struct AddSourceFoldersView: View {
             .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
             .padding(.top, 14)
             .accessibilityIdentifier("addStartScan")
-            .alert(settings("folders.remove.title"), isPresented: $model.confirmingRemoval) {
-                Button(strings("cancel"), role: .cancel) {}
-                Button(settings("folders.remove.confirm"), role: .destructive) {
-                    model.saveRemovingFolders()
-                }
-            } message: {
-                Text(verbatim: settings("folders.remove.text"))
-            }
             if !model.repicking {
                 Button(strings("folders.skip")) { model.save(includingFolders: false) }
                     .buttonStyle(AddSourceButtonStyle(kind: .quiet))
@@ -50,6 +42,14 @@ struct AddSourceFoldersView: View {
                     .padding(.top, 8)
                     .accessibilityIdentifier("addSkip")
             }
+        }
+        .alert(settings("folders.remove.title"), isPresented: $model.confirmingRemoval) {
+            Button(strings("cancel"), role: .cancel) {}
+            Button(settings("folders.remove.confirm"), role: .destructive) {
+                model.saveRemovingFolders()
+            }
+        } message: {
+            Text(verbatim: settings("folders.remove.text"))
         }
     }
 

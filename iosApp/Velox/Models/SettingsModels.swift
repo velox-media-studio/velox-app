@@ -75,9 +75,9 @@ nonisolated enum SourceProblem: Sendable, Equatable {
 // MARK: - Library folders
 
 nonisolated enum LibraryRules {
-    /// The folders the library includes, in path order.
+    /// The folders the library includes, in the order they are kept.
     static func included(_ rules: [LibraryFolderRule]) -> [LibraryFolderRule] {
-        rules.filter(\.included).sorted { $0.path < $1.path }
+        rules.filter(\.included)
     }
 
     /// The rules after picking folders again. Exclusions stay as long as a

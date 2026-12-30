@@ -232,7 +232,7 @@ private struct SourceDetailContent: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sourceFolders")
             } else {
-                ProgressView().frame(maxWidth: .infinity, minHeight: 52)
+                ProgressView().frame(maxWidth: .infinity, minHeight: settingsRowHeight)
             }
         }
     }
@@ -249,7 +249,7 @@ private struct SourceDetailContent: View {
             .toggleStyle(SettingsSwitchStyle())
             .accessibilityIdentifier("sourceCheckOnOpen")
             TimelineView(.periodic(from: .now, by: 60)) { context in
-                SettingsRow(title: strings("scan.last")) {
+                SettingsRow(title: strings("scan.last"), valueFirst: true) {
                     SettingsValue(
                         text: strings.lastScan(
                             source, scan: model.scan, added: model.store.state.added[source.id],
@@ -302,7 +302,7 @@ private struct SettingsSwitchStyle: ToggleStyle {
             }
             .padding(.horizontal, 16)
             .padding(.vertical, 8)
-            .frame(minHeight: 52)
+            .frame(minHeight: settingsRowHeight)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

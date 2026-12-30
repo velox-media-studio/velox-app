@@ -1,6 +1,13 @@
 // The rows, groups and headers the settings pages are made of.
 import SwiftUI
 
+/// The least height of a row; a pointer needs less than a finger.
+#if os(macOS)
+nonisolated let settingsRowHeight: CGFloat = 44
+#else
+nonisolated let settingsRowHeight: CGFloat = 52
+#endif
+
 /// A card of rows with hairlines between them.
 struct SettingsGroup<Content: View>: View {
     var title: String? = nil
@@ -15,7 +22,7 @@ struct SettingsGroup<Content: View>: View {
                 Text(verbatim: title)
                     .sourceFont(17, .semibold, style: .headline)
                     .foregroundStyle(palette.text)
-                    .frame(minHeight: 21)
+                    .frame(minHeight: 25)
                     .padding(.bottom, 10)
                     .accessibilityAddTraits(.isHeader)
             }
@@ -43,6 +50,8 @@ struct SettingsRow<Trailing: View>: View {
     let title: String
     var detail: String? = nil
     var tint: Color? = nil
+    /// The value takes the width it needs before the title does.
+    var valueFirst = false
     @ViewBuilder var trailing: Trailing
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -73,12 +82,12 @@ struct SettingsRow<Trailing: View>: View {
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                trailing
+                trailing.layoutPriority(valueFirst ? 1 : 0)
             }
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
-        .frame(minHeight: 52)
+        .frame(minHeight: settingsRowHeight)
         .contentShape(Rectangle())
     }
 }

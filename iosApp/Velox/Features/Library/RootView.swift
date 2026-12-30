@@ -64,7 +64,16 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
-        .task { connectSources() }
+        .task {
+            connectSources()
+            #if !os(macOS)
+            // A window without the sidebar has no settings tab to start on.
+            if selectedTab == .settings, openSettings(over: .library) != nil {
+                selectedTab = .library
+                settingsOver = .library
+            }
+            #endif
+        }
         #if os(macOS)
         .sheet(item: $sourcePlay) { request in
             PlayerPlaceholderView(context: request.playerContext)
