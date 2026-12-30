@@ -93,7 +93,6 @@ extension SourcesSession {
 private struct AddSourcePresentation: ViewModifier {
     @Bindable var session: SourcesSession
     @State private var opensFileNext = false
-    @Environment(\.colorScheme) private var colorScheme
 
     func body(content: Content) -> some View {
         #if DEBUG
@@ -120,10 +119,6 @@ private struct AddSourcePresentation: ViewModifier {
                 .interactiveDismissDisabled(model.hasContent || model.isSaving)
                 .onDisappear { model.discard() }
                 #if os(iOS)
-                .presentationDetents([.large])
-                .presentationSizing(.fitted)
-                .presentationCornerRadius(session.usesStack ? 32 : 30)
-                .presentationBackground(VeloxPalette.palette(for: colorScheme).sheet)
                 .presentationDragIndicator(.hidden)
                 #endif
         }

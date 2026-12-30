@@ -47,7 +47,7 @@ struct AddSourceFormView: View {
                         .frame(maxWidth: .infinity, minHeight: 44)
                         .background(
                             selected ? style.palette.segmentSelected : .clear,
-                            in: RoundedRectangle(cornerRadius: style.compact ? 22 : 11, style: .continuous)
+                            in: RoundedRectangle(cornerRadius: style.compact ? 22 : 11, style: .circular)
                         )
                         .contentShape(Rectangle())
                 }
@@ -59,7 +59,7 @@ struct AddSourceFormView: View {
         .padding(3)
         .background(
             style.palette.segmentBackground,
-            in: RoundedRectangle(cornerRadius: style.compact ? 25 : 14, style: .continuous))
+            in: RoundedRectangle(cornerRadius: style.compact ? 25 : 14, style: .circular))
         .disabled(model.isConnecting)
     }
 
@@ -140,7 +140,7 @@ struct AddSourceFormView: View {
         @ViewBuilder input: (FieldMarks) -> Input, @ViewBuilder below: () -> Below
     ) -> some View {
         let problem = model.problem.flatMap { $0.field == kind ? $0 : nil }
-        let shape = RoundedRectangle(cornerRadius: style.fieldRadius, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: style.fieldRadius, style: .circular)
         return VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: label).addSourceNote(style).accessibilityHidden(true)
             input(FieldMarks(

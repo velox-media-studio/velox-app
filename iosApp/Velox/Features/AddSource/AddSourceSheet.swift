@@ -10,7 +10,9 @@ struct AddSourceSheet: View {
 
     @FocusState private var focus: SetupField?
     @State private var picksFolder = false
+    @State private var headerHeight: CGFloat = 0
     @State private var contentHeight: CGFloat = 0
+    @State private var pinnedHeight: CGFloat = 0
     @Environment(\.colorScheme) private var colorScheme
 
     private var strings: SourceSetupStrings { SourceSetupStrings(locale: session.locale) }
@@ -27,15 +29,23 @@ struct AddSourceSheet: View {
         #endif
     }
 
+    /// The sheet's own height on a phone, before it is measured and after.
+    private var fittedHeight: CGFloat {
+        guard contentHeight > 0 else { return 480 }
+        return (headerHeight + contentHeight + pinnedHeight).rounded(.up)
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             header
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { headerHeight = $0 }
             ScrollViewReader { scroller in
                 ScrollView {
                     page
                         .padding(.horizontal, horizontal)
                         .padding(.top, 4)
-                        .padding(.bottom, 28)
+                        // A phone adds its own bottom margin under the sheet.
+                        .padding(.bottom, style.compact ? 8 : 28)
                         .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
                 }
                 .scrollBounceBehavior(.basedOnSize)
@@ -57,20 +67,31 @@ struct AddSourceSheet: View {
                 }
             }
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                if pinsButton {
-                    AddSourceConnectButton(model: model, focus: $focus)
-                        .padding(.horizontal, horizontal)
-                        .padding(.vertical, 10)
-                        .background(style.palette.sheet)
+                VStack(spacing: 0) {
+                    if pinsButton {
+                        AddSourceConnectButton(model: model, focus: $focus)
+                            .padding(.horizontal, horizontal)
+                            .padding(.vertical, 10)
+                            .background(pinnedBackground)
+                    }
                 }
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { pinnedHeight = $0 }
             }
         }
         #if os(macOS)
         .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
         #else
-        .frame(idealWidth: 560, idealHeight: min(max(contentHeight + 84, 420), 760))
+        // A centered window keeps the height it opened with, so it cannot
+        // follow the pages. This is tall enough for the folder list.
+        .frame(idealWidth: 560, idealHeight: 720)
         #endif
+        #if os(iOS)
+        // The phone's sheet shows the system's glass instead.
+        .background(style.compact ? Color.clear : style.palette.sheet)
+        .modifier(AddSourceSurface(floats: style.compact, height: fittedHeight, color: style.palette.sheet))
+        #else
         .background(style.palette.sheet)
+        #endif
         .environment(\.addSourceStrings, strings)
         .environment(\.addSourceCompact, style.compact)
         .overlay { certificate }
@@ -92,6 +113,10 @@ struct AddSourceSheet: View {
             if !Task.isCancelled { focus = .username }
         }
         .onAppear { model.start() }
+    }
+
+    private var pinnedBackground: AnyShapeStyle {
+        style.compact ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(style.palette.sheet)
     }
 
     private var horizontal: CGFloat { style.compact ? 20 : 26 }

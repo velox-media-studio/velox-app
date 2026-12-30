@@ -10,7 +10,11 @@ struct AddSourceStyle {
 
     var cardRadius: CGFloat { compact ? 24 : 18 }
     var fieldRadius: CGFloat { compact ? 25 : 15 }
-    var cardFill: Color { palette.sheet2 }
+    /// On the phone's glass a solid dark card all but disappears, so it is a
+    /// light wash there.
+    var cardFill: Color { compact && !palette.isLight ? palette.text.opacity(0.08) : palette.sheet2 }
+    /// Small print. The wash on the phone's dark glass needs it lighter.
+    var noteText: Color { compact && !palette.isLight ? palette.text.opacity(0.7) : palette.dimText }
     var danger: Color { Color(hex: palette.isLight ? 0xB3261E : 0xFF7A6B) }
     /// Cards are white on the light sheet; other fills need to show on them.
     var quietFill: Color { palette.isLight ? palette.raisedSurface : palette.hover }
@@ -41,7 +45,7 @@ extension View {
     /// The hint under a field or a list.
     func addSourceNote(_ style: AddSourceStyle, color: Color? = nil) -> some View {
         sourceFont(13, style: .footnote)
-            .foregroundStyle(color ?? style.palette.dimText)
+            .foregroundStyle(color ?? style.noteText)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -68,6 +72,7 @@ struct AddSourceButtonStyle: ButtonStyle {
     var kind: Kind = .main
     var fills = true
     @Environment(\.isEnabled) private var isEnabled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SheetStyle private var style
 
     func makeBody(configuration: Configuration) -> some View {
@@ -78,9 +83,11 @@ struct AddSourceButtonStyle: ButtonStyle {
             .padding(.horizontal, 22)
             .padding(.vertical, 10)
             .frame(maxWidth: fills ? .infinity : nil, minHeight: kind == .plain ? 44 : 52)
-            .background(fill, in: Capsule())
+            .background(fill, in: Capsule(style: .circular))
+            .contentShape(Capsule(style: .circular))
+            .scaleEffect(configuration.isPressed && !reduceMotion ? 0.96 : 1)
             .opacity(configuration.isPressed ? 0.7 : 1)
-            .contentShape(Capsule())
+            .animation(.easeOut(duration: 0.12), value: configuration.isPressed)
     }
 
     private var ink: Color {
@@ -94,9 +101,17 @@ struct AddSourceButtonStyle: ButtonStyle {
     private var fill: Color {
         switch kind {
         case .main: isEnabled ? style.palette.lamp : style.palette.raisedSurface
-        case .quiet: style.palette.raisedSurface
+        case .quiet: style.palette.text.opacity(0.1)
         case .plain: .clear
         }
+    }
+}
+
+/// A row of a list. Unlike the plain style it does not fade a disabled row,
+/// whose small print has to stay readable.
+struct AddSourceRowStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
     }
 }
 
@@ -111,7 +126,7 @@ struct AddSourceSwitchStyle: ToggleStyle {
         } label: {
             HStack(spacing: 12) {
                 configuration.label
-                Capsule()
+                Capsule(style: .circular)
                     .fill(configuration.isOn ? style.palette.lampFill : style.palette.faintText)
                     .frame(width: 50, height: 30)
                     .overlay(alignment: configuration.isOn ? .trailing : .leading) {
@@ -163,3 +178,58 @@ struct AddSourceDialog<Content: View>: View {
             }
     }
 }
+
+#if os(iOS)
+/// How the sheet sits on screen. On a phone it is as tall as its content and
+/// floats on the system's glass. On iPad it stays a centred panel.
+struct AddSourceSurface: ViewModifier {
+    let floats: Bool
+    /// What the header and the page need. Taller than the screen is fine:
+    /// the system stops at the top and the page scrolls.
+    let height: CGFloat
+    let color: Color
+
+    /// The height on screen, on its way to `height`.
+    @State private var shown: CGFloat = 480
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        if !floats {
+            content
+                .presentationDetents([.large])
+                .presentationSizing(.fitted)
+                .presentationCornerRadius(30)
+                .presentationBackground(color)
+        } else if #available(iOS 26.0, *) {
+            sized(content)
+        } else {
+            sized(content)
+                .presentationCornerRadius(32)
+                .presentationBackground(.regularMaterial)
+        }
+    }
+
+    private func sized(_ content: Content) -> some View {
+        content
+            .modifier(AddSourceDetent(height: shown))
+            .onChange(of: height, initial: true) {
+                withAnimation(reduceMotion ? nil : .smooth(duration: 0.3)) { shown = height }
+            }
+    }
+}
+
+/// A new detent on its own makes the sheet jump, so SwiftUI steps the height
+/// and the sheet gets every value on the way.
+private struct AddSourceDetent: ViewModifier, Animatable {
+    var height: CGFloat
+
+    nonisolated var animatableData: CGFloat {
+        get { height }
+        set { height = newValue }
+    }
+
+    func body(content: Content) -> some View {
+        content.presentationDetents([.height(height)])
+    }
+}
+#endif

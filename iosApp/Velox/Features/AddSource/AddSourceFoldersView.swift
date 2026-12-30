@@ -90,8 +90,8 @@ struct AddSourceFoldersView: View {
         HStack(spacing: 14) {
             RoundedRectangle(cornerRadius: 7).fill(style.quietFill).frame(width: 24, height: 24)
             VStack(alignment: .leading, spacing: 7) {
-                Capsule().fill(style.quietFill).frame(width: 140, height: 12)
-                Capsule().fill(style.quietFill).frame(width: 80, height: 10)
+                Capsule(style: .circular).fill(style.quietFill).frame(width: 140, height: 12)
+                Capsule(style: .circular).fill(style.quietFill).frame(width: 80, height: 10)
             }
             Spacer(minLength: 0)
         }
@@ -120,7 +120,7 @@ struct AddSourceFoldersView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: folder.title)
                             .sourceFont(15, .medium)
-                            .foregroundStyle(locked ? style.palette.dimText : style.palette.text)
+                            .foregroundStyle(locked || covered ? style.noteText : style.palette.text)
                             .fixedSize(horizontal: false, vertical: true)
                         if !caption.isEmpty { Text(verbatim: caption).addSourceNote(style) }
                     }
@@ -131,7 +131,7 @@ struct AddSourceFoldersView: View {
                 .frame(minHeight: 58)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AddSourceRowStyle())
             .disabled(locked || covered)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: folder.title))
@@ -166,7 +166,7 @@ struct AddSourceFoldersView: View {
             .foregroundStyle(style.palette.text)
             .padding(.horizontal, 13)
             .frame(minHeight: 36)
-            .background(style.quietFill, in: Capsule())
+            .background(style.quietFill, in: Capsule(style: .circular))
             .frame(minHeight: 44)
             .contentShape(Rectangle())
         }
@@ -288,7 +288,7 @@ struct AddSourceBrowserView: View {
                 .frame(maxWidth: opens ? nil : .infinity, minHeight: 56, alignment: .leading)
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(AddSourceRowStyle())
             .disabled(locked || covered)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text(verbatim: title))
