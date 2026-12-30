@@ -826,6 +826,35 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn register_file(&self, source_id: u64, locator: &str) -> Result<u64, StorageError> {
+        self.register_file_with_facts(source_id, locator, 0, None)
+    }
+
+    /// The id of a known file, whether or not a scan has added it.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn find_file(&self, source_id: u64, locator: &str) -> Result<Option<u64>, StorageError> {
+        let id: Option<i64> = self
+            .read_conn()?
+            .query_row(
+                "SELECT id FROM files WHERE source_id = ?1 AND locator = ?2",
+                params![source_id as i64, locator],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(id.map(|id| id as u64))
+    }
+
+    /// Like [`VeloxDatabase::register_file`], recording the size and
+    /// modification time of a new placeholder. A known file is left as it is.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn register_file_with_facts(
+        &self,
+        source_id: u64,
+        locator: &str,
+        size_bytes: u64,
+        modified_at_epoch_sec: Option<i64>,
+    ) -> Result<u64, StorageError> {
         validate_relative_path(locator, false)?;
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
@@ -855,13 +884,15 @@ impl VeloxDatabase {
         } else {
             tx.execute(
                 "INSERT INTO files (
-                    source_id, locator, folder, size_bytes,
+                    source_id, locator, folder, size_bytes, modified_at_epoch_sec,
                     first_seen_at_epoch_sec, seen_in_scan, probed, in_library
-                 ) VALUES (?1, ?2, ?3, 0, ?4, 0, 0, 0)",
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 0, 0, 0)",
                 params![
                     source_id as i64,
                     locator,
                     folder_of_locator(locator),
+                    size_bytes as i64,
+                    modified_at_epoch_sec,
                     now_epoch_sec()
                 ],
             )?;

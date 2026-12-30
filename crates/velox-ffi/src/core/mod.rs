@@ -8,6 +8,7 @@ mod cursor;
 mod errors;
 mod events;
 mod platform;
+mod playback;
 mod scan;
 mod sources;
 mod types;
