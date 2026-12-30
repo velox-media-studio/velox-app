@@ -55,14 +55,22 @@ nonisolated struct FileNameParts: Sendable, Equatable {
     }
 
     /// The name with break opportunities after `.`, `_` and `]`, for places
-    /// that show all of it.
+    /// that show all of it. The extension never starts a line of its own.
     static func wrappable(_ name: String) -> String {
+        let ext = fileExtension(of: name)
         var result = ""
-        for character in name {
-            result.append(character)
-            if character == "." || character == "_" || character == "]" { result.append("\u{200B}") }
+        let base = Array(name.dropLast(ext.count))
+        func isLoneDigit(_ index: Int, step: Int) -> Bool {
+            guard base.indices.contains(index), base[index].isNumber else { return false }
+            return !base.indices.contains(index + step) || !base[index + step].isNumber
         }
-        return result
+        for (index, character) in base.enumerated() {
+            result.append(character)
+            // "7.1" and "2.0" stay whole.
+            let inNumber = character == "." && isLoneDigit(index - 1, step: -1) && isLoneDigit(index + 1, step: 1)
+            if !inNumber, character == "." || character == "_" || character == "]" { result.append("\u{200B}") }
+        }
+        return result + ext
     }
 }
 

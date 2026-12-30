@@ -524,7 +524,7 @@ struct FolderRail: View {
                         .foregroundStyle(palette.background)
                         .padding(.horizontal, 16)
                         .padding(.vertical, 9)
-                        .background(palette.text, in: Capsule())
+                        .background(palette.text, in: Capsule(style: .circular))
                         .fixedSize()
                         .offset(x: -52, y: fraction * proxy.size.height - 20)
                         .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .trailing).combined(with: .opacity))
