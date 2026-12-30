@@ -6,7 +6,7 @@ name: Apple retry
 
 on:
   workflow_run:
-    workflows: [Apple]
+    workflows: [Apple, Apple UI]
     types: [completed]
 
 permissions:
