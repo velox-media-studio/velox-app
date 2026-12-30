@@ -14,7 +14,7 @@ let catalogs = (FileManager.default.enumerator(atPath: Context.packageDirectory 
 // Matches the Swift settings in Config/Base.xcconfig.
 let swiftSettings: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
 
-let package = Package(
+var package = Package(
     name: "VeloxLogic",
     defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
@@ -24,8 +24,8 @@ let package = Package(
             path: ".",
             exclude: [
                 "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
-                "Velox/App", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
-                "VeloxTests", "VeloxUITests", "scripts",
+                "Velox/App", "Velox/Assets.xcassets", "Velox/Core", "Velox/Design", "Velox/Features",
+                ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
             ] + catalogs,
             sources: ["Velox/Models", "Velox/Support"],
             resources: [.process("Generated/L10n")],
@@ -35,10 +35,40 @@ let package = Package(
             name: "VeloxTests",
             dependencies: ["Velox"],
             path: "VeloxTests",
-            exclude: ["AmbientToneTests.swift", "ViewRuleTests.swift"],
+            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
             sources: ["FormattingTests.swift", "ModelLoadingTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],
     swiftLanguageModes: [.v6]
 )
+
+// The core layer and its tests link the Rust core as a dynamic library.
+// scripts/test-swift-core.sh builds it, generates the bindings and sets this.
+if let libraryDirectory = Context.environment["VELOX_CORE_LIB_DIR"] {
+    package.targets += [
+        .systemLibrary(name: "velox_ffiFFI", path: ".core-test/ffi"),
+        .target(
+            name: "VeloxCoreBindings",
+            dependencies: ["velox_ffiFFI"],
+            path: ".core-test/swift",
+            swiftSettings: [.swiftLanguageMode(.v5)],
+            linkerSettings: [.unsafeFlags([
+                "-L", libraryDirectory, "-lvelox_ffi",
+                "-Xlinker", "-rpath", "-Xlinker", libraryDirectory,
+            ])]
+        ),
+        .target(
+            name: "VeloxCore",
+            dependencies: ["VeloxCoreBindings"],
+            path: "Velox/Core",
+            swiftSettings: swiftSettings
+        ),
+        .testTarget(
+            name: "VeloxCoreTests",
+            dependencies: ["VeloxCore", "VeloxCoreBindings"],
+            path: "VeloxCoreTests",
+            swiftSettings: swiftSettings
+        ),
+    ]
+}
