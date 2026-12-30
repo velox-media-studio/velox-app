@@ -19,5 +19,7 @@ velox-scan = { path = "../velox-scan" }
 velox-storage = { path = "../velox-storage" }
 
 [dev-dependencies]
+bytes.workspace = true
 rusqlite.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
 velox-test-support = { path = "../velox-test-support" }

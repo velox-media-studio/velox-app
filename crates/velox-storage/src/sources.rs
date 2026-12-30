@@ -408,6 +408,91 @@ fn insert_source_tx(
     Ok(source)
 }
 
+/// Stores one probe; true when anything about the file changed. The caller
+/// validates the tracks and moves the revision.
+pub(crate) fn apply_probe_on(
+    tx: &rusqlite::Transaction<'_>,
+    file_id: u64,
+    probe: &FileProbe,
+) -> Result<bool, StorageError> {
+    let old: Option<ExistingProbeRow> = tx
+        .query_row(
+            "SELECT duration_ms, width, height, video_codec, hdr_format,
+                    audio_codec, audio_channels, bit_rate_bps, has_atmos, probed
+             FROM files WHERE id = ?1",
+            params![file_id as i64],
+            |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                    row.get(7)?,
+                    row.get(8)?,
+                    row.get(9)?,
+                ))
+            },
+        )
+        .optional()?;
+    let Some(old) = old else {
+        return Err(StorageError::NotFound {
+            entity: "file",
+            id: file_id,
+        });
+    };
+    let new_tracks = canonical_tracks(&probe.tracks);
+    let old_tracks = load_tracks(tx, file_id)?;
+    let new_values = (
+        probe.duration_ms.map(|v| v as i64),
+        probe.width.map(|v| v as i64),
+        probe.height.map(|v| v as i64),
+        probe.video_codec.clone(),
+        probe.hdr_format.map(hdr_str).map(str::to_string),
+        probe.audio_codec.clone(),
+        probe.audio_channels.map(|v| v as i64),
+        probe.bit_rate_bps.map(|v| v as i64),
+        probe.has_atmos as i64,
+    );
+    let old_values = (
+        old.0,
+        old.1,
+        old.2,
+        old.3.clone(),
+        old.4.clone(),
+        old.5.clone(),
+        old.6,
+        old.7,
+        old.8,
+    );
+    let changed = old.9 != 1 || new_values != old_values || new_tracks != old_tracks;
+    if changed {
+        tx.execute(
+            "UPDATE files SET
+                duration_ms = ?1, width = ?2, height = ?3, video_codec = ?4,
+                hdr_format = ?5, audio_codec = ?6, audio_channels = ?7,
+                bit_rate_bps = ?8, has_atmos = ?9, probed = 1
+             WHERE id = ?10",
+            params![
+                new_values.0,
+                new_values.1,
+                new_values.2,
+                new_values.3,
+                new_values.4,
+                new_values.5,
+                new_values.6,
+                new_values.7,
+                new_values.8,
+                file_id as i64,
+            ],
+        )?;
+        replace_tracks_on(tx, file_id, &new_tracks)?;
+    }
+    Ok(changed)
+}
+
 impl VeloxDatabase {
     /// Creates a media source and its folder rules in one transaction.
     ///
@@ -1213,80 +1298,7 @@ impl VeloxDatabase {
         validate_tracks(&probe.tracks)?;
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
-        let old: Option<ExistingProbeRow> = tx
-            .query_row(
-                "SELECT duration_ms, width, height, video_codec, hdr_format,
-                        audio_codec, audio_channels, bit_rate_bps, has_atmos, probed
-                 FROM files WHERE id = ?1",
-                params![file_id as i64],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                        row.get(7)?,
-                        row.get(8)?,
-                        row.get(9)?,
-                    ))
-                },
-            )
-            .optional()?;
-        let Some(old) = old else {
-            return Err(StorageError::NotFound {
-                entity: "file",
-                id: file_id,
-            });
-        };
-        let new_tracks = canonical_tracks(&probe.tracks);
-        let old_tracks = load_tracks(&tx, file_id)?;
-        let new_values = (
-            probe.duration_ms.map(|v| v as i64),
-            probe.width.map(|v| v as i64),
-            probe.height.map(|v| v as i64),
-            probe.video_codec.clone(),
-            probe.hdr_format.map(hdr_str).map(str::to_string),
-            probe.audio_codec.clone(),
-            probe.audio_channels.map(|v| v as i64),
-            probe.bit_rate_bps.map(|v| v as i64),
-            probe.has_atmos as i64,
-        );
-        let old_values = (
-            old.0,
-            old.1,
-            old.2,
-            old.3.clone(),
-            old.4.clone(),
-            old.5.clone(),
-            old.6,
-            old.7,
-            old.8,
-        );
-        let changed = old.9 == 0 || new_values != old_values || new_tracks != old_tracks;
-        if changed {
-            tx.execute(
-                "UPDATE files SET
-                    duration_ms = ?1, width = ?2, height = ?3, video_codec = ?4,
-                    hdr_format = ?5, audio_codec = ?6, audio_channels = ?7,
-                    bit_rate_bps = ?8, has_atmos = ?9, probed = 1
-                 WHERE id = ?10",
-                params![
-                    new_values.0,
-                    new_values.1,
-                    new_values.2,
-                    new_values.3,
-                    new_values.4,
-                    new_values.5,
-                    new_values.6,
-                    new_values.7,
-                    new_values.8,
-                    file_id as i64,
-                ],
-            )?;
-            replace_tracks_on(&tx, file_id, &new_tracks)?;
+        if apply_probe_on(&tx, file_id, probe)? {
             bump_revision(&tx)?;
         }
         tx.commit()?;

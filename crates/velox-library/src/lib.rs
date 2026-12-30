@@ -2,8 +2,10 @@
 //! and database writes.
 
 mod images;
+mod media_info;
 mod pipeline;
 mod plan;
+mod playing;
 mod progress;
 mod report;
 mod resolve;
@@ -12,10 +14,12 @@ mod tmdb;
 mod types;
 
 pub use images::{
-    ImageLoadError, ImageLoader, ImageLoaderConfig, ImageSources, LoadedImage, PlayingSource,
-    SourceReadError, DEFAULT_CACHE_BYTES,
+    ImageLoadError, ImageLoader, ImageLoaderConfig, ImageSources, LoadedImage, SourceReadError,
+    DEFAULT_CACHE_BYTES,
 };
+pub use media_info::{MediaInfoFiles, MediaInfoReader, ScanActivity};
 pub use pipeline::LibraryPipeline;
+pub use playing::{Playing, PlayingSource};
 pub use report::{file_report_value, write_file_report_json};
 pub use sidecars::sync_local_artwork;
 pub use types::{

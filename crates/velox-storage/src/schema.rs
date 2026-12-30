@@ -80,7 +80,10 @@ CREATE TABLE IF NOT EXISTS files (
     first_seen_at_epoch_sec INTEGER NOT NULL,
     missing_since_epoch_sec INTEGER,
     seen_in_scan INTEGER NOT NULL DEFAULT 0,
+    -- 0: header not read yet, 1: read, 2: cannot be read until the file changes.
     probed INTEGER NOT NULL DEFAULT 0,
+    -- Kept by triggers: the file belongs to a movie or an episode.
+    linked INTEGER NOT NULL DEFAULT 0,
     match_state TEXT NOT NULL DEFAULT 'pending',
     in_library INTEGER NOT NULL DEFAULT 0,
     UNIQUE(source_id, locator)
@@ -88,6 +91,9 @@ CREATE TABLE IF NOT EXISTS files (
 CREATE INDEX IF NOT EXISTS idx_files_folder ON files(source_id, folder, locator);
 CREATE INDEX IF NOT EXISTS idx_files_missing ON files(missing_since_epoch_sec);
 CREATE INDEX IF NOT EXISTS idx_files_match_state ON files(match_state, id);
+CREATE INDEX IF NOT EXISTS idx_files_media_info
+    ON files(source_id, linked DESC, first_seen_at_epoch_sec DESC, id DESC)
+    WHERE probed = 0 AND in_library != 0 AND missing_since_epoch_sec IS NULL;
 
 CREATE TABLE IF NOT EXISTS file_tracks (
     file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -352,6 +358,36 @@ CREATE INDEX IF NOT EXISTS idx_images_owner ON images(owner_type, owner_id, kind
 CREATE INDEX IF NOT EXISTS idx_images_remote ON images(remote_url);
 CREATE INDEX IF NOT EXISTS idx_images_source ON images(source_id, source_path);
 CREATE INDEX IF NOT EXISTS idx_images_local ON images(local_path);
+
+CREATE TRIGGER IF NOT EXISTS trg_movie_files_link
+AFTER INSERT ON movie_files
+BEGIN
+    UPDATE files SET linked = 1 WHERE id = NEW.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_movie_files_unlink
+AFTER DELETE ON movie_files
+BEGIN
+    UPDATE files SET linked =
+        EXISTS (SELECT 1 FROM movie_files WHERE file_id = OLD.file_id)
+        OR EXISTS (SELECT 1 FROM episode_files WHERE file_id = OLD.file_id)
+    WHERE id = OLD.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episode_files_link
+AFTER INSERT ON episode_files
+BEGIN
+    UPDATE files SET linked = 1 WHERE id = NEW.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episode_files_unlink
+AFTER DELETE ON episode_files
+BEGIN
+    UPDATE files SET linked =
+        EXISTS (SELECT 1 FROM movie_files WHERE file_id = OLD.file_id)
+        OR EXISTS (SELECT 1 FROM episode_files WHERE file_id = OLD.file_id)
+    WHERE id = OLD.file_id;
+END;
 
 CREATE TRIGGER IF NOT EXISTS trg_files_delete_cleanup
 AFTER DELETE ON files

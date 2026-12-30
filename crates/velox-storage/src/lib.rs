@@ -9,6 +9,7 @@ mod images;
 mod library;
 mod links;
 mod media;
+mod media_info;
 mod overview;
 mod progress;
 mod review;
@@ -26,6 +27,7 @@ mod watched_paths;
 
 pub use group_apply::{GroupApply, GroupLinkWrite};
 pub use image_cache::{CacheTarget, CachedFile};
+pub use media_info::{MediaInfoResult, MediaInfoTarget};
 pub use sort::natural_sort_key;
 pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
 
