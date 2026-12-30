@@ -563,7 +563,7 @@ impl<R: Clone> SessionCore<R> {
     }
 
     /// Makes sure whatever the player holds cannot be heard.
-    fn silence_player(&mut self) {
+    pub(super) fn silence_player(&mut self) {
         match self.player_file {
             PlayerFile::None => {}
             // Pausing would be undone by the per-file options of the load.
@@ -840,7 +840,6 @@ impl<R: Clone> SessionCore<R> {
             volume,
             muted,
             video,
-            proxied: matches!(prepared.route, Route::Proxy(_)),
             audio: content.audio.map_or(LoadTrack::Auto, LoadTrack::Id),
             subtitle: content.subtitle.for_load(),
             secondary_subtitle: content.secondary.for_load(),

@@ -31,6 +31,7 @@ mod open_failure_tests;
 mod pending_tests;
 pub(crate) mod progress_tests;
 pub(crate) mod queue_tests;
+mod real_reconnect;
 pub(crate) mod remote_subtitle_tests;
 mod resource_tests;
 pub(crate) mod session_tests;

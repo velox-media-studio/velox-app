@@ -1,4 +1,6 @@
 //! Waiting for data: when it shows, and when a lost source ends the attempt.
+//! This also covers a file that is still being opened, where the player would
+//! go on connecting for minutes.
 
 use super::attempt::Phase;
 use super::*;
@@ -54,7 +56,9 @@ impl<R: Clone> SessionCore<R> {
             attempt.waiting.slow_seek = slow;
             self.dirty = true;
         }
-        let starved = loaded && !paused && (attempt.mirror.buffering || slow);
+        // Opening is waiting for data too, paused or not.
+        let loading = matches!(attempt.phase, Phase::Loading(_));
+        let starved = loading || loaded && !paused && (attempt.mirror.buffering || slow);
         let Some(failure) = attempt.waiting.gave_up.as_ref().filter(|_| starved) else {
             attempt.waiting.starved_since = None;
             return;
@@ -71,11 +75,12 @@ impl<R: Clone> SessionCore<R> {
     /// The next time [`Self::check_waiting`] has something to do.
     pub(super) fn next_waiting_check(&self) -> Option<u64> {
         let attempt = self.attempt.as_ref()?;
-        if attempt.phase != Phase::Loaded {
+        let loaded = attempt.phase == Phase::Loaded;
+        if !loaded && !matches!(attempt.phase, Phase::Loading(_)) {
             return None;
         }
         let shown = match &attempt.seek {
-            Some(seek) if !attempt.waiting.slow_seek => Some(seek.since + SLOW_SEEK_MS),
+            Some(seek) if loaded && !attempt.waiting.slow_seek => Some(seek.since + SLOW_SEEK_MS),
             _ => None,
         };
         let given_up = attempt.waiting.starved_since.map(|at| at + GIVE_UP_MS);

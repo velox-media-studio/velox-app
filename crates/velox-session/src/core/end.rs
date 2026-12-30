@@ -1,7 +1,7 @@
 //! The end of a file: is it real, and what comes next. Also queue moves and
 //! resolving the next item ahead of time.
 
-use super::attempt::{HeadStart, JobPurpose, Origin, Phase, PlayerFile, Prefetch, StartRule};
+use super::attempt::{HeadStart, JobPurpose, Origin, Phase, Prefetch, StartRule};
 use super::player::{interrupted, MPV_ERROR_LOADING_FAILED};
 use super::types::Health;
 use super::*;
@@ -129,9 +129,7 @@ impl<R: Clone> SessionCore<R> {
         if let Some(attempt) = self.attempt.as_mut() {
             attempt.phase = Phase::PlayFailed(error);
         }
-        if self.player_file == PlayerFile::Loaded {
-            self.pause_player();
-        }
+        self.silence_player();
         self.dirty = true;
         self.force_position = true;
         self.save_progress(true);

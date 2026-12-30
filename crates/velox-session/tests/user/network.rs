@@ -15,8 +15,12 @@ use crate::server::Server;
 /// 192 KB a second.
 const MS: u64 = 60_000;
 
-/// Once the data stops an error has to show within this.
+/// Only stops a broken test from hanging.
 const FAILS_WITHIN: Duration = Duration::from_secs(90);
+
+/// Once the data stops an error has to show within this, on top of what is
+/// still buffered.
+const GRACE: Duration = Duration::from_secs(60);
 
 fn small_buffers() -> Option<Player> {
     Player::with(|options| {
@@ -29,6 +33,39 @@ fn small_buffers() -> Option<Player> {
 
 fn server() -> Server {
     Server::new(wav(MS, 48_000, 2))
+}
+
+/// Breaks something during playback. The error has to show in time and, when
+/// it first shows, say what is wrong.
+fn breaks(
+    player: &Player,
+    what: &str,
+    cause: ConnectionLostKind,
+    break_it: impl FnOnce(),
+) -> PlayerState {
+    let before = player.session.state();
+    let buffered = Duration::from_millis(
+        before
+            .buffered_ms
+            .unwrap_or(0)
+            .saturating_sub(before.position_ms),
+    );
+    let started = Instant::now();
+    break_it();
+    let state = player.wait_within(FAILS_WITHIN, what, |s| s.status == PlaybackStatus::Error);
+    let took = started.elapsed();
+    eprintln!(
+        "{what}: error after {took:?} with {buffered:?} buffered; {:?} {:?}",
+        state.error.as_ref().map(|e| e.kind),
+        state.connection
+    );
+    assert!(took <= buffered + GRACE, "{what}: took {took:?}");
+    assert!(
+        matches!(&state.connection, ConnectionState::Lost { category, .. } if *category == cause),
+        "{what}: {}",
+        brief(&state)
+    );
+    state
 }
 
 fn open(player: &Player, server: &Server, at: StartAt) -> u64 {
@@ -136,7 +173,8 @@ fn server_down_before_the_open() {
     player.playing_at(500);
 }
 
-/// The connection is cut while a file is being opened.
+/// The connection is cut while a file is being opened. Once the player has the
+/// address, only the session can end its attempts to connect in time.
 #[test]
 fn server_gone_during_the_open_never_stays_opening() {
     let Some(player) = small_buffers() else {
@@ -149,7 +187,7 @@ fn server_gone_during_the_open_never_stays_opening() {
         std::thread::sleep(Duration::from_millis(wait_ms));
         server.stop();
         let cut = std::time::Instant::now();
-        let end = player.wait_within(FAILS_WITHIN, "settled", |s| {
+        let end = player.wait_within(GRACE, "settled", |s| {
             matches!(
                 s.status,
                 PlaybackStatus::Error | PlaybackStatus::Playing | PlaybackStatus::Ended
@@ -231,31 +269,35 @@ fn waiting_for_data_is_not_shown_as_playing() {
 }
 
 #[test]
-fn playback_without_data_ends_in_an_error_within_90s() {
+fn playback_without_data_ends_in_an_error_that_says_why() {
     let Some(player) = small_buffers() else {
         return;
     };
     let mut server = server();
     open(&player, &server, StartAt::Beginning);
     player.playing_at(1_000);
-    server.stop();
-    player.wait_within(Duration::from_secs(90), "an error", |s| {
-        s.status == PlaybackStatus::Error
-    });
+    breaks(
+        &player,
+        "server stopped",
+        ConnectionLostKind::Unreachable,
+        || server.stop(),
+    );
 }
 
 #[test]
-fn a_stalled_server_ends_in_an_error_within_90s() {
+fn a_stalled_server_ends_in_an_error_that_says_why() {
     let Some(player) = small_buffers() else {
         return;
     };
     let server = server();
     open(&player, &server, StartAt::Beginning);
     player.playing_at(1_000);
-    server.stall(true);
-    player.wait_within(Duration::from_secs(90), "an error", |s| {
-        s.status == PlaybackStatus::Error
-    });
+    breaks(
+        &player,
+        "server stalled",
+        ConnectionLostKind::Timeout,
+        || server.stall(true),
+    );
 }
 
 #[test]
@@ -332,17 +374,15 @@ fn a_changed_password_is_reported() {
     let server = server();
     open(&player, &server, StartAt::Beginning);
     player.playing_at(1_000);
-    server.refuse_password(true);
-    server.blip();
-    let lost = failed(&player, "password changed");
-    eprintln!("error {:?} {:?}", lost.error, lost.open_error);
-    assert!(matches!(
-        lost.connection,
-        ConnectionState::Lost {
-            category: ConnectionLostKind::Unauthorized,
-            ..
-        }
-    ));
+    let lost = breaks(
+        &player,
+        "password changed",
+        ConnectionLostKind::Unauthorized,
+        || {
+            server.refuse_password(true);
+            server.blip();
+        },
+    );
     player.session.retry().unwrap();
     std::thread::sleep(Duration::from_millis(500));
     let again = player.wait("still refused", |s| s.status == PlaybackStatus::Error);

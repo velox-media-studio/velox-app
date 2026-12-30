@@ -101,6 +101,9 @@ struct ProxyInner {
     ensure_lock: tokio::sync::Mutex<()>,
     shutdown: CancellationToken,
     listener_tx: mpsc::UnboundedSender<ListenerCommand>,
+    /// Cancelled and replaced to cut every open connection.
+    #[cfg(feature = "test-hooks")]
+    cut: std::sync::Mutex<CancellationToken>,
     #[cfg(test)]
     wakeups: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
@@ -145,6 +148,8 @@ impl LocalRangeProxy {
             ensure_lock: tokio::sync::Mutex::new(()),
             shutdown: CancellationToken::new(),
             listener_tx,
+            #[cfg(feature = "test-hooks")]
+            cut: std::sync::Mutex::new(CancellationToken::new()),
             #[cfg(test)]
             wakeups: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -342,6 +347,14 @@ impl LocalRangeProxy {
         self.release_listener().await
     }
 
+    /// Closes every open connection, as a system does to a suspended app.
+    /// The listener and the registrations stay.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub fn test_cut_connections(&self) {
+        std::mem::take(&mut *lock(&self.inner.cut)).cancel();
+    }
+
     /// Returns the current health state of a registered source.
     pub fn health(&self, token: &str) -> Option<SourceHealth> {
         let buffer = {
@@ -514,8 +527,17 @@ async fn run_accept_loop(
                 Ok((stream, peer)) => {
                     if peer.ip().is_loopback() {
                         let connection_inner = Arc::clone(&inner);
+                        #[cfg(feature = "test-hooks")]
+                        let cut = lock(&inner.cut).clone();
                         tokio::spawn(async move {
-                            handle_connection(stream, connection_inner).await;
+                            let serve = handle_connection(stream, connection_inner);
+                            #[cfg(feature = "test-hooks")]
+                            tokio::select! {
+                                _ = cut.cancelled() => {}
+                                _ = serve => {}
+                            }
+                            #[cfg(not(feature = "test-hooks"))]
+                            serve.await;
                         });
                     }
                     AcceptOutcome::Keep

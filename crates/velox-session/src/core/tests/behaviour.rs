@@ -303,7 +303,6 @@ fn a_load_becomes_one_command_with_file_options() {
         volume: 50.0,
         muted: false,
         video: false,
-        proxied: false,
         audio: LoadTrack::Id(2),
         subtitle: LoadTrack::Off,
         secondary_subtitle: LoadTrack::Auto,
