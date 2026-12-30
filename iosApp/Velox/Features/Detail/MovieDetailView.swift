@@ -771,7 +771,7 @@ struct MovieDetailLoadedView: View {
                     selected: version.file.id == selectedVersion?.file.id,
                     palette: .dark,
                     compact: false,
-                    onSelect: { select(version); playVersion(version) },
+                    onSelect: { select(version) },
                     onOfflineTap: { toastMessage = L10n.string("detail.offlineUnavailable", locale: locale) }
                 )
                 if version.file.id != detail.versions.last?.file.id {
@@ -1101,12 +1101,6 @@ struct MovieDetailLoadedView: View {
         ))
     }
 
-    /// A tap on a version row plays that version from where it was left.
-    private func playVersion(_ version: MovieVersion) {
-        guard version.available else { return }
-        play(version, startMs: version.resumePositionMs ?? 0)
-    }
-
     private func select(_ version: MovieVersion) {
         guard version.available else { return }
         selectedVersionFileId = version.file.id
@@ -1130,7 +1124,7 @@ struct MovieDetailLoadedView: View {
                         selected: version.file.id == selectedVersion?.file.id,
                         palette: palette,
                         compact: true,
-                        onSelect: { select(version); playVersion(version) },
+                        onSelect: { select(version) },
                         onOfflineTap: { toastMessage = L10n.string("detail.offlineUnavailable", locale: locale) }
                     )
                     if index < detail.versions.count - 1 {

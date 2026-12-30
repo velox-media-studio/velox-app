@@ -41,10 +41,6 @@ final class LoadableModel<Value: Equatable & Sendable> {
         await startLoad()
     }
 
-    func setLoaded(_ value: Value) {
-        state = .loaded(value)
-    }
-
     /// Reads again behind the page. Nothing changes on screen unless what was
     /// read differs, and a read that fails leaves the page as it is.
     func reload() async {
