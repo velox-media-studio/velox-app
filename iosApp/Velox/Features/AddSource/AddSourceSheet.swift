@@ -72,7 +72,7 @@ struct AddSourceSheet: View {
                         AddSourceConnectButton(model: model, focus: $focus)
                             .padding(.horizontal, horizontal)
                             .padding(.vertical, 10)
-                            .background(style.palette.sheet)
+                            .background(pinnedBackground)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pinnedHeight = $0 }
@@ -116,6 +116,12 @@ struct AddSourceSheet: View {
     }
 
     private var horizontal: CGFloat { style.compact ? 20 : 26 }
+
+    /// The phone's sheet is painted by the system, so the strip behind the
+    /// button takes the system's background too.
+    private var pinnedBackground: AnyShapeStyle {
+        style.compact ? AnyShapeStyle(.background) : AnyShapeStyle(style.palette.sheet)
+    }
 
     private var titleSize: CGFloat {
         #if os(macOS)
