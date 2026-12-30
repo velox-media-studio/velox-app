@@ -294,9 +294,9 @@ public enum PlayerSelfTest {
             let luma = (p.r + p.g + p.b) / 3
             if luma > 128 { frame |= (1 << bit) }
         }
-        let windowAspect = Double(w) / Double(h)
-        let contentAspect = Double(bw) / Double(bh)
-        let sideBars = contentAspect < windowAspect * 0.85
+        // Compared by width, not aspect ratio: a 4:3 clip leaves only narrow bars
+        // in a window that is not much wider than it.
+        let sideBars = Double(bw) < Double(w) * 0.95
         let leftPixel = pixel(2, h / 2)
         let sideBarBlack = max(leftPixel.r, max(leftPixel.g, leftPixel.b)) <= 8
         return FrameAnalysis(
