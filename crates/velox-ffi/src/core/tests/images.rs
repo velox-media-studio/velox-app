@@ -296,6 +296,39 @@ async fn pictures_from_scan_to_file() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_picture_in_a_local_folder_is_copied_into_the_cache() {
+    let app = App::new();
+    app.local_folder("documents:", "Films", &["Quiet Harbor.mkv"]);
+    let original = app.dir.join("Films/poster.png");
+    std::fs::write(&original, png(600, 700)).unwrap();
+    let core = app.open().await;
+    let source = core
+        .sources()
+        .start_connect(draft(FfiSourceKind::Local, "documents:"))
+        .result()
+        .await
+        .unwrap()
+        .save("Films".into(), false, Vec::new())
+        .await
+        .unwrap();
+    core.library()
+        .set_folder_in_library(
+            source.id,
+            String::new(),
+            true,
+            crate::library::FfiFolderKind::Movie,
+        )
+        .await
+        .unwrap();
+    rescan(&app, &core, source.id).await;
+
+    let (path, bytes) = shown(&core, poster_id(&core).await).await;
+    assert_eq!(bytes, png(600, 700));
+    assert!(path.starts_with(app.dir.join("cache/images")), "{path:?}");
+    assert!(original.exists());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn removing_a_source_deletes_its_pictures() {
     let app = App::new();
     let films = Films::start().await;

@@ -475,6 +475,19 @@ async fn twenty_requests_for_one_image_download_it_once() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn no_more_than_four_downloads_run_at_once() {
+    let fx = Fixture::new().await;
+    *fx.served.delay.lock().unwrap() = Duration::from_millis(40);
+    let ids: Vec<u64> = (0..20).map(|i| fx.remote(i, &format!("{i}.png"))).collect();
+    let loads: Vec<_> = ids.iter().map(|id| fx.start(*id, 100).1).collect();
+    for load in loads {
+        load.await.unwrap().unwrap();
+    }
+    assert_eq!(fx.served.count(), 20);
+    assert_eq!(fx.served.max_active.load(Ordering::SeqCst), 4);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_cancelled_waiter_leaves_the_others_and_the_last_one_disconnects() {
     let fx = Fixture::new().await;
     fx.served.set("slow.png", Reply::hang());
