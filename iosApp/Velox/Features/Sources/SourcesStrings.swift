@@ -82,13 +82,14 @@ struct SourcesStrings {
     }
 
     /// Caption under the folder's header.
-    func contents(of entries: [FolderEntry], showingAll: Bool) -> String {
+    func contents(of entries: [FolderEntry], showingAll: Bool, truncated: Bool = false) -> String {
         let folders = UInt64(entries.filter(\.isFolder).count)
         let files = UInt64(entries.count) - folders
         var parts: [String] = []
         if folders > 0 { parts.append(count("count.folders", folders)) }
         if files > 0 { parts.append(count("count.files", files)) }
         if showingAll { parts.append(self("showingAll")) }
+        if truncated { parts.append(self("truncated", entries.count)) }
         return joined(parts)
     }
 

@@ -511,74 +511,6 @@
         }
       }
     },
-    "s.find": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Find in This Folder"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在这个文件夹里找"
-          }
-        }
-      }
-    },
-    "s.find.done": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Close find"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "关闭查找"
-          }
-        }
-      }
-    },
-    "s.find.none": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nothing by That Name"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "没有叫这个名字的"
-          }
-        }
-      }
-    },
-    "s.find.noneText": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This looks in the current folder only. Use Search for everything."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "只在当前文件夹里找。要找全部片子，用搜索。"
-          }
-        }
-      }
-    },
     "s.folder": {
       "extractionState": "manual",
       "localizations": {
@@ -1786,6 +1718,23 @@
         }
       }
     },
+    "s.refresh.failed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't refresh. Showing what was there on %@."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能刷新，先显示 %@看到的内容。"
+          }
+        }
+      }
+    },
     "s.resumeAt": {
       "extractionState": "manual",
       "localizations": {
@@ -2394,6 +2343,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "已取消固定"
+          }
+        }
+      }
+    },
+    "s.truncated": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Showing the first %lld only"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只显示前 %lld 项"
           }
         }
       }

@@ -41,16 +41,24 @@ struct SourcesScreen: View {
             NavigationStack(path: $session.path) {
                 SourcesHomeView(session: session)
                     .hiddenNavigationBar()
+                    .background(SystemSwipeBack(wholePage: true))
                     .navigationDestination(for: SourceRoute.self) { route in
                         page(route)
                             .hiddenNavigationBar()
-                            .background(SwipeBackEnabler { session.goUp() })
+                            .background(SystemSwipeBack(wholePage: true))
                     }
             }
             #endif
         } else {
-            page(session.history.current)
-                .id(session.history.current)
+            let step = session.history.step
+            Group {
+                if case .folder(let folder) = step.route {
+                    FolderPageView(folder: folder, session: session, state: session.page(for: step, folder: folder))
+                } else {
+                    page(step.route)
+                }
+            }
+            .id(step.id)
         }
     }
 

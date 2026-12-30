@@ -17,6 +17,20 @@ nonisolated struct SourcePlayRequest: Sendable, Hashable {
     var startMs: UInt64 { resume ? file.resumeMs ?? 0 : 0 }
 }
 
+/// What a folder page keeps between visits: its content, the selected row and
+/// where it is scrolled to.
+@MainActor
+@Observable
+final class FolderPageState {
+    let model: FolderModel
+    var selection: String?
+    @ObservationIgnored var offset: Double = 0
+
+    init(client: any SourcesClient, folder: FolderRef) {
+        model = FolderModel(client: client, folder: folder)
+    }
+}
+
 struct SourceToast: Identifiable {
     let id = UUID()
     var message: String
@@ -36,14 +50,18 @@ final class SourcesSession {
     var path: [SourceRoute] = []
     /// Single-page layout: where back and forward go.
     var history = SourceHistory()
+    /// The folder pages of the steps in `history`.
+    @ObservationIgnored private var pages: [Int: FolderPageState] = [:]
     var showAll = false
     var toast: SourceToast?
     var picksFile = false
     var picksFolder = false
     /// The child to select after going up.
     var cameFrom: String?
+    #if DEBUG
     /// A file whose information opens as soon as its row appears.
     @ObservationIgnored var showsInfoFor: String?
+    #endif
     @ObservationIgnored var onPlay: (SourcePlayRequest) -> Void = { _ in }
     @ObservationIgnored var onShowMovie: (UInt64) -> Void = { _ in }
 
@@ -80,6 +98,7 @@ final class SourcesSession {
             path = route.chain(isLocal: isLocal)
         } else {
             history.push(route)
+            forgetPages()
         }
     }
 
@@ -97,7 +116,20 @@ final class SourcesSession {
             if !path.isEmpty { path.removeLast() }
         } else {
             history.push(parent(of: route))
+            forgetPages()
         }
+    }
+
+    func page(for step: SourceStep, folder: FolderRef) -> FolderPageState {
+        if let page = pages[step.id] { return page }
+        let page = FolderPageState(client: client, folder: folder)
+        pages[step.id] = page
+        return page
+    }
+
+    private func forgetPages() {
+        let kept = Set(history.steps.map(\.id))
+        pages = pages.filter { kept.contains($0.key) }
     }
 
     func title(of route: SourceRoute) -> String {
@@ -130,7 +162,7 @@ final class SourcesSession {
 
     func play(_ entry: FolderEntry, in model: FolderModel, resume: Bool) {
         guard entry.isPlayable else { return show("toast.cannotPlay") }
-        guard !model.isStale else { return show("toast.offline") }
+        guard !model.isOffline else { return show("toast.offline") }
         let others = model.entries.filter { $0.isPlayable && $0.path != entry.path }
         onPlay(SourcePlayRequest(folder: model.folder, file: entry, others: others, resume: resume))
     }
@@ -138,7 +170,11 @@ final class SourcesSession {
     func playAll(_ folder: FolderRef) {
         Task {
             guard let snapshot = await read(folder) else { return show("toast.failed") }
-            if snapshot.stale { return show("toast.offline") }
+            switch snapshot.refreshProblem {
+            case nil, .other: break
+            case .offline, .temporarilyUnavailable: return show("toast.offline")
+            default: return show("toast.failed")
+            }
             let videos = snapshot.entries.filter(\.isPlayable)
             guard let first = videos.first else { return show("toast.cannotPlay") }
             onPlay(SourcePlayRequest(folder: folder, file: first, others: Array(videos.dropFirst()), resume: true))
@@ -168,7 +204,7 @@ final class SourcesSession {
                 toast = SourceToast(message: message, undo: undo.map { reverse in
                     {
                         Task {
-                            try? await reverse()
+                            do { try await reverse() } catch { self.show("toast.failed") }
                             await self.store.refresh()
                         }
                     }
@@ -232,9 +268,9 @@ final class SourcesSession {
             if capabilities.reconnect {
                 do { try await client.reconnect(source: model.folder.sourceId) } catch { failed = true }
             }
-            await store.reload()
             model.load(order: order, showAll: showAll)
-            if failed, model.isStale { show("toast.stillOffline") }
+            await store.reload()
+            if failed, model.isOffline { show("toast.stillOffline") }
         }
     }
 
@@ -243,7 +279,7 @@ final class SourcesSession {
         Task {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-            try? await adder.addLocalFolder(url)
+            do { try await adder.addLocalFolder(url) } catch { show("toast.failed") }
             await store.refresh()
         }
     }

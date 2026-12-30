@@ -1,0 +1,96 @@
+// What the screens do with a folder: playing, menus and their failures.
+import Foundation
+import Testing
+@testable import Velox
+
+@MainActor
+private func makeSession(_ client: ScriptedClient) -> SourcesSession {
+    let defaults = UserDefaults(suiteName: "velox.tests.sources")!
+    defaults.removePersistentDomain(forName: "velox.tests.sources")
+    return SourcesSession(
+        client: client, preferences: SourcePreferences(defaults: defaults), locale: Locale(identifier: "zh-Hans")
+    )
+}
+
+@MainActor
+private func loaded(_ client: ScriptedClient, _ snapshot: FolderSnapshot) async -> FolderModel {
+    let model = FolderModel(client: client, folder: testFolder)
+    model.load(order: FolderOrder(), showAll: false)
+    client.listings[client.listings.count - 1].feed.send(snapshot)
+    await until { model.snapshot != nil }
+    return model
+}
+
+@MainActor
+@Suite("Playing from a folder")
+struct SourcePlayingTests {
+    @Test(arguments: [
+        (RefreshProblem?.none, true), (.other, true), (.offline, false), (.temporarilyUnavailable, false),
+    ])
+    func onlyAFailedReadStopsPlaying(problem: RefreshProblem?, plays: Bool) async {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        var requests: [SourcePlayRequest] = []
+        session.onPlay = { requests.append($0) }
+        let model = await loaded(client, listing(["a.mkv"], stale: true, problem: problem))
+        session.play(model.entries[0], in: model, resume: true)
+        #expect(requests.count == (plays ? 1 : 0))
+        #expect((session.toast == nil) == plays)
+    }
+
+    @Test func theOtherVideosAreTheWholeFolderInTheOrderOnScreen() async {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        var requests: [SourcePlayRequest] = []
+        session.onPlay = { requests.append($0) }
+        var snapshot = listing(["e3.mkv", "e2.mkv", "e1.mkv"], folders: ["extras"])
+        snapshot.entries.append(FolderEntry(name: "notes.txt", path: "media/notes.txt", isFolder: false, category: .other))
+        let model = await loaded(client, snapshot)
+        session.play(model.entries[2], in: model, resume: true)
+        #expect(requests.first?.file.name == "e2.mkv")
+        #expect(requests.first?.others.map(\.name) == ["e3.mkv", "e1.mkv"])
+    }
+}
+
+@MainActor
+@Suite("Menus and pages")
+struct SourceMenuTests {
+    private let failed = SourcesStrings(locale: Locale(identifier: "zh-Hans"))("toast.failed")
+
+    @Test func aFailedUndoSaysSo() async {
+        let client = ScriptedClient()
+        client.failsUndo = true
+        let session = makeSession(client)
+        session.togglePin(testFolder)
+        await until { session.toast?.undo != nil }
+        session.toast?.undo?()
+        await until { session.toast?.message == failed }
+    }
+
+    @Test func aFailedFolderPickSaysSo() async {
+        let client = ScriptedClient()
+        client.failsAdding = true
+        let session = makeSession(client)
+        session.addFolder(URL(fileURLWithPath: "/tmp/nothing"))
+        await until { session.toast?.message == failed }
+    }
+
+    @Test func theCaptionSaysAListIsCutShort() {
+        let strings = SourcesStrings(locale: Locale(identifier: "zh-Hans"))
+        let entries = [videoEntry("a.mkv"), videoEntry("b.mkv")]
+        #expect(strings.contents(of: entries, showingAll: false, truncated: true).hasSuffix("只显示前 2 项"))
+        #expect(!strings.contents(of: entries, showingAll: false).contains("只显示"))
+    }
+
+    @Test func goingBackFindsThePageAsItWas() {
+        let session = makeSession(ScriptedClient())
+        session.history.push(.folder(testFolder))
+        let step = session.history.step
+        let page = session.page(for: step, folder: testFolder)
+        page.selection = "media/a"
+        page.offset = 320
+        session.history.push(.folder(testFolder.appending("a")))
+        session.history.back()
+        #expect(session.page(for: session.history.step, folder: testFolder) === page)
+    }
+}

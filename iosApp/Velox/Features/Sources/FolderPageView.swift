@@ -6,20 +6,23 @@ struct FolderPageView: View {
     let folder: FolderRef
     let session: SourcesSession
 
-    @State private var model: FolderModel
-    @State private var selection: String?
-    @State private var finding = false
+    @State private var page: FolderPageState
     @State private var width: CGFloat = 0
-    @FocusState private var findFocused: Bool
+    /// Tells this view apart from another one showing the same page.
+    @State private var viewer = UUID()
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    init(folder: FolderRef, session: SourcesSession) {
+    /// - Parameter state: what a page kept from an earlier visit.
+    init(folder: FolderRef, session: SourcesSession, state: FolderPageState? = nil) {
         self.folder = folder
         self.session = session
-        _model = State(initialValue: FolderModel(client: session.client, folder: folder))
+        _page = State(initialValue: state ?? FolderPageState(client: session.client, folder: folder))
     }
+
+    private var model: FolderModel { page.model }
+    private var selection: String? { page.selection }
 
     private var palette: VeloxPalette { .palette(for: colorScheme) }
     private var strings: SourcesStrings { session.strings }
@@ -39,8 +42,8 @@ struct FolderPageView: View {
     var body: some View {
         VStack(spacing: 0) {
             if layout == .phone { phoneHeader } else { wideHeader }
-            if message == nil, layout == .phone, !model.showsSkeleton { caption }
-            if message == nil, model.isStale { banner }
+            if message == nil, !model.showsSkeleton, layout == .phone || model.snapshot?.truncated == true { caption }
+            if message == nil, model.problem != nil { banner }
             if layout != .phone, message == nil, mode == .list, !typeSize.isAccessibilitySize, !model.showsSkeleton {
                 tableHeader.padding(.trailing, showsPreview ? 270 : 0)
             }
@@ -51,14 +54,18 @@ struct FolderPageView: View {
         }
         .background(palette.background)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .onAppear { model.loadIfNeeded(order: session.order, showAll: session.showAll) }
-        .onDisappear { if model.isReading { model.cancel() } }
-        .onChange(of: session.order) { reload() }
-        .onChange(of: session.showAll) { reload() }
-        .onChange(of: session.store.revision) { reload() }
+        // On iPad and Mac a page that comes back shows what it had and reads again.
+        .onAppear {
+            model.appear(
+                order: session.order, showAll: session.showAll, revision: session.store.revision,
+                refresh: !session.usesStack, viewer: viewer
+            )
+        }
+        .onDisappear { model.disappear(viewer: viewer) }
+        .onChange(of: session.order) { model.settingsChanged(order: session.order, showAll: session.showAll) }
+        .onChange(of: session.showAll) { model.settingsChanged(order: session.order, showAll: session.showAll) }
+        .onChange(of: session.store.revision) { model.libraryChanged(session.store.revision) }
     }
-
-    private func reload() { model.load(order: session.order, showAll: session.showAll) }
 
     // MARK: Header
 
@@ -79,8 +86,7 @@ struct FolderPageView: View {
     }
 
     private var phoneHeader: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 4) {
+        HStack(spacing: 4) {
                 GlassIconButton(systemName: "chevron.left", accessibilityKey: "a11y.back", palette: palette) {
                     session.goUp()
                 }
@@ -90,30 +96,19 @@ struct FolderPageView: View {
                 } label: {
                     title
                 }
-                .accessibilityLabel(Text(verbatim: "\(session.title(of: route))，\(strings("jumpHint"))"))
+                .accessibilityLabel(Text(verbatim: strings.joined([session.title(of: route), strings("jumpHint")])))
                 .accessibilityIdentifier("sourceTitle")
                 if model.isReading, !model.showsSkeleton { ProgressView().controlSize(.small) }
                 Spacer(minLength: 0)
                 if message == nil, !model.showsSkeleton {
-                    Button {
-                        finding.toggle()
-                        if finding { findFocused = true } else { model.query = "" }
-                    } label: {
-                        glassIcon("magnifyingglass")
-                    }
-                    .accessibilityLabel(Text(verbatim: strings(finding ? "find.done" : "find")))
-                    .accessibilityIdentifier("sourceFind")
-                    .padding(.trailing, 4)
                     Menu { optionItems } label: { glassIcon("ellipsis") }
                         .accessibilityLabel(Text(verbatim: strings("options")))
                         .accessibilityIdentifier("sourceOptions")
                 }
             }
-            .padding(.horizontal, 16)
-            .padding(.vertical, 2)
-            .frame(minHeight: 52)
-            if finding, message == nil { findField.padding(.horizontal, 16).padding(.bottom, 4) }
-        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 2)
+        .frame(minHeight: 52)
     }
 
     private func glassIcon(_ name: String) -> some View {
@@ -137,7 +132,6 @@ struct FolderPageView: View {
             if model.isReading, !model.showsSkeleton { ProgressView().controlSize(.small) }
             Spacer(minLength: 8)
             if message == nil {
-                findField.frame(width: layout == .mac ? 190 : width < 700 ? 190 : 210)
                 modeSwitch
                 Menu { optionItems } label: {
                     Image(systemName: "arrow.up.arrow.down")
@@ -281,38 +275,16 @@ struct FolderPageView: View {
         .padding(.horizontal, 6)
     }
 
-    private var findField: some View {
-        @Bindable var model = model
-        return HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 13, weight: .medium))
-                .foregroundStyle(palette.dimText)
-                .accessibilityHidden(true)
-            TextField(
-                "", text: $model.query,
-                prompt: Text(verbatim: strings("find")).foregroundStyle(palette.dimText)
-            )
-            .textFieldStyle(.plain)
-            .sourceFont(14)
-            .foregroundStyle(palette.text)
-            .autocorrectionDisabled()
-            .focused($findFocused)
-            .accessibilityLabel(Text(verbatim: strings("find")))
-            .accessibilityIdentifier("sourceFindField")
-        }
-        .padding(.horizontal, layout == .mac ? 10 : 14)
-        .frame(minHeight: layout == .mac ? 32 : 44)
-        .background(palette.raisedSurface, in: RoundedRectangle(cornerRadius: layout == .mac ? 9 : 22, style: .continuous))
-    }
-
     // MARK: Under the header
 
     private var caption: some View {
-        Text(verbatim: strings.contents(of: model.entries, showingAll: session.showAll))
+        Text(verbatim: strings.contents(
+            of: model.entries, showingAll: session.showAll, truncated: model.snapshot?.truncated == true
+        ))
             .sourceFont(13, style: .footnote)
             .foregroundStyle(palette.dimText)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 20)
+            .padding(.horizontal, layout == .phone ? 20 : 28)
             .padding(.bottom, 6)
             .accessibilityIdentifier("sourceCaption")
     }
@@ -320,22 +292,25 @@ struct FolderPageView: View {
     private var banner: some View {
         let source = session.store.state.source(folder.sourceId).map(strings.sourceName) ?? ""
         let date = SourceFormat.monthDay(model.snapshot?.readAtEpochSec ?? 0, locale: session.locale)
+        let offline = model.isOffline
         return HStack(spacing: 12) {
-            Image(systemName: "icloud")
+            Image(systemName: offline ? "icloud" : "exclamationmark.icloud")
                 .font(.system(size: 17))
                 .foregroundStyle(palette.secondaryText)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: strings("offline.title", source))
-                    .sourceFont(14, .semibold)
-                    .foregroundStyle(palette.text)
-                Text(verbatim: strings("offline.text", date))
+                if offline {
+                    Text(verbatim: strings("offline.title", source))
+                        .sourceFont(14, .semibold)
+                        .foregroundStyle(palette.text)
+                }
+                Text(verbatim: strings(offline ? "offline.text" : "refresh.failed", date))
                     .sourceFont(14)
                     .foregroundStyle(palette.secondaryText)
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("sourceOfflineBanner")
+            .accessibilityIdentifier(offline ? "sourceOfflineBanner" : "sourceStaleBanner")
             Spacer(minLength: 0)
             Button {
                 session.retry(model)
@@ -405,7 +380,7 @@ struct FolderPageView: View {
         case .failed(let error):
             return FolderMessage(error: error, folder: folder, source: source, session: session)
         case .loaded:
-            switch model.snapshot?.refreshProblem {
+            switch model.problem {
             case .wrongPassword:
                 return FolderMessage(error: .wrongPassword, folder: folder, source: source, session: session)
             case .permissionDenied:
@@ -443,17 +418,8 @@ struct FolderPageView: View {
             }
         } else if model.showsSkeleton {
             FolderSkeleton(text: strings("loading", session.title(of: route)), palette: palette, layout: layout)
-        } else if model.entries.isEmpty, !model.query.isEmpty {
-            FolderMessageView(
-                message: FolderMessage(
-                    icon: "magnifyingglass", title: strings("find.none"), text: strings("find.noneText"), actions: []
-                ),
-                strings: strings, palette: palette, perform: { _ in }
-            )
         } else {
-            FolderListView(
-                model: model, session: session, layout: layout, mode: mode, selection: $selection
-            )
+            FolderListView(page: page, session: session, layout: layout, mode: mode)
         }
     }
 
