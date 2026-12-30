@@ -647,8 +647,9 @@ impl<R: Clone> SessionCore<R> {
         if attempt.phase != Phase::Loaded {
             return;
         }
-        // At the end nothing newer can exist.
-        let position = match eof {
+        // At the end nothing newer can exist. While a seek is pending, a report
+        // may still be from before it, and only the answer is known not to be.
+        let position = match eof || attempt.seek.is_some() {
             true => position,
             false => attempt.heard_position.or(position),
         };

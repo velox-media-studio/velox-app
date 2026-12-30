@@ -581,6 +581,21 @@ fn a_local_file_of_unknown_size_is_judged_by_its_duration() {
 }
 
 #[test]
+fn a_late_report_from_before_a_seek_does_not_undo_it() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.must(seek_to(30_000));
+    rig.answer();
+    rig.event(PlayerEvent::Seek);
+    // Asks the player where it is; the answer has not arrived yet.
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.prop(Prop::Position(Some(10_000)));
+    rig.position = 30_000;
+    rig.settle();
+    assert_eq!(rig.at(), 30_000);
+}
+
+#[test]
 fn invalid_values_are_rejected_and_change_nothing() {
     let mut rig = Rig::new();
     rig.open();
