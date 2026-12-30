@@ -61,9 +61,6 @@ enum CoreBootstrap {
                 Artwork.pipeline.retryFailed()
             }
         }
-                Artwork.pipeline.retryFailed()
-            }
-        }
         observeForeground(created)
     }
 
