@@ -69,7 +69,7 @@ The core does this. The apps do not yet.
 ### Rust core
 
 You need a recent stable Rust toolchain with `rustfmt` and `clippy`. CI runs the
-tests on Linux and Windows.
+checks on Linux ARM64. It does not test Windows or macOS.
 
 ```bash
 cargo test --workspace
@@ -103,16 +103,19 @@ The app does not load them yet.
 
 ### Apple
 
-You need Xcode 27.3 or newer.
+You need Xcode 27.3 or newer. CI has no Mac: on Linux it only tests the app
+code that needs no Apple frameworks. Build and test the app on your own Mac
+before merging a change to it:
 
 ```bash
-cd iosApp
-xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath build \
-  CODE_SIGNING_ALLOWED=NO build
+./scripts/check-apple.sh build   # iOS Simulator, device and macOS, Debug and Release
+./scripts/check-apple.sh test    # unit tests on macOS and in a simulator
+./scripts/check-apple.sh ui      # UI tests on an iPhone and an iPad simulator
+./scripts/check-apple.sh all     # all of the above
 ```
 
-For the iOS Simulator, use `-destination 'generic/platform=iOS Simulator'`.
+Add `--ios 18.5` to use iOS 18.5 instead of 27.0. The script creates its own
+simulators, deletes them when it ends, and writes to `build/check-apple/`.
 
 `./scripts/build-apple.sh` builds the Rust XCFramework and Swift bindings. It
 needs the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
