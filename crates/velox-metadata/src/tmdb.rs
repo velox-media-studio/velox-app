@@ -118,6 +118,67 @@ fn build_image_url(image_base: &str, kind: ImageKind, file_path: &str) -> String
     )
 }
 
+/// Sizes the image service offers per kind, as (URL segment, width). `original`
+/// exists for every kind.
+fn image_sizes(kind: ImageKind) -> &'static [(&'static str, u32)] {
+    match kind {
+        ImageKind::Poster => &[
+            ("w92", 92),
+            ("w154", 154),
+            ("w185", 185),
+            ("w342", 342),
+            ("w500", 500),
+            ("w780", 780),
+        ],
+        ImageKind::Backdrop => &[("w300", 300), ("w780", 780), ("w1280", 1280)],
+        ImageKind::Still => &[("w92", 92), ("w185", 185), ("w300", 300)],
+        ImageKind::Logo => &[
+            ("w45", 45),
+            ("w92", 92),
+            ("w154", 154),
+            ("w185", 185),
+            ("w300", 300),
+            ("w500", 500),
+        ],
+        // h632 is a height; profile pictures are 2:3.
+        ImageKind::Avatar => &[("w45", 45), ("w185", 185), ("h632", 421)],
+        ImageKind::PauseFrame => &[],
+    }
+}
+
+/// Picks the URL to fetch for an image shown `min_width` pixels wide.
+///
+/// For an address under `image_base` this is the smallest size at least that
+/// wide, else the original. Returns the URL and the widest request it is good
+/// for, `u32::MAX` when there is nothing bigger. Other addresses come back
+/// unchanged.
+pub fn image_url_for_width(
+    image_base: &str,
+    kind: ImageKind,
+    url: &str,
+    min_width: u32,
+) -> (String, u32) {
+    let unchanged = || (url.to_string(), u32::MAX);
+    let base = image_base.trim_end_matches('/');
+    let Some((current, file)) = url
+        .strip_prefix(base)
+        .and_then(|rest| rest.strip_prefix('/'))
+        .and_then(|rest| rest.split_once('/'))
+    else {
+        return unchanged();
+    };
+    let sizes = image_sizes(kind);
+    if current != "original" && !sizes.iter().any(|(name, _)| *name == current) {
+        return unchanged();
+    }
+    let (size, covers) = sizes
+        .iter()
+        .copied()
+        .find(|(_, width)| *width >= min_width)
+        .unwrap_or(("original", u32::MAX));
+    (format!("{base}/{size}/{file}"), covers)
+}
+
 #[derive(Clone)]
 enum Credential {
     ApiKey(String),

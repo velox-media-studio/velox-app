@@ -100,6 +100,9 @@ struct RetryRecord {
 struct HealthTracker {
     tx: watch::Sender<SourceHealth>,
     active: Mutex<HashMap<u64, RetryRecord>>,
+    /// The last terminal failure, until a read succeeds again. Only locked
+    /// while `active` is held or on its own.
+    failure: Mutex<Option<SourceHealth>>,
 }
 
 impl HealthTracker {
@@ -108,6 +111,7 @@ impl HealthTracker {
         Arc::new(Self {
             tx,
             active: Mutex::new(HashMap::new()),
+            failure: Mutex::new(None),
         })
     }
 
@@ -158,6 +162,7 @@ impl HealthTracker {
     fn mark_success(&self, idx: u64) {
         let mut active = lock(&self.active);
         active.remove(&idx);
+        *lock(&self.failure) = None;
         if active.is_empty() {
             self.publish(SourceHealth::Healthy);
         } else {
@@ -168,10 +173,12 @@ impl HealthTracker {
     fn mark_failed(&self, idx: u64, err: &ProtocolError) {
         let mut active = lock(&self.active);
         active.remove(&idx);
-        self.publish(SourceHealth::Failed {
+        let failed = SourceHealth::Failed {
             category: err.category(),
             message: err.to_string(),
-        });
+        };
+        *lock(&self.failure) = Some(failed.clone());
+        self.publish(failed);
     }
 
     fn mark_cancelled(&self, idx: u64) {
@@ -179,7 +186,10 @@ impl HealthTracker {
         active.remove(&idx);
         if active.is_empty() {
             if matches!(*self.tx.borrow(), SourceHealth::Reconnecting { .. }) {
-                self.publish(SourceHealth::Healthy);
+                // Giving up on an attempt says nothing about the source, so
+                // an earlier failure still stands.
+                let failed = lock(&self.failure).clone();
+                self.publish(failed.unwrap_or(SourceHealth::Healthy));
             }
         } else {
             self.publish_reconnecting(&active);

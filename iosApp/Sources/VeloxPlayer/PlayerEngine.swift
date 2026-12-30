@@ -39,6 +39,10 @@ final class PlayerListenerProxy: FfiPlayerListener, @unchecked Sendable {
     }
 }
 
+/// The library to save progress in, once there is one. Waits at most the given
+/// number of seconds while it is being opened; never called on the main thread.
+public typealias PlayerLibraryProvider = @Sendable (TimeInterval) -> FfiLibrary?
+
 /// Owns the single `MpvSwiftBridge` and `FfiPlayerSession`.
 ///
 /// Every blocking mpv/session call runs on `controlQueue`, a serial background
@@ -50,9 +54,11 @@ final class PlayerEngine: @unchecked Sendable {
     private let cacheDirectory: String
     private let onState: @Sendable (PlayerSnapshot) -> Void
     private let onPosition: @Sendable (UInt64, UInt64?, UInt64) -> Void
+    private let library: PlayerLibraryProvider?
 
     // Only touched on controlQueue.
     private var session: FfiPlayerSession?
+    private var savesProgress = false
     private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?
     private var destroyed = false
@@ -60,11 +66,13 @@ final class PlayerEngine: @unchecked Sendable {
     init(
         layerPointer: Int64,
         cacheDirectory: String,
+        library: PlayerLibraryProvider? = nil,
         onState: @escaping @Sendable (PlayerSnapshot) -> Void,
         onPosition: @escaping @Sendable (UInt64, UInt64?, UInt64) -> Void
     ) {
         self.layerPointer = layerPointer
         self.cacheDirectory = cacheDirectory
+        self.library = library
         self.onState = onState
         self.onPosition = onPosition
     }
@@ -93,14 +101,27 @@ final class PlayerEngine: @unchecked Sendable {
         let bridge = try MpvSwiftBridge(layerPointer: layerPointer)
         let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
         let config = defaultPlayerConfig(platform: Self.platform)
+        // A file the app was launched with can arrive before the core is open.
+        // After a short wait it plays without saving progress.
+        let library = self.library?(2)
         let session: FfiPlayerSession
         do {
-            session = try FfiPlayerSession(
-                config: config,
-                bridge: bridge,
-                listener: listener,
-                cacheDir: cacheDirectory
-            )
+            if let library {
+                session = try FfiPlayerSession.withLibrary(
+                    config: config,
+                    bridge: bridge,
+                    listener: listener,
+                    cacheDir: cacheDirectory,
+                    library: library
+                )
+            } else {
+                session = try FfiPlayerSession(
+                    config: config,
+                    bridge: bridge,
+                    listener: listener,
+                    cacheDir: cacheDirectory
+                )
+            }
         } catch {
             // Session construction can fail after mpv_initialize; tear down the
             // native handle here on the control queue before rethrowing.
@@ -113,7 +134,32 @@ final class PlayerEngine: @unchecked Sendable {
         self.bridge = bridge
         self.listener = listener
         self.session = session
+        savesProgress = library != nil
         return session
+    }
+
+    /// Stops playback, stops the mpv event thread, shuts the Rust session down
+    /// and then destroys mpv. No callback arrives afterwards.
+    private func tearDownSession() {
+        let session = self.session
+        let bridge = self.bridge
+        let listener = self.listener
+        self.session = nil
+        self.bridge = nil
+        self.listener = nil
+        savesProgress = false
+
+        if let session {
+            // Save the latest progress before tearing down playback.
+            try? session.flush()
+            try? session.stop()
+        }
+        bridge?.stopEventLoop()
+        listener?.close()
+        if let session {
+            try? session.shutdown()
+        }
+        bridge?.terminateMpv()
     }
 
     func open(
@@ -121,11 +167,16 @@ final class PlayerEngine: @unchecked Sendable {
         title: String?,
         startAt: FfiStartAt = .beginning,
         paused: Bool = false,
+        fileId: UInt64? = nil,
         completion: @escaping @Sendable (UInt64?, String?) -> Void
     ) {
         controlQueue.async { [weak self] in
             guard let self else { completion(nil, "Player session unavailable."); return }
             do {
+                // The library was not there for the last session but is now.
+                if self.session != nil, !self.savesProgress, self.library?(0) != nil {
+                    self.tearDownSession()
+                }
                 let session = try self.ensureSession()
                 if Self.muteOnOpen {
                     // Tests must never make sound on the host machine.
@@ -133,7 +184,7 @@ final class PlayerEngine: @unchecked Sendable {
                 }
                 let openId = try session.openLocal(
                     path: path,
-                    fileId: nil,
+                    fileId: fileId,
                     title: title,
                     startAt: startAt,
                     paused: paused
@@ -298,25 +349,8 @@ final class PlayerEngine: @unchecked Sendable {
         // Strong on purpose: the owner drops the engine as soon as it asks, and
         // the teardown still has to run before `completion` says it is done.
         controlQueue.async { [self] in
-            let session = self.session
-            let bridge = self.bridge
-            let listener = self.listener
-            self.session = nil
-            self.bridge = nil
-            self.listener = nil
             self.destroyed = true
-
-            if let session {
-                // Save the latest progress before tearing down playback.
-                try? session.flush()
-                try? session.stop()
-            }
-            bridge?.stopEventLoop()
-            listener?.close()
-            if let session {
-                try? session.shutdown()
-            }
-            bridge?.terminateMpv()
+            self.tearDownSession()
             completion()
             self.controlQueue.stop()
         }

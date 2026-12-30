@@ -1366,3 +1366,35 @@ async fn retry_now_resets_retry_budget_window() {
     assert_eq!(data, payload);
     assert_eq!(buffer.health(), SourceHealth::Healthy);
 }
+
+#[tokio::test(start_paused = true)]
+async fn abandoning_a_new_attempt_does_not_clear_a_failure() {
+    let payload = patterned(8192);
+    let source = FakeSource::new(payload);
+    source.fail_always(FailKind::Unreachable);
+    let state = Arc::clone(&source.state);
+    let config = ReadAheadConfig {
+        chunk_size: 4096,
+        prefetch_chunks: 0,
+        retry_timeout: Duration::from_secs(2),
+        ..ReadAheadConfig::default()
+    };
+    let buffer = ReadAheadBuffer::new(Arc::new(source), config);
+    buffer.read_range(0, 4096).await.unwrap_err();
+    assert!(matches!(buffer.health(), SourceHealth::Failed { .. }));
+
+    // A second read starts retrying and its caller gives up on it, as a
+    // player does when it closes its connection. Nothing was read meanwhile.
+    let before = state.calls.load(Ordering::SeqCst);
+    tokio::time::timeout(Duration::from_millis(100), buffer.read_range(4096, 4096))
+        .await
+        .unwrap_err();
+    assert!(state.calls.load(Ordering::SeqCst) > before);
+    tokio::task::yield_now().await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+
+    match buffer.health() {
+        SourceHealth::Failed { category, .. } => assert_eq!(category, ErrorCategory::Unreachable),
+        other => panic!("unexpected health {other:?}"),
+    }
+}

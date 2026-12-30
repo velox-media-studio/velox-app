@@ -576,6 +576,7 @@ impl FfiLibrary {
             rules.into_iter().map(Into::into).collect();
         self.run(move |db| {
             db.set_library_folders(source_id, &rules)
+                .and_then(|()| velox_library::sync_local_artwork(db, source_id).map(|_| ()))
                 .map_err(map_storage_error)
         })
         .await
@@ -592,6 +593,7 @@ impl FfiLibrary {
         let kind: velox_model::library::FolderKind = kind.into();
         self.run(move |db| {
             db.set_folder_in_library(source_id, &path, included, kind)
+                .and_then(|()| velox_library::sync_local_artwork(db, source_id).map(|_| ()))
                 .map_err(map_storage_error)
         })
         .await

@@ -186,6 +186,52 @@ changes; an offline source is then retried on its own.
 `previous_season_number` and `previous_episode_number` name the episode just
 finished. They are empty while an episode is partly watched.
 
+## Pictures
+
+Pages give an `imageId` with each poster, backdrop, logo or still. Ask the core
+for the file; do not read `localPath` or `remoteUrl`.
+
+```swift
+let request = core.imageRequest(imageId: art.imageId, minWidthPx: 342)
+let image = try await withTaskCancellationHandler {
+    try await request.load()
+} onCancel: {
+    request.cancel()
+}
+```
+
+`minWidthPx` is the width on screen in pixels. The answer is an absolute path
+and the size of the picture, which may be larger than asked for, or smaller
+when nothing larger can be had. Decode the file straight away and do not keep
+the path: the cache may drop it, and asking again brings it back.
+
+A picture lying beside the video files (`poster.jpg`, `<video>-thumb.jpg` and
+so on) comes before one from the metadata service. It is read from its source
+when first asked for. When it cannot be had, the next picture of the same title
+is returned instead, so the file may not be the one the `imageId` named.
+
+| Error | Meaning |
+|---|---|
+| `NotAvailable` | There is no such picture; show the placeholder |
+| `Unreachable` | The server or source cannot be reached; try again later |
+| `Broken` | Damaged, too large or in an unsupported format |
+| `Cancelled` | `cancel()` was called, the request was released, or the cache was cleared |
+| `Closed` | The core is closed |
+| `Storage` | The cache or database could not be used |
+
+Failures are remembered for a while, so asking again at once costs nothing.
+`onNetworkChanged` forgets the short ones: a server or source that could not be
+reached, and a server that answered 429 or 5xx.
+
+At most four pictures are fetched at a time, in the order asked for. While a file
+opened with `openSourceFile` streams from a source, that source gives one picture
+at a time. The core tracks this itself, until playback stops, fails or ends, or
+other media takes over.
+
+The cache is in `images` under the cache directory and is kept under 500 MB.
+`imageCacheSize()` and `clearImageCache()` are for the settings page. Fetching a
+picture does not raise the library revision.
+
 ## Scanning
 
 `core.startScan(sourceId, path)` scans a source, or one folder of it.

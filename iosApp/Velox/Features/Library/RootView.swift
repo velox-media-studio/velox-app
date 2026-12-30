@@ -46,7 +46,14 @@ struct RootView: View {
 
     var body: some View {
         ZStack {
-            platformContent
+            // A file opened from elsewhere still plays over the failure page.
+            if let core = CoreBootstrap.host, case .failed = core.state {
+                let palette = VeloxPalette.palette(for: colorScheme)
+                FailureStateView(palette: palette) { core.retry() }
+                    .background(palette.background.ignoresSafeArea())
+            } else {
+                platformContent
+            }
             if app.playerPresented {
                 // No `ignoresSafeArea` here: the page fills the screen itself and
                 // keeps its controls clear of the status bar.
