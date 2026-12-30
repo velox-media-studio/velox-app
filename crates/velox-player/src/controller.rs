@@ -114,7 +114,8 @@ pub trait PlayerListener: Send + Sync {
     fn on_state_changed(&self, state: &PlayerState);
     /// Called at most once every 250 ms, plus immediately on seek completion and
     /// pause changes.
-    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>);
+    /// `open_id` identifies the explicit open that produced this position.
+    fn on_position_changed(&self, position_ms: u64, buffered_ms: Option<u64>, open_id: u64);
 }
 
 /// Controller error.
@@ -161,8 +162,6 @@ struct Inner {
     entry_floor: i64,
     /// Highest playlist entry ID observed so far (events or load results).
     max_entry_id: i64,
-    /// Caller-supplied marker for the most recent load, stored with `begin_load`.
-    load_marker: Option<u64>,
     /// Most recent accepted StartFile entry ID.
     last_start_entry_id: Option<i64>,
     /// Monotonic seek request number and the number observed when Seek arrived.
@@ -178,7 +177,7 @@ struct Inner {
 
 enum Notification {
     State(Box<PlayerState>),
-    Position(u64, Option<u64>),
+    Position(u64, Option<u64>, u64),
 }
 
 fn has_current_entry(inner: &Inner) -> bool {
@@ -196,8 +195,8 @@ pub struct PlaybackSnapshot {
     pub duration_ms: Option<u64>,
     pub paused: bool,
     pub seeking: bool,
-    /// Marker supplied to the most recent `load_with_options`, or `None`.
-    pub load_marker: Option<u64>,
+    /// Identifier of the current open, or zero when nothing is open.
+    pub open_id: u64,
 }
 
 /// Stateful playback controller.
@@ -246,7 +245,6 @@ impl PlaybackController {
                 raw: RawPlayerState::default(),
                 entry_floor: 0,
                 max_entry_id: 0,
-                load_marker: None,
                 last_start_entry_id: None,
                 seek_seq: 0,
                 seek_started_seq: 0,
@@ -309,8 +307,9 @@ impl PlaybackController {
             };
             match notification {
                 Notification::State(state) => self.listener.on_state_changed(&state),
-                Notification::Position(position_ms, buffered_ms) => {
-                    self.listener.on_position_changed(position_ms, buffered_ms);
+                Notification::Position(position_ms, buffered_ms, open_id) => {
+                    self.listener
+                        .on_position_changed(position_ms, buffered_ms, open_id);
                 }
             }
         }
@@ -344,12 +343,14 @@ impl PlaybackController {
     /// Returns a lightweight snapshot without cloning tracks or chapters.
     pub fn snapshot(&self) -> Result<PlaybackSnapshot, PlayerError> {
         let inner = self.lock_inner();
-        Ok(snapshot_state(&inner.raw, inner.load_marker))
+        Ok(snapshot_state(&inner.raw))
     }
 
-    /// Returns the marker supplied to the most recent load, if any.
-    pub fn load_marker(&self) -> Option<u64> {
-        self.lock_inner().load_marker
+    /// Ignores events still to arrive for the entry loaded so far. Call it
+    /// before replacing that entry when work between the two must not see them.
+    pub fn discard_pending_events(&self) {
+        let mut inner = self.lock_inner();
+        inner.entry_floor = inner.entry_floor.max(inner.max_entry_id);
     }
 
     /// Reads the current `track-list` directly from mpv without using the cache.
@@ -380,15 +381,21 @@ impl PlaybackController {
         Ok(())
     }
 
-    /// Updates the connection state only when the most recent load marker
-    /// still equals `load_marker`. Returns whether the update was applied.
+    /// Updates the connection state only while `open_id` is still the current
+    /// open and `still_current` returns true. Returns whether it was applied.
     ///
-    /// Thread-safe and non-blocking; listener callbacks run on the calling
-    /// thread after the internal lock is released.
-    pub fn set_connection_for(&self, load_marker: u64, connection: ConnectionState) -> bool {
+    /// `still_current` runs under the controller lock, so it must not call back
+    /// into this controller. Thread-safe and non-blocking; listener callbacks
+    /// run on the calling thread after the internal lock is released.
+    pub fn set_connection_if(
+        &self,
+        open_id: u64,
+        connection: ConnectionState,
+        still_current: impl FnOnce() -> bool,
+    ) -> bool {
         let should_dispatch = {
             let mut inner = self.lock_inner();
-            if inner.load_marker != Some(load_marker) {
+            if inner.raw.open_id != open_id || !still_current() {
                 return false;
             }
             inner.raw.connection = connection;
@@ -438,16 +445,18 @@ impl PlaybackController {
     /// Thread-safe; blocks during the bridge's `load_file` call. On bridge
     /// failure the state becomes `Error(Other)` and an error is returned.
     pub fn load(&self, request: &LoadRequest) -> Result<(), PlayerError> {
-        self.load_with_options(request, &[], None)
+        let open_id = self.lock_inner().raw.open_id;
+        self.load_with_options(request, &[], open_id)
     }
 
     /// Loads a URL with extra single-file `loadfile` options such as `aid` or
-    /// `audio-delay`. Options only apply to this file.
+    /// `audio-delay`. Options only apply to this file. `open_id` is attached
+    /// to every state and position published for it.
     pub fn load_with_options(
         &self,
         request: &LoadRequest,
         extra_options: &[(String, String)],
-        load_marker: Option<u64>,
+        open_id: u64,
     ) -> Result<(), PlayerError> {
         let start = request.start_position_ms;
         let mut options = String::new();
@@ -483,8 +492,9 @@ impl PlaybackController {
             let mut inner = self.lock_inner();
             inner.entry_floor = inner.max_entry_id;
             inner.seek_issued_at = None;
-            inner.load_marker = load_marker;
-            inner.raw.begin_load(&request.url, start, request.paused);
+            inner
+                .raw
+                .begin_load(&request.url, start, request.paused, open_id);
             notifications_for(&mut inner, true)
         };
         if should_dispatch {
@@ -564,9 +574,9 @@ impl PlaybackController {
                 inner.entry_floor = raised_floor;
             }
             inner.seek_issued_at = None;
-            inner.load_marker = None;
             inner.raw.phase = PlaybackPhase::Idle;
             inner.raw.current_url = None;
+            inner.raw.open_id = 0;
             inner.raw.eof_reached = false;
             inner.raw.paused = false;
             inner.raw.seeking = false;
@@ -1108,9 +1118,9 @@ impl PlaybackController {
                         inner.entry_floor = raised_floor;
                     }
                     inner.seek_issued_at = None;
-                    inner.load_marker = None;
                     inner.raw.phase = PlaybackPhase::Idle;
                     inner.raw.current_url = None;
+                    inner.raw.open_id = 0;
                     inner.raw.eof_reached = false;
                     inner.raw.seeking = false;
                     inner.raw.pending_seek_ms = None;
@@ -1311,7 +1321,7 @@ fn property_double_ms_i64(value: PropertyValue) -> i64 {
     }
 }
 
-fn snapshot_state(raw: &RawPlayerState, load_marker: Option<u64>) -> PlaybackSnapshot {
+fn snapshot_state(raw: &RawPlayerState) -> PlaybackSnapshot {
     let raw_position = |raw: &RawPlayerState| {
         let pos = raw.pending_seek_ms.unwrap_or(raw.position_ms);
         match raw.duration_ms {
@@ -1326,7 +1336,7 @@ fn snapshot_state(raw: &RawPlayerState, load_marker: Option<u64>) -> PlaybackSna
             duration_ms: None,
             paused: raw.paused,
             seeking: false,
-            load_marker,
+            open_id: raw.open_id,
         },
         PlaybackPhase::Loading => PlaybackSnapshot {
             status: PlaybackStatus::Loading,
@@ -1334,7 +1344,7 @@ fn snapshot_state(raw: &RawPlayerState, load_marker: Option<u64>) -> PlaybackSna
             duration_ms: None,
             paused: raw.paused,
             seeking: raw.seeking || raw.pending_seek_ms.is_some(),
-            load_marker,
+            open_id: raw.open_id,
         },
         PlaybackPhase::Failed => PlaybackSnapshot {
             status: PlaybackStatus::Error,
@@ -1342,7 +1352,7 @@ fn snapshot_state(raw: &RawPlayerState, load_marker: Option<u64>) -> PlaybackSna
             duration_ms: raw.duration_ms,
             paused: raw.paused,
             seeking: raw.seeking || raw.pending_seek_ms.is_some(),
-            load_marker,
+            open_id: raw.open_id,
         },
         PlaybackPhase::Loaded => PlaybackSnapshot {
             status: if raw.eof_reached {
@@ -1358,7 +1368,7 @@ fn snapshot_state(raw: &RawPlayerState, load_marker: Option<u64>) -> PlaybackSna
             duration_ms: raw.duration_ms,
             paused: raw.paused,
             seeking: raw.seeking || raw.pending_seek_ms.is_some(),
-            load_marker,
+            open_id: raw.open_id,
         },
     }
 }
@@ -1393,9 +1403,11 @@ fn notifications_for_progress(inner: &mut Inner) -> bool {
     if progress_changed && due {
         inner.last_position_emit = Some(now);
         inner.last_emitted_progress = Some(progress);
-        inner
-            .notifications
-            .push_back(Notification::Position(progress.0, progress.1));
+        inner.notifications.push_back(Notification::Position(
+            progress.0,
+            progress.1,
+            inner.raw.open_id,
+        ));
     }
     if !inner.notifications.is_empty() && !inner.dispatching {
         inner.dispatching = true;
@@ -1442,9 +1454,11 @@ fn notifications_for(inner: &mut Inner, force_position: bool) -> bool {
             .push_back(Notification::State(Box::new(state)));
     }
     if let Some((position_ms, buffered_ms)) = position {
-        inner
-            .notifications
-            .push_back(Notification::Position(position_ms, buffered_ms));
+        inner.notifications.push_back(Notification::Position(
+            position_ms,
+            buffered_ms,
+            inner.raw.open_id,
+        ));
     }
 
     if !inner.notifications.is_empty() && !inner.dispatching {

@@ -22,6 +22,9 @@ struct LaunchConfiguration: Sendable {
     var appearance: AppearanceOption?
     var languageCode: String?
     var dynamicTypeRaw: String?
+    #if DEBUG
+    var playFile: String? = nil
+    #endif
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
         func value(after flag: String) -> String? {
@@ -46,6 +49,11 @@ struct LaunchConfiguration: Sendable {
         if let raw = value(after: "-uiSize") {
             self.dynamicTypeRaw = raw
         }
+        #if DEBUG
+        if let raw = value(after: "-playFile") {
+            self.playFile = raw
+        }
+        #endif
     }
 
     var locale: Locale {

@@ -8,6 +8,18 @@
 
 /* Begin PBXBuildFile section */
 		A10000000000000000000021 /* SampleAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* SampleAssets.xcassets */; settings = {ATTRIBUTES = (DevelopmentAssets, ); }; };
+		B20000000000000000000030 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
+		B20000000000000000000031 /* Libmpv.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; };
+		B20000000000000000000032 /* MoltenVK.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000022 /* MoltenVK.xcframework */; };
+		B20000000000000000000033 /* libVeloxCoreBindings.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* libVeloxCoreBindings.a */; };
+		B20000000000000000000034 /* libVeloxPlayer.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* libVeloxPlayer.a */; };
+		B20000000000000000000035 /* Libmpv.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000036 /* MoltenVK.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000022 /* MoltenVK.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		B20000000000000000000037 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
+		B20000000000000000000038 /* libVeloxCoreBindings.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* libVeloxCoreBindings.a */; };
+		B20000000000000000000039 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
+		B2000000000000000000003A /* Libmpv.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; };
+		B2000000000000000000003B /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000026 /* SystemConfiguration.framework */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -25,7 +37,36 @@
 			remoteGlobalIDString = A10000000000000000000006;
 			remoteInfo = Velox;
 		};
+		B20000000000000000000050 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B20000000000000000000006;
+			remoteInfo = VeloxCoreBindings;
+		};
+		B20000000000000000000051 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A10000000000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = B20000000000000000000007;
+			remoteInfo = VeloxPlayer;
+		};
 /* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		B20000000000000000000046 /* Embed Frameworks */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 10;
+			files = (
+				B20000000000000000000035 /* Libmpv.xcframework in Embed Frameworks */,
+				B20000000000000000000036 /* MoltenVK.xcframework in Embed Frameworks */,
+			);
+			name = "Embed Frameworks";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
 
 /* Begin PBXFileReference section */
 		A10000000000000000000004 /* Velox.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Velox.app; sourceTree = BUILT_PRODUCTS_DIR; };
@@ -33,6 +74,12 @@
 		A10000000000000000000032 /* VeloxUITests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = VeloxUITests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000000000000000000010 /* Base.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Base.xcconfig; sourceTree = "<group>"; };
 		A10000000000000000000020 /* SampleAssets.xcassets */ = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; name = SampleAssets.xcassets; path = DebugAssets/SampleAssets.xcassets; sourceTree = "<group>"; };
+		B20000000000000000000004 /* libVeloxCoreBindings.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libVeloxCoreBindings.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000005 /* libVeloxPlayer.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libVeloxPlayer.a; sourceTree = BUILT_PRODUCTS_DIR; };
+		B20000000000000000000020 /* VeloxCore.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = VeloxCore.xcframework; path = Frameworks/VeloxCore.xcframework; sourceTree = "<group>"; };
+		B20000000000000000000021 /* Libmpv.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = Libmpv.xcframework; path = Frameworks/Libmpv.xcframework; sourceTree = "<group>"; };
+		B20000000000000000000022 /* MoltenVK.xcframework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; name = MoltenVK.xcframework; path = Frameworks/MoltenVK.xcframework; sourceTree = "<group>"; };
+		B20000000000000000000026 /* SystemConfiguration.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = SystemConfiguration.framework; path = System/Library/Frameworks/SystemConfiguration.framework; sourceTree = SDKROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
@@ -51,6 +98,17 @@
 			path = VeloxUITests;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000023 /* Generated */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			path = Generated;
+			sourceTree = "<group>";
+		};
+		B20000000000000000000024 /* VeloxPlayer */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			name = VeloxPlayer;
+			path = Sources/VeloxPlayer;
+			sourceTree = "<group>";
+		};
 /* End PBXFileSystemSynchronizedRootGroup section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -58,6 +116,12 @@
 			isa = PBXFrameworksBuildPhase;
 			buildActionMask = 2147483647;
 			files = (
+				B20000000000000000000030 /* VeloxCore.xcframework in Frameworks */,
+				B20000000000000000000031 /* Libmpv.xcframework in Frameworks */,
+				B20000000000000000000032 /* MoltenVK.xcframework in Frameworks */,
+				B20000000000000000000033 /* libVeloxCoreBindings.a in Frameworks */,
+				B20000000000000000000034 /* libVeloxPlayer.a in Frameworks */,
+				B2000000000000000000003B /* SystemConfiguration.framework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -75,6 +139,24 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000041 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000037 /* VeloxCore.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000000000000000000044 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				B20000000000000000000038 /* libVeloxCoreBindings.a in Frameworks */,
+				B20000000000000000000039 /* VeloxCore.xcframework in Frameworks */,
+				B2000000000000000000003A /* Libmpv.xcframework in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXFrameworksBuildPhase section */
 
 /* Begin PBXGroup section */
@@ -83,6 +165,9 @@
 			children = (
 				A1000000000000000000001C /* Config */,
 				A10000000000000000000020 /* SampleAssets.xcassets */,
+				B20000000000000000000023 /* Generated */,
+				B20000000000000000000024 /* VeloxPlayer */,
+				B20000000000000000000025 /* Frameworks */,
 				A1000000000000000000000E /* Velox */,
 				A1000000000000000000000F /* VeloxTests */,
 				A10000000000000000000033 /* VeloxUITests */,
@@ -96,6 +181,8 @@
 				A10000000000000000000004 /* Velox.app */,
 				A10000000000000000000005 /* VeloxTests.xctest */,
 				A10000000000000000000032 /* VeloxUITests.xctest */,
+				B20000000000000000000004 /* libVeloxCoreBindings.a */,
+				B20000000000000000000005 /* libVeloxPlayer.a */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -108,6 +195,17 @@
 			path = Config;
 			sourceTree = "<group>";
 		};
+		B20000000000000000000025 /* Frameworks */ = {
+			isa = PBXGroup;
+			children = (
+				B20000000000000000000020 /* VeloxCore.xcframework */,
+				B20000000000000000000021 /* Libmpv.xcframework */,
+				B20000000000000000000022 /* MoltenVK.xcframework */,
+				B20000000000000000000026 /* SystemConfiguration.framework */,
+			);
+			name = Frameworks;
+			sourceTree = "<group>";
+		};
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
@@ -115,13 +213,18 @@
 			isa = PBXNativeTarget;
 			buildConfigurationList = A10000000000000000000011 /* Build configuration list for PBXNativeTarget "Velox" */;
 			buildPhases = (
+				B20000000000000000000047 /* Check Prerequisites */,
 				A10000000000000000000008 /* Sources */,
 				A10000000000000000000009 /* Frameworks */,
 				A1000000000000000000000A /* Resources */,
+				B20000000000000000000048 /* Copy Test Media (Debug) */,
+				B20000000000000000000046 /* Embed Frameworks */,
 			);
 			buildRules = (
 			);
 			dependencies = (
+				B20000000000000000000052 /* PBXTargetDependency */,
+				B20000000000000000000053 /* PBXTargetDependency */,
 			);
 			fileSystemSynchronizedGroups = (
 				A1000000000000000000000E /* Velox */,
@@ -179,6 +282,51 @@
 			productReference = A10000000000000000000005 /* VeloxTests.xctest */;
 			productType = "com.apple.product-type.bundle.unit-test";
 		};
+		B20000000000000000000006 /* VeloxCoreBindings */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000000000000000000011 /* Build configuration list for PBXNativeTarget "VeloxCoreBindings" */;
+			buildPhases = (
+				B20000000000000000000042 /* Check Prerequisites */,
+				B20000000000000000000040 /* Sources */,
+				B20000000000000000000041 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				B20000000000000000000023 /* Generated */,
+			);
+			name = VeloxCoreBindings;
+			packageProductDependencies = (
+			);
+			productName = VeloxCoreBindings;
+			productReference = B20000000000000000000004 /* libVeloxCoreBindings.a */;
+			productType = "com.apple.product-type.library.static";
+		};
+		B20000000000000000000007 /* VeloxPlayer */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = B20000000000000000000012 /* Build configuration list for PBXNativeTarget "VeloxPlayer" */;
+			buildPhases = (
+				B20000000000000000000045 /* Check Prerequisites */,
+				B20000000000000000000043 /* Sources */,
+				B20000000000000000000044 /* Frameworks */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				B20000000000000000000054 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				B20000000000000000000024 /* VeloxPlayer */,
+			);
+			name = VeloxPlayer;
+			packageProductDependencies = (
+			);
+			productName = VeloxPlayer;
+			productReference = B20000000000000000000005 /* libVeloxPlayer.a */;
+			productType = "com.apple.product-type.library.static";
+		};
 /* End PBXNativeTarget section */
 
 /* Begin PBXProject section */
@@ -199,6 +347,12 @@
 					A10000000000000000000034 = {
 						CreatedOnToolsVersion = 27.3;
 						TestTargetID = A10000000000000000000006;
+					};
+					B20000000000000000000006 = {
+						CreatedOnToolsVersion = 27.3;
+					};
+					B20000000000000000000007 = {
+						CreatedOnToolsVersion = 27.3;
 					};
 				};
 			};
@@ -221,9 +375,90 @@
 				A10000000000000000000006 /* Velox */,
 				A10000000000000000000007 /* VeloxTests */,
 				A10000000000000000000034 /* VeloxUITests */,
+				B20000000000000000000006 /* VeloxCoreBindings */,
+				B20000000000000000000007 /* VeloxPlayer */,
 			);
 		};
 /* End PBXProject section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		B20000000000000000000042 /* Check Prerequisites */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check Prerequisites";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nmissing=0\n[ -f \"$SRCROOT/Generated/velox_ffi.swift\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/VeloxCore.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/Libmpv.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/MoltenVK.xcframework\" ] || missing=1\nif [ \"$missing\" = 1 ]; then\n  echo \"error: Apple playback dependencies are missing. Run scripts/fetch-mpv.sh apple and scripts/build-apple.sh first.\" >&2\n  exit 1\nfi\n";
+		};
+		B20000000000000000000045 /* Check Prerequisites */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check Prerequisites";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nmissing=0\n[ -f \"$SRCROOT/Generated/velox_ffi.swift\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/VeloxCore.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/Libmpv.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/MoltenVK.xcframework\" ] || missing=1\nif [ \"$missing\" = 1 ]; then\n  echo \"error: Apple playback dependencies are missing. Run scripts/fetch-mpv.sh apple and scripts/build-apple.sh first.\" >&2\n  exit 1\nfi\n";
+		};
+		B20000000000000000000047 /* Check Prerequisites */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Check Prerequisites";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -e\nmissing=0\n[ -f \"$SRCROOT/Generated/velox_ffi.swift\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/VeloxCore.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/Libmpv.xcframework\" ] || missing=1\n[ -d \"$SRCROOT/Frameworks/MoltenVK.xcframework\" ] || missing=1\nif [ \"$missing\" = 1 ]; then\n  echo \"error: Apple playback dependencies are missing. Run scripts/fetch-mpv.sh apple and scripts/build-apple.sh first.\" >&2\n  exit 1\nfi\n";
+		};
+		B20000000000000000000048 /* Copy Test Media (Debug) */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Copy Test Media (Debug)";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "if [ \"$CONFIGURATION\" = Debug ] && [ -n \"$VELOX_TEST_MEDIA_DIR\" ] && [ -d \"$VELOX_TEST_MEDIA_DIR\" ]; then\n  dest=\"$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH\"\n  mkdir -p \"$dest\"\n  cp -R \"$VELOX_TEST_MEDIA_DIR/.\" \"$dest/\"\nfi\n";
+		};
+/* End PBXShellScriptBuildPhase section */
 
 /* Begin PBXResourcesBuildPhase section */
 		A1000000000000000000000A /* Resources */ = {
@@ -272,6 +507,20 @@
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
+		B20000000000000000000040 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B20000000000000000000043 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
 /* End PBXSourcesBuildPhase section */
 
 /* Begin PBXTargetDependency section */
@@ -284,6 +533,21 @@
 			isa = PBXTargetDependency;
 			target = A10000000000000000000006 /* Velox */;
 			targetProxy = A10000000000000000000038 /* PBXContainerItemProxy */;
+		};
+		B20000000000000000000052 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000000000000000000006 /* VeloxCoreBindings */;
+			targetProxy = B20000000000000000000050 /* PBXContainerItemProxy */;
+		};
+		B20000000000000000000053 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000000000000000000007 /* VeloxPlayer */;
+			targetProxy = B20000000000000000000051 /* PBXContainerItemProxy */;
+		};
+		B20000000000000000000054 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = B20000000000000000000006 /* VeloxCoreBindings */;
+			targetProxy = B20000000000000000000050 /* PBXContainerItemProxy */;
 		};
 /* End PBXTargetDependency section */
 
@@ -314,7 +578,9 @@
 				ALWAYS_SEARCH_USER_PATHS = NO;
 				CLANG_ENABLE_MODULES = YES;
 				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				COPY_PHASE_STRIP = NO;
 				ENABLE_NS_ASSERTIONS = NO;
+				ONLY_ACTIVE_ARCH = YES;
 				SWIFT_COMPILATION_MODE = wholemodule;
 				SWIFT_OPTIMIZATION_LEVEL = "-O";
 			};
@@ -386,6 +652,68 @@
 			};
 			name = Release;
 		};
+		B20000000000000000000014 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_ASSET_PATHS = "";
+				EXCLUDED_SOURCE_FILE_NAMES = "velox_ffiFFI.h velox_ffiFFI.modulemap";
+				GENERATE_INFOPLIST_FILE = NO;
+				PRODUCT_NAME = VeloxCoreBindings;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Debug;
+		};
+		B20000000000000000000015 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_ASSET_PATHS = "";
+				EXCLUDED_SOURCE_FILE_NAMES = "velox_ffiFFI.h velox_ffiFFI.modulemap";
+				GENERATE_INFOPLIST_FILE = NO;
+				PRODUCT_NAME = VeloxCoreBindings;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = minimal;
+				SWIFT_VERSION = 5.0;
+			};
+			name = Release;
+		};
+		B20000000000000000000016 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_ASSET_PATHS = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				PRODUCT_NAME = VeloxPlayer;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B20000000000000000000017 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				DEFINES_MODULE = YES;
+				DEVELOPMENT_ASSET_PATHS = "";
+				GENERATE_INFOPLIST_FILE = NO;
+				PRODUCT_NAME = VeloxPlayer;
+				SKIP_INSTALL = YES;
+				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
+				SWIFT_EMIT_LOC_STRINGS = NO;
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
@@ -421,6 +749,24 @@
 			buildConfigurations = (
 				A1000000000000000000003A /* Debug */,
 				A1000000000000000000003C /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B20000000000000000000011 /* Build configuration list for PBXNativeTarget "VeloxCoreBindings" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000000000000000000014 /* Debug */,
+				B20000000000000000000015 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		B20000000000000000000012 /* Build configuration list for PBXNativeTarget "VeloxPlayer" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B20000000000000000000016 /* Debug */,
+				B20000000000000000000017 /* Release */,
 			);
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;

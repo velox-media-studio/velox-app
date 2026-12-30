@@ -92,6 +92,7 @@ struct FakeBridge {
     load_hook: Mutex<Option<LoadHook>>,
     string_property_hook: Mutex<Option<StringPropertyHook>>,
     fail_missing_sub_add: AtomicBool,
+    fail_next_load: AtomicBool,
     next_entry: AtomicI64,
     last_entry: AtomicI64,
     #[cfg(unix)]
@@ -112,6 +113,7 @@ impl FakeBridge {
             load_hook: Mutex::new(None),
             string_property_hook: Mutex::new(None),
             fail_missing_sub_add: AtomicBool::new(false),
+            fail_next_load: AtomicBool::new(false),
             next_entry: AtomicI64::new(1),
             last_entry: AtomicI64::new(0),
             #[cfg(unix)]
@@ -254,6 +256,9 @@ impl MpvBridge for FakeBridge {
                 self.open_fds.lock().unwrap().push(owned);
             }
         }
+        if self.fail_next_load.swap(false, Ordering::SeqCst) {
+            return Err("injected load failure".into());
+        }
         let id = self.next_entry.fetch_add(1, Ordering::SeqCst);
         self.last_entry.store(id, Ordering::SeqCst);
         self.loads.lock().unwrap().push(args.to_vec());
@@ -282,7 +287,7 @@ impl Drop for FakeBridge {
 struct NoopListener;
 impl PlayerListener for NoopListener {
     fn on_state_changed(&self, _state: &PlayerState) {}
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {}
 }
 
 struct RecordingStore {
@@ -2011,7 +2016,8 @@ fn callback_listener_can_call_pause_without_deadlock() {
                 }
             }
         }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
+        }
     }
     let dir = TempDir::new();
     let (tx, rx) = mpsc::channel();
@@ -2929,7 +2935,7 @@ impl PlayerListener for ActionListener {
             let _ = tx.send(result);
         }
     }
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {}
 }
 
 fn run_health_callback_action(action: &'static str) {
@@ -3070,7 +3076,9 @@ fn assert_open_url_is_cancelled_by(server: &HungServer, action: &'static str) {
         let result = match action {
             "stop" => actor_session.stop(),
             "close" => actor_session.close(),
-            "local" => actor_session.open_local(&dir_path, open_request_id(62)),
+            "local" => actor_session
+                .open_local(&dir_path, open_request_id(62))
+                .map(drop),
             _ => unreachable!(),
         };
         let _ = tx.send((started.elapsed(), result));
@@ -3812,7 +3820,9 @@ fn add_subtitle_preparation_cancels_on_stop_close_and_switch() {
             let result = match action {
                 "stop" => action_session.stop(),
                 "close" => action_session.close(),
-                "switch" => action_session.open_local(&other, open_request_id(106)),
+                "switch" => action_session
+                    .open_local(&other, open_request_id(106))
+                    .map(drop),
                 _ => unreachable!(),
             };
             let _ = action_tx.send(result);
@@ -4129,4 +4139,140 @@ fn subtitle_idx_from_bytes_without_companion_is_unsupported() {
         matches!(error, SessionError::Unsupported { .. }),
         "error: {error:?}"
     );
+}
+
+fn start_and_load(env: &TestEnv) {
+    let entry = env.bridge.last_entry_id();
+    env.session
+        .on_event(PlayerEvent::StartFile { entry_id: entry })
+        .unwrap();
+    env.session.on_event(PlayerEvent::FileLoaded).unwrap();
+}
+
+fn fail_current_load(env: &TestEnv) {
+    let entry_id = env.bridge.last_entry_id();
+    env.session
+        .on_event(PlayerEvent::StartFile { entry_id })
+        .unwrap();
+    env.session
+        .on_event(PlayerEvent::EndFile {
+            entry_id,
+            reason: EndFileReason::Error,
+            error_code: -13,
+        })
+        .unwrap();
+}
+
+/// A reload while playing (a rebound proxy, for one) must stay the same open so
+/// the page goes on accepting state.
+#[test]
+fn a_reload_during_playback_keeps_the_open_id_and_keeps_reporting() {
+    let env = test_env();
+    let path = env.dir.path().join("playing.mkv");
+    let open_id = env
+        .session
+        .open_local(&path, OpenRequest::default())
+        .unwrap();
+    start_and_load(&env);
+    assert_eq!(env.session.state().status, PlaybackStatus::Playing);
+
+    for position_ms in [5_000, 9_000] {
+        env.session.reload_current(position_ms, false).unwrap();
+        let loading = env.session.state();
+        assert_eq!(loading.status, PlaybackStatus::Loading);
+        assert_eq!(loading.open_id, open_id);
+
+        start_and_load(&env);
+        env.session
+            .on_property_changed("time-pos", PropertyValue::Double(12.0))
+            .unwrap();
+        let playing = env.session.state();
+        assert_eq!(playing.status, PlaybackStatus::Playing);
+        assert_eq!(playing.open_id, open_id);
+        assert_eq!(playing.position_ms, 12_000);
+    }
+    env.session.close().unwrap();
+}
+
+#[test]
+fn every_explicit_open_gets_a_new_open_id_including_the_same_file() {
+    let env = test_env();
+    let a = env.dir.path().join("a.mkv");
+    let b = env.dir.path().join("b.mkv");
+    let mut previous = 0;
+    for path in std::iter::repeat_n([&a, &b], 50)
+        .flatten()
+        .chain([&a, &a, &a])
+    {
+        let open_id = env
+            .session
+            .open_local(path, OpenRequest::default())
+            .unwrap();
+        assert_eq!(open_id, previous + 1);
+        assert_eq!(env.session.state().open_id, open_id);
+        previous = open_id;
+    }
+    env.session.stop().unwrap();
+    assert_eq!(env.session.state().open_id, 0);
+    env.session.close().unwrap();
+}
+
+#[test]
+fn retry_after_a_failed_load_keeps_the_open_id_and_recovers() {
+    let env = test_env();
+    let path = env.dir.path().join("retry.mkv");
+    let open_id = env
+        .session
+        .open_local(&path, OpenRequest::default())
+        .unwrap();
+    fail_current_load(&env);
+    let failed = env.session.state();
+    assert_eq!(failed.status, PlaybackStatus::Error);
+    assert_eq!(failed.open_id, open_id);
+
+    env.session.retry().unwrap();
+    assert_eq!(env.session.state().status, PlaybackStatus::Loading);
+    assert_eq!(env.session.state().open_id, open_id);
+    start_and_load(&env);
+    let recovered = env.session.state();
+    assert_eq!(recovered.status, PlaybackStatus::Playing);
+    assert_eq!(recovered.open_id, open_id);
+    env.session.close().unwrap();
+}
+
+#[test]
+fn rejected_load_leaves_nothing_to_retry_and_the_next_open_recovers() {
+    let env = test_env();
+    let path = env.dir.path().join("rejected.mkv");
+    env.bridge.fail_next_load.store(true, Ordering::SeqCst);
+    assert!(env
+        .session
+        .open_local(&path, OpenRequest::default())
+        .is_err());
+    assert!(env.session.retry().is_err());
+    let open_id = env
+        .session
+        .open_local(&path, OpenRequest::default())
+        .unwrap();
+    start_and_load(&env);
+    assert_eq!(env.session.state().status, PlaybackStatus::Playing);
+    assert_eq!(env.session.state().open_id, open_id);
+    env.session.close().unwrap();
+}
+
+#[test]
+fn events_of_a_replaced_load_do_not_reach_the_reload() {
+    let env = test_env();
+    let path = env.dir.path().join("reload.mkv");
+    env.session
+        .open_local(&path, OpenRequest::default())
+        .unwrap();
+    fail_current_load(&env);
+    env.session.retry().unwrap();
+    // The superseded entry reports late: the reload must still be loading.
+    env.session.on_event(PlayerEvent::FileLoaded).unwrap();
+    assert_eq!(env.session.state().status, PlaybackStatus::Loading);
+    start_and_load(&env);
+    assert_eq!(env.session.state().status, PlaybackStatus::Playing);
+    env.session.close().unwrap();
 }

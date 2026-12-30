@@ -993,7 +993,7 @@ struct NoopPlayerListener;
 
 impl crate::FfiPlayerListener for NoopPlayerListener {
     fn on_state_changed(&self, _state: crate::FfiPlayerState) {}
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {}
 }
 
 impl FfiMpvBridge for FakeFfiBridge {

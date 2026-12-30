@@ -387,7 +387,7 @@ pub struct NoopListener;
 impl PlayerListener for NoopListener {
     fn on_state_changed(&self, _state: &PlayerState) {}
 
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>) {}
+    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {}
 }
 
 /// Receives decoded mpv events from the shared event pump.

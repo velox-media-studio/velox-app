@@ -1,0 +1,331 @@
+import Foundation
+@preconcurrency import VeloxCoreBindings
+
+/// Receives session callbacks on the Rust `velox-events` thread. Closing the
+/// proxy waits for any in-flight callback and guarantees no further callback
+/// enters afterwards.
+final class PlayerListenerProxy: FfiPlayerListener, @unchecked Sendable {
+    private let lock = NSLock()
+    private var closed = false
+    private let onState: @Sendable (PlayerSnapshot) -> Void
+    private let onPosition: @Sendable (UInt64, UInt64?, UInt64) -> Void
+
+    init(
+        onState: @escaping @Sendable (PlayerSnapshot) -> Void,
+        onPosition: @escaping @Sendable (UInt64, UInt64?, UInt64) -> Void
+    ) {
+        self.onState = onState
+        self.onPosition = onPosition
+    }
+
+    func close() {
+        lock.lock()
+        closed = true
+        lock.unlock()
+    }
+
+    func onStateChanged(state: FfiPlayerState) {
+        lock.lock()
+        defer { lock.unlock() }
+        if closed { return }
+        onState(PlayerSnapshot(state))
+    }
+
+    func onPositionChanged(positionMs: UInt64, bufferedMs: UInt64?, openId: UInt64) {
+        lock.lock()
+        defer { lock.unlock() }
+        if closed { return }
+        onPosition(positionMs, bufferedMs, openId)
+    }
+}
+
+/// Owns the single `MpvSwiftBridge` and `FfiPlayerSession`.
+///
+/// Every blocking mpv/session call runs on `controlQueue`, a serial background
+/// queue. The main thread never synchronously waits for mpv, creating the
+/// session, stopping, or destroying it.
+final class PlayerEngine: @unchecked Sendable {
+    private let controlQueue = SerialWorkQueue(label: "velox-player-control")
+    private let layerPointer: Int64
+    private let cacheDirectory: String
+    private let onState: @Sendable (PlayerSnapshot) -> Void
+    private let onPosition: @Sendable (UInt64, UInt64?, UInt64) -> Void
+
+    // Only touched on controlQueue.
+    private var session: FfiPlayerSession?
+    private var bridge: MpvSwiftBridge?
+    private var listener: PlayerListenerProxy?
+    private var destroyed = false
+
+    init(
+        layerPointer: Int64,
+        cacheDirectory: String,
+        onState: @escaping @Sendable (PlayerSnapshot) -> Void,
+        onPosition: @escaping @Sendable (UInt64, UInt64?, UInt64) -> Void
+    ) {
+        self.layerPointer = layerPointer
+        self.cacheDirectory = cacheDirectory
+        self.onState = onState
+        self.onPosition = onPosition
+    }
+
+    #if DEBUG
+    private static let muteOnOpen = ProcessInfo.processInfo.arguments.contains("-muteForTesting")
+    #else
+    private static let muteOnOpen = false
+    #endif
+
+    private static var platform: FfiPlayerPlatform {
+        #if os(iOS)
+        return .ios
+        #else
+        return .macos
+        #endif
+    }
+
+    private func ensureSession() throws -> FfiPlayerSession {
+        if let session { return session }
+        guard !destroyed else {
+            throw NSError(domain: "VeloxPlayer", code: 1, userInfo: [
+                NSLocalizedDescriptionKey: "Player session has been shut down."
+            ])
+        }
+        let bridge = try MpvSwiftBridge(layerPointer: layerPointer)
+        let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
+        let config = defaultPlayerConfig(platform: Self.platform)
+        let session: FfiPlayerSession
+        do {
+            session = try FfiPlayerSession(
+                config: config,
+                bridge: bridge,
+                listener: listener,
+                cacheDir: cacheDirectory
+            )
+        } catch {
+            // Session construction can fail after mpv_initialize; tear down the
+            // native handle here on the control queue before rethrowing.
+            bridge.terminateMpv()
+            throw error
+        }
+        // Start reading mpv events only after the Rust session exists; queued
+        // events and property changes are then delivered in order.
+        bridge.startEventLoop(session: session)
+        self.bridge = bridge
+        self.listener = listener
+        self.session = session
+        return session
+    }
+
+    func open(
+        path: String,
+        title: String?,
+        startAt: FfiStartAt = .beginning,
+        paused: Bool = false,
+        completion: @escaping @Sendable (UInt64?, String?) -> Void
+    ) {
+        controlQueue.async { [weak self] in
+            guard let self else { completion(nil, "Player session unavailable."); return }
+            do {
+                let session = try self.ensureSession()
+                if Self.muteOnOpen {
+                    // Tests must never make sound on the host machine.
+                    try? session.setVolume(volume: 0)
+                }
+                let openId = try session.openLocal(
+                    path: path,
+                    fileId: nil,
+                    title: title,
+                    startAt: startAt,
+                    paused: paused
+                )
+                completion(openId, nil)
+            } catch {
+                completion(nil, Self.describe(error))
+            }
+        }
+    }
+
+    func stop(completion: (@Sendable () -> Void)? = nil) {
+        controlQueue.async { [weak self] in
+            guard let self else { completion?(); return }
+            if let session = self.session {
+                try? session.stop()
+            }
+            completion?()
+        }
+    }
+
+    func play() {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.play()
+        }
+    }
+
+    func pause() {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.pause()
+        }
+    }
+
+    func togglePlayPause() {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.togglePlayPause()
+        }
+    }
+
+    func seek(to milliseconds: UInt64, mode: FfiSeekMode) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.seekTo(positionMs: milliseconds, mode: mode)
+        }
+    }
+
+    func seekExact(to milliseconds: UInt64) {
+        seek(to: milliseconds, mode: .exact)
+    }
+
+    func seekRelative(deltaMs: Int64, mode: FfiSeekMode) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.seekRelative(deltaMs: deltaMs, mode: mode)
+        }
+    }
+
+    func setSpeed(_ speed: Double) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.setSpeed(speed: speed)
+        }
+    }
+
+    func setVolume(_ volume: Double) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.setVolume(volume: volume)
+        }
+    }
+
+    func setMuted(_ muted: Bool) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.setMuted(muted: muted)
+        }
+    }
+
+    func selectAudioTrack(_ trackId: Int64) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.selectAudioTrack(trackId: trackId)
+        }
+    }
+
+    func selectSubtitleTrack(_ trackId: Int64?) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.selectSubtitleTrack(trackId: trackId)
+        }
+    }
+
+    func setSubtitleDelay(_ milliseconds: Int64) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.setSubtitleDelay(delayMs: milliseconds)
+        }
+    }
+
+    func setAudioDelay(_ milliseconds: Int64) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.setAudioDelay(delayMs: milliseconds)
+        }
+    }
+
+    func seekToChapter(_ index: UInt32) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.seekToChapter(index: index)
+        }
+    }
+
+    /// Reloads the current open. `completion` receives the error text when the
+    /// session cannot reload at all, so the page does not stay loading.
+    func retry(completion: @escaping @Sendable (String?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else {
+                completion("Player session unavailable.")
+                return
+            }
+            do {
+                try session.retry()
+                completion(nil)
+            } catch {
+                completion(Self.describe(error))
+            }
+        }
+    }
+
+#if DEBUG
+    func debugProperty(_ name: String, completion: @escaping @Sendable (String?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { completion(nil); return }
+            completion(try? session.getPropertyString(name: name))
+        }
+    }
+
+    func debugScreenshotRaw(completion: @escaping @Sendable (MpvSwiftBridge.RawScreenshot?, String?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let bridge = self.bridge else {
+                completion(nil, "no bridge")
+                return
+            }
+            do {
+                completion(try bridge.screenshotRawWindow(), nil)
+            } catch {
+                completion(nil, String(describing: error))
+            }
+        }
+    }
+#endif
+
+    /// Tears down the session in the documented order on a background thread:
+    /// stop playback, stop/join the mpv event thread, shut down the Rust
+    /// session, then call `mpv_terminate_destroy`. Afterwards no callback can
+    /// be delivered because the listener proxy is closed.
+    func shutdown(completion: @escaping @Sendable () -> Void) {
+        // Strong on purpose: the owner drops the engine as soon as it asks, and
+        // the teardown still has to run before `completion` says it is done.
+        controlQueue.async { [self] in
+            let session = self.session
+            let bridge = self.bridge
+            let listener = self.listener
+            self.session = nil
+            self.bridge = nil
+            self.listener = nil
+            self.destroyed = true
+
+            if let session {
+                // Save the latest progress before tearing down playback.
+                try? session.flush()
+                try? session.stop()
+            }
+            bridge?.stopEventLoop()
+            listener?.close()
+            if let session {
+                try? session.shutdown()
+            }
+            bridge?.terminateMpv()
+            completion()
+            self.controlQueue.stop()
+        }
+    }
+
+    private static func describe(_ error: Error) -> String {
+        if let localized = error as? LocalizedError, let description = localized.errorDescription {
+            return description
+        }
+        return String(describing: error)
+    }
+}

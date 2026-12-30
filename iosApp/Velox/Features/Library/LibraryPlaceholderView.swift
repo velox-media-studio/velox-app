@@ -124,19 +124,45 @@ struct LibraryPlaceholderView: View {
 struct SourcesPlaceholderView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.locale) private var locale
+    @Environment(AppModel.self) private var app
+    @State private var showFilePicker = false
 
     var body: some View {
         let palette = VeloxPalette.palette(for: colorScheme)
-        VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 16) {
             Text("tab.sources")
                 .veloxFont(.placeholderTitle)
                 .foregroundStyle(palette.text)
-                .padding(.horizontal, VeloxMetrics.pageHorizontal(isCompact: sizeClass == .compact))
                 .padding(.top, 16)
+            Button {
+                showFilePicker = true
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "folder")
+                    Text(L10n.string("player.openFile", locale: locale))
+                }
+                .font(.system(size: 16, weight: .semibold))
+                .padding(.horizontal, 18)
+                .frame(minHeight: 48)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderedProminent)
+            .accessibilityIdentifier("sourcesOpenFile")
             Spacer()
         }
+        .padding(.horizontal, VeloxMetrics.pageHorizontal(isCompact: sizeClass == .compact))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(palette.background)
+        .fileImporter(
+            isPresented: $showFilePicker,
+            allowedContentTypes: PlayerFileTypes.allowedContentTypes,
+            allowsMultipleSelection: false
+        ) { result in
+            if case .success(let urls) = result, let url = urls.first {
+                app.openLocalFile(url)
+            }
+        }
     }
 }
 

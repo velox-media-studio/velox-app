@@ -1,0 +1,197 @@
+import Foundation
+@preconcurrency import VeloxCoreBindings
+
+/// High-level playback status used by `PlayerModel` and the UI.
+public enum PlayerPlaybackStatus: Sendable, Equatable {
+    case idle
+    case loading
+    case buffering
+    case playing
+    case paused
+    case ended
+    case error
+}
+
+public enum PlayerTrackType: Sendable, Equatable {
+    case video
+    case audio
+    case subtitle
+}
+
+public struct PlayerTrackInfo: Sendable, Equatable, Identifiable {
+    public let id: Int64
+    public let type: PlayerTrackType
+    public let title: String?
+    public let lang: String?
+    public let codec: String?
+    public let isDefault: Bool
+    public let isSelected: Bool
+    public let isExternal: Bool
+    public let channels: UInt32?
+}
+
+public struct PlayerChapterInfo: Sendable, Equatable {
+    public let title: String?
+    public let startMs: UInt64
+}
+
+/// User-facing error categories. The player shows one plain-language sentence
+/// per category and keeps the raw engine text in an expandable details block.
+public enum PlayerErrorCategory: String, Sendable, Equatable {
+    case fileNotFound
+    case permissionDenied
+    case unsupportedFormat
+    case damagedFile
+    case other
+}
+
+public struct PlayerErrorPresentation: Sendable, Equatable {
+    public let category: PlayerErrorCategory
+    public let detail: String
+
+    public init(category: PlayerErrorCategory, detail: String) {
+        self.category = category
+        self.detail = detail
+    }
+}
+
+enum PlayerErrorSourceKind: Sendable {
+    case sourceUnavailable
+    case unsupportedFormat
+    case audioOutput
+    case videoOutput
+    case interrupted
+    case other
+}
+
+enum PlayerErrorClassifier {
+    static func presentation(kind: PlayerErrorSourceKind?, code: Int64, message: String) -> PlayerErrorPresentation {
+        PlayerErrorPresentation(
+            category: category(kind: kind, code: code, message: message),
+            detail: message
+        )
+    }
+
+    static func category(kind: PlayerErrorSourceKind?, code: Int64, message: String) -> PlayerErrorCategory {
+        let lower = message.lowercased()
+        if lower.contains("permission") || lower.contains("access denied")
+            || lower.contains("operation not permitted") || lower.contains("not permitted") {
+            return .permissionDenied
+        }
+        if lower.contains("not found") || lower.contains("no such file")
+            || lower.contains("does not exist") {
+            return .fileNotFound
+        }
+        if kind == .unsupportedFormat || lower.contains("unsupported")
+            || lower.contains("no decoder") || lower.contains("unknown format")
+            || lower.contains("not supported") {
+            return .unsupportedFormat
+        }
+        if kind == .sourceUnavailable || lower.contains("failed to open")
+            || lower.contains("failed to recognize") || lower.contains("recognize file format")
+            || lower.contains("corrupt") || lower.contains("invalid data")
+            || lower.contains("incomplete") || lower.contains("truncated")
+            || lower.contains("damaged") || lower.contains("error while decoding")
+            || lower.contains("end of file") {
+            return .damagedFile
+        }
+        if kind == .audioOutput || kind == .videoOutput || kind == .interrupted {
+            return .other
+        }
+        return .other
+    }
+}
+
+/// Immutable state snapshot delivered from the Rust event thread to the main
+/// actor. Kept separate from the 250 ms position updates so SwiftUI only
+/// invalidates the progress bar when the position changes.
+struct PlayerSnapshot: Sendable, Equatable {
+    var status: PlayerPlaybackStatus = .idle
+    var title: String?
+    var durationMs: UInt64?
+    var positionMs: UInt64 = 0
+    var bufferedMs: UInt64?
+    var paused = false
+    var seeking = false
+    var seekable = false
+    var speed = 1.0
+    var volume = 100.0
+    var isMuted = false
+    var audioDelayMs: Int64 = 0
+    var subtitleDelayMs: Int64 = 0
+    var hwdecActive: String?
+    var tracks: [PlayerTrackInfo] = []
+    var activeAudioTrackId: Int64?
+    var activeSubtitleTrackId: Int64?
+    var openId: UInt64 = 0
+    var errorMessage: String?
+    var errorKind: PlayerErrorSourceKind?
+    var errorCode: Int64 = 0
+    var chapters: [PlayerChapterInfo] = []
+    var currentChapter: UInt32?
+
+    init() {}
+
+    init(_ state: FfiPlayerState) {
+        switch state.status {
+        case .idle: status = .idle
+        case .loading: status = .loading
+        case .buffering: status = .buffering
+        case .playing: status = .playing
+        case .paused: status = .paused
+        case .ended: status = .ended
+        case .error: status = .error
+        }
+        title = state.title
+        durationMs = state.durationMs
+        positionMs = state.positionMs
+        bufferedMs = state.bufferedMs
+        paused = state.paused
+        seeking = state.seeking
+        seekable = state.seekable
+        speed = state.speed
+        volume = state.volume
+        isMuted = state.isMuted
+        audioDelayMs = state.audioDelayMs
+        subtitleDelayMs = state.subtitleDelayMs
+        hwdecActive = state.hwdecActive
+        tracks = state.tracks.map { track in
+            let type: PlayerTrackType
+            switch track.trackType {
+            case .video: type = .video
+            case .audio: type = .audio
+            case .subtitle: type = .subtitle
+            }
+            return PlayerTrackInfo(
+                id: track.id,
+                type: type,
+                title: track.title,
+                lang: track.lang,
+                codec: track.codec,
+                isDefault: track.isDefault,
+                isSelected: track.isSelected,
+                isExternal: track.isExternal,
+                channels: track.channels
+            )
+        }
+        activeAudioTrackId = state.activeAudioTrackId
+        activeSubtitleTrackId = state.activeSubtitleTrackId
+        openId = state.openId
+        errorMessage = state.error?.message
+        errorCode = state.error?.code ?? 0
+        if let kind = state.error?.kind {
+            switch kind {
+            case .sourceUnavailable: errorKind = .sourceUnavailable
+            case .unsupportedFormat: errorKind = .unsupportedFormat
+            case .audioOutput: errorKind = .audioOutput
+            case .videoOutput: errorKind = .videoOutput
+            case .interrupted: errorKind = .interrupted
+            case .other: errorKind = .other
+            }
+        } else {
+            errorKind = nil
+        }
+        chapters = state.chapters.map { PlayerChapterInfo(title: $0.title, startMs: $0.startMs) }
+        currentChapter = state.currentChapter
+    }
+}

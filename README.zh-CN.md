@@ -9,7 +9,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 
 ## 现在到哪一步
 
-**还在早期开发。没有可以安装的版本，现在的 App 里还不能放视频。** App 里只有填了示例数据的界面，没有接上 Rust 核心和 libmpv。没有在真实 NAS 和真实 iPhone 上测过。
+**还在早期开发。没有可以安装的版本。** 苹果端 App 能通过 Rust 核心和 libmpv 打开本地视频文件播放；媒体库页面还是示例数据。还没有后台播放、锁屏控制和画中画，HDR 没有验证。安卓 App 还不能放视频。没有在真实 NAS 和真实 iPhone 上测过。
 
 **核心库里已经有，并且有测试：**
 
@@ -27,10 +27,11 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 **做了一部分：**
 
 - 电影详情和剧集页面，只有示例数据
+- 苹果端播放本地文件：播放、暂停、跳转、音轨和字幕切换、出错提示（在 iOS 模拟器和 Mac 上测过，没有在真实 iPhone、iPad 上测）
 - Swift 和 Kotlin 绑定：只有播放、媒体库数据库和文件名识别
 - HDR、杜比视界和音频直通：能生成参数，没有在设备上验证
 
-**还没开始：** App 里播放视频、Plex、NFS、SFTP、局域网发现、系统钥匙串存储、画中画，以及 Windows、Linux 和电视端 App。
+**还没开始：** 安卓 App 里播放视频、后台播放和锁屏控制、Plex、NFS、SFTP、局域网发现、系统钥匙串存储、画中画，以及 Windows、Linux 和电视端 App。
 
 计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
@@ -62,7 +63,7 @@ HTTP、WebDAV、SMB 来源  ->  127.0.0.1 上的 HTTP 代理  ->  libmpv
 本地文件或文件描述符  --------------------------------->  libmpv
 ```
 
-核心库已经这样做了，App 还没有接上。
+核心库已经这样做了。苹果端 App 按这条路播放本地文件，还不能打开网络来源。
 
 ## 构建和测试
 
@@ -104,24 +105,25 @@ SHA-256。
 
 需要 Xcode 27.3 或更新版本。
 
+App 链接了 Rust 核心和 libmpv，要先下载 libmpv、构建核心：
+
 ```bash
-cd iosApp
-xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath build \
+./scripts/fetch-mpv.sh apple
+./scripts/build-apple.sh --slice all --profile debug
+xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath iosApp/build/DerivedData \
   CODE_SIGNING_ALLOWED=NO build
 ```
 
 iOS 模拟器改用 `-destination 'generic/platform=iOS Simulator'`。
 
-`./scripts/build-apple.sh` 构建 Rust 的 XCFramework 和 Swift 绑定，需要 Rust 目标
-`aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。App
-现在还不链接它们。
+需要 Rust 目标 `aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。
 
 ## 会连哪些网络
 
 Velox 没有自建后端，没有账号，没有统计。
 
-- 现在的 App 不发任何网络请求。
+- 现在的 App 自己不发任何网络请求。打开放在 iCloud 云盘里的文件时，苹果端会请系统先把它下载下来。
 - 核心库只连你给它的来源（HTTP、WebDAV、SMB、Jellyfin、Emby）。如果这些服务器把
   请求重定向，核心库可能跟到另一台主机。
 - 只有拿到你自己的 TMDB 密钥时，核心库才能访问 TMDB

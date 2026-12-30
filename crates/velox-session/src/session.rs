@@ -276,6 +276,9 @@ struct SessionMutable {
     current: Option<CurrentMedia>,
     token: Option<String>,
     file_id: Option<u64>,
+    /// Counts explicit opens; retries and reloads keep it.
+    open_id: u64,
+    /// Counts every load, to discard background work for a replaced one.
     load_generation: u64,
     loaded: bool,
     completed_written: bool,
@@ -378,6 +381,7 @@ impl PlayerSession {
                 current: None,
                 token: None,
                 file_id: None,
+                open_id: 0,
                 load_generation: 0,
                 loaded: false,
                 completed_written: false,
@@ -517,6 +521,9 @@ impl PlayerSession {
 
     /// Opens an absolute local path directly in mpv without the proxy.
     ///
+    /// Like every `open_*` method, returns the new `open_id` carried by the
+    /// states and positions published for this media.
+    ///
     /// Thread-safe. Blocks only while calling the bridge's `loadfile`;
     /// companion subtitles are scanned and added in the background after the
     /// file loads. Does not block on listener callbacks.
@@ -524,7 +531,7 @@ impl PlayerSession {
         &self,
         path: impl Into<PathBuf>,
         request: OpenRequest,
-    ) -> Result<(), SessionError> {
+    ) -> Result<u64, SessionError> {
         self.cancel_active_probe();
         let path = path.into();
         if !path.is_absolute() {
@@ -549,7 +556,7 @@ impl PlayerSession {
         source: Arc<dyn MediaSource>,
         filename: impl Into<String>,
         request: OpenRequest,
-    ) -> Result<(), SessionError> {
+    ) -> Result<u64, SessionError> {
         self.cancel_active_probe();
         let _op = self.lock_ops();
         self.check_open()?;
@@ -566,7 +573,7 @@ impl PlayerSession {
     /// The network probe runs outside the operation lock and can be cancelled
     /// by any later open, stop, or close. A superseded open returns
     /// [`SessionError::Cancelled`].
-    pub fn open_url(&self, url: &str, request: OpenRequest) -> Result<(), SessionError> {
+    pub fn open_url(&self, url: &str, request: OpenRequest) -> Result<u64, SessionError> {
         self.cancel_active_probe();
         let parsed = HttpClient::parse_url(url)?;
         let filename = parsed
@@ -612,7 +619,7 @@ impl PlayerSession {
     ///
     /// Thread-safe. On non-Unix returns [`SessionError::Unsupported`]. Blocks
     /// while validating and calling `loadfile`.
-    pub fn open_fd(&self, fd: i32, request: OpenRequest) -> Result<(), SessionError> {
+    pub fn open_fd(&self, fd: i32, request: OpenRequest) -> Result<u64, SessionError> {
         self.cancel_active_probe();
         #[cfg(unix)]
         {
@@ -654,7 +661,7 @@ impl PlayerSession {
     /// Opens media from a [`MediaLocation`].
     ///
     /// Thread-safe; blocking rules match the concrete variant.
-    pub fn open(&self, location: MediaLocation, request: OpenRequest) -> Result<(), SessionError> {
+    pub fn open(&self, location: MediaLocation, request: OpenRequest) -> Result<u64, SessionError> {
         match location {
             MediaLocation::LocalPath(path) => self.open_local(path, request),
             MediaLocation::Fd { fd, .. } => self.open_fd(fd, request),
@@ -681,7 +688,7 @@ impl PlayerSession {
         &self,
         media: CurrentMedia,
         request: OpenRequest,
-    ) -> Result<(), SessionError> {
+    ) -> Result<u64, SessionError> {
         let url = self.dup_fd_url(&media)?;
         self.open_internal_with_url(media, url, request, None, true)
     }
@@ -717,7 +724,7 @@ impl PlayerSession {
         url: String,
         request: OpenRequest,
         companion_video: Option<PathBuf>,
-    ) -> Result<(), SessionError> {
+    ) -> Result<u64, SessionError> {
         self.open_internal_with_url(media, url, request, companion_video, false)
     }
 
@@ -728,16 +735,17 @@ impl PlayerSession {
         request: OpenRequest,
         companion_video: Option<PathBuf>,
         fd_already_duplicated: bool,
-    ) -> Result<(), SessionError> {
+    ) -> Result<u64, SessionError> {
         let new_token = media.token().map(str::to_string);
         let _ = self.submit_current_progress(false);
         let start_ms = self.resolve_start(&request);
-        let (generation, old_media, old_token) = {
+        let (generation, open_id, old_media, old_token) = {
             let mut state = self
                 .inner
                 .state
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            state.open_id = state.open_id.wrapping_add(1);
             state.load_generation = state.load_generation.wrapping_add(1);
             state.pending_subtitles.clear();
             state.subtitle_worker_generation = None;
@@ -759,7 +767,7 @@ impl PlayerSession {
             state.health = SourceHealth::Healthy;
             state.last_periodic_save = self.inner.options.clock.now();
             let generation = state.load_generation;
-            (generation, old_media, old_token)
+            (generation, state.open_id, old_media, old_token)
         };
         self.inner.state_cv.notify_all();
         let title = request.title.as_deref().unwrap_or("");
@@ -781,10 +789,7 @@ impl PlayerSession {
             start_position_ms: start_ms,
             paused: request.paused,
         };
-        let result = self
-            .inner
-            .controller
-            .load_with_options(&load, &[], Some(generation));
+        let result = self.inner.controller.load_with_options(&load, &[], open_id);
         match result {
             Ok(()) => {
                 if let Some(old_token) = old_token {
@@ -801,7 +806,7 @@ impl PlayerSession {
                 }
                 #[cfg(test)]
                 self.inner.run_open_after_subscribe_hook();
-                Ok(())
+                Ok(open_id)
             }
             Err(error) => {
                 #[cfg(unix)]
@@ -1029,7 +1034,7 @@ impl PlayerSession {
     }
 
     fn refresh_reconnecting_buffered(&self) {
-        let (health, generation) = {
+        let (health, generation, open_id) = {
             let state = self
                 .inner
                 .state
@@ -1038,14 +1043,12 @@ impl PlayerSession {
             if !matches!(state.health, SourceHealth::Reconnecting { .. }) {
                 return;
             }
-            (state.health.clone(), state.load_generation)
+            (state.health.clone(), state.load_generation, state.open_id)
         };
         let connection = self.connection_for_health(&health);
         if self.state().connection != connection {
-            let _ = self
-                .inner
-                .controller
-                .set_connection_for(generation, connection);
+            self.inner
+                .set_connection_for_load(generation, open_id, connection);
         }
     }
 
@@ -1434,7 +1437,11 @@ impl PlayerSession {
         (restore, remembered)
     }
 
-    fn reload_current(&self, position_ms: u64, paused: bool) -> Result<(), SessionError> {
+    pub(crate) fn reload_current(
+        &self,
+        position_ms: u64,
+        paused: bool,
+    ) -> Result<(), SessionError> {
         let current = {
             let state = self
                 .inner
@@ -1509,7 +1516,9 @@ impl PlayerSession {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             state.token.clone()
         };
-        let (generation, companion_video) = {
+        // Events still in flight for the replaced load must not reach the new one.
+        self.inner.controller.discard_pending_events();
+        let (generation, open_id, companion_video) = {
             let mut state = self
                 .inner
                 .state
@@ -1525,7 +1534,11 @@ impl PlayerSession {
                 .retain(|descriptor| !descriptor.companion);
             state.user_subtitle_choice = false;
             state.last_periodic_save = self.inner.options.clock.now();
-            (state.load_generation, state.companion_video.clone())
+            (
+                state.load_generation,
+                state.open_id,
+                state.companion_video.clone(),
+            )
         };
         self.inner.state_cv.notify_all();
         let result = self.inner.controller.load_with_options(
@@ -1535,7 +1548,7 @@ impl PlayerSession {
                 paused,
             },
             &options,
-            Some(generation),
+            open_id,
         );
         match result {
             Ok(()) => {
@@ -1977,6 +1990,7 @@ impl PlayerSession {
     /// callbacks on the calling thread without holding session locks.
     pub fn on_event(&self, event: PlayerEvent) -> Result<(), SessionError> {
         let before = self.state();
+        let generation_before = self.inner.load_generation();
         let event = match event {
             PlayerEvent::EndFile {
                 entry_id,
@@ -2005,7 +2019,7 @@ impl PlayerSession {
         let after = self.state();
         match event_kind {
             EventKind::FileLoaded => {
-                let marker = self.inner.controller.load_marker();
+                let loaded_open_id = self.inner.controller.snapshot()?.open_id;
                 if before.status == PlaybackStatus::Loading
                     && after.status != PlaybackStatus::Loading
                     && after.status != PlaybackStatus::Idle
@@ -2015,7 +2029,8 @@ impl PlayerSession {
                         .state
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    if marker == Some(state.load_generation) {
+                    if state.load_generation == generation_before && state.open_id == loaded_open_id
+                    {
                         state.loaded = true;
                         state.last_periodic_save = self.inner.options.clock.now();
                         self.inner.state_cv.notify_all();
@@ -2280,12 +2295,25 @@ impl Inner {
 }
 
 impl Inner {
+    fn load_generation(&self) -> u64 {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .load_generation
+    }
+
+    /// Publishes a connection change unless the load it came from was replaced.
+    fn set_connection_for_load(&self, generation: u64, open_id: u64, connection: ConnectionState) {
+        self.controller
+            .set_connection_if(open_id, connection, || self.load_generation() == generation);
+    }
+
     fn sample_progress(
         &self,
         expected_generation: Option<u64>,
         skip_if_seeking: bool,
     ) -> Option<u64> {
-        let (generation, file_id) = {
+        let (generation, open_id, file_id) = {
             let state = self
                 .state
                 .lock()
@@ -2299,10 +2327,10 @@ impl Inner {
                 }
             }
             let file_id = state.file_id?;
-            (state.load_generation, file_id)
+            (state.load_generation, state.open_id, file_id)
         };
         let snapshot = self.controller.snapshot().ok()?;
-        if snapshot.load_marker != Some(generation) {
+        if snapshot.open_id != open_id {
             return None;
         }
         if skip_if_seeking && snapshot.seeking {
@@ -2762,7 +2790,7 @@ fn apply_health_update(weak: &Weak<Inner>, token: &str, generation: u64, health:
             message: message.clone(),
         },
     };
-    {
+    let open_id = {
         let mut state = inner
             .state
             .lock()
@@ -2774,10 +2802,11 @@ fn apply_health_update(weak: &Weak<Inner>, token: &str, generation: u64, health:
             return;
         }
         state.health = health.clone();
-    }
+        state.open_id
+    };
     #[cfg(test)]
     inner.run_health_before_connection_hook();
-    let _ = inner.controller.set_connection_for(generation, connection);
+    inner.set_connection_for_load(generation, open_id, connection);
     if matches!(health, SourceHealth::Failed { .. }) {
         // Persist the current position when the connection is lost.
         #[cfg(test)]
