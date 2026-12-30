@@ -9,16 +9,6 @@ use velox_model::library::SourceKind;
 use velox_sources::*;
 use velox_storage::VeloxDatabase;
 
-async fn yield_until(mut cond: impl FnMut() -> bool) {
-    for _ in 0..5000 {
-        if cond() {
-            return;
-        }
-        tokio::task::yield_now().await;
-    }
-    panic!("condition not reached");
-}
-
 fn manager_with(
     fs: Arc<FakeFs>,
     clock: &FakeClock,
@@ -47,6 +37,7 @@ fn add_fake_source(db: &VeloxDatabase, name: &str, options: &str) -> u64 {
 
 #[tokio::test]
 async fn lazy_build_and_concurrent_first_use_build_and_check_once() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -79,6 +70,7 @@ async fn lazy_build_and_concurrent_first_use_build_and_check_once() {
 
 #[tokio::test]
 async fn wrong_password_blocks_all_operations_and_auto_retries_only_twice() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -121,16 +113,18 @@ async fn wrong_password_blocks_all_operations_and_auto_retries_only_twice() {
     assert_eq!(fs.check_count(), 1);
 
     // First automatic retry after ten minutes; second one hour after block.
+    sleeping(&clock, Duration::from_secs(600)).await;
     clock.advance_secs(601);
-    yield_until(|| fs.check_count() == 2).await;
+    wait_until("fs.check_count() == 2", || fs.check_count() == 2).await;
     assert_eq!(fs.check_count(), 2);
+    sleeping(&clock, Duration::from_secs(2999)).await;
     clock.advance_secs(2999); // now 3600s after block
-    yield_until(|| fs.check_count() == 3).await;
+    wait_until("fs.check_count() == 3", || fs.check_count() == 3).await;
     assert_eq!(fs.check_count(), 3);
+    // After the second retry nothing is scheduled any more.
+    nothing_sleeping(&clock).await;
     clock.advance_secs(10_000);
-    for _ in 0..200 {
-        tokio::task::yield_now().await;
-    }
+    settle().await;
     assert_eq!(fs.check_count(), 3, "no automatic retries after the second");
 
     // Explicit reconnect is allowed once per click.
@@ -151,6 +145,7 @@ async fn wrong_password_blocks_all_operations_and_auto_retries_only_twice() {
 
 #[tokio::test]
 async fn subpath_unauthorized_is_permission_denied_with_account_and_not_blocked() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_dir("private", "private", None)]);
@@ -193,6 +188,7 @@ async fn subpath_unauthorized_is_permission_denied_with_account_and_not_blocked(
 
 #[tokio::test]
 async fn status_tracks_online_throttled_last_connected_and_offline_exact_time() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -282,6 +278,7 @@ async fn status_tracks_online_throttled_last_connected_and_offline_exact_time() 
 
 #[tokio::test]
 async fn offline_retries_follow_5_15_30_60_and_stop_in_background() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![]);
@@ -304,55 +301,50 @@ async fn offline_retries_follow_5_15_30_60_and_stop_in_background() {
     );
 
     // 5s delay.
+    sleeping(&clock, Duration::from_secs(5)).await;
     clock.advance_secs(4);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(1)).await;
     assert_eq!(fs.check_count(), 1);
     clock.advance_secs(1);
-    yield_until(|| fs.check_count() == 2).await;
+    wait_until("fs.check_count() == 2", || fs.check_count() == 2).await;
     // 15s delay after failure.
+    sleeping(&clock, Duration::from_secs(15)).await;
     clock.advance_secs(14);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(1)).await;
     assert_eq!(fs.check_count(), 2);
     clock.advance_secs(1);
-    yield_until(|| fs.check_count() == 3).await;
+    wait_until("fs.check_count() == 3", || fs.check_count() == 3).await;
     // 30s delay.
+    sleeping(&clock, Duration::from_secs(30)).await;
     clock.advance_secs(29);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(1)).await;
     assert_eq!(fs.check_count(), 3);
     clock.advance_secs(1);
-    yield_until(|| fs.check_count() == 4).await;
+    wait_until("fs.check_count() == 4", || fs.check_count() == 4).await;
     // 60s delay and repeat.
+    sleeping(&clock, Duration::from_secs(60)).await;
     clock.advance_secs(59);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_secs(1)).await;
     assert_eq!(fs.check_count(), 4);
     clock.advance_secs(1);
-    yield_until(|| fs.check_count() == 5).await;
+    wait_until("fs.check_count() == 5", || fs.check_count() == 5).await;
+    sleeping(&clock, Duration::from_secs(60)).await;
     clock.advance_secs(60);
-    yield_until(|| fs.check_count() == 6).await;
+    wait_until("fs.check_count() == 6", || fs.check_count() == 6).await;
 
     // Background has no timers.
+    sleeping(&clock, Duration::from_secs(60)).await;
     manager.set_foreground(false);
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
+    nothing_sleeping(&clock).await;
     let before = fs.check_count();
     clock.advance_secs(10_000);
-    for _ in 0..500 {
-        tokio::task::yield_now().await;
-    }
+    settle().await;
     assert_eq!(fs.check_count(), before);
 }
 
 #[tokio::test]
 async fn network_change_waits_one_second_and_checks_four_at_a_time() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_check_delay(Some(Duration::from_secs(10)));
@@ -363,23 +355,25 @@ async fn network_change_waits_one_second_and_checks_four_at_a_time() {
         add_fake_source(&db, &format!("nas{index}"), "");
     }
     manager.on_network_changed();
+    sleeping(&clock, Duration::from_secs(1)).await;
     clock.advance(Duration::from_millis(999));
-    for _ in 0..200 {
-        tokio::task::yield_now().await;
-    }
+    sleeping(&clock, Duration::from_millis(1)).await;
     assert_eq!(fs.check_started(), 0);
     clock.advance(Duration::from_millis(1));
-    yield_until(|| fs.check_started() == 4).await;
+    wait_until("fs.check_started() == 4", || fs.check_started() == 4).await;
     assert_eq!(fs.max_check_active(), 4);
+    sleeping_n(&clock, Duration::from_secs(10), 4).await;
     clock.advance_secs(10);
-    yield_until(|| fs.check_started() == 6).await;
+    wait_until("fs.check_started() == 6", || fs.check_started() == 6).await;
     assert_eq!(fs.max_check_active(), 4);
+    sleeping_n(&clock, Duration::from_secs(10), 2).await;
     clock.advance_secs(10);
-    yield_until(|| fs.check_count() == 6).await;
+    wait_until("fs.check_count() == 6", || fs.check_count() == 6).await;
 }
 
 #[tokio::test]
 async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs1 = FakeFs::new(Some(Arc::new(clock.clone())));
     fs1.set_dir("", vec![make_file("old.mkv", "old.mkv", 1, None)]);
@@ -406,7 +400,7 @@ async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + WAIT;
     while fs1.list_count() == 0 {
         assert!(Instant::now() < deadline, "initial listing did not start");
         tokio::time::sleep(Duration::from_millis(1)).await;
@@ -420,7 +414,7 @@ async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + WAIT;
     while fs1.list_count() < 2 {
         assert!(
             Instant::now() < deadline,
@@ -428,6 +422,7 @@ async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone
         );
         tokio::time::sleep(Duration::from_millis(1)).await;
     }
+    sleeping_n(&clock, Duration::from_secs(1), 2).await;
     clock.advance_secs(1);
     let old_snapshot = loop {
         let snapshot = still_old.next().await.unwrap().unwrap();
@@ -493,7 +488,7 @@ async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone
         .unwrap();
     let _ = cursor.next().await.unwrap().unwrap();
     drop(cursor);
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + WAIT;
     while !std::fs::read_dir(&cache_dir2.path)
         .map(|rd| rd.count() > 0)
         .unwrap_or(false)
@@ -509,6 +504,7 @@ async fn old_filesystem_stays_usable_when_source_changes_and_removed_source_gone
 
 #[tokio::test]
 async fn keychain_locked_and_unavailable_are_not_wrong_password() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     let store = MemorySecretStore::new();
@@ -545,6 +541,7 @@ async fn keychain_locked_and_unavailable_are_not_wrong_password() {
 
 #[tokio::test]
 async fn orphan_cleanup_preserves_pending_and_foreign_keys() {
+    let _limit = time_limit();
     let store = MemorySecretStore::new();
     store
         .save("velox.source.active", &Secret::new("a"))
@@ -585,6 +582,7 @@ async fn orphan_cleanup_preserves_pending_and_foreign_keys() {
 
 #[tokio::test]
 async fn local_missing_root_is_offline_and_custom_roots_guard_releases() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let dir = TempDir::new("local-offline");
     let db = memory_db();
@@ -673,6 +671,7 @@ async fn local_missing_root_is_offline_and_custom_roots_guard_releases() {
 
 #[tokio::test]
 async fn status_notifications_are_serial_coalesced_and_deliver_final() {
+    let _limit = time_limit();
     struct Recorder {
         events: Mutex<Vec<SourceStatusInfo>>,
         threads: Mutex<Vec<std::thread::ThreadId>>,
@@ -706,7 +705,7 @@ async fn status_notifications_are_serial_coalesced_and_deliver_final() {
     let _ = manager.check(source_id, true).await;
     fs.set_check_error(None);
     manager.check(source_id, true).await.unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + WAIT;
     loop {
         let last = recorder.events.lock().unwrap().last().cloned();
         if last
@@ -728,6 +727,7 @@ async fn status_notifications_are_serial_coalesced_and_deliver_final() {
 
 #[tokio::test]
 async fn missing_folder_sets_not_found_status() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_list_error("", FakeError::NotFound);
@@ -748,6 +748,7 @@ async fn missing_folder_sets_not_found_status() {
 
 #[tokio::test]
 async fn available_flag_is_written_only_when_it_changes() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);

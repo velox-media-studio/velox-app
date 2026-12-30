@@ -174,6 +174,7 @@ fn smb_options(_env: &SmbEnv, username: &str) -> String {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn whole_server_lists_shares_hidden_direct_path_and_permissions() {
+    let _limit = time_limit();
     let Some(env) = load_env("whole server SMB test") else {
         return;
     };
@@ -274,6 +275,7 @@ async fn whole_server_lists_shares_hidden_direct_path_and_permissions() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn wrong_password_sends_only_one_smb_login_across_50_operations() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB wrong password login test") else {
         return;
     };
@@ -336,6 +338,7 @@ async fn wrong_password_sends_only_one_smb_login_across_50_operations() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn smb_filesystem_shares_wrong_password_cooldown_across_connection_slots() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB shared auth cooldown test") else {
         return;
     };
@@ -377,6 +380,7 @@ async fn smb_filesystem_shares_wrong_password_cooldown_across_connection_slots()
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn server_restart_marks_offline_then_recovers_and_manager_restart_restores_source() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB restart recovery test") else {
         return;
     };
@@ -474,6 +478,7 @@ async fn server_restart_marks_offline_then_recovers_and_manager_restart_restores
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn smb_server_composite_respects_hidden_and_share_configuration() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB composite direct page test") else {
         return;
     };
@@ -500,6 +505,7 @@ async fn smb_server_composite_respects_hidden_and_share_configuration() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn smb_server_shares_wrong_password_gate_across_shares() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB shared share auth gate test") else {
         return;
     };
@@ -554,6 +560,7 @@ fn wait_tcp(host: &str, port: u16, timeout: Duration) -> bool {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn smb_four_slots_recover_concurrently_after_server_restart() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB four-slot parallel recovery test") else {
         return;
     };
@@ -608,6 +615,7 @@ async fn smb_four_slots_recover_concurrently_after_server_restart() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn smb_pool_reaper_stops_when_no_connections_live() {
+    let _limit = time_limit();
     let Some(env) = load_env("SMB reaper stop test") else {
         return;
     };

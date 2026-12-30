@@ -21,6 +21,8 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  # Per-test hang limit; hosted runners are slower than a developer machine.
+  VELOX_TEST_LIMIT_SECS: "180"
 
 jobs:
   lint:
