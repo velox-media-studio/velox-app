@@ -567,7 +567,7 @@ impl BackendFactory for CheckedFactory {
         let mut built = self.built.lock().unwrap();
         let fs = Arc::new(CheckedFs {
             fails: self.fail.load(Ordering::SeqCst)
-                || (self.fail_some.load(Ordering::SeqCst) && built.len() % 3 == 0),
+                || (self.fail_some.load(Ordering::SeqCst) && built.len().is_multiple_of(3)),
             hang: AtomicBool::new(self.hang.load(Ordering::SeqCst)),
             finished: AtomicBool::new(false),
         });
