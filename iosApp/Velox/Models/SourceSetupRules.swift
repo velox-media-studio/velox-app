@@ -107,6 +107,8 @@ nonisolated enum SetupField: Sendable, Hashable {
 /// Why connecting or saving did not work.
 nonisolated enum SetupProblem: Sendable, Hashable {
     case unreachable(address: String)
+    /// The address is on the local network and the app may not use it.
+    case noLocalNetwork
     case wrongPassword
     case notAServer(SourceKind)
     case invalidAddress(SourceKind)
@@ -124,7 +126,7 @@ nonisolated enum SetupProblem: Sendable, Hashable {
         case .unreachable, .notAServer, .invalidAddress, .folderNotFound, .shareListingDenied, .alreadyAdded:
             .address
         case .wrongPassword: .password
-        case .permissionDenied, .keychain, .storage, .connectFailed, .saveFailed: .general
+        case .permissionDenied, .noLocalNetwork, .keychain, .storage, .connectFailed, .saveFailed: .general
         }
     }
 

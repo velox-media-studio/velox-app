@@ -68,6 +68,8 @@ final class SourceSetupModel {
     // MARK: Choose
 
     private(set) var nearby: [NearbyServer] = []
+    /// The system does not let the app look for servers.
+    private(set) var nearbyDenied = false
     private(set) var searching = false
 
     // MARK: Form
@@ -153,8 +155,9 @@ final class SourceSetupModel {
         nearbyTask = Task { [weak self] in
             for await found in stream {
                 guard let self, !Task.isCancelled else { return }
-                self.nearby = found.filter { SourceSetupRules.networkKinds.contains($0.kind) }
-                if !self.nearby.isEmpty { self.searching = false }
+                self.nearbyDenied = found.denied
+                self.nearby = found.servers.filter { SourceSetupRules.networkKinds.contains($0.kind) }
+                if found.denied || !self.nearby.isEmpty { self.searching = false }
             }
             self?.searching = false
         }
@@ -163,6 +166,19 @@ final class SourceSetupModel {
             try? await Task.sleep(for: timeout)
             if !Task.isCancelled { self?.searching = false }
         }
+    }
+
+    /// After a visit to the system's settings, where the permission may have
+    /// been given.
+    func searchAgain() {
+        guard nearbyDenied || problem == .noLocalNetwork else { return }
+        if problem == .noLocalNetwork { problem = nil }
+        guard nearbyTask != nil else { return }
+        nearbyTask?.cancel()
+        searchTimer?.cancel()
+        nearbyTask = nil
+        nearbyDenied = false
+        start()
     }
 
     func chooseNetworkShare() {
@@ -185,7 +201,8 @@ final class SourceSetupModel {
 
     /// Opens the form filled in with a saved source. An empty password field
     /// keeps the stored password.
-    func edit(_ source: SourceItem) {
+    func edit(_ source: SourceItem, focusingUsername: Bool = false) {
+        focusesUsername = focusingUsername
         kind = source.kind
         address = source.displayAddress
         prefilledAddress = address
@@ -245,7 +262,7 @@ final class SourceSetupModel {
                 self.isConnecting = false
                 self.finish(.saved(source, scanning: false))
             } catch {
-                self?.failedToConnect(error, draft: draft, generation: current)
+                await self?.failedToConnect(error, draft: draft, generation: current)
             }
         }
     }
@@ -280,7 +297,7 @@ final class SourceSetupModel {
                 let connection = try await attempt.result()
                 self?.connected(connection, generation: current)
             } catch {
-                self?.failedToConnect(error, draft: draft, generation: current)
+                await self?.failedToConnect(error, draft: draft, generation: current)
             }
         }
     }
@@ -318,7 +335,14 @@ final class SourceSetupModel {
         loadSuggestions()
     }
 
-    private func failedToConnect(_ error: any Error, draft: SourceDraft, generation: Int) {
+    private func failedToConnect(_ error: any Error, draft: SourceDraft, generation: Int) async {
+        guard generation == self.generation else { return }
+        var found = SetupProblem.connecting(error, draft: draft)
+        // "Cannot connect" would not say what to do when the system is in the way.
+        if found == .connectFailed || found == .unreachable(address: draft.address),
+           NearbyRules.isLocalAddress(draft.address), await client.localNetworkDenied() {
+            found = .noLocalNetwork
+        }
         guard generation == self.generation else { return }
         attempt = nil
         isConnecting = false
@@ -327,7 +351,7 @@ final class SourceSetupModel {
         } else if case .certificateChanged(_, let presented) = error as? SourceError {
             certificatePrompt = CertificatePrompt(address: draft.address, certificate: presented, changed: true)
         } else {
-            problem = SetupProblem.connecting(error, draft: draft)
+            problem = found
         }
     }
 

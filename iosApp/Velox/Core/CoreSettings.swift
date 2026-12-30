@@ -29,10 +29,17 @@ nonisolated struct CoreSettings: Sendable {
             )
         }
         #endif
+        // Only iPhone and iPad give the app a folder of its own. On a Mac
+        // `.documentDirectory` is the user's Documents.
+        #if os(macOS)
+        let documents: URL? = nil
+        #else
+        let documents = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
+        #endif
         return CoreSettings(
             dataDirectory: directory(.applicationSupportDirectory),
             cacheDirectory: directory(.cachesDirectory),
-            documentsDirectory: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first,
+            documentsDirectory: documents,
             language: metadataLanguage(for: interfaceLanguage),
             metadataKey: cleanedKey(Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String)
         )

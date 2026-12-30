@@ -81,6 +81,12 @@ final class AppModel {
         #endif
     }
 
+    /// Whether there is anything in the app's own folder; `nil` until looked at.
+    var appFolderHasContent: Bool? {
+        guard let folder = CoreBootstrap.appFolder else { return false }
+        return folder.hasContent
+    }
+
     func openLocalFile(_ url: URL) {
         playback?.cancel()
         playerPresented = true

@@ -12,6 +12,8 @@ enum CoreBootstrap {
     /// Nil in sample screens, self-tests and unit test hosts.
     private(set) static var host: CoreHost?
     private static var network: NetworkWatcher?
+    /// iPhone and iPad only; nil without a core.
+    private(set) static var appFolder: AppFolderSync?
 
     static func start() {
         let process = ProcessInfo.processInfo
@@ -24,8 +26,9 @@ enum CoreBootstrap {
         let secrets: any FfiSecretStore = KeychainSecretStore()
         #endif
         guard host == nil else { return }
+        let settings = CoreSettings.standard(interfaceLanguage: Bundle.main.preferredLocalizations.first ?? "en")
         let created = CoreHost(
-            settings: .standard(interfaceLanguage: Bundle.main.preferredLocalizations.first ?? "en"),
+            settings: settings,
             secrets: secrets,
             bookmarks: SecurityScopedBookmarks()
         )
@@ -33,6 +36,13 @@ enum CoreBootstrap {
         PlayerModel.shared.library = { created.library(waitingUpTo: $0) }
         Artwork.pipeline.source = CoreArtworkSource(host: created)
         created.start()
+        if let documents = settings.documentsDirectory {
+            let folder = AppFolderSync(
+                root: documents, file: settings.dataDirectory.appendingPathComponent("app-folder.json"),
+                services: { await created.services() })
+            appFolder = folder
+            Task { await folder.start() }
+        }
         network = NetworkWatcher(
             onMetered: { metered in
                 Task { @MainActor in created.setNetworkMetered(metered) }
@@ -48,6 +58,9 @@ enum CoreBootstrap {
         let sources = created.events.sourceChanges()
         Task { @MainActor in
             for await status in sources where status.state == .online {
+                Artwork.pipeline.retryFailed()
+            }
+        }
                 Artwork.pipeline.retryFailed()
             }
         }
@@ -71,7 +84,11 @@ enum CoreBootstrap {
         for (name, foreground) in changes {
             // Kept for the life of the app, like the host.
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
-                MainActor.assumeIsolated { host.setForeground(foreground) }
+                MainActor.assumeIsolated {
+                    host.setForeground(foreground)
+                    // What changed while the app was away.
+                    if foreground { _ = Task { await appFolder?.check() } }
+                }
             }
         }
     }

@@ -66,6 +66,8 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
         let started = bookmarks.startAccess(to: url)
         defer { if started { bookmarks.stopAccess(to: url) } }
         try Self.probe(url)
+        // The app's own folder has its fixed address and needs no bookmark.
+        if isDocuments(url) { return Self.documentsAddress }
         let bookmark = try bookmarks.makeBookmark(for: url)
         let path = url.standardizedFileURL.path
         return try lock.withLock {
@@ -104,7 +106,7 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
         try Self.probe(url)
         let bookmark = try bookmarks.makeBookmark(for: url)
         let path = url.standardizedFileURL.path
-        if path == documents?.standardizedFileURL.path { throw LocalRootReplaceError.inUse }
+        if isDocuments(url) { throw LocalRootReplaceError.inUse }
         try lock.withLock {
             var folders = try load()
             guard let index = folders.firstIndex(where: { $0.id == id }) else { throw LocalRootReplaceError.fixed }
@@ -187,6 +189,11 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
             folders[index].name = url.lastPathComponent
             try? save(folders)
         }
+    }
+
+    /// The panel may give another spelling of the same folder.
+    private func isDocuments(_ url: URL) -> Bool {
+        documents.map { $0.resolvingSymlinksInPath().path == url.resolvingSymlinksInPath().path } ?? false
     }
 
     private func folder(at address: String) -> Folder? {

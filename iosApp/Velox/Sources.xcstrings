@@ -1276,6 +1276,23 @@
         }
       }
     },
+    "s.msg.denied.switch": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use Another Account"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "换一个账号"
+          }
+        }
+      }
+    },
     "s.msg.denied.text": {
       "extractionState": "manual",
       "localizations": {

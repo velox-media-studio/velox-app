@@ -250,7 +250,7 @@ run_build() {
 }
 
 run_test() {
-    # The Mac tests run inside the app, so it opens briefly.
+    # The Mac tests run inside the app, which shows no window while they do.
     xcb test-macos 900 -configuration Debug -destination 'platform=macOS,arch=arm64' \
         -only-testing:VeloxTests -resultBundlePath "$RESULTS/test-macos.xcresult" test
     build_ios_tests || return
