@@ -2,7 +2,7 @@
 #if DEBUG
 import Foundation
 
-nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, FileDetailsProviding,
+nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, LocalFolderRelocating, FileDetailsProviding,
     @unchecked Sendable
 {
     static let videosID: UInt64 = 1
@@ -24,6 +24,13 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
     private var listeners: [UUID: AsyncStream<SourcesUpdate>.Continuation] = [:]
     /// Added sources that show the folders of another one.
     private var aliases: [UInt64: UInt64] = [:]
+    /// What the settings pages changed.
+    private var removedSources: Set<UInt64> = []
+    private var changed: [UInt64: SourceItem] = [:]
+    private var folderRules: [UInt64: [LibraryFolderRule]] = [:]
+    private var scanTasks: [UInt64: Task<Void, Never>] = [:]
+    /// Told when a source is added, so that the sample library follows.
+    var onAdd: (@Sendable (String) -> Void)?
 
     init(caseName: String = "default", locale: Locale = Locale(identifier: "zh-Hans")) {
         self.caseName = caseName
@@ -64,10 +71,43 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
     // MARK: Sources
 
     func sources() async throws -> [SourceItem] {
-        if caseName == "nosources" { return [] }
+        let all = allSources()
+        return locked { all.filter { !removedSources.contains($0.id) }.map { changed[$0.id] ?? $0 } }
+    }
+
+    private func allSources() -> [SourceItem] {
+        if caseName == "nosources" { return locked { addedFolders } }
         let lastSeen = Self.epoch("2026-12-26")
         func local(_ id: UInt64, _ name: String, address: String) -> SourceItem {
             SourceItem(id: id, kind: .local, name: name, displayAddress: address, state: .online, libraryItemCount: 4)
+        }
+        let scanned = Int64(Self.today(hour: 20, minute: 14))
+        // The four sources of the design's settings pages.
+        if caseName.hasPrefix("settings") {
+            func item(
+                _ id: UInt64, _ kind: SourceKind, _ name: String, _ address: String, _ count: UInt64,
+                state: SourceState = .online, at: Int64?
+            ) -> SourceItem {
+                SourceItem(
+                    id: id, kind: kind, name: name, displayAddress: address,
+                    username: kind == .local ? nil : "guest", state: state, lastScanAtEpochSec: at,
+                    lastScanResult: at == nil ? nil : .completed, libraryItemCount: count, checkOnOpen: true)
+            }
+            let nas: SourceState = switch caseName {
+            case "settings-password": .wrongPassword
+            case "settings-certificate":
+                .certificateChanged(expected: ["00"], presented: SampleSourceSetupClient.certificate)
+            case "settings-keychain": .keychainUnavailable
+            default: .online
+            }
+            let device: SourceState = caseName == "settings-gone" ? .notFound : .online
+            return [
+                item(Self.videosID, .local, Self.deviceName(locale), "local-1", 12, state: device, at: scanned),
+                item(Self.nasID, .smb, "客厅 NAS", "192.168.1.20", 105, state: nas, at: scanned),
+                item(Self.jellyfinID, .jellyfin, "书房 Jellyfin", "192.168.1.31:8096", 59, at: scanned),
+                item(Self.webdavID, .webdav, "老家 WebDAV", "home.example/dav", 38, state: .offline,
+                     at: lastSeen),
+            ] + locked { addedFolders }
         }
         var result = [
             local(Self.videosID, "影片", address: "local-1"),
@@ -100,7 +140,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
             continuation.onTermination = { [weak self] _ in
                 self?.locked { _ = self?.listeners.removeValue(forKey: id) }
             }
-            if caseName != "nosources" {
+            if caseName != "nosources", !locked({ removedSources.contains(Self.nasID) }) {
                 continuation.yield(.scan(ScanState(
                     sourceId: Self.nasID,
                     phase: .identifying(recognized: 41, filesDone: 64, filesTotal: 105, listingDone: true)
@@ -127,6 +167,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
         }
         send(.library)
         if scanning { send(.scan(ScanState(sourceId: source.id, phase: .listing))) }
+        onAdd?(source.name)
     }
 
     private func treeSource(_ id: UInt64) -> UInt64 { locked { aliases[id] ?? id } }
@@ -168,8 +209,87 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, F
         send(.library)
     }
 
+    /// A scan that finds three new titles after a moment.
     func startScan(_ folder: FolderRef) async throws {
-        send(.scan(ScanState(sourceId: folder.sourceId, path: folder.path, phase: .listing)))
+        let id = folder.sourceId
+        send(.scan(ScanState(sourceId: id, path: folder.path, phase: .listing)))
+        let task = Task { [weak self] in
+            for done in [UInt64(64), 105] {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, !Task.isCancelled else { return }
+                if done < 105 {
+                    self.send(.scan(ScanState(sourceId: id, phase: .identifying(
+                        recognized: 41, filesDone: done, filesTotal: 105, listingDone: true))))
+                } else {
+                    await self.change(id) {
+                        $0.lastScanAtEpochSec = Int64(Date().timeIntervalSince1970)
+                        $0.lastScanResult = .completed
+                    }
+                    self.send(.scan(ScanState(
+                        sourceId: id, phase: .completed(added: 3, unmatched: 0, metadata: .ok))))
+                }
+            }
+        }
+        locked {
+            scanTasks[id]?.cancel()
+            scanTasks[id] = task
+        }
+    }
+
+    func cancelScan(source: UInt64) async throws {
+        locked { scanTasks.removeValue(forKey: source) }?.cancel()
+        send(.scan(ScanState(sourceId: source, phase: .cancelled)))
+    }
+
+    // MARK: Settings
+
+    /// Changes a saved source and tells the screens.
+    func change(_ id: UInt64, _ edit: (inout SourceItem) -> Void) async {
+        guard var item = try? await sources().first(where: { $0.id == id }) else { return }
+        edit(&item)
+        locked { changed[id] = item }
+        send(.library)
+    }
+
+    func removeSource(_ id: UInt64) {
+        locked {
+            scanTasks.removeValue(forKey: id)?.cancel()
+            removedSources.insert(id)
+            pins.removeAll { $0.sourceId == id }
+        }
+        send(.library)
+    }
+
+    func relocateLocalFolder(source: UInt64, url: URL) async throws {
+        await change(source) { $0.state = .online }
+    }
+
+    func rules(_ id: UInt64) -> [LibraryFolderRule] {
+        if let saved = locked({ folderRules[id] }) { return saved }
+        func rule(_ path: String, _ kind: FolderKind) -> LibraryFolderRule {
+            LibraryFolderRule(path: path, included: true, kind: kind)
+        }
+        switch id {
+        case Self.nasID: return [rule("影音/电影", .movie), rule("影音/剧集", .show), rule("影音/动画", .auto)]
+        case Self.videosID: return [rule("", .auto)]
+        case Self.webdavID: return [rule("旧片", .movie)]
+        default: return []
+        }
+    }
+
+    func setRules(_ rules: [LibraryFolderRule], source: UInt64) async throws {
+        locked { folderRules[source] = rules }
+        send(.library)
+        if rules.contains(where: \.included) { try await startScan(FolderRef(sourceId: source)) }
+    }
+
+    private static func deviceName(_ locale: Locale) -> String {
+        SourceFormat.isChinese(locale) ? "这台设备" : "This device"
+    }
+
+    private static func today(hour: Int, minute: Int) -> Int {
+        let date = Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: Date()) ?? Date()
+        return Int(date.timeIntervalSince1970)
     }
 
     func setWatched(_ value: Bool, entries: [FolderEntry], in folder: FolderRef) async throws {

@@ -14,6 +14,8 @@ final class AppModel {
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
     let sources: SourcesSession
+    let appearance: AppearancePreference
+    let imageCache: any ImageCacheClient
 
     init(
         client: any LibraryClient,
@@ -26,7 +28,14 @@ final class AppModel {
         self.library = LibraryBrowseStore(client: browse)
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
-        sources = .forLaunch(configuration)
+        sources = .forLaunch(configuration, browse: browse)
+        #if DEBUG
+        appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
+        imageCache = SampleImageCacheClient()
+        #else
+        appearance = AppearancePreference(defaults: .standard)
+        imageCache = EmptyImageCacheClient()
+        #endif
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
@@ -53,7 +62,13 @@ final class AppModel {
         switch configuration.appearance {
         case .light: .light
         case .dark: .dark
-        case nil: nil
+        // A launch argument wins over what the user picked.
+        case nil:
+            switch appearance.choice {
+            case .light: .light
+            case .dark: .dark
+            case .system: nil
+            }
         }
     }
 

@@ -7,6 +7,8 @@ struct SourcesScreen: View {
     @Bindable var session: SourcesSession
     /// The system file panel for "add source": picking a file plays it.
     let openFile: (URL) -> Void
+    /// The settings page over the source list, where the list carries the gear.
+    var settings: Binding<Bool>? = nil
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -40,8 +42,13 @@ struct SourcesScreen: View {
         if session.usesStack {
             #if os(iOS)
             NavigationStack(path: $session.path) {
-                SourcesHomeView(session: session)
+                SourcesHomeView(session: session, openSettings: settings.map { shown in { shown.wrappedValue = true } })
                     .hiddenNavigationBar()
+                    .navigationDestination(isPresented: settings ?? .constant(false)) {
+                        SettingsScreen(close: { settings?.wrappedValue = false })
+                            .hiddenNavigationBar()
+                            .background(SwipeBackEnabler { settings?.wrappedValue = false })
+                    }
                     .navigationDestination(for: SourceRoute.self) { route in
                         page(route)
                             .hiddenNavigationBar()

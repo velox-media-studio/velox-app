@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SourcesHomeView: View {
     let session: SourcesSession
+    var openSettings: (() -> Void)? = nil
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
 
@@ -60,6 +61,9 @@ struct SourcesHomeView: View {
             .buttonStyle(.plain)
             .accessibilityLabel(Text(verbatim: strings("addSource")))
             .accessibilityIdentifier("sourcesAdd")
+            if let openSettings {
+                SettingsGearButton(label: SettingsStrings(locale: session.locale)("title"), action: openSettings)
+            }
         }
         .frame(minHeight: 44)
     }

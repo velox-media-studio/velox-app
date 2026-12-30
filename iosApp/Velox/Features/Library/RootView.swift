@@ -17,12 +17,17 @@ struct RootView: View {
     @State private var sourcePlay: SourcePlayRequest?
     #if os(macOS)
     @State private var showMacFilePicker = false
+    #else
+    /// The settings page pushed over a phone tab.
+    @State private var settingsOver: AppTab?
+    @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
 
     enum AppTab: Hashable {
         case library
         case sources
         case search
+        case settings
         /// A source picked in the iPad sidebar.
         case source(UInt64)
 
@@ -30,6 +35,7 @@ struct RootView: View {
             switch page {
             case .sources: self = .sources
             case .search: self = .search
+            case .settings: self = .settings
             default: self = .library
             }
         }
@@ -37,7 +43,7 @@ struct RootView: View {
         var isSources: Bool {
             switch self {
             case .sources, .source: true
-            case .library, .search: false
+            case .library, .search, .settings: false
             }
         }
     }
@@ -72,6 +78,9 @@ struct RootView: View {
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .veloxOpenFile)) { _ in
             showMacFilePicker = true
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .veloxOpenSettings)) { _ in
+            selectedTab = .settings
         }
         .fileImporter(
             isPresented: $showMacFilePicker,
@@ -117,6 +126,8 @@ struct RootView: View {
                     sourcesScreen
                 case .search:
                     SearchPlaceholderView()
+                case .settings:
+                    SettingsScreen()
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -180,6 +191,32 @@ struct RootView: View {
                 Text(verbatim: app.sources.strings("sources"))
             }
             .tabPlacement(.sidebarOnly)
+            // Reached from the bottom of the sidebar, not from a row in it.
+            if isPad {
+                Tab(value: AppTab.settings) {
+                    SettingsScreen()
+                } label: {
+                    Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
+                }
+                .tabPlacement(.sidebarOnly)
+                .defaultVisibility(.hidden, for: .sidebar)
+            }
+        }
+        .tabViewSidebarBottomBar {
+            Button {
+                selectedTab = .settings
+            } label: {
+                Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
+                    .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 12)
+            .background(
+                selectedTab == .settings ? VeloxPalette.palette(for: colorScheme).onFill : .clear,
+                in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .accessibilityAddTraits(selectedTab == .settings ? .isSelected : [])
+            .accessibilityIdentifier("sidebarSettings")
         }
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.sidebar)
@@ -189,6 +226,20 @@ struct RootView: View {
     #endif
 
     #if !os(macOS)
+    private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    private var settingsTitle: String { SettingsStrings(locale: app.locale)("title") }
+
+    /// The gear of a phone page, and of an iPad window too narrow for the sidebar.
+    private func openSettings(over tab: AppTab) -> (() -> Void)? {
+        guard !isPad || sizeClass == .compact else { return nil }
+        return { settingsOver = tab }
+    }
+
+    private func settingsPushed(over tab: AppTab) -> Binding<Bool> {
+        Binding(get: { settingsOver == tab }, set: { if !$0, settingsOver == tab { settingsOver = nil } })
+    }
+
     private var padSources: [SidebarSource] {
         UIDevice.current.userInterfaceIdiom == .pad ? app.sources.sidebarSources : []
     }
@@ -208,7 +259,13 @@ struct RootView: View {
     #endif
 
     private var sourcesScreen: some View {
+        #if os(macOS)
         SourcesScreen(session: app.sources, openFile: { app.openLocalFile($0) })
+        #else
+        SourcesScreen(
+            session: app.sources, openFile: { app.openLocalFile($0) },
+            settings: openSettings(over: .sources) == nil ? nil : settingsPushed(over: .sources))
+        #endif
     }
 
     private func connectSources() {
@@ -223,17 +280,37 @@ struct RootView: View {
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
             LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
-                        pastHero: $pastHero, covered: !libraryPath.isEmpty)
+                        pastHero: $pastHero, covered: !libraryPath.isEmpty,
+                        openSettings: libraryOpenSettings)
+                #if !os(macOS)
+                .navigationDestination(isPresented: settingsPushed(over: .library)) {
+                    SettingsScreen(close: { settingsOver = nil })
+                        .hiddenNavigationBar()
+                        .background(SwipeBackEnabler { settingsOver = nil })
+                }
+                #endif
                 .navigationDestination(for: LibraryRoute.self) { route in
                     destination(for: route)
                 }
         }
     }
 
+    private var libraryOpenSettings: (() -> Void)? {
+        #if os(macOS)
+        nil
+        #else
+        openSettings(over: .library)
+        #endif
+    }
+
     /// Never over the big picture, which already offers the same thing, and
     /// never on a pushed page.
     private var showsAccessory: Bool {
-        app.library.resumeItem != nil && libraryPath.isEmpty && (selectedTab != .library || pastHero)
+        #if !os(macOS)
+        if settingsOver != nil { return false }
+        #endif
+        return app.library.resumeItem != nil && selectedTab != .settings && libraryPath.isEmpty
+            && (selectedTab != .library || pastHero)
     }
 
     @ViewBuilder
@@ -290,6 +367,7 @@ struct MacSidebar: View {
     @Binding var selectedTab: RootView.AppTab
     let sources: SourcesSession
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.locale) private var locale
 
     var body: some View {
         let palette = VeloxPalette.palette(for: colorScheme)
@@ -302,6 +380,7 @@ struct MacSidebar: View {
             }
             row(.search, icon: "magnifyingglass", titleKey: "tab.search", palette: palette)
             Spacer(minLength: 0)
+            row(.settings, icon: "gearshape", titleKey: SettingsStrings(locale: locale)("title"), palette: palette)
         }
         .padding(.horizontal, 10)
         .padding(.top, 48)

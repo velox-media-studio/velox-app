@@ -7,7 +7,10 @@ struct AddSourceFoldersView: View {
     @Environment(\.dynamicTypeSize) private var typeSize
     @SheetStyle private var style
 
+    private var settings: SettingsStrings { SettingsStrings(locale: strings.locale) }
+
     var body: some View {
+        @Bindable var model = model
         VStack(alignment: .leading, spacing: 0) {
             Text(verbatim: strings("folders.text", model.sourceName))
                 .addSourceNote(style)
@@ -25,18 +28,28 @@ struct AddSourceFoldersView: View {
             } label: {
                 HStack(spacing: 8) {
                     if model.isSaving { ProgressView().controlSize(.small) }
-                    Text(verbatim: strings.startScan(model.pickedCount))
+                    Text(verbatim: model.repicking ? settings("folders.save") : strings.startScan(model.pickedCount))
                 }
             }
             .buttonStyle(AddSourceButtonStyle())
-            .disabled(model.pickedCount == 0 || model.isSaving)
+            .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
             .padding(.top, 14)
             .accessibilityIdentifier("addStartScan")
-            Button(strings("folders.skip")) { model.save(includingFolders: false) }
-                .buttonStyle(AddSourceButtonStyle(kind: .quiet))
-                .disabled(model.isSaving)
-                .padding(.top, 8)
-                .accessibilityIdentifier("addSkip")
+            .alert(settings("folders.remove.title"), isPresented: $model.confirmingRemoval) {
+                Button(strings("cancel"), role: .cancel) {}
+                Button(settings("folders.remove.confirm"), role: .destructive) {
+                    model.saveRemovingFolders()
+                }
+            } message: {
+                Text(verbatim: settings("folders.remove.text"))
+            }
+            if !model.repicking {
+                Button(strings("folders.skip")) { model.save(includingFolders: false) }
+                    .buttonStyle(AddSourceButtonStyle(kind: .quiet))
+                    .disabled(model.isSaving)
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("addSkip")
+            }
         }
     }
 

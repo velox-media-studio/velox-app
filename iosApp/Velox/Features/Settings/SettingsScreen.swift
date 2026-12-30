@@ -1,0 +1,444 @@
+// The settings pages: one column on a phone, categories beside their content on
+// iPad and Mac.
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum SettingsCategory: String, CaseIterable {
+    case appearance, library, sources, about
+
+    var icon: String {
+        switch self {
+        case .appearance: "sun.max"
+        case .library: "square.grid.2x2"
+        case .sources: "folder"
+        case .about: "list.bullet"
+        }
+    }
+}
+
+/// Where the settings pages open, so that a launch argument can ask for one.
+struct SettingsStart {
+    var category = SettingsCategory.sources
+    var showsSources = false
+    var source: UInt64?
+    /// `connection`, `folders`, `certificate`, `remove` or `cache`.
+    var action: String?
+
+    #if DEBUG
+    /// `-uiSettings home|sources|appearance|library|about|source[:id]` and, for
+    /// a source, `connection|folders|certificate|remove`.
+    static func fromLaunch() -> SettingsStart {
+        var start = SettingsStart()
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-uiSettings"), arguments.indices.contains(index + 1)
+        else { return start }
+        let parts = arguments[index + 1].split(separator: ":").map(String.init)
+        if let category = SettingsCategory(rawValue: parts[0]) { start.category = category }
+        switch parts[0] {
+        case "sources": start.showsSources = true
+        case "cache": (start.category, start.action) = (.library, "cache")
+        case "source", "connection", "folders", "certificate", "remove":
+            start.showsSources = true
+            start.source = parts.count > 1 ? UInt64(parts[1]) : SampleSourcesClient.nasID
+            start.action = parts[0] == "source" ? nil : parts[0]
+        default: break
+        }
+        return start
+    }
+    #endif
+
+    static var initial: SettingsStart {
+        #if DEBUG
+        fromLaunch()
+        #else
+        SettingsStart()
+        #endif
+    }
+}
+
+struct SettingsScreen: View {
+    /// Closes the pushed page of a phone; `nil` where settings are a tab.
+    var close: (() -> Void)? = nil
+
+    var body: some View {
+        if let close {
+            SettingsPhoneView(close: close)
+        } else {
+            SettingsSplitView()
+        }
+    }
+}
+
+// MARK: - Phone
+
+private struct SettingsPhoneView: View {
+    let close: () -> Void
+    @Environment(AppModel.self) private var app
+    @State private var showsSources = SettingsStart.initial.showsSources
+    @State private var source = SettingsStart.initial.source
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        SettingsPage(top: 7) {
+            SettingsHeader(title: strings("title"), backLabel: strings("back"), back: close)
+                .padding(.bottom, 14)
+            SettingsGroup(top: 0) {
+                Button {
+                    showsSources = true
+                } label: {
+                    SettingsRow(icon: "externaldrive", title: strings("sources")) {
+                        SettingsValue(text: strings.summary(app.sources.store.state.sources))
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settingsSources")
+            }
+            AppearanceSection()
+            LibrarySection()
+            AboutSection()
+        }
+        .task { app.sources.store.start() }
+        .navigationDestination(isPresented: $showsSources) {
+            SettingsPage(top: 7) {
+                SettingsHeader(title: strings("sources"), backLabel: strings("back")) { showsSources = false }
+                    .padding(.bottom, 14)
+                SettingsSourceList { source = $0 }
+            }
+            .hiddenNavigationBar()
+            .swipeBack { showsSources = false }
+            .navigationDestination(item: $source) { id in
+                SourceDetailView(id: id) { source = nil }
+                    .hiddenNavigationBar()
+                    .swipeBack { source = nil }
+            }
+        }
+    }
+}
+
+/// A scrolling page on the page colour.
+struct SettingsPage<Content: View>: View {
+    var top: CGFloat
+    var leading: CGFloat = 20
+    var trailing: CGFloat = 20
+    @ViewBuilder var content: Content
+    @Environment(\.colorScheme) private var colorScheme
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) { content }
+                .padding(.leading, leading)
+                .padding(.trailing, trailing)
+                .padding(.top, top)
+                .padding(.bottom, 32)
+        }
+        .background(VeloxPalette.palette(for: colorScheme).background.ignoresSafeArea())
+    }
+}
+
+// MARK: - iPad and Mac
+
+private struct SettingsSplitView: View {
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var category = SettingsStart.initial.category
+    @State private var source = SettingsStart.initial.source
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+    private var palette: VeloxPalette { .palette(for: colorScheme) }
+
+    var body: some View {
+        GeometryReader { proxy in
+            // The design measures from the top of the window.
+            let safeTop = proxy.safeAreaInsets.top
+            #if os(macOS)
+            let (listWidth, listTop, detailTop): (CGFloat, CGFloat, CGFloat) = (310, 46, 69)
+            #else
+            let (listWidth, listTop, detailTop): (CGFloat, CGFloat, CGFloat) = (340, 52, 75)
+            #endif
+            HStack(spacing: 0) {
+                SettingsPage(top: max(0, listTop - safeTop)) {
+                    SettingsHeader(title: strings("title"), size: 32, backLabel: "")
+                        .padding(.bottom, 14)
+                    categories
+                }
+                .frame(width: min(listWidth, proxy.size.width * 0.42))
+                Rectangle().fill(palette.hairline).frame(width: 0.5).ignoresSafeArea()
+                detail(top: max(0, detailTop - safeTop))
+                    .frame(maxWidth: .infinity)
+            }
+            .ignoresSafeArea(.container, edges: safeTop < listTop ? [] : .top)
+        }
+        .background(palette.background.ignoresSafeArea())
+        .task { app.sources.store.start() }
+    }
+
+    private var categories: some View {
+        VStack(spacing: 0) {
+            ForEach(Array(SettingsCategory.allCases.enumerated()), id: \.element) { index, item in
+                let selected = category == item
+                Button {
+                    category = item
+                    source = nil
+                } label: {
+                    SettingsRow(icon: item.icon, title: strings(item.rawValue))
+                        .background(selected ? palette.hover : .clear)
+                        .overlay(alignment: .top) {
+                            if index > 0 {
+                                Rectangle().fill(palette.hairline).frame(height: 0.5).padding(.leading, 16)
+                            }
+                        }
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .accessibilityIdentifier("settingsCategory-\(item.rawValue)")
+            }
+        }
+        .background(palette.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    @ViewBuilder
+    private func detail(top: CGFloat) -> some View {
+        if category == .sources, let source {
+            SourceDetailView(id: source, top: top, leading: 28, trailing: 36) { self.source = nil }
+                .id(source)
+        } else {
+            SettingsPage(top: top, leading: 28, trailing: 36) {
+                switch category {
+                case .sources:
+                    Text(verbatim: strings("sources"))
+                        .sourceFont(17, .semibold, style: .headline)
+                        .foregroundStyle(palette.text)
+                        .padding(.bottom, 10)
+                        .accessibilityAddTraits(.isHeader)
+                    SettingsSourceList { source = $0 }
+                case .appearance: AppearanceSection(top: 0)
+                case .library: LibrarySection(top: 0)
+                case .about: AboutSection(top: 0)
+                }
+            }
+        }
+    }
+}
+
+// MARK: - Sections
+
+struct AppearanceSection: View {
+    var top: CGFloat = 26
+    @Environment(AppModel.self) private var app
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        @Bindable var appearance = app.appearance
+        SettingsGroup(title: strings("appearance"), top: top) {
+            Menu {
+                Picker(strings("appearance.row"), selection: $appearance.choice) {
+                    ForEach(AppearanceChoice.allCases, id: \.self) { choice in
+                        Text(verbatim: strings("appearance." + choice.rawValue)).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                SettingsRow(title: strings("appearance.row")) {
+                    SettingsValue(text: strings("appearance." + appearance.choice.rawValue))
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsAppearance")
+            .accessibilityValue(Text(verbatim: strings("appearance." + appearance.choice.rawValue)))
+        }
+    }
+}
+
+struct LibrarySection: View {
+    var top: CGFloat = 26
+    @Environment(AppModel.self) private var app
+    @State private var size: UInt64?
+    @State private var confirming = SettingsStart.initial.action == "cache"
+    @State private var failed = false
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        SettingsGroup(title: strings("library"), top: top) {
+            Button {
+                confirming = true
+            } label: {
+                SettingsRow(title: strings("cache"), detail: failed ? strings("toast.failed") : nil) {
+                    SettingsValue(text: size.map(strings.cacheSize) ?? "")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsCache")
+        }
+        .task { size = try? await app.imageCache.size() }
+        .alert(strings("cache.clear.title"), isPresented: $confirming) {
+            Button(strings("cancel"), role: .cancel) {}
+            Button(strings("cache.clear.confirm"), role: .destructive) {
+                Task {
+                    do {
+                        try await app.imageCache.clear()
+                        failed = false
+                    } catch {
+                        failed = true
+                    }
+                    size = try? await app.imageCache.size()
+                }
+            }
+        } message: {
+            Text(verbatim: strings("cache.clear.text"))
+        }
+    }
+}
+
+struct AboutSection: View {
+    var top: CGFloat = 26
+    @Environment(AppModel.self) private var app
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    private var version: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    }
+
+    var body: some View {
+        SettingsGroup(title: strings("about"), top: top) {
+            SettingsRow(title: strings("version")) { SettingsValue(text: version, arrow: false) }
+                .accessibilityElement(children: .combine)
+            SettingsRow(title: strings("tmdb"), detail: strings("tmdb.notice"))
+                .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+// MARK: - Source list
+
+struct SettingsSourceList: View {
+    let open: (UInt64) -> Void
+    @Environment(AppModel.self) private var app
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var adding: SourceSetupModel?
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        let palette = VeloxPalette.palette(for: colorScheme)
+        let state = app.sources.store.state
+        SettingsGroup(top: 0) {
+            ForEach(state.sources) { source in
+                let online = source.state == .online || source.state == .connecting || source.state == .unknown
+                let line = strings.sourceLine(source, scanning: state.scans[source.id] != nil)
+                let name = app.sources.strings.sourceName(source)
+                Button {
+                    open(source.id)
+                } label: {
+                    SettingsRow(icon: icon(source.kind), title: name, detail: line) {
+                        HStack(spacing: 13) {
+                            SourceDot(online: online, palette: palette)
+                            SettingsArrow()
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(verbatim: strings.joined([name, line])))
+                .accessibilityIdentifier("settingsSource-\(source.id)")
+            }
+            Button {
+                if let client = app.sources.setupClient {
+                    adding = SourceSetupModel(client: client)
+                }
+            } label: {
+                SettingsRow(icon: "plus", title: strings("addSource"))
+            }
+            .buttonStyle(.plain)
+            .disabled(app.sources.setupClient == nil)
+            .accessibilityIdentifier("settingsAddSource")
+        }
+        Text(verbatim: strings("sources.footer"))
+            .sourceFont(13, style: .footnote)
+            .foregroundStyle(palette.dimText)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 12)
+            .padding(.top, 16)
+            .hostedAddSource($adding)
+    }
+
+    private func icon(_ kind: SourceKind) -> String {
+        switch kind {
+        case .local:
+            #if os(macOS)
+            "desktopcomputer"
+            #else
+            UIDevice.current.userInterfaceIdiom == .pad ? "ipad" : "iphone"
+            #endif
+        case .smb: "externaldrive"
+        case .webdav: "cloud"
+        case .jellyfin, .emby, .plex: "tv"
+        }
+    }
+}
+
+// MARK: - The add sheet outside the Sources tab
+
+private struct HostedAddSource: ViewModifier {
+    @Binding var model: SourceSetupModel?
+    @Environment(AppModel.self) private var app
+    @State private var opensFileNext = false
+    @State private var picksFile = false
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(item: $model) {
+                if opensFileNext {
+                    opensFileNext = false
+                    picksFile = true
+                }
+            } content: { setup in
+                AddSourceSheet(
+                    model: setup, session: app.sources,
+                    openFile: {
+                        opensFileNext = true
+                        model = nil
+                    },
+                    onFinish: { _ in
+                        model = nil
+                        Task { await app.sources.store.refresh() }
+                    },
+                    onLocalFolder: { url in
+                        model = nil
+                        app.sources.addLocalSource(url)
+                    }
+                )
+                .interactiveDismissDisabled(setup.hasContent || setup.isSaving)
+                .onDisappear { setup.discard() }
+                #if os(iOS)
+                .presentationDragIndicator(.hidden)
+                #endif
+            }
+            .fileImporter(isPresented: $picksFile, allowedContentTypes: PlayerFileTypes.allowedContentTypes) { result in
+                if case .success(let url) = result { app.openLocalFile(url) }
+            }
+    }
+}
+
+extension View {
+    /// The add source sheet for a page that stays where it is afterwards.
+    func hostedAddSource(_ model: Binding<SourceSetupModel?>) -> some View {
+        modifier(HostedAddSource(model: model))
+    }
+}
+
+extension View {
+    /// Keeps the swipe back that hiding the bar would take away.
+    @ViewBuilder
+    fileprivate func swipeBack(_ back: @escaping () -> Void) -> some View {
+        #if os(iOS)
+        background(SwipeBackEnabler(onBack: back))
+        #else
+        self
+        #endif
+    }
+}
