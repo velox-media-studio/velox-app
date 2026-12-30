@@ -12,6 +12,7 @@ members = [
     "crates/velox-library",
     "crates/velox-test-support",
     "crates/velox-storage",
+    "crates/velox-sources",
     "crates/velox-ffi",
     "crates/velox-mediaserver",
 ]

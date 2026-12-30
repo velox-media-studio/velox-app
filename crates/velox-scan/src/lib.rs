@@ -5,7 +5,7 @@
 //! contact metadata services.
 
 mod coordinator;
-mod media;
+pub mod media;
 mod progress;
 mod scanner;
 mod types;

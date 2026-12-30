@@ -109,12 +109,21 @@ pub enum ProtocolError {
     /// The server does not speak the expected protocol.
     #[error("not a supported server: {0}")]
     NotSupportedServer(String),
+    /// The server refused to enumerate its shared folders.
+    #[error("share listing denied")]
+    ShareListingDenied,
     /// The server ignored a Range request and returned the whole resource.
     #[error("server does not support byte ranges")]
     RangeNotSupported,
     /// A file or response exceeded the allowed size or item limit: `{0}`.
     #[error("too large: {0}")]
     TooLarge(String),
+    /// The platform credential store is locked.
+    #[error("credential store is locked")]
+    KeychainLocked,
+    /// The platform credential store is unavailable.
+    #[error("credential store is unavailable")]
+    KeychainUnavailable,
 }
 
 impl ProtocolError {
@@ -160,8 +169,11 @@ impl ProtocolError {
             | ProtocolError::InvalidUrl(_)
             | ProtocolError::InvalidPath(_)
             | ProtocolError::NotSupportedServer(_)
+            | ProtocolError::ShareListingDenied
             | ProtocolError::RangeNotSupported
-            | ProtocolError::TooLarge(_) => false,
+            | ProtocolError::TooLarge(_)
+            | ProtocolError::KeychainLocked
+            | ProtocolError::KeychainUnavailable => false,
         }
     }
 
@@ -178,6 +190,7 @@ impl ProtocolError {
             ProtocolError::SourceChanged => ErrorCategory::SourceChanged,
             ProtocolError::Unsupported(_)
             | ProtocolError::NotSupportedServer(_)
+            | ProtocolError::ShareListingDenied
             | ProtocolError::RangeNotSupported => ErrorCategory::Unsupported,
             ProtocolError::InvalidResponse(_)
             | ProtocolError::InvalidUrl(_)
@@ -186,12 +199,16 @@ impl ProtocolError {
             ProtocolError::Transient(_) => ErrorCategory::Transient,
             ProtocolError::CertificateUntrusted(_) => ErrorCategory::CertificateUntrusted,
             ProtocolError::TooLarge(_) => ErrorCategory::TooLarge,
+            ProtocolError::KeychainLocked | ProtocolError::KeychainUnavailable => {
+                ErrorCategory::Unsupported
+            }
         }
     }
 
     /// Recreates an equivalent error so a shared in-flight download failure can
     /// be returned to every waiter without requiring `Clone` on `io::Error`.
-    pub(crate) fn duplicate(&self) -> Self {
+    /// Recreates an equivalent error without requiring `Clone` on `io::Error`.
+    pub fn duplicate(&self) -> Self {
         match self {
             ProtocolError::Io(err) => {
                 ProtocolError::Io(std::io::Error::new(err.kind(), err.to_string()))
@@ -215,8 +232,11 @@ impl ProtocolError {
             ProtocolError::NotSupportedServer(msg) => {
                 ProtocolError::NotSupportedServer(msg.clone())
             }
+            ProtocolError::ShareListingDenied => ProtocolError::ShareListingDenied,
             ProtocolError::RangeNotSupported => ProtocolError::RangeNotSupported,
             ProtocolError::TooLarge(msg) => ProtocolError::TooLarge(msg.clone()),
+            ProtocolError::KeychainLocked => ProtocolError::KeychainLocked,
+            ProtocolError::KeychainUnavailable => ProtocolError::KeychainUnavailable,
         }
     }
 }

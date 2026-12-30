@@ -60,6 +60,8 @@ pub struct Source {
     pub last_scan_status: Option<ScanStatus>,
     pub last_scan_message: Option<String>,
     pub created_at_epoch_sec: i64,
+    /// Last time the source was known to be connected, persisted across restarts.
+    pub last_connected_at_epoch_sec: Option<i64>,
 }
 
 /// Result of removing a source, distinguishing a missing source from a
@@ -1020,6 +1022,8 @@ pub struct FolderFile {
     pub episode_title: Option<String>,
     pub progress: Option<PlayState>,
     pub watched: bool,
+    /// Media duration when known from probing or playback state.
+    pub duration_ms: Option<u64>,
 }
 
 /// A single facet value and its item count.

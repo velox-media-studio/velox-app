@@ -19,7 +19,8 @@ mod util;
 mod visibility;
 
 pub use group_apply::{GroupApply, GroupLinkWrite};
-pub use sources::{DiscardResult, FinishScanOptions, ScanGuardInfo};
+pub use sort::natural_sort_key;
+pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
 
 #[cfg(test)]
 mod tests;

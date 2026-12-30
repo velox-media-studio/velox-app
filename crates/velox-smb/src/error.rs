@@ -191,8 +191,11 @@ pub(crate) fn duplicate_protocol_error(err: &ProtocolError) -> ProtocolError {
         ProtocolError::InvalidUrl(msg) => ProtocolError::InvalidUrl(msg.clone()),
         ProtocolError::InvalidPath(msg) => ProtocolError::InvalidPath(msg.clone()),
         ProtocolError::NotSupportedServer(msg) => ProtocolError::NotSupportedServer(msg.clone()),
+        ProtocolError::ShareListingDenied => ProtocolError::ShareListingDenied,
         ProtocolError::RangeNotSupported => ProtocolError::RangeNotSupported,
         ProtocolError::TooLarge(msg) => ProtocolError::TooLarge(msg.clone()),
+        ProtocolError::KeychainLocked => ProtocolError::KeychainLocked,
+        ProtocolError::KeychainUnavailable => ProtocolError::KeychainUnavailable,
     }
 }
 

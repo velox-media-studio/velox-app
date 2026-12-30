@@ -19,6 +19,7 @@ UI on each platform, and libmpv for playback.
 - Scanning folders into a SQLite library, with search, continue watching and watched marks
 - A library pipeline: it scans a source, reads file names, NFO files and media info, matches movies and shows to TMDB, and saves them to the library. Files it is not sure about are kept for you to confirm. The apps have no screens for this yet
 - Reading from local folders, HTTP, WebDAV and SMB 2/3 (SMB is tested against Samba)
+- Source management for local folders, WebDAV and SMB: connecting, saving, changing the password, pinning a server certificate, showing a source as offline, and browsing folders. Passwords are not yet kept in the system keychain, and the apps have no screens for this yet
 - Jellyfin and Emby clients (not yet tried against a real Emby server)
 - Playback sessions: tracks, seeking, speed, delays, chapters, and external subtitles in UTF-8, GBK, Big5 and other encodings
 - A local HTTP proxy that reads ahead and reconnects
@@ -43,6 +44,7 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | `crates/velox-protocol` | Byte sources, file system interface, HTTP and WebDAV, read-ahead, local proxy |
 | `crates/velox-smb` | SMB 2 and 3, built on the `smb2` crate |
 | `crates/velox-mediaserver` | Jellyfin and Emby client |
+| `crates/velox-sources` | Connects and manages sources: addresses, passwords, status, folder browsing |
 | `crates/velox-scan` | Lists a source and records videos and their companion files |
 | `crates/velox-storage` | SQLite library database |
 | `crates/velox-metadata` | File name parser, NFO, TMDB, artwork, matching |

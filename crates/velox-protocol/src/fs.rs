@@ -178,8 +178,7 @@ pub trait FileSystem: Send + Sync {
     /// Returns a stable identity for a directory when the backend can detect
     /// symbolic links or hard-linked directories. Backends that cannot expose
     /// directory identity return `None` and callers rely on depth limits.
-    fn directory_identity<'a>(&'a self, path: &'a str) -> BoxFuture<'a, Option<String>> {
-        let _ = path;
+    fn directory_identity<'a>(&'a self, _path: &'a str) -> BoxFuture<'a, Option<String>> {
         Box::pin(async { None })
     }
 }
