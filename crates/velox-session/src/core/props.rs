@@ -19,6 +19,10 @@ pub enum Prop {
     Seeking(bool),
     Duration(Option<u64>),
     Position(Option<u64>),
+    /// Only read with a query; size of the file in bytes.
+    FileSize(Option<u64>),
+    /// Only read with a query; byte position the player has reached.
+    StreamPos(Option<u64>),
     CacheEnd(Option<u64>),
     ContainerFps(Option<f64>),
     Chapter(Option<u32>),
@@ -56,6 +60,8 @@ impl Prop {
                     .filter(|seconds| seconds.is_finite())
                     .map(|seconds| (seconds.max(0.0) * 1000.0).round() as u64),
             ),
+            "file-size" => Self::FileSize(bytes(&value)),
+            "stream-pos" => Self::StreamPos(bytes(&value)),
             "demuxer-cache-time" => Self::CacheEnd(millis(&value)),
             "container-fps" => {
                 Self::ContainerFps(number(&value).filter(|fps| fps.is_finite() && *fps > 0.0))
@@ -92,6 +98,8 @@ impl Prop {
             Self::VideoParams(_) => 11,
             Self::Title(_) => 12,
             Self::Hwdec(_) => 13,
+            Self::FileSize(_) => 14,
+            Self::StreamPos(_) => 15,
         }
     }
 
@@ -105,12 +113,21 @@ impl QueryKind {
     /// [`Prop::parse`].
     pub fn properties(self) -> &'static [&'static str] {
         match self {
-            Self::Position => &["eof-reached", "seeking", "duration", "time-pos"],
+            Self::Position => &[
+                "eof-reached",
+                "seeking",
+                "duration",
+                "time-pos",
+                "file-size",
+                "stream-pos",
+            ],
             Self::Full => &[
                 "eof-reached",
                 "seeking",
                 "duration",
                 "time-pos",
+                "file-size",
+                "stream-pos",
                 "paused-for-cache",
                 "seekable",
                 "demuxer-cache-time",
@@ -124,6 +141,12 @@ impl QueryKind {
             ],
         }
     }
+}
+
+fn bytes(value: &PropertyValue) -> Option<u64> {
+    number(value)
+        .filter(|bytes| bytes.is_finite() && *bytes >= 0.0)
+        .map(|bytes| bytes as u64)
 }
 
 fn number(value: &PropertyValue) -> Option<f64> {
@@ -183,7 +206,11 @@ impl Mirror {
     /// are handled by the core.
     pub fn store(&mut self, prop: Prop) {
         match prop {
-            Prop::EofReached(_) | Prop::Seeking(_) | Prop::Position(_) => {}
+            Prop::EofReached(_)
+            | Prop::Seeking(_)
+            | Prop::Position(_)
+            | Prop::FileSize(_)
+            | Prop::StreamPos(_) => {}
             Prop::Buffering(value) => self.buffering = value,
             Prop::Seekable(value) => self.seekable = value,
             Prop::Duration(value) => self.duration_ms = value,

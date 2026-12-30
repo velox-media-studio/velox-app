@@ -620,13 +620,19 @@ impl<R: Clone> SessionCore<R> {
             return;
         }
         let (mut eof, mut seeking, mut position) = (false, false, None);
+        let (mut size, mut reached) = (None, None);
         for prop in props {
             match prop {
                 Prop::EofReached(value) => eof = value,
                 Prop::Seeking(value) => seeking = value,
                 Prop::Position(value) => position = value,
+                Prop::FileSize(value) => size = value,
+                Prop::StreamPos(value) => reached = value,
                 other => attempt.mirror.fill(other),
             }
+        }
+        if eof {
+            attempt.end_bytes = size.zip(reached);
         }
         self.dirty = true;
         if kind == QueryKind::Full {
@@ -783,6 +789,7 @@ impl<R: Clone> SessionCore<R> {
         }
         attempt.end_wait = None;
         attempt.held_seek = None;
+        attempt.end_bytes = None;
         // A failed seek goes back to where the first unfinished one began.
         let mut from_end = attempt.seek.as_ref().and_then(|seek| seek.from_end);
         if attempt.phase == Phase::Ended {

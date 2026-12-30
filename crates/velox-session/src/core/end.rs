@@ -16,6 +16,11 @@ const PREFETCH_MS: u64 = 60_000;
 /// spin.
 const AUTO_START_GAP_MS: u64 = 1_000;
 
+/// A local file has been read to its end when no more than this share of its
+/// bytes, or `END_SLACK_BYTES` if that is more, lies beyond the position reached.
+const END_SLACK_DIVISOR: u64 = 20;
+const END_SLACK_BYTES: u64 = 1 << 20;
+
 /// The player reports the end while the device still has about 200 ms to play.
 /// Seeking back right away would cut it off; loading another file does not.
 const REPLAY_DELAY_MS: u64 = 300;
@@ -47,10 +52,16 @@ impl<R: Clone> SessionCore<R> {
         if attempt.phase != Phase::Loaded {
             return;
         }
-        // A local file is all there is of itself, whatever its header claims.
-        let far = !attempt.content.local
-            && ended_far_from_duration(attempt.position_ms(), attempt.mirror.duration_ms);
-        if !delivered || far || !attempt.position_known {
+        // A local file is all there is of itself, whatever its header claims,
+        // so what counts is how much of it was read. A read that failed on the
+        // way looks like an end to the player.
+        let short = match attempt.end_bytes.filter(|_| attempt.content.local) {
+            Some((size, reached)) => {
+                size.saturating_sub(reached) > (size / END_SLACK_DIVISOR).max(END_SLACK_BYTES)
+            }
+            None => ended_far_from_duration(attempt.position_ms(), attempt.mirror.duration_ms),
+        };
+        if !delivered || short || !attempt.position_known {
             return self.fail_playback(self.cut_short());
         }
         attempt.phase = Phase::Ended;

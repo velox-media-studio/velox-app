@@ -29,6 +29,8 @@ struct Rig {
     duration: Option<u64>,
     eof: bool,
     seekable: bool,
+    /// Size of the file and the byte position reached.
+    bytes: Option<(u64, u64)>,
 }
 
 impl Rig {
@@ -48,6 +50,7 @@ impl Rig {
             duration: Some(100_000),
             eof: false,
             seekable: true,
+            bytes: None,
         }
     }
 
@@ -94,6 +97,8 @@ impl Rig {
 
     fn query_reply(&self) -> Vec<Prop> {
         vec![
+            Prop::FileSize(self.bytes.map(|(size, _)| size)),
+            Prop::StreamPos(self.bytes.map(|(_, reached)| reached)),
             Prop::Duration(self.duration),
             Prop::Position(Some(self.position)),
             Prop::EofReached(self.eof),
@@ -528,6 +533,53 @@ fn a_seek_sent_directly_replaces_the_held_one() {
     assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(20_000)]);
 }
 
+const MIB: u64 = 1 << 20;
+
+/// Plays a local file whose end comes with the player `reached` bytes into it.
+fn status_at_end(position: u64, size: u64, reached: u64) -> PlaybackStatus {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(20_000);
+    rig.bytes = Some((size, reached));
+    rig.reach_eof(position);
+    rig.status()
+}
+
+#[test]
+fn a_local_file_that_stops_before_its_last_bytes_was_cut_short() {
+    assert_eq!(
+        status_at_end(40_000, 1_000 * MIB, 400 * MIB),
+        PlaybackStatus::Error
+    );
+    // Even when the time looks finished.
+    assert_eq!(
+        status_at_end(100_000, 1_000 * MIB, 949 * MIB),
+        PlaybackStatus::Error
+    );
+}
+
+#[test]
+fn a_local_file_read_to_its_end_has_ended_whatever_its_header_claims() {
+    assert_eq!(
+        status_at_end(40_000, 1_000 * MIB, 950 * MIB),
+        PlaybackStatus::Ended
+    );
+    // Small files may stop a whole mebibyte early.
+    assert_eq!(
+        status_at_end(40_000, 4 * MIB, 3 * MIB),
+        PlaybackStatus::Ended
+    );
+}
+
+#[test]
+fn a_local_file_of_unknown_size_is_judged_by_its_duration() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.reach_eof(40_000);
+    assert_eq!(rig.status(), PlaybackStatus::Error);
+    assert_eq!(rig.at(), 40_000);
+}
+
 #[test]
 fn invalid_values_are_rejected_and_change_nothing() {
     let mut rig = Rig::new();
@@ -549,6 +601,7 @@ fn a_local_file_that_ends_far_from_its_duration_has_ended() {
     let mut rig = Rig::new();
     rig.open();
     rig.play_to(10_000);
+    rig.bytes = Some((1_000 * MIB, 1_000 * MIB));
     rig.reach_eof(10_000);
     assert_eq!(rig.core.state().status, PlaybackStatus::Ended);
 }

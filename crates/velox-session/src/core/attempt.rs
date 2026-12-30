@@ -185,6 +185,8 @@ pub(super) struct Attempt<R> {
     pub seek: Option<PendingSeek>,
     /// A seek asked for before we knew whether the file can seek.
     pub held_seek: Option<(SeekTarget, velox_player::SeekMode)>,
+    /// File size and byte position reached, read when the player ran out.
+    pub end_bytes: Option<(u64, u64)>,
     /// Position notified since the last query was sent; newer than its answer.
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
@@ -223,6 +225,7 @@ impl<R> Attempt<R> {
             ready: false,
             seek: None,
             held_seek: None,
+            end_bytes: None,
             heard_position: None,
             position_known: false,
             end_check: None,

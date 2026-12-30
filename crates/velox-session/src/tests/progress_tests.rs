@@ -1,5 +1,6 @@
 use super::support::*;
 use super::*;
+use velox_player::PropertyValue;
 
 #[test]
 fn progress_periodic_saves_every_ten_seconds_and_skips_without_file_id() {
@@ -348,7 +349,7 @@ fn a_local_file_completes_wherever_its_data_ends() {
     assert!(good.completed);
     assert_eq!(good.position_ms, 98_000);
 
-    let bad = open_local_ready(
+    open_local_ready(
         &env,
         "bad.mkv",
         OpenRequest {
@@ -360,12 +361,12 @@ fn a_local_file_completes_wherever_its_data_ends() {
     );
     set_duration(&env, 100.0);
     set_time_pos(&env, 50.0);
+    // Every byte was read, so the header is what is wrong.
+    env.bridge.set_property_for_get("file-size", "1000000000");
+    env.bridge.set_property_for_get("stream-pos", "1000000000");
+    env.bridge.set_property_for_get("eof-reached", "yes");
     env.session
-        .on_event(PlayerEvent::EndFile {
-            entry_id: bad,
-            reason: EndFileReason::Eof,
-            error_code: 0,
-        })
+        .on_property_changed("eof-reached", PropertyValue::Flag(true))
         .unwrap();
     assert!(wait_until(Duration::from_secs(1), || {
         env.store.saves().iter().any(|sample| sample.file_id == 21)
@@ -381,7 +382,7 @@ fn a_local_file_completes_wherever_its_data_ends() {
     // The network-source rule is covered by the core tests.
     assert!(
         bad_sample.completed,
-        "a local file has nothing beyond where it ends"
+        "a local file read to its end is finished"
     );
 }
 
