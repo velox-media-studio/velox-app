@@ -1,0 +1,47 @@
+name: Repeat tests
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: "0"
+  VELOX_TEST_LIMIT_SECS: "180"
+
+jobs:
+  repeat:
+    name: Repeat (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Run the source tests and the retimed tests 15 times
+        shell: bash
+        run: |
+          failed=0
+          run() {
+            if cargo test --locked "$@" > out.log 2>&1; then
+              echo "ok: $* ($(grep -o '[0-9]* passed' out.log | awk '{s+=$1}END{print s}') passed)"
+            else
+              echo "FAILED: $*"
+              grep -v ' \.\.\. ok$' out.log | tail -60
+              failed=$((failed + 1))
+            fi
+          }
+          for i in $(seq 1 15); do
+            echo "== pass $i"
+            run -p velox-sources
+            run -p velox-library --test progress_and_cancel progress_is_monotonic
+            run -p velox-ffi --lib library_page_with_8000
+            run -p velox-storage --lib scale_home_library
+          done
+          echo "failed runs: $failed"
+          test "$failed" -eq 0
