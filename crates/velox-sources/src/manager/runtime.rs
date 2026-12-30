@@ -76,6 +76,18 @@ impl Default for RuntimeState {
     }
 }
 
+impl RuntimeState {
+    /// Puts back the status shown before "connecting"; the check that would
+    /// have replaced it no longer counts.
+    pub(crate) fn clear_connecting(&mut self) -> bool {
+        if self.status != SourceState::Connecting {
+            return false;
+        }
+        self.status = self.previous_status.take().unwrap_or(SourceState::Unknown);
+        true
+    }
+}
+
 pub(crate) enum CheckWaitResult {
     Done(Result<(), SourceError>),
     Stale,
@@ -106,7 +118,16 @@ pub(crate) struct SourceRuntime {
     pub lifecycle: tokio::sync::Mutex<()>,
     pub state: Mutex<RuntimeState>,
     pub(crate) check: Mutex<CheckFlight>,
+    /// Serializes the status columns written to the database, so that an
+    /// older write cannot land after a newer one.
+    persist: tokio::sync::Mutex<()>,
+    #[cfg(test)]
+    pub(crate) pause: Mutex<Option<PauseHook>>,
 }
+
+/// Lets a test stop a thread between two steps.
+#[cfg(test)]
+pub(crate) type PauseHook = Arc<dyn Fn(&'static str) + Send + Sync>;
 
 impl SourceRuntime {
     fn new(id: u64) -> Self {
@@ -125,6 +146,9 @@ impl SourceRuntime {
                 active: None,
                 next_token: 1,
             }),
+            persist: tokio::sync::Mutex::new(()),
+            #[cfg(test)]
+            pause: Mutex::new(None),
         }
     }
 
@@ -147,7 +171,21 @@ impl SourceRuntime {
         !self.removed.load(Ordering::SeqCst) && self.generation() == generation
     }
 
-    pub(crate) fn expire_check_waiters(&self) {
+    #[cfg(test)]
+    pub(crate) fn pause_point(&self, name: &'static str) {
+        let hook = self
+            .pause
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        if let Some(hook) = hook {
+            hook(name);
+        }
+    }
+
+    /// Wakes the waiters of a check of an older generation. A check already
+    /// started on `generation` or a later one is left alone.
+    pub(crate) fn expire_stale_check_waiters(&self, generation: u64) {
         let waiters = {
             let mut flight = self
                 .check
@@ -155,7 +193,7 @@ impl SourceRuntime {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             flight
                 .active
-                .take()
+                .take_if(|active| active.generation < generation)
                 .map(|active| active.waiters)
                 .unwrap_or_default()
         };
@@ -164,17 +202,45 @@ impl SourceRuntime {
         }
     }
 
-    pub(crate) fn bump_generation_and_take_shared(&self) -> (u64, Option<Arc<SharedSource>>) {
+    /// Starts a new generation without a connection and rewrites the state in
+    /// the same critical section: whoever sees the new generation also sees the
+    /// new state, so a result obtained on it cannot be overwritten afterwards.
+    /// Waiters of the old generation are woken only after that.
+    pub(crate) fn reset_connection(
+        &self,
+        removed: Option<bool>,
+        edit: impl FnOnce(&mut RuntimeState),
+    ) -> u64 {
         let (generation, old) = {
+            let mut state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut connection = self
                 .connection
                 .write()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if let Some(removed) = removed {
+                self.removed.store(removed, Ordering::SeqCst);
+            }
             connection.generation = connection.generation.wrapping_add(1);
+            edit(&mut state);
             (connection.generation, connection.shared.take())
         };
-        self.expire_check_waiters();
-        (generation, old)
+        #[cfg(test)]
+        self.pause_point("reset");
+        self.expire_stale_check_waiters(generation);
+        drop(old);
+        generation
+    }
+
+    #[cfg(test)]
+    pub(crate) fn bump_generation(&self) {
+        let mut connection = self
+            .connection
+            .write()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        connection.generation = connection.generation.wrapping_add(1);
     }
 
     pub(crate) fn take_shared_if_generation_silent(
@@ -310,18 +376,20 @@ impl ManagerInner {
         let Some(notifier) = notifier else {
             return;
         };
-        let (status, last_connected) = {
-            let state = runtime
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            (state.status.clone(), state.last_connected_at_epoch_sec)
-        };
-        notifier.notify(SourceStatusInfo {
+        // Read and queue under one lock: the queue keeps the latest entry per
+        // source, so an older state must not be queued after a newer one.
+        let state = runtime
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let info = SourceStatusInfo {
             source_id: runtime.id,
-            state: status,
-            last_connected_at_epoch_sec: last_connected,
-        });
+            state: state.status.clone(),
+            last_connected_at_epoch_sec: state.last_connected_at_epoch_sec,
+        };
+        #[cfg(test)]
+        runtime.pause_point("notify");
+        notifier.notify(info);
     }
 
     pub(crate) fn generation_is_current(&self, runtime: &SourceRuntime, generation: u64) -> bool {
@@ -334,6 +402,7 @@ impl ManagerInner {
         generation: u64,
         available: bool,
     ) {
+        let _persist = runtime.persist.lock().await;
         if !self.generation_is_current(runtime, generation) {
             return;
         }
@@ -351,17 +420,18 @@ impl ManagerInner {
             .await
             .is_ok()
         {
-            let mut state = runtime
+            // Recorded even if the generation moved on: it is what the database
+            // holds now.
+            runtime
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.generation_is_current(runtime, generation) {
-                state.available_written = Some(available);
-            }
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .available_written = Some(available);
         }
     }
 
     async fn persist_last_connected(&self, runtime: &SourceRuntime, generation: u64, epoch: i64) {
+        let _persist = runtime.persist.lock().await;
         if !self.generation_is_current(runtime, generation) {
             return;
         }
@@ -379,13 +449,11 @@ impl ManagerInner {
             .await
             .is_ok()
         {
-            let mut state = runtime
+            runtime
                 .state
                 .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if self.generation_is_current(runtime, generation) {
-                state.last_persisted_connected = Some(epoch);
-            }
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .last_persisted_connected = Some(epoch);
         }
     }
 
@@ -412,7 +480,7 @@ impl ManagerInner {
         clear_blocked: bool,
     ) -> bool {
         let now_epoch = self.clock.now_epoch_sec();
-        let (changed, previous_available, last_connected, persist_due) = {
+        let (changed, last_connected, persist_due) = {
             let mut state = runtime
                 .state
                 .lock()
@@ -445,17 +513,10 @@ impl ManagerInner {
                 None => true,
                 Some(last) => now_epoch.saturating_sub(last) >= 600,
             };
-            (
-                changed,
-                state.available_written,
-                state.last_connected_at_epoch_sec,
-                persist_due,
-            )
+            (changed, state.last_connected_at_epoch_sec, persist_due)
         };
-        if previous_available != Some(true) {
-            self.write_available_if_changed(runtime, generation, true)
-                .await;
-        }
+        self.write_available_if_changed(runtime, generation, true)
+            .await;
         if persist_due {
             if let Some(last) = last_connected {
                 self.persist_last_connected(runtime, generation, last).await;
@@ -646,13 +707,7 @@ impl ManagerInner {
         runtime: &Arc<SourceRuntime>,
         notify_unknown: bool,
     ) {
-        let (_generation, old) = runtime.bump_generation_and_take_shared();
-        drop(old);
-        {
-            let mut state = runtime
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        runtime.reset_connection(None, |state| {
             state.status = SourceState::Unknown;
             state.previous_status = None;
             state.blocked = false;
@@ -664,7 +719,7 @@ impl ManagerInner {
             state.next_not_found_retry_mono = None;
             state.last_check_finished_mono = None;
             state.last_check_result = None;
-        }
+        });
         if notify_unknown && !runtime.removed.load(Ordering::SeqCst) {
             self.notify_runtime(runtime);
         }
@@ -674,23 +729,12 @@ impl ManagerInner {
         if runtime.removed.load(Ordering::SeqCst) {
             return;
         }
-        let (_generation, old) = runtime.bump_generation_and_take_shared();
-        drop(old);
-        let connecting_cleared = {
-            let mut state = runtime
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut connecting_cleared = false;
+        runtime.reset_connection(None, |state| {
             state.last_check_finished_mono = None;
             state.last_check_result = None;
-            if state.status == SourceState::Connecting {
-                let previous = state.previous_status.take().unwrap_or(SourceState::Unknown);
-                state.status = previous;
-                true
-            } else {
-                false
-            }
-        };
+            connecting_cleared = state.clear_connecting();
+        });
         if connecting_cleared {
             self.notify_runtime(runtime);
         }
@@ -706,22 +750,11 @@ impl ManagerInner {
             _ => return,
         }
         let now = self.clock.now_epoch_sec();
-        let (generation, old) = {
-            let mut connection = runtime
-                .connection
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            runtime.removed.store(false, Ordering::SeqCst);
-            connection.generation = connection.generation.wrapping_add(1);
-            (connection.generation, connection.shared.take())
-        };
-        runtime.expire_check_waiters();
-        drop(old);
-        {
-            let mut state = runtime
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let now_mono = self.now_mono();
+        // Held from before the new generation starts: a check on it may report
+        // the opposite, and its write has to land after these.
+        let persist = runtime.persist.lock().await;
+        let generation = runtime.reset_connection(Some(false), |state| {
             state.status = SourceState::Online;
             state.previous_status = None;
             state.last_connected_at_epoch_sec = Some(now);
@@ -734,23 +767,14 @@ impl ManagerInner {
             state.next_offline_retry_mono = None;
             state.next_not_found_retry_mono = None;
             state.last_check_result = Some(Ok(()));
-            state.last_check_finished_mono = Some(self.now_mono());
+            state.last_check_finished_mono = Some(now_mono);
             state.available_written = Some(true);
             state.last_persisted_connected = Some(now);
-        }
+        });
         let _ = crate::db_async::set_source_available(Arc::clone(&self.db), source.id, true).await;
-        if crate::db_async::set_source_last_connected_at(Arc::clone(&self.db), source.id, now)
-            .await
-            .is_ok()
-        {
-            let mut state = runtime
-                .state
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            if runtime.generation() == generation {
-                state.last_persisted_connected = Some(now);
-            }
-        }
+        let _ = crate::db_async::set_source_last_connected_at(Arc::clone(&self.db), source.id, now)
+            .await;
+        drop(persist);
         if self.generation_is_current(&runtime, generation) {
             self.notify_runtime(&runtime);
         }
@@ -770,39 +794,26 @@ impl ManagerInner {
         }
         match crate::db_async::get_source(Arc::clone(&self.db), runtime.id).await? {
             Some(source) => {
-                let old = {
-                    let mut connection = runtime
-                        .connection
-                        .write()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner());
-                    runtime.removed.store(false, Ordering::SeqCst);
-                    connection.generation = connection.generation.wrapping_add(1);
-                    connection.shared.take()
-                };
-                runtime.expire_check_waiters();
-                drop(old);
-                let mut state = runtime
-                    .state
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner());
-                state.status = SourceState::Unknown;
-                state.previous_status = None;
-                state.blocked = false;
-                state.blocked_at_mono = None;
-                state.auto_stage = 0;
-                state.next_auth_retry_mono = None;
-                state.allow_once = false;
-                state.next_offline_retry_mono = None;
-                state.next_not_found_retry_mono = None;
-                state.last_check_finished_mono = None;
-                state.last_check_result = None;
-                state.available_written = Some(source.available);
-                if state.last_connected_at_epoch_sec.is_none() {
-                    state.last_connected_at_epoch_sec = source.last_connected_at_epoch_sec;
-                }
-                if state.last_persisted_connected.is_none() {
-                    state.last_persisted_connected = source.last_connected_at_epoch_sec;
-                }
+                runtime.reset_connection(Some(false), |state| {
+                    state.status = SourceState::Unknown;
+                    state.previous_status = None;
+                    state.blocked = false;
+                    state.blocked_at_mono = None;
+                    state.auto_stage = 0;
+                    state.next_auth_retry_mono = None;
+                    state.allow_once = false;
+                    state.next_offline_retry_mono = None;
+                    state.next_not_found_retry_mono = None;
+                    state.last_check_finished_mono = None;
+                    state.last_check_result = None;
+                    state.available_written = Some(source.available);
+                    if state.last_connected_at_epoch_sec.is_none() {
+                        state.last_connected_at_epoch_sec = source.last_connected_at_epoch_sec;
+                    }
+                    if state.last_persisted_connected.is_none() {
+                        state.last_persisted_connected = source.last_connected_at_epoch_sec;
+                    }
+                });
                 Ok(())
             }
             None => Err(SourceError::SourceRemoved),

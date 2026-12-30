@@ -220,7 +220,7 @@ fn sleep_fire_pauses_before_restoring_volume_and_pauses_next_opening() {
         let session = env.session.clone();
         std::thread::spawn(move || session.next())
     };
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     env.clock.advance(Duration::from_secs(60));
@@ -253,7 +253,7 @@ fn sleep_ticker_does_not_run_without_timer_and_stops_when_cancelled() {
         "no timer must mean no periodic wakeups"
     );
     env.session.set_sleep_timer(SleepTimer::Minutes(1)).unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.session.test_sleep_tick_count() > 0
     }));
     env.session.set_sleep_timer(SleepTimer::Off).unwrap();

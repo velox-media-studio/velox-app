@@ -194,6 +194,7 @@ pub struct Dav {
     /// Connections open through the relay.
     pub open: Arc<AtomicUsize>,
     mode: watch::Sender<Mode>,
+    down: watch::Receiver<()>,
     relay: tokio::task::JoinHandle<()>,
     _server: webdav::TestServer,
 }
@@ -239,11 +240,13 @@ impl Dav {
         let address = listener.local_addr().unwrap();
         let (mode, watching) = watch::channel(Mode::Up);
         let open = Arc::new(AtomicUsize::new(0));
+        let (closed, down) = watch::channel(());
         let relay = tokio::spawn(relay(
             listener,
             address,
             upstream,
             watching,
+            closed,
             Arc::clone(&open),
         ));
         Self {
@@ -252,13 +255,20 @@ impl Dav {
             refused_logins,
             open,
             mode,
+            down,
             relay,
             _server: server,
         }
     }
 
     pub async fn set(&self, mode: Mode) {
+        let mut down = self.down.clone();
+        down.mark_unchanged();
         self.mode.send_replace(mode);
+        if mode == Mode::Down {
+            // Until the port and every connection are closed.
+            down.changed().await.expect("relay");
+        }
         if mode == Mode::Up {
             // Until the port listens again.
             let address = self
@@ -285,6 +295,7 @@ async fn relay(
     address: SocketAddr,
     upstream: SocketAddr,
     mut mode: watch::Receiver<Mode>,
+    closed: watch::Sender<()>,
     open: Arc<AtomicUsize>,
 ) {
     let mut listener = Some(listener);
@@ -294,6 +305,7 @@ async fn relay(
             listener = None;
             connections.shutdown().await;
             open.store(0, Ordering::SeqCst);
+            closed.send_replace(());
         } else if listener.is_none() {
             listener = TcpListener::bind(address).await.ok();
         }

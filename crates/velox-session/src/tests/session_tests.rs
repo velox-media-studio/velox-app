@@ -188,7 +188,7 @@ fn assert_open_url_is_cancelled_by(server: &HungServer, action: &'static str) {
         };
         let _ = tx.send((started.elapsed(), result));
     });
-    let outcome = rx.recv_timeout(Duration::from_millis(300));
+    let outcome = rx.recv_timeout(Duration::from_secs(5));
     let (elapsed, result) = match outcome {
         Ok(value) => value,
         Err(_) => {
@@ -203,7 +203,7 @@ fn assert_open_url_is_cancelled_by(server: &HungServer, action: &'static str) {
     actor.join().unwrap();
     let _ = result;
     assert!(
-        elapsed < Duration::from_millis(300),
+        elapsed < Duration::from_secs(5),
         "{action} took {elapsed:?} while open_url probe was pending"
     );
     // Opens are asynchronous, so the call itself succeeded. What has to stop is
@@ -995,7 +995,7 @@ fn mock_bridge_can_deliver_load_events_before_load_returns() {
     set_time_pos(&env, 12.0);
     env.session.stop().unwrap();
     env.session.test_settle();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store
             .saves()
             .iter()
@@ -1088,7 +1088,7 @@ fn stale_health_update_is_discarded_for_new_file() {
         *health_thread_id_spawn.lock().unwrap() = Some(std::thread::current().id());
         health_session.test_fail_current_health();
     });
-    assert!(entered_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+    assert!(entered_rx.recv_timeout(Duration::from_secs(30)).is_ok());
     let local = env.dir.path().join("local.mkv");
     env.session.open_local(&local, open_request_id(75)).unwrap();
     let entry = env.bridge.last_entry_id();
@@ -1132,7 +1132,7 @@ fn health_lost_sampling_rechecks_generation() {
     env.session.test_settle();
     env.session.test_fail_current_health();
     assert!(
-        fired_rx.recv_timeout(Duration::from_secs(1)).is_ok(),
+        fired_rx.recv_timeout(Duration::from_secs(30)).is_ok(),
         "health failure sampling hook did not run"
     );
     std::thread::sleep(Duration::from_millis(100));

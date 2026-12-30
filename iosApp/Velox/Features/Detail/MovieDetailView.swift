@@ -101,7 +101,7 @@ struct MovieDetailScreen: View {
             }
             #if os(iOS)
             .background {
-                SwipeBackEnabler { dismiss() }
+                SystemSwipeBack()
                     .frame(width: 0, height: 0)
                     .allowsHitTesting(false)
                     .accessibilityHidden(true)

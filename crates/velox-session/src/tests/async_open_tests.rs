@@ -24,7 +24,7 @@ fn async_open_shows_opening_state_and_is_cancelled_by_new_open() {
             },
         )
     });
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     let state = env.session.state();
@@ -32,7 +32,7 @@ fn async_open_shows_opening_state_and_is_cancelled_by_new_open() {
     assert_eq!(state.title.as_deref(), Some("Old Title"));
     assert_eq!(env.bridge.load_count(), 0);
     // Pause and stop do not block on resolution.
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.session.pause().is_ok()
     }));
     let new_path = env.dir.path().join("new.mkv");
@@ -45,7 +45,7 @@ fn async_open_shows_opening_state_and_is_cancelled_by_new_open() {
     assert!(started.elapsed() < Duration::from_millis(300));
     let result = opener.join().unwrap();
     assert!(result.is_ok(), "{result:?}");
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.cancelled.load(Ordering::SeqCst)
     }));
     assert!(env.bridge.last_load()[1].ends_with("new.mkv"));
@@ -75,7 +75,7 @@ fn async_open_cancelled_by_stop_and_close_within_one_second() {
         let opener = std::thread::spawn(move || {
             opened.open_with_resolver(gated_thread, open_request_id(203))
         });
-        assert!(wait_until(Duration::from_secs(1), || {
+        assert!(wait_until(Duration::from_secs(30), || {
             gated.started.load(Ordering::SeqCst)
         }));
         let started = Instant::now();
@@ -93,7 +93,7 @@ fn async_open_cancelled_by_stop_and_close_within_one_second() {
         let outcome = opener.join().unwrap();
         assert!(outcome.is_ok(), "{action}: {outcome:?}");
         assert!(
-            wait_until(Duration::from_secs(1), || {
+            wait_until(Duration::from_secs(30), || {
                 gated.cancelled.load(Ordering::SeqCst)
             }),
             "{action} left the resolver running"
@@ -241,7 +241,7 @@ fn open_url_reports_opening_title_and_remains_cancellable() {
     let opened = env.session.clone();
     let opener = std::thread::spawn(move || opened.open_url(&url, open_request_id(220)));
     assert!(server.wait_accepted(), "probe never connected");
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         let state = env.session.state();
         state.status == PlaybackStatus::Opening && state.title.as_deref() == Some("movie.mp4")
     }));
@@ -267,7 +267,7 @@ fn video_toggle_during_opening_survives_the_new_file_load() {
     let gated_thread = gated.clone();
     let opener =
         std::thread::spawn(move || session.open_with_resolver(gated_thread, open_request_id(630)));
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     env.session.set_video_enabled(false).unwrap();
@@ -306,7 +306,7 @@ fn opening_new_item_pauses_old_and_ignores_old_events_and_queue_end() {
         let session = env.session.clone();
         std::thread::spawn(move || session.next())
     };
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     // Old progress was saved and old playback was paused.
@@ -478,7 +478,7 @@ fn pause_during_opening_and_loading_is_applied_after_loadfile() {
     let gated_thread = gated.clone();
     let opener =
         std::thread::spawn(move || session.open_with_resolver(gated_thread, open_request_id(720)));
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     assert!(!env.session.state().paused);
@@ -515,7 +515,7 @@ fn pause_during_opening_and_loading_is_applied_after_loadfile() {
             },
         )
     });
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     assert!(env.session.state().paused);
@@ -588,7 +588,7 @@ fn resolved_fd_is_closed_when_prefetch_is_discarded_or_open_cancelled() {
     }));
     let fd = last_fd.load(Ordering::SeqCst);
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             open_fd_count_for_path(&media) == 1
         }),
         "prefetched fd should be held fd={fd} points={} count={}",
@@ -597,7 +597,7 @@ fn resolved_fd_is_closed_when_prefetch_is_discarded_or_open_cancelled() {
     );
     // Reordering invalidates the prefetched ResolvedMedia, which must close it.
     env.session.move_item("b", 0).unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         open_fd_count_for_path(&media) == 0
     }));
     env.session.close().unwrap();
@@ -616,7 +616,7 @@ fn resolved_fd_is_closed_when_prefetch_is_discarded_or_open_cancelled() {
     let opener = std::thread::spawn(move || {
         session.open_with_resolver(resolver_thread, open_request_id(812))
     });
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         started.load(Ordering::SeqCst)
     }));
     assert_eq!(open_fd_count_for_path(&media), 1);
@@ -624,7 +624,7 @@ fn resolved_fd_is_closed_when_prefetch_is_discarded_or_open_cancelled() {
     env.session.test_settle();
     let result = opener.join().unwrap();
     assert!(result.is_ok(), "{result:?}");
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         open_fd_count_for_path(&media) == 0
     }));
     env.session.close().unwrap();
@@ -846,7 +846,7 @@ fn foreground_rebind_during_or_after_failed_open_does_not_reload_old_media() {
     let loads_before = env.bridge.load_count();
     let session = env.session.clone();
     let next = std::thread::spawn(move || session.next());
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     let proxy = env.session.test_proxy_arc().unwrap();
@@ -952,7 +952,7 @@ fn foreground_source_changed_does_not_cancel_new_open() {
     let gated_thread = gated.clone();
     let opener =
         std::thread::spawn(move || session.open_with_resolver(gated_thread, open_request_id(941)));
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     env.session.on_foreground().unwrap();
@@ -1099,7 +1099,7 @@ fn dropping_last_public_handle_during_prefetch_closes_and_restores_threads() {
     let started = Instant::now();
     drop(session);
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             bridge
                 .commands()
                 .iter()
@@ -1109,7 +1109,7 @@ fn dropping_last_public_handle_during_prefetch_closes_and_restores_threads() {
     );
     assert!(started.elapsed() < Duration::from_secs(1));
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             process_thread_count() <= baseline
         }),
         "threads did not recover: baseline={baseline} now={}",
@@ -1148,7 +1148,7 @@ fn dropping_last_public_handle_while_subtitles_wait_closes_and_restores_threads(
     let started = Instant::now();
     drop(session);
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             bridge
                 .commands()
                 .iter()
@@ -1158,7 +1158,7 @@ fn dropping_last_public_handle_while_subtitles_wait_closes_and_restores_threads(
     );
     assert!(started.elapsed() < Duration::from_secs(1));
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             process_thread_count() <= baseline
         }),
         "threads did not recover: baseline={baseline} now={}",

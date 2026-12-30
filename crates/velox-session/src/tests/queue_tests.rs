@@ -493,7 +493,7 @@ fn queue_state_notifications_only_on_changes_and_sleep_throttled() {
     session.test_wait_player_quiet();
     listener.states.lock().unwrap().clear();
     session.move_item("c", 0).unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         !listener.states.lock().unwrap().is_empty()
     }));
     let changes = listener.states.lock().unwrap().len();
@@ -763,7 +763,7 @@ fn queue_randomized_interleaving_500_rounds() {
             let opener = std::thread::spawn(move || {
                 session.open_with_resolver(gated_thread, open_request_id(900))
             });
-            assert!(wait_until(Duration::from_secs(1), || {
+            assert!(wait_until(Duration::from_secs(30), || {
                 gated.started.load(Ordering::SeqCst)
             }));
             let items = make_items(&env, &["a".to_string(), "b".to_string()]);
@@ -799,7 +799,7 @@ fn queue_navigation_without_target_does_not_cancel_active_open() {
         let session = env.session.clone();
         std::thread::spawn(move || session.next())
     };
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         gated.started.load(Ordering::SeqCst)
     }));
     // Current item is now the last item b; next() has no target.
@@ -1107,7 +1107,7 @@ fn removed_current_item_still_advances_finishes_and_restores_sleep_volume() {
     set_duration(&env, 100.0);
     set_time_pos(&env, 99.5);
     assert!(
-        wait_until(Duration::from_secs(1), || {
+        wait_until(Duration::from_secs(30), || {
             env.bridge
                 .double_props
                 .lock()

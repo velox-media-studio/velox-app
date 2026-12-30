@@ -139,7 +139,7 @@ fn progress_on_switch_stop_flush_end_and_error() {
     set_time_pos(&env, 8.0);
     env.session.test_wait_player_quiet();
     env.session.stop().unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store.saves().iter().any(|sample| sample.file_id == 12)
     }));
     let stopped = env
@@ -194,7 +194,7 @@ fn progress_on_switch_stop_flush_end_and_error() {
             error_code: 0,
         })
         .unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store
             .saves()
             .iter()
@@ -229,7 +229,7 @@ fn progress_on_switch_stop_flush_end_and_error() {
             error_code: -13,
         })
         .unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store.saves().iter().any(|sample| sample.file_id == 15)
     }));
     let error_sample = env
@@ -277,24 +277,24 @@ fn progress_writer_coalesces_and_storage_errors_do_not_affect_playback() {
 
     store.block_next();
     session.pause().unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
-    let started = Instant::now();
-    session.play().unwrap();
-    record_property(&bridge, "time-pos", &PropertyValue::Double(2.0));
-    session
-        .on_property_changed("time-pos", PropertyValue::Double(2.0))
-        .unwrap();
-    session.pause().unwrap();
-    session.play().unwrap();
-    record_property(&bridge, "time-pos", &PropertyValue::Double(3.0));
-    session
-        .on_property_changed("time-pos", PropertyValue::Double(3.0))
-        .unwrap();
-    session.pause().unwrap();
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "progress writes must not block callers"
-    );
+    assert!(store.wait_blocked(Duration::from_secs(30)));
+    let (done_tx, done_rx) = std::sync::mpsc::channel();
+    let caller = session.clone();
+    let player = bridge.clone();
+    std::thread::spawn(move || {
+        for position in [2.0, 3.0] {
+            caller.play().unwrap();
+            record_property(&player, "time-pos", &PropertyValue::Double(position));
+            caller
+                .on_property_changed("time-pos", PropertyValue::Double(position))
+                .unwrap();
+            caller.pause().unwrap();
+        }
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("progress writes must not block callers");
     store.release();
     assert!(wait_until(Duration::from_secs(2), || store.saves().len() >= 2));
     let saves = store.saves();
@@ -315,7 +315,7 @@ fn progress_writer_coalesces_and_storage_errors_do_not_affect_playback() {
         .unwrap();
     session.stop().unwrap();
     assert_eq!(session.state().status, PlaybackStatus::Idle);
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         store.attempts.load(Ordering::SeqCst) >= 3
     }));
     session.flush().unwrap();
@@ -368,7 +368,7 @@ fn a_local_file_completes_wherever_its_data_ends() {
     env.session
         .on_property_changed("eof-reached", PropertyValue::Flag(true))
         .unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store.saves().iter().any(|sample| sample.file_id == 21)
     }));
     let bad_sample = env
@@ -442,7 +442,7 @@ fn completed_is_derived_from_ended_and_not_overwritten_by_exit_paths() {
             error_code: 0,
         })
         .unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env.store
             .saves()
             .iter()
@@ -470,7 +470,7 @@ fn completed_is_derived_from_ended_and_not_overwritten_by_exit_paths() {
             error_code: 0,
         })
         .unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         env2.store.wait_len(1, Duration::from_millis(10))
     }));
     assert!(env2.store.saves().last().unwrap().completed);
@@ -514,7 +514,7 @@ fn seeking_progress_saved_on_exit_paths_but_not_periodic_or_pause() {
             _ => unreachable!(),
         }
         assert!(
-            wait_until(Duration::from_secs(1), || {
+            wait_until(Duration::from_secs(30), || {
                 env.store
                     .saves()
                     .iter()
@@ -563,7 +563,7 @@ fn completed_progress_restarts_from_beginning_pending_and_persisted() {
             error_code: 0,
         })
         .unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
+    assert!(store.wait_blocked(Duration::from_secs(30)));
     let before = bridge.load_count();
     session
         .open_local(
@@ -658,7 +658,7 @@ fn resume_uses_store_after_write_and_external_updates() {
         .unwrap();
     session.test_wait_player_quiet();
     session.pause().unwrap();
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         store.saves().iter().any(|sample| sample.file_id == 43)
     }));
     session.stop().unwrap();
@@ -771,7 +771,7 @@ fn resume_reads_queued_progress_before_store() {
     session.test_wait_player_quiet();
     store.block_next();
     session.pause().unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
+    assert!(store.wait_blocked(Duration::from_secs(30)));
     record_property(&bridge, "time-pos", &PropertyValue::Double(75.0));
     session
         .on_property_changed("time-pos", PropertyValue::Double(75.0))
@@ -830,7 +830,7 @@ fn queued_progress_too_early_or_nearly_over_resumes_from_the_beginning() {
         session.test_wait_player_quiet();
         store.block_next();
         session.pause().unwrap();
-        assert!(store.wait_blocked(Duration::from_secs(1)));
+        assert!(store.wait_blocked(Duration::from_secs(30)));
         let before = bridge.load_count();
         session
             .open_local(

@@ -213,6 +213,8 @@ enum AmbientArtCache {
 
 struct AmbientBackdrop: View {
     let assetName: String?
+    /// How much of the usual colour comes through.
+    var strength: Double = 1
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.veloxAppearance) private var appearanceOverride
     @State private var art: AmbientArt?
@@ -228,7 +230,7 @@ struct AmbientBackdrop: View {
                            height: proxy.size.height + VeloxMetrics.ambientOverscan * 2)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     .saturation(1.7)
-                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * (visible ? 1 : 0))
+                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * strength * (visible ? 1 : 0))
                     .clipped()
             }
         }
@@ -284,7 +286,7 @@ struct ToastBannerModifier: ViewModifier {
                         .foregroundStyle(Color(hex: 0xF3F1EC))
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
-                        .background(Color(hex: 0x18181C).opacity(0.92), in: Capsule())
+                        .background(Color(hex: 0x18181C).opacity(0.92), in: .veloxCapsule)
                         .padding(.bottom, 96)
                         .transition(.opacity)
                         .accessibilityIdentifier("toast")
@@ -1010,29 +1012,32 @@ struct ScrollEdgeEffectModifier: ViewModifier {
 }
 
 #if os(iOS)
-struct SwipeBackEnabler: UIViewControllerRepresentable {
-    let onBack: () -> Void
+/// The system's swipe back, for pages that hide the navigation bar or its back
+/// button, which turns it off.
+struct SystemSwipeBack: UIViewControllerRepresentable {
+    /// Also take swipes that start anywhere on the page, where the system can.
+    var wholePage = false
+    /// How many pages are on the stack, and how to leave the top one: for the
+    /// swipes the system loses.
+    var depth: (() -> Int)?
+    var goBack: (() -> Void)?
 
     func makeUIViewController(context: Context) -> Helper {
         let helper = Helper()
-        helper.onBack = onBack
+        helper.wholePage = wholePage
+        helper.depth = depth
+        helper.goBack = goBack
         return helper
     }
 
     func updateUIViewController(_ uiViewController: Helper, context: Context) {
-        uiViewController.onBack = onBack
-        uiViewController.install()
+        uiViewController.attach()
     }
 
-    static func dismantleUIViewController(_ uiViewController: Helper, coordinator: ()) {
-        uiViewController.detach()
-    }
-
-    final class Helper: UIViewController, UIGestureRecognizerDelegate {
-        var onBack: (() -> Void)?
-        private weak var targetNavigationController: UINavigationController?
-        private weak var edgeGesture: UIScreenEdgePanGestureRecognizer?
-        private var fired = false
+    final class Helper: UIViewController {
+        var wholePage = false
+        var depth: (() -> Int)?
+        var goBack: (() -> Void)?
 
         override func loadView() {
             let view = UIView()
@@ -1042,110 +1047,127 @@ struct SwipeBackEnabler: UIViewControllerRepresentable {
 
         override func didMove(toParent parent: UIViewController?) {
             super.didMove(toParent: parent)
-            install()
+            attach()
         }
 
         override func viewDidAppear(_ animated: Bool) {
             super.viewDidAppear(animated)
-            install()
+            attach()
         }
 
-        override func viewDidLayoutSubviews() {
-            super.viewDidLayoutSubviews()
-            install()
+        func attach() {
+            guard let navigationController else { return }
+            let rule = SwipeBackRule.attach(to: navigationController, wholePage: wholePage)
+            if let depth { rule.depth = depth }
+            if let goBack { rule.goBack = goBack }
         }
+    }
+}
 
-        func detach() {
-            if let old = edgeGesture {
-                old.view?.removeGestureRecognizer(old)
-            }
-            edgeGesture = nil
-        }
+/// When a swipe may go back. Lives as long as its navigation controller.
+private final class SwipeBackRule: NSObject, UIGestureRecognizerDelegate {
+    private static var key: UInt8 = 0
+    /// Swipes starting this close to the right edge belong to the scroll rail.
+    private static let railWidth: CGFloat = 64
+    /// How far a finger travels before its direction means something.
+    private static let slop: CGFloat = 3
+    private var touchStart = CGPoint.zero
+    private var overScrolledRow = false
+    private weak var navigationController: UINavigationController?
 
-        func install() {
-            guard let window = keyWindow() else { return }
-            if let existing = edgeGesture, existing.view === window { return }
-            detach()
-            if let existing = window.gestureRecognizers?.compactMap({ $0 as? UIScreenEdgePanGestureRecognizer }).first {
-                edgeGesture = existing
-                existing.addTarget(self, action: #selector(handleEdgePan(_:)))
-                return
-            }
-            let gesture = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(handleEdgePan(_:)))
-            gesture.edges = .left
-            gesture.maximumNumberOfTouches = 1
-            gesture.cancelsTouchesInView = false
-            gesture.delegate = self
-            window.addGestureRecognizer(gesture)
-            edgeGesture = gesture
-        }
+    var depth: (() -> Int)?
+    var goBack: (() -> Void)?
+    private var depthAtStart: Int?
 
-        @objc private func handleEdgePan(_ gesture: UIScreenEdgePanGestureRecognizer) {
-            if gesture.state == .began {
-                fired = false
-                return
-            }
-            let translation = gesture.translation(in: gesture.view).x
-            if !fired, translation > 60, gesture.state == .changed || gesture.state == .ended {
-                fired = true
-                onBack?()
-            }
+    static func attach(to navigationController: UINavigationController, wholePage: Bool) -> SwipeBackRule {
+        let rule = objc_getAssociatedObject(navigationController, &key) as? SwipeBackRule ?? {
+            let rule = SwipeBackRule()
+            rule.navigationController = navigationController
+            objc_setAssociatedObject(navigationController, &key, rule, .OBJC_ASSOCIATION_RETAIN_NONATOMIC)
+            return rule
+        }()
+        var gestures = [navigationController.interactivePopGestureRecognizer]
+        if #available(iOS 26.0, *), wholePage {
+            gestures.append(navigationController.interactiveContentPopGestureRecognizer)
         }
+        for case let gesture? in gestures {
+            gesture.delegate = rule
+            gesture.isEnabled = true
+            gesture.removeTarget(rule, action: #selector(follow(_:)))
+            gesture.addTarget(rule, action: #selector(follow(_:)))
+        }
+        return rule
+    }
 
-        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
-            true
+    /// Now and then a swipe that went far enough ends and the page stays. Such a
+    /// swipe goes back once the transition is over.
+    @objc private func follow(_ gesture: UIGestureRecognizer) {
+        guard let pan = gesture as? UIPanGestureRecognizer, let view = pan.view else { return }
+        if gesture.state == .began { depthAtStart = depth?() }
+        guard gesture.state == .ended, let before = depthAtStart else { return }
+        depthAtStart = nil
+        let speed = pan.velocity(in: view).x
+        let moved = pan.location(in: view).x - touchStart.x
+        // Past halfway, or thrown past it, and not on the way back.
+        guard speed >= 0, moved + speed * 0.2 > view.bounds.width / 2 else { return }
+        let check = { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, self.navigationController?.transitionCoordinator == nil else { return }
+                if self.depth?() == before { self.goBack?() }
+            }
         }
+        if let coordinator = navigationController?.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in _ = check() }
+        } else {
+            _ = check()
+        }
+    }
 
-        private func keyWindow() -> UIWindow? {
-            view.window ?? UIApplication.shared.connectedScenes
-                .compactMap { $0 as? UIWindowScene }
-                .flatMap(\.windows)
-                .first(where: \.isKeyWindow)
-        }
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touchStart = touch.location(in: gestureRecognizer.view)
+        overScrolledRow = Self.isOverScrolledRow(touch.view)
+        return true
+    }
 
-        private func findNavigationController() -> UINavigationController? {
-            var responder: UIResponder? = self
-            while let current = responder {
-                if let nav = current as? UINavigationController, nav.view.window != nil { return nav }
-                if let controller = current as? UIViewController, let nav = controller.navigationController, nav.view.window != nil {
-                    return nav
-                }
-                responder = current.next
+    /// Whether the touch is on something that can still scroll back sideways.
+    private static func isOverScrolledRow(_ view: UIView?) -> Bool {
+        var next = view
+        while let view = next {
+            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 {
+                return true
             }
-            var parent = self.parent
-            while let current = parent {
-                if let nav = current as? UINavigationController { return nav }
-                if let nav = current.navigationController { return nav }
-                parent = current.parent
-            }
-            var root: UIViewController? = view.window?.rootViewController
-            if root == nil {
-                root = UIApplication.shared.connectedScenes
-                    .compactMap { $0 as? UIWindowScene }
-                    .flatMap(\.windows)
-                    .first(where: \.isKeyWindow)?.rootViewController
-            }
-            guard let root else { return nil }
-            let controllers = Self.allNavigationControllers(root)
-            if let containing = controllers.first(where: { nav in
-                nav.view.window != nil && view.isDescendant(of: nav.view)
-            }) {
-                return containing
-            }
-            return controllers.first(where: { $0.view.window != nil && $0.viewControllers.count > 1 })
+            next = view.superview
         }
+        return false
+    }
 
-        private static func allNavigationControllers(_ controller: UIViewController) -> [UINavigationController] {
-            var result: [UINavigationController] = []
-            if let nav = controller as? UINavigationController { result.append(nav) }
-            for child in controller.children {
-                result.append(contentsOf: allNavigationControllers(child))
-            }
-            if let presented = controller.presentedViewController {
-                result.append(contentsOf: allNavigationControllers(presented))
-            }
-            return result
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
+        guard let navigationController, navigationController.viewControllers.count > 1,
+              navigationController.transitionCoordinator == nil
+        else {
+            return false
         }
+        guard gesture !== navigationController.interactivePopGestureRecognizer,
+              let pan = gesture as? UIPanGestureRecognizer, let view = pan.view
+        else { return true }
+        // Anywhere else on the page: only a mostly level swipe to the right.
+        // The direction is where the finger has gone since it touched; speed
+        // only decides while it has hardly moved.
+        let place = pan.location(in: view)
+        let moved = CGPoint(x: place.x - touchStart.x, y: place.y - touchStart.y)
+        let velocity = pan.velocity(in: view)
+        let direction = hypot(moved.x, moved.y) >= Self.slop ? moved : velocity
+        return direction.x > 0 && direction.x > abs(direction.y) * 1.5
+            && !overScrolledRow && touchStart.x < view.bounds.width - Self.railWidth
+    }
+
+    /// The list's own scrolling waits until this swipe has said no.
+    func gestureRecognizer(
+        _ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer
+    ) -> Bool {
+        other is UIPanGestureRecognizer && other.view is UIScrollView
     }
 }
 

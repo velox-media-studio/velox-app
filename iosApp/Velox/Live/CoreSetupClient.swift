@@ -1,0 +1,172 @@
+// Adding and managing sources on top of the Rust core.
+import Foundation
+@preconcurrency import VeloxCoreBindings
+
+nonisolated final class CoreSourceSetupClient: SourceSetupClient {
+    private let host: CoreHost
+
+    init(host: CoreHost) {
+        self.host = host
+    }
+
+    func startConnect(_ draft: SourceDraft) -> any ConnectAttempt {
+        CoreConnectAttempt(host: host, draft: draft)
+    }
+
+    /// Looking for servers on the network is not connected yet.
+    func nearbyServers() -> AsyncStream<[NearbyServer]> {
+        AsyncStream { $0.finish() }
+    }
+
+    func rename(source: UInt64, name: String) async throws {
+        let services = try await host.openServices()
+        try await coreCall { try await services.sources.rename(sourceId: source, name: name) }
+    }
+
+    func updateConnection(source: UInt64, update: ConnectionUpdate) -> any SetupOperation<Void> {
+        let host = host
+        return CoreOperation { cancel in
+            try await host.openServices().sources.updateConnection(
+                sourceId: source, update: update.ffi, cancel: cancel)
+        }
+    }
+
+    /// Also contacts the source, so that its state is up to date.
+    func trustCertificate(source: UInt64, sha256: String) async throws {
+        let services = try await host.openServices()
+        try await coreCall {
+            try await services.sources.trustCertificate(sourceId: source, sha256: sha256)
+        }
+        // How that goes is reported as the source's state.
+        _ = try? await services.sources.check(sourceId: source, cancel: nil)
+    }
+
+    func setCheckOnOpen(source: UInt64, checkOnOpen: Bool) async throws {
+        let services = try await host.openServices()
+        try await coreCall {
+            try await services.sources.setCheckOnOpen(sourceId: source, checkOnOpen: checkOnOpen)
+        }
+    }
+
+    /// Also forgets the bookmark of a local folder.
+    func remove(source: UInt64) async throws {
+        let services = try await host.openServices()
+        let folders = host.folders
+        try await coreCall {
+            let saved = try await services.sources.list().first { $0.id == source }
+            try await services.sources.remove(sourceId: source)
+            if let saved, saved.kind == .local { try folders.remove(saved.displayAddress) }
+        }
+    }
+
+    func libraryFolders(source: UInt64) async throws -> [LibraryFolderRule] {
+        let services = try await host.openServices()
+        return try await coreCall {
+            try await services.library.listLibraryFolders(sourceId: source).map(LibraryFolderRule.init)
+        }
+    }
+
+    /// Scans afterwards, so that newly included folders show up.
+    func setLibraryFolders(source: UInt64, rules: [LibraryFolderRule]) async throws {
+        let services = try await host.openServices()
+        try await coreCall {
+            try await services.library.setLibraryFolders(sourceId: source, rules: rules.map(\.ffi))
+            if rules.contains(where: \.included) {
+                try services.core.startScan(sourceId: source, path: nil)
+            }
+        }
+    }
+
+    func suggestFolders(source: UInt64) -> any SetupOperation<FolderSuggestions> {
+        let host = host
+        return CoreOperation { cancel in
+            try await FolderSuggestions(
+                host.openServices().sources.suggestFolders(sourceId: source, cancel: cancel))
+        }
+    }
+}
+
+/// A connection being made. The core's attempt is let go once it has answered,
+/// so that releasing the connection leaves nothing behind.
+nonisolated final class CoreConnectAttempt: ConnectAttempt, @unchecked Sendable {
+    private let lock = NSLock()
+    private var attempt: FfiConnectAttempt?
+    private var cancelled = false
+    private var task: Task<CoreDraftConnection, any Error>?
+
+    init(host: CoreHost, draft: SourceDraft) {
+        task = Task.detached { [weak self] in
+            try await coreCall {
+                let services = try await host.openServices()
+                guard let pending = self?.start(services, draft) else { throw SourceError.cancelled }
+                defer { self?.lock.withLock { self?.attempt = nil } }
+                return CoreDraftConnection(try await pending.result())
+            }
+        }
+    }
+
+    private func start(_ services: CoreServices, _ draft: SourceDraft) -> FfiConnectAttempt? {
+        lock.withLock {
+            if cancelled { return nil }
+            attempt = services.sources.startConnect(draft: draft.ffi)
+            return attempt
+        }
+    }
+
+    func result() async throws -> any DraftConnection {
+        guard let task else { throw SourceError.cancelled }
+        let answer = await withTaskCancellationHandler {
+            await task.result
+        } onCancel: {
+            cancel()
+        }
+        if lock.withLock({ cancelled }) { throw SourceError.cancelled }
+        return try answer.get()
+    }
+
+    func cancel() {
+        let pending = lock.withLock {
+            cancelled = true
+            return attempt
+        }
+        pending?.cancel()
+    }
+
+    deinit {
+        attempt?.cancel()
+    }
+}
+
+nonisolated final class CoreDraftConnection: DraftConnection {
+    private let draft: FfiDraftConnection
+    let info: DraftInfo
+
+    init(_ draft: FfiDraftConnection) {
+        self.draft = draft
+        info = DraftInfo(draft.info())
+    }
+
+    func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {
+        let draft = draft
+        return CoreFolderListing { draft.openFolder(path: path, order: order.ffi, showAll: showAll) }
+    }
+
+    func summarize(_ paths: [String]) -> any FolderSummaries {
+        let draft = draft
+        return CoreFolderSummaries { draft.summarize(paths: paths) }
+    }
+
+    func suggestFolders() -> any SetupOperation<FolderSuggestions> {
+        let draft = draft
+        return CoreOperation { cancel in
+            try await FolderSuggestions(draft.suggestFolders(cancel: cancel))
+        }
+    }
+
+    func save(name: String, checkOnOpen: Bool, selections: [FolderSelection]) async throws -> SourceItem {
+        let picked = selections.map { FfiFolderSelection(path: $0.path, kind: $0.kind.ffi) }
+        return try await coreCall {
+            try await SourceItem(draft.save(name: name, checkOnOpen: checkOnOpen, selections: picked))
+        }
+    }
+}

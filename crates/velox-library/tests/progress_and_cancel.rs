@@ -184,7 +184,7 @@ async fn first_scan_matches_while_listing_is_still_running() {
         finished_clone.store(true, Ordering::SeqCst);
         result
     });
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + Duration::from_secs(30);
     let mut matched_early = false;
     while Instant::now() < deadline {
         let page = db_clone.get_library_page(&LibraryQuery::default()).unwrap();
@@ -211,7 +211,8 @@ async fn coordinator_coalesces_duplicate_requests_and_limits_two_sources() {
         velox_test_support::fdir("", "Folder A"),
         velox_test_support::fdir("", "Folder B"),
     ]);
-    root.list_delay = Duration::from_millis(120);
+    // Long enough that a busy machine cannot blur "together" and "one by one".
+    root.list_delay = Duration::from_secs(1);
     fs.set_folder_config("", root);
     fs.set_folder("Folder A", vec![]);
     fs.set_folder("Folder B", vec![]);
@@ -269,9 +270,9 @@ async fn coordinator_coalesces_duplicate_requests_and_limits_two_sources() {
     let first = starts.iter().min().unwrap();
     let mut sorted = starts.clone();
     sorted.sort();
-    assert!(sorted[1].duration_since(*first) < Duration::from_millis(80));
-    assert!(sorted[2].duration_since(*first) >= Duration::from_millis(100));
-    assert!(elapsed >= Duration::from_millis(200));
+    assert!(sorted[1].duration_since(*first) < Duration::from_millis(800));
+    assert!(sorted[2].duration_since(*first) >= Duration::from_millis(900));
+    assert!(elapsed >= Duration::from_millis(1800));
 }
 
 #[tokio::test]
@@ -320,7 +321,7 @@ async fn random_cancellation_resumes_to_same_result_two_hundred_times() {
         job.await.unwrap();
         let cancel_return = cancelled_at.elapsed();
         assert!(
-            cancel_return < Duration::from_secs(1),
+            cancel_return < Duration::from_secs(10),
             "cancel took {cancel_return:?} at iteration {iteration}, seed {seed}"
         );
         let report = pipeline

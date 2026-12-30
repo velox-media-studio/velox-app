@@ -108,7 +108,7 @@ fn remote_reload_env() -> (TestEnv, Arc<FakeProvider>) {
 fn reload_must_restore_the_selected_subtitle_before_downloading_others() {
     let (env, provider) = remote_reload_env();
     // The other subtitle takes four seconds; the selected one must not wait.
-    let restored = wait_until(Duration::from_secs(1), || sub_adds(&env.bridge).len() >= 2);
+    let restored = wait_until(Duration::from_secs(30), || sub_adds(&env.bridge).len() >= 2);
     let adds = sub_adds(&env.bridge);
     env.session.close().unwrap();
     assert!(

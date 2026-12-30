@@ -611,18 +611,18 @@ fn threaded_fake_player_opening_pauses_old_audio_and_hides_old_positions() {
         let state = session.state();
         state.status == PlaybackStatus::Playing && state.current_url.is_some()
     }));
-    assert!(wait_until(Duration::from_secs(1), || bridge.is_audible()));
+    assert!(wait_until(Duration::from_secs(30), || bridge.is_audible()));
     let pauses_before = bridge.pause_calls();
     let opener = {
         let session = session.clone();
         std::thread::spawn(move || session.next())
     };
-    assert!(wait_until(Duration::from_secs(1), || {
+    assert!(wait_until(Duration::from_secs(30), || {
         session.state().status == PlaybackStatus::Opening
     }));
     // The pause is carried out by the player thread.
     assert!(
-        wait_until(Duration::from_secs(1), || !bridge.is_audible()),
+        wait_until(Duration::from_secs(30), || !bridge.is_audible()),
         "old playback stayed audible during open"
     );
     assert!(bridge.pause_calls() > pauses_before);

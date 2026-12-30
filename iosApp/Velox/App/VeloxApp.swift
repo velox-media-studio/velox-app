@@ -26,21 +26,21 @@ struct VeloxApp: App {
         let client: any LibraryClient = SampleLibraryClient(
             scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
         )
-        let continueItem: ContinueWatchingItem? = SampleData.continueWatching
+        let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
         let initialPath = SampleData.initialPath(for: configuration)
         #else
         let client: any LibraryClient = EmptyLibraryClient()
-        let continueItem: ContinueWatchingItem? = nil
+        let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
         let initialPath: [LibraryRoute] = []
         #endif
         let model = AppModel(
             client: client,
             configuration: configuration,
-            continueWatching: continueItem,
-            initialLibraryPath: initialPath
+            initialLibraryPath: initialPath,
+            browse: browse
         )
         _appModel = State(initialValue: model)
-        _initialTab = State(initialValue: configuration.page == .sources ? .sources : (configuration.page == .search ? .search : .library))
+        _initialTab = State(initialValue: RootView.AppTab(page: configuration.page))
         #if DEBUG
         if let path = MacSnapshotRunner.path() {
             MacSnapshotRunner.schedule(path: path, configuration: configuration, model: model, initialPath: initialPath)
@@ -234,21 +234,20 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let client: any LibraryClient = SampleLibraryClient(
             scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
         )
-        let continueItem: ContinueWatchingItem? = SampleData.continueWatching
+        let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
         let initialPath = SampleData.initialPath(for: configuration)
         #else
         let client: any LibraryClient = EmptyLibraryClient()
-        let continueItem: ContinueWatchingItem? = nil
+        let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
         let initialPath: [LibraryRoute] = []
         #endif
         let model = AppModel(
             client: client,
             configuration: configuration,
-            continueWatching: continueItem,
-            initialLibraryPath: initialPath
+            initialLibraryPath: initialPath,
+            browse: browse
         )
-        let initialTab: RootView.AppTab = configuration.page == .sources ? .sources : (configuration.page == .search ? .search : .library)
-        let root = RootView(initialTab: initialTab, initialLibraryPath: initialPath)
+        let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
             .environment(model)
             .environment(\.locale, model.locale)
             .environment(\.veloxAppearance, model.preferredColorScheme)
@@ -271,6 +270,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         self.window = window
         StatusBarStyleStore.shared.controller = hosting
         window.makeKeyAndVisible()
+        #if DEBUG
+        if ProcessInfo.processInfo.arguments.contains("-uiLandscape") {
+            windowScene.requestGeometryUpdate(.iOS(interfaceOrientations: .landscapeRight))
+        }
+        #endif
     }
 }
 
@@ -351,7 +355,7 @@ enum MacSnapshotRunner {
         app.setActivationPolicy(.prohibited)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             let size = requestedSize()
-            let root = RootView(initialTab: .library, initialLibraryPath: initialPath)
+            let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
                 .environment(model)
                 .environment(\.locale, model.locale)
                 .preferredColorScheme(model.preferredColorScheme)
