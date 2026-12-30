@@ -212,7 +212,7 @@ impl World {
         self.fire_timer()
     }
 
-    fn fire_timer(&mut self) -> Check {
+    pub fn fire_timer(&mut self) -> Check {
         match self.timer {
             Some(at) if at <= self.now => self.feed(Input::Timer),
             _ => Ok(()),

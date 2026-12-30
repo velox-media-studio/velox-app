@@ -2,6 +2,7 @@
 //! step. A failure prints its seed and the shortest history that still fails.
 
 mod behaviour;
+mod fixes;
 mod oracle;
 mod playback;
 mod player;
