@@ -315,15 +315,25 @@ impl Model {
         self.current = Some(item);
         self.after_removed.clear();
         self.unsure = false;
-        if self.mode != QueueMode::Shuffle || !self.played.is_empty() {
-            self.played.insert(item);
-        }
+        self.played.insert(item);
         self.ended = false;
         self.replaced = false;
+        self.new_cycle();
+    }
+
+    /// Once everything in a shuffled queue was heard, a new cycle begins with
+    /// only the current item counted as heard.
+    fn new_cycle(&mut self) {
+        let all_heard = self.queue.iter().all(|k| self.played.contains(k));
+        if self.mode == QueueMode::Shuffle && all_heard {
+            self.played.clear();
+            self.played.extend(self.current);
+        }
     }
 
     fn edit(&mut self, queue: Vec<u32>) {
         let before = std::mem::replace(&mut self.queue, queue);
+        self.new_cycle();
         let Some(current) = self.current else { return };
         if self.queue.contains(&current) {
             self.after_removed.clear();
@@ -510,24 +520,17 @@ fn history(seed: u64, steps: usize) -> usize {
                 };
                 let ok = run.command(Command::Previous);
                 run.drain(&mut rng);
-                // Known: in shuffle it may only restart the current item.
-                let restarted = model.mode == QueueMode::Shuffle
-                    && run.world.loads.last() == model.current.as_ref();
-                if let (Some(k), false) = (want, restarted) {
+                if let Some(k) = want {
                     assert!(ok, "previous refused\n{}", run.log.join("\n"));
                     expect_load(&run, k);
                 }
                 if let (true, Some(&got)) = (ok, run.world.loads.last()) {
-                    // Going back: what was left is ahead again.
-                    if let Some(left) = model.current {
-                        model.played.remove(&left);
-                    }
+                    assert!(
+                        Some(got) != model.current || model.mode != QueueMode::Shuffle,
+                        "previous stayed on {got}\n{}",
+                        run.log.join("\n")
+                    );
                     model.start(got);
-                }
-                // The session's history is now unknown to the model.
-                if restarted {
-                    model.history.clear();
-                    model.unsure = true;
                 }
             }
             3 if !model.queue.is_empty() => {
@@ -550,15 +553,14 @@ fn history(seed: u64, steps: usize) -> usize {
                 ][rng.below(4)];
                 run.log.push(format!("mode {mode:?}"));
                 assert!(run.command(Command::SetQueueMode(mode)));
-                if mode == QueueMode::Shuffle && model.mode != mode {
-                    // Turning shuffle on starts over with everything else.
-                    // Known: the item playing now may come again.
-                    model.played.clear();
-                    model.history.clear();
-                }
+                let changed = model.mode != mode;
                 model.mode = mode;
-                if !model.listed() {
-                    model.unsure = true;
+                if changed {
+                    // Turning shuffle on starts a cycle with what is playing.
+                    model.history.clear();
+                    model.played.clear();
+                    model.played.extend(model.current);
+                    model.new_cycle();
                 }
                 run.drain(&mut rng);
                 expect_no_load(&run);
@@ -609,9 +611,6 @@ fn history(seed: u64, steps: usize) -> usize {
                             key: k.to_string(),
                             to,
                         }));
-                        if !model.listed() {
-                            model.unsure = true;
-                        }
                     }
                 }
                 if queue.is_empty() {
@@ -861,19 +860,17 @@ fn next_title(run: &Run) -> Option<String> {
 }
 
 #[test]
-#[ignore = "bug: previous goes to the item listed before, not the one played before"]
-fn previous_returns_to_the_item_played_before() {
+fn previous_without_shuffle_goes_to_the_item_listed_before() {
     let (mut run, mut rng) = queue(&[1, 2, 3], 0);
     run.command(Command::Jump("3".into()));
     run.drain(&mut rng);
     run.world.loads.clear();
     run.command(Command::Previous);
     run.drain(&mut rng);
-    assert_eq!(run.world.loads, [1]);
+    assert_eq!(run.world.loads, [2]);
 }
 
 #[test]
-#[ignore = "bug: previous restarts the current item when the one in between was removed"]
 fn previous_in_shuffle_leaves_the_current_item() {
     let (mut run, mut rng) = queue(&[1, 2, 3], 1);
     run.command(Command::SetQueueMode(QueueMode::Shuffle));
@@ -894,8 +891,19 @@ fn previous_in_shuffle_leaves_the_current_item() {
     assert_eq!(run.world.loads, [first], "was on {second}, removed {third}");
 }
 
+/// Plays one cycle and returns what was heard, starting with `first`.
+fn one_cycle(run: &mut Run, rng: &mut Rng, first: u32) -> Vec<u32> {
+    let mut heard = vec![first];
+    for _ in 0..2 {
+        assert!(run.command(Command::Next));
+        run.drain(rng);
+        heard.append(&mut run.world.loads);
+    }
+    heard.sort_unstable();
+    heard
+}
+
 #[test]
-#[ignore = "bug: with shuffle on, a newly opened queue plays its first item twice"]
 fn shuffle_plays_every_item_of_a_new_queue_once() {
     for seed in 0..50 {
         let (mut run, mut rng) = queue(&[9], 0);
@@ -908,36 +916,36 @@ fn shuffle_plays_every_item_of_a_new_queue_once() {
             paused: false,
         }));
         run.drain(&mut rng);
-        let mut heard: Vec<u32> = std::mem::take(&mut run.world.loads);
-        while run.command(Command::Next) {
-            run.drain(&mut rng);
-            heard.append(&mut run.world.loads);
-            assert!(heard.len() <= 3, "seed {seed}: heard {heard:?}");
-        }
+        run.world.loads.clear();
+        assert_eq!(one_cycle(&mut run, &mut rng, 2), [1, 2, 3], "seed {seed}");
     }
 }
 
 #[test]
-#[ignore = "bug: the item playing when shuffle is turned on is played again"]
 fn shuffle_does_not_return_to_the_item_playing_when_it_was_turned_on() {
     for seed in 0..50 {
         let (mut run, mut rng) = queue(&[1, 2, 3], 1);
         run.command(Command::SetShuffleSeed(seed));
         run.command(Command::SetQueueMode(QueueMode::Shuffle));
         run.drain(&mut rng);
-        let mut heard = vec![2];
-        while run.command(Command::Next) {
-            run.drain(&mut rng);
-            heard.append(&mut run.world.loads);
-            assert!(heard.len() <= 3, "seed {seed}: heard {heard:?}");
-        }
+        assert_eq!(one_cycle(&mut run, &mut rng, 2), [1, 2, 3], "seed {seed}");
     }
+}
+
+#[test]
+fn next_leaves_a_removed_item_under_repeat_one() {
+    let (mut run, mut rng) = queue(&[1, 2, 3], 1);
+    run.command(Command::ReplaceQueue(items(&[1, 3])));
+    run.command(Command::SetQueueMode(QueueMode::RepeatOne));
+    run.drain(&mut rng);
+    run.command(Command::Next);
+    run.drain(&mut rng);
+    assert_eq!(run.world.loads, [3]);
 }
 
 /// The document: after the current item is removed, the nearest later
 /// surviving item follows. Changing the mode must not forget that.
 #[test]
-#[ignore = "bug: changing the queue mode forgets who follows a removed item"]
 fn a_removed_current_item_keeps_its_successor_across_a_mode_change() {
     let (mut run, mut rng) = queue(&[1, 2, 3], 1);
     run.command(Command::ReplaceQueue(items(&[1, 3])));

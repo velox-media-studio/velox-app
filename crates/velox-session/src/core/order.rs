@@ -230,12 +230,10 @@ impl<T: Keyed> QueueOrder<T> {
             return;
         }
         self.mode = mode;
+        // Who follows a removed current item does not depend on the mode.
         self.history.clear();
         self.played.clear();
         self.remaining.clear();
-        self.anchor_after.clear();
-        self.anchor_before.clear();
-        self.fresh_list = false;
         if mode == QueueMode::Shuffle {
             self.rng = normalize_seed(self.seed);
             self.reset_shuffle_cycle();
@@ -381,7 +379,8 @@ impl<T: Keyed> QueueOrder<T> {
 
     pub fn has_previous(&self) -> bool {
         if self.mode == QueueMode::Shuffle {
-            return !self.history.is_empty();
+            let current = self.current.as_ref();
+            return self.history.iter().rev().any(|key| Some(key) != current);
         }
         if self.current.is_none() {
             return self.previous_after_removal().is_some();
@@ -415,7 +414,13 @@ impl<T: Keyed> QueueOrder<T> {
 
     pub fn previous_key(&mut self) -> Option<String> {
         if self.mode == QueueMode::Shuffle {
-            return self.history.pop();
+            // Removals can leave the current item on top of its own history.
+            while let Some(key) = self.history.pop() {
+                if Some(&key) != self.current.as_ref() {
+                    return Some(key);
+                }
+            }
+            return None;
         }
         if self.current.is_none() {
             return self.previous_after_removal();

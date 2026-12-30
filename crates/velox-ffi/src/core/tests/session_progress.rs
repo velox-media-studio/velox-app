@@ -270,7 +270,8 @@ async fn reopening_at_once_resumes_like_reopening_later() {
         return;
     };
     let rig = rig(&library, None).await;
-    for (leave_at, expected) in [(30_000, 0), (200_000, 200_000)] {
+    // `b.mkv` is 660 seconds long, so 570 is still short of 90 percent.
+    for (leave_at, expected) in [(30_000, 0), (200_000, 200_000), (570_000, 570_000)] {
         for got in reopened_at(&rig, leave_at).await {
             assert!(
                 (expected..expected + 3_000).contains(&got),
@@ -282,13 +283,12 @@ async fn reopening_at_once_resumes_like_reopening_later() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: reopened at once, a file past 90 percent resumes at the end"]
 async fn reopening_at_once_past_90_percent_starts_over() {
     let Some(library) = require_libmpv() else {
         return;
     };
     let rig = rig(&library, None).await;
-    let starts = reopened_at(&rig, 570_000).await;
+    let starts = reopened_at(&rig, 600_000).await;
     let wrong = starts.iter().filter(|at| **at >= 3_000).count();
     assert_eq!(
         wrong,

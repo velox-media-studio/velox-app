@@ -271,8 +271,8 @@ fn a_cut_connection_that_comes_right_back_is_not_an_error() {
     let server = server();
     server.throttle(400_000);
     open(&player, &server, StartAt::Beginning);
-    for round in 1..=12u64 {
-        player.playing_at(round * 500);
+    for turn in 1..=12u64 {
+        player.playing_at(turn * 500);
         server.blip();
     }
     player.playing_at(7_000);

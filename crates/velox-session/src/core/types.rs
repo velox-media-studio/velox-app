@@ -392,6 +392,8 @@ pub struct LoadParams {
     pub volume: f64,
     pub muted: bool,
     pub video: bool,
+    /// The file comes through the local proxy.
+    pub proxied: bool,
     pub audio: LoadTrack,
     pub subtitle: LoadTrack,
     pub secondary_subtitle: LoadTrack,

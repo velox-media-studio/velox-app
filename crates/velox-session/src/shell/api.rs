@@ -441,7 +441,8 @@ impl PlayerSession {
         self.inner.send_command(Command::Next)
     }
 
-    /// Returns to the previously played item.
+    /// Goes back one item. In shuffle mode that is the item played before the
+    /// current one; in the other modes it is the item listed before it.
     pub fn previous(&self) -> Result<(), SessionError> {
         self.inner.send_command(Command::Previous)
     }

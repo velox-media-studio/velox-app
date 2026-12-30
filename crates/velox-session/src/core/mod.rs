@@ -17,6 +17,7 @@ pub(crate) mod subtitle_rules;
 mod subtitles;
 pub mod types;
 mod view;
+mod waiting;
 
 #[cfg(test)]
 mod tests;
@@ -230,6 +231,7 @@ impl<R: Clone> SessionCore<R> {
         self.check_pending_seek();
         self.check_pending_end();
         self.check_end_wait();
+        self.check_waiting();
         self.pump_subtitles();
         self.pump_prefetch();
         self.sync_player();
@@ -317,7 +319,9 @@ impl<R: Clone> SessionCore<R> {
             .as_ref()
             .and_then(|attempt| Some(attempt.end_recheck?.at));
         let end_wait = self.attempt.as_ref().and_then(|attempt| attempt.end_wait);
-        let next = [self.next_sleep_tick(), seek_check, end_recheck, end_wait]
+        let waiting = self.next_waiting_check();
+        let tick = self.next_sleep_tick();
+        let next = [tick, seek_check, end_recheck, end_wait, waiting]
             .into_iter()
             .flatten()
             .min();

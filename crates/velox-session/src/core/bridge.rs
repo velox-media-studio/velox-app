@@ -95,6 +95,11 @@ impl PlayerCommand {
 /// travels in the options of `loadfile` and is dropped with the file.
 fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
     let mut options = Vec::new();
+    // The proxy retries the source and gives up in time. A second round of
+    // reconnecting in the player only delays the error by minutes.
+    if params.proxied {
+        options.push("stream-lavf-o=reconnect=0".into());
+    }
     if let Some(start) = params.start_ms {
         options.push(format!("start={}", seconds(start as f64)));
     }

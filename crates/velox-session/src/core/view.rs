@@ -26,7 +26,9 @@ impl<R: Clone> SessionCore<R> {
             Phase::Ended => PlaybackStatus::Ended,
             Phase::OpenFailed(_) | Phase::PlayFailed(_) => PlaybackStatus::Error,
             Phase::Loaded if self.paused.want => PlaybackStatus::Paused,
-            Phase::Loaded if attempt.mirror.buffering => PlaybackStatus::Buffering,
+            Phase::Loaded if attempt.mirror.buffering || attempt.waiting.slow_seek => {
+                PlaybackStatus::Buffering
+            }
             Phase::Loaded => PlaybackStatus::Playing,
         }
     }
@@ -151,7 +153,9 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn refresh_queue_view(&mut self) {
-        self.queue_view = (!self.order.items.is_empty()).then(|| QueueState {
+        // An emptied queue still has to say that the player should close.
+        let shown = !self.order.items.is_empty() || self.close_requested;
+        self.queue_view = shown.then(|| QueueState {
             current_key: self.order.current.clone(),
             index: self.order.current_index(),
             total: self.order.items.len(),

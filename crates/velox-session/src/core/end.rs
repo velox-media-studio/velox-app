@@ -55,9 +55,16 @@ impl<R: Clone> SessionCore<R> {
         // A local file is all there is of itself, whatever its header claims,
         // so what counts is how much of it was read. A read that failed on the
         // way looks like an end to the player.
+        // A file that got shorter since it was opened was cut off, wherever
+        // the player is in what is left of it.
         let short = match attempt.end_bytes.filter(|_| attempt.content.local) {
             Some((size, reached)) => {
-                size.saturating_sub(reached) > (size / END_SLACK_DIVISOR).max(END_SLACK_BYTES)
+                attempt
+                    .content
+                    .opened_bytes
+                    .is_some_and(|opened| size < opened)
+                    || size.saturating_sub(reached)
+                        > (size / END_SLACK_DIVISOR).max(END_SLACK_BYTES)
             }
             None => ended_far_from_duration(attempt.position_ms(), attempt.mirror.duration_ms),
         };
@@ -67,9 +74,16 @@ impl<R: Clone> SessionCore<R> {
         attempt.phase = Phase::Ended;
         attempt.ended_at = self.now;
         attempt.seek = None;
+        attempt.unseen = None;
         self.dirty = true;
         self.force_position = true;
         self.save_progress(true);
+        // Shown only: the last position heard may be a little short of the end.
+        if let Some(attempt) = &mut self.attempt {
+            if let Some(duration) = attempt.mirror.duration_ms {
+                attempt.mirror.position_ms = duration;
+            }
+        }
         self.after_end();
     }
 
@@ -91,9 +105,21 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
-        // Keep the last real position, not the target of an unfinished seek.
-        attempt.seek = None;
+        // Keep the last real position, not the target of a seek that showed
+        // nothing. A retry goes to the target all the same.
+        let mut wanted = attempt
+            .seek
+            .take()
+            .filter(|seek| !seek.initial && !seek.replay)
+            .map(|seek| seek.target_ms);
+        if let Some((was, target)) = attempt.unseen.take() {
+            attempt.mirror.position_ms = was;
+            wanted = Some(target);
+        }
+        // What is left of a local file does not reach further than before.
+        attempt.wanted_ms = wanted.filter(|_| !attempt.content.local);
         attempt.mirror.seeking = false;
+        attempt.waiting.slow_seek = false;
         if !attempt.position_known {
             attempt.mirror.position_ms = attempt.start_ms();
         }

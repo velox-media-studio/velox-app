@@ -4,6 +4,7 @@
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
 use super::subtitles::{Subtitles, Wish};
+use super::waiting::Waiting;
 use super::*;
 use crate::session::StartAt;
 use velox_model::library::is_in_progress;
@@ -11,8 +12,12 @@ use velox_player::{
     ConnectionState, MediaTrack, OpenErrorCategory, PlayerErrorInfo, SubtitleRole, TrackType,
 };
 
-/// Automatic resume needs at least this much progress.
-const MIN_RESUME_MS: u64 = 60_000;
+/// The one rule for carrying on where a file was left: at least a minute in and
+/// below 90 percent, by the same function the library database uses. Anything
+/// else, finished files included, starts over.
+fn resumable(saved: (u64, Option<u64>)) -> bool {
+    is_in_progress(saved.0, saved.1.unwrap_or(0))
+}
 
 /// Where an attempt should start.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -21,7 +26,7 @@ pub(super) enum StartRule {
     Position(u64),
     /// Saved position of an unfinished file, whatever it is.
     Resume,
-    /// Saved position between one minute and 90 percent.
+    /// Saved position of a file that is in progress by the library's rule.
     Auto,
 }
 
@@ -50,16 +55,8 @@ impl StartRule {
         };
         match self {
             Self::Resume => Self::Position(position),
-            Self::Auto => {
-                let nearly_done = duration
-                    .filter(|duration| *duration > 0)
-                    .is_some_and(|duration| position.saturating_mul(100) >= duration * 90);
-                if position >= MIN_RESUME_MS && !nearly_done {
-                    Self::Position(position)
-                } else {
-                    Self::Beginning
-                }
-            }
+            Self::Auto if resumable((position, duration)) => Self::Position(position),
+            Self::Auto => Self::Beginning,
             fixed => fixed,
         }
     }
@@ -112,6 +109,8 @@ pub(super) struct Content {
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub video_track: Option<i64>,
+    /// Largest size of the file the player has reported, to notice it shrink.
+    pub opened_bytes: Option<u64>,
     pub subtitles: Subtitles,
     /// Track choices waiting for the tracks of a media resolved again.
     pub restore: Option<Box<Restore>>,
@@ -188,6 +187,12 @@ pub(super) struct Attempt<R> {
     pub held_seek: Option<(SeekTarget, velox_player::SeekMode)>,
     /// File size and byte position reached, read when the player ran out.
     pub end_bytes: Option<(u64, u64)>,
+    /// A seek that ended without showing anything: where playback really was,
+    /// and where the user went.
+    pub unseen: Option<(u64, u64)>,
+    /// Where the user went and playback did not get; a retry starts there.
+    pub wanted_ms: Option<u64>,
+    pub waiting: Waiting,
     /// Position notified since the last query was sent; newer than its answer.
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
@@ -229,6 +234,9 @@ impl<R> Attempt<R> {
             seek: None,
             held_seek: None,
             end_bytes: None,
+            unseen: None,
+            wanted_ms: None,
+            waiting: Waiting::default(),
             heard_position: None,
             position_known: false,
             restarted: false,
@@ -275,7 +283,9 @@ impl<R> Attempt<R> {
 
     /// Where another attempt at the same file should start.
     pub fn resume_rule(&self) -> StartRule {
-        if self.position_known {
+        if let Some(ms) = self.wanted_ms {
+            StartRule::Position(ms)
+        } else if self.position_known {
             StartRule::Position(self.position_ms())
         } else {
             self.start
@@ -441,6 +451,7 @@ impl<R: Clone> SessionCore<R> {
             ..Content::default()
         });
         content.health = Health::default();
+        content.opened_bytes = None;
         let resized = std::mem::take(&mut content.source_changed);
         let mirror = &attempt.mirror;
         match &mut content.restore {
@@ -759,9 +770,7 @@ impl<R: Clone> SessionCore<R> {
                     // It answers as the store will once it is written: too
                     // early or nearly over starts from the beginning.
                     Some(saved) => {
-                        let saved = saved.filter(|&(position, duration)| {
-                            is_in_progress(position, duration.unwrap_or(0))
-                        });
+                        let saved = saved.filter(|&saved| resumable(saved));
                         attempt.start = attempt.start.settle(saved);
                     }
                     None => resume = Some(file_id),
@@ -827,6 +836,7 @@ impl<R: Clone> SessionCore<R> {
             volume,
             muted,
             video,
+            proxied: matches!(prepared.route, Route::Proxy(_)),
             audio: content.audio.map_or(LoadTrack::Auto, LoadTrack::Id),
             subtitle: content.subtitle.for_load(),
             secondary_subtitle: content.secondary.for_load(),
@@ -866,7 +876,7 @@ impl<R: Clone> SessionCore<R> {
         }
         if let Some(attempt) = self.attempt.as_mut() {
             attempt.phase = Phase::Loading(id);
-            attempt.seek = Some(PendingSeek::initial(id, attempt.start_ms()));
+            attempt.seek = Some(PendingSeek::initial(id, attempt.start_ms(), self.now));
         }
         self.start_local_scan();
         self.dirty = true;

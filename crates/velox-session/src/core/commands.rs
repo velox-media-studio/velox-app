@@ -354,6 +354,7 @@ impl<R: Clone> SessionCore<R> {
             return;
         };
         let start = attempt.resume_rule();
+        let chosen = attempt.wanted_ms.is_some();
         self.retry_subtitles();
         let Some(attempt) = &self.attempt else {
             return;
@@ -370,6 +371,9 @@ impl<R: Clone> SessionCore<R> {
             }
             Phase::Ended => self.replay(),
             _ => self.retry_source(),
+        }
+        if let Some(attempt) = self.attempt.as_mut().filter(|_| chosen) {
+            attempt.start_is_seek = true;
         }
     }
 
@@ -400,6 +404,7 @@ impl<R: Clone> SessionCore<R> {
         // Also announced after a retry, when nothing changed.
         if health == Health::Healthy {
             content.subtitles.retry_failed();
+            attempt.waiting.gave_up = None;
         }
         if content.health == health {
             return;
@@ -412,6 +417,9 @@ impl<R: Clone> SessionCore<R> {
                 ..
             }
         );
+        if failed {
+            attempt.waiting.gave_up = Some(health.clone());
+        }
         content.health = health;
         self.dirty = true;
         if failed {

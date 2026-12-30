@@ -108,12 +108,8 @@ impl Oracle {
                 }
             }
             Command::SetQueueMode(mode) => {
-                if self.mode != *mode {
-                    self.mode = *mode;
-                    self.anchor_after.clear();
-                    self.anchor_before.clear();
-                    self.fresh_list = false;
-                }
+                // Who follows a removed current item does not depend on the mode.
+                self.mode = *mode;
             }
             Command::SetAfterPlayback(after) => self.after = *after,
             Command::Next | Command::Previous | Command::Jump(_) | Command::Play => {
@@ -594,8 +590,12 @@ impl World {
         let waiting = match state.status {
             PlaybackStatus::Opening => opening_job,
             PlaybackStatus::Loading => opening_job || commands || signals || self.player.is_busy(),
+            // Either data is missing or a seek is taking long.
             PlaybackStatus::Buffering => {
-                signals || commands || self.player.file.as_ref().is_some_and(|f| f.buffering)
+                signals
+                    || commands
+                    || self.player.is_busy()
+                    || self.player.file.as_ref().is_some_and(|f| f.buffering)
             }
             _ => true,
         };
@@ -705,13 +705,22 @@ impl World {
             status != PlaybackStatus::Ended || file.eof,
             "ended in the middle of the file"
         );
+        // A file that played to its end is shown at its full length.
+        // (The phase: before playing on by itself it does not show as ended.)
+        let expected = match (&attempt.phase, state.duration_ms) {
+            (Phase::Ended, Some(duration)) => duration,
+            _ => file.position,
+        };
         ensure!(
-            state.position_ms == file.position,
+            state.position_ms == expected,
             "position is {}",
             state.position_ms
         );
+        let slow_seek = status == PlaybackStatus::Buffering && state.seeking && !state.paused;
         ensure!(
-            (status == PlaybackStatus::Buffering) == (file.buffering && !state.paused && !file.eof),
+            slow_seek
+                || (status == PlaybackStatus::Buffering)
+                    == (file.buffering && !state.paused && !file.eof),
             "{status:?}, but buffering is {}",
             file.buffering
         );

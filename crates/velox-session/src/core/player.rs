@@ -102,6 +102,8 @@ pub(super) struct PendingSeek {
     pub command: CommandId,
     pub target_ms: u64,
     pub initial: bool,
+    /// Since when the player has been working towards it.
+    pub since: u64,
     /// The player began working on it, so a finished seek is this one.
     armed: bool,
     /// Seen in the signal stream, so positions from here on belong to it.
@@ -115,10 +117,11 @@ pub(super) struct PendingSeek {
 }
 
 impl PendingSeek {
-    pub fn initial(command: CommandId, target_ms: u64) -> Self {
+    pub fn initial(command: CommandId, target_ms: u64, since: u64) -> Self {
         Self {
             command,
             target_ms,
+            since,
             initial: true,
             armed: false,
             seen: false,
@@ -445,6 +448,7 @@ impl<R: Clone> SessionCore<R> {
         attempt.phase = Phase::Loaded;
         attempt.last_save = self.now;
         if let Some(seek) = attempt.seek.as_mut() {
+            seek.since = self.now;
             seek.check_at = Some(self.now + SEEK_CHECK_MS);
         }
         self.player_file = PlayerFile::Loaded;
@@ -516,7 +520,12 @@ impl<R: Clone> SessionCore<R> {
         }
         match reason {
             EndFileReason::Eof if loaded => {
-                attempt.seek = None;
+                // Nothing was shown at the target of a seek cut off here.
+                if let Some(seek) = attempt.seek.take() {
+                    if !seek.initial && !seek.replay {
+                        attempt.unseen = Some((attempt.mirror.position_ms, seek.target_ms));
+                    }
+                }
                 self.check_end();
             }
             EndFileReason::Eof => self.fail_playback(self.cut_short()),
@@ -572,6 +581,9 @@ impl<R: Clone> SessionCore<R> {
             Prop::Position(Some(position)) => self.on_position(position),
             Prop::Position(None) => {}
             Prop::CacheEnd(buffered) => {
+                if buffered != attempt.mirror.buffered_ms {
+                    attempt.waiting.moved();
+                }
                 attempt.mirror.notify(Prop::CacheEnd(buffered));
                 self.position_moved = true;
             }
@@ -599,6 +611,9 @@ impl<R: Clone> SessionCore<R> {
         }
         if attempt.seek.is_some() {
             return;
+        }
+        if position != attempt.mirror.position_ms {
+            attempt.waiting.moved();
         }
         attempt.mirror.position_ms = position;
         self.position_moved = true;
@@ -636,6 +651,7 @@ impl<R: Clone> SessionCore<R> {
                 other => attempt.mirror.fill(other),
             }
         }
+        attempt.content.opened_bytes = attempt.content.opened_bytes.max(size);
         if eof {
             attempt.end_bytes = size.zip(reached);
         }
@@ -667,6 +683,10 @@ impl<R: Clone> SessionCore<R> {
             }
             // A start position the user dragged to counts as their seek.
             let chosen = !seek.initial || attempt.start_is_seek;
+            // A seek that runs out of data lands here too, without having
+            // shown anything. The end check tells which it was.
+            attempt.unseen = (chosen && eof && !seek.replay)
+                .then_some((attempt.mirror.position_ms, seek.target_ms));
             attempt.mirror.position_ms = position;
             attempt.seek = None;
             attempt.position_known = true;
@@ -800,6 +820,8 @@ impl<R: Clone> SessionCore<R> {
         attempt.end_wait = None;
         attempt.held_seek = None;
         attempt.end_bytes = None;
+        attempt.unseen = None;
+        let since = attempt.waiting.seek_since(self.now);
         // A failed seek goes back to where the first unfinished one began.
         let mut from_end = attempt.seek.as_ref().and_then(|seek| seek.from_end);
         if attempt.phase == Phase::Ended {
@@ -818,6 +840,7 @@ impl<R: Clone> SessionCore<R> {
                 command,
                 target_ms,
                 initial: false,
+                since,
                 armed: false,
                 seen: false,
                 check_at: Some(self.now + SEEK_CHECK_MS),
@@ -853,7 +876,7 @@ impl<R: Clone> SessionCore<R> {
             attempt.seek = Some(PendingSeek {
                 armed: restarted,
                 check_at,
-                ..PendingSeek::initial(id, attempt.start_ms())
+                ..PendingSeek::initial(id, attempt.start_ms(), self.now)
             });
             if restarted {
                 self.query(QueryKind::Position);

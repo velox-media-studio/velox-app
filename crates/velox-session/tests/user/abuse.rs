@@ -290,7 +290,7 @@ fn dropping_while_opening() {
     let dir = crate::mpv::TestDir::new("drop");
     let path = dir.path().join("clip.wav");
     std::fs::write(&path, wav(5_000, 8_000, 1)).unwrap();
-    for round in 0..20u64 {
+    for turn in 0..20u64 {
         let mpv = Arc::new(crate::mpv::RealMpvBridge::new(&library).expect("libmpv"));
         let seen = Arc::new(crate::harness::Seen::default());
         let session = PlayerSession::with_options(
@@ -305,13 +305,13 @@ fn dropping_while_opening() {
         session
             .open_local(&path, request(1, StartAt::Beginning, false))
             .unwrap();
-        std::thread::sleep(Duration::from_millis(round % 5));
+        std::thread::sleep(Duration::from_millis(turn % 5));
         within(Duration::from_secs(5), "drop", move || drop(session));
         // It closes on another thread; then it has to be quiet.
         std::thread::sleep(Duration::from_millis(200));
         let calls = seen.calls.load(Ordering::SeqCst);
         std::thread::sleep(Duration::from_millis(100));
-        assert_eq!(seen.calls.load(Ordering::SeqCst), calls, "round {round}");
+        assert_eq!(seen.calls.load(Ordering::SeqCst), calls, "turn {turn}");
         mpv.quit();
     }
 }
