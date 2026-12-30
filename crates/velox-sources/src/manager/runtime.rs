@@ -513,11 +513,7 @@ impl ManagerInner {
                 None => true,
                 Some(last) => now_epoch.saturating_sub(last) >= 600,
             };
-            (
-                changed,
-                state.last_connected_at_epoch_sec,
-                persist_due,
-            )
+            (changed, state.last_connected_at_epoch_sec, persist_due)
         };
         self.write_available_if_changed(runtime, generation, true)
             .await;

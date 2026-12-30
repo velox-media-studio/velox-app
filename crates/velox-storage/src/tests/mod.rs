@@ -1940,7 +1940,10 @@ fn home_and_library_reads_do_not_wait_for_bulk_scan_writes() {
         })
         .expect("library");
     let elapsed = start.elapsed();
-    assert!(!handle.is_finished(), "home/library reads waited for writer");
+    assert!(
+        !handle.is_finished(),
+        "home/library reads waited for writer"
+    );
     let _ = read_tx.send(());
     assert!(recent.is_empty());
     assert!(continuing.is_empty());

@@ -361,13 +361,10 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
     assert!(started_old, "old prefetch did not start");
 
     let started = std::time::Instant::now();
-    let moved = tokio::time::timeout(
-        Duration::from_secs(20),
-        buffer.read_range(10 * 1024, 1024),
-    )
-    .await
-    .expect("new position waited for old prefetch")
-    .unwrap();
+    let moved = tokio::time::timeout(Duration::from_secs(20), buffer.read_range(10 * 1024, 1024))
+        .await
+        .expect("new position waited for old prefetch")
+        .unwrap();
     assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(moved, payload.slice(10 * 1024..11 * 1024));
     let cancelled = tokio::time::timeout(

@@ -55,7 +55,7 @@ async fn a_server_that_stops_and_returns_changes_what_can_be_played() {
         FfiSectionLabel::Letter { .. }
     ));
 
-    drop(server);
+    server.server.stop().await;
     let before = app.events.library_changes();
     let checked = core.sources().check(source.id, None).await;
     assert!(

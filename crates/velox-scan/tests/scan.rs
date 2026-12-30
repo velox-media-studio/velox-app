@@ -1025,18 +1025,21 @@ async fn scan_slow_and_panicking_progress_callbacks_do_not_block_or_break_scan()
     // The callback stays stuck until the scan has returned.
     let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
     let release_rx = Mutex::new(release_rx);
-    let report = tokio::time::timeout(Duration::from_secs(20), scan_source(
-        fs.clone(),
-        db.clone(),
-        source,
-        "",
-        test_options(),
-        never_cancel(),
-        move |progress| {
-            let _ = release_rx.lock().unwrap().recv();
-            slow_cb.lock().unwrap().push(progress);
-        },
-    ))
+    let report = tokio::time::timeout(
+        Duration::from_secs(20),
+        scan_source(
+            fs.clone(),
+            db.clone(),
+            source,
+            "",
+            test_options(),
+            never_cancel(),
+            move |progress| {
+                let _ = release_rx.lock().unwrap().recv();
+                slow_cb.lock().unwrap().push(progress);
+            },
+        ),
+    )
     .await
     .expect("slow callback blocked scan")
     .expect("slow scan");
@@ -2028,7 +2031,10 @@ async fn coordinator_cancelling_one_waiter_keeps_the_shared_scan_for_the_other()
         .expect("cancelled waiter must return promptly")
         .expect("task a join");
     assert_eq!(result_a.outcome, ScanOutcome::Cancelled);
-    assert!(!task_b.is_finished(), "cancelled waiter waited for the scan");
+    assert!(
+        !task_b.is_finished(),
+        "cancelled waiter waited for the scan"
+    );
     let result_b = tokio::time::timeout(Duration::from_secs(30), task_b)
         .await
         .expect("other waiter should still finish")
