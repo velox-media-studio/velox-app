@@ -31,7 +31,7 @@ pub use connect::{Draft, DraftConnection, FolderSelection};
 pub use error::{AddressErrorCode, SourceError};
 pub use local::{LocalRoot, LocalRootGuard, LocalRoots, PathLocalRoots};
 pub use manager::{
-    ConnectionUpdate, SourceManager, SourceManagerConfig, SourceState, SourceStatusInfo,
+    ConnectionUpdate, LocalFile, SourceManager, SourceManagerConfig, SourceState, SourceStatusInfo,
 };
 pub use notify::{SourceStatusListener, StatusNotifier};
 pub use options::{LoginMethod, SourceOptions};

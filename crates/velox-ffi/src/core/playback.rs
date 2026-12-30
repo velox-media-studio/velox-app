@@ -1,0 +1,224 @@
+//! Playing a file of a source in one call.
+
+use std::io::ErrorKind;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+use velox_protocol::{path_segments, MediaSource};
+use velox_session::{MediaHold, OpenRequest, PendingOpen, PlayerSession, SessionError};
+use velox_sources::LocalFile;
+use velox_storage::VeloxDatabase;
+
+use super::{CoreShared, FfiAddressProblem, FfiCore, FfiSourceError};
+use crate::{open_request, FfiPlayerSession, FfiStartAt};
+
+#[uniffi::export]
+impl FfiPlayerSession {
+    /// Plays a file of a source and returns its `open_id`, the same one the
+    /// other `open_*` methods return and states and positions carry.
+    ///
+    /// A file of a local folder is read directly,
+    /// with its companion subtitles; anything else streams through the local
+    /// proxy. Without `file_id` the file is looked up, and recorded outside
+    /// the library if it is new, so that progress is kept.
+    ///
+    /// Connecting happens on the core's threads. Any later open, `stop` or
+    /// `shutdown` on the session makes this fail with `Cancelled` or `Closed`
+    /// and load nothing. What happens after loading arrives on the listener.
+    #[allow(clippy::too_many_arguments)]
+    pub async fn open_source_file(
+        &self,
+        core: Arc<FfiCore>,
+        source_id: u64,
+        path: String,
+        file_id: Option<u64>,
+        title: Option<String>,
+        start_at: FfiStartAt,
+        paused: bool,
+    ) -> Result<u64, FfiSourceError> {
+        let shared = Arc::clone(&core.shared);
+        if shared.is_closed() {
+            return Err(FfiSourceError::Closed);
+        }
+        // Claimed before the first wait, so calls count in the order they start.
+        let pending = self.inner.begin_open().map_err(open_error)?;
+        let cancel = pending.cancellation();
+        let _abandoned = cancel.clone().drop_guard();
+        // Weak, so that the core's threads never release the session.
+        let session = Arc::downgrade(&self.inner);
+        let worker = Arc::clone(&shared);
+        shared
+            .run(async move {
+                let prepared = tokio::select! {
+                    biased;
+                    _ = cancel.cancelled() => return Err(FfiSourceError::Cancelled),
+                    prepared = prepare(&worker, source_id, &path, file_id) => prepared,
+                };
+                // A failure that arrives after a later operation is moot.
+                if cancel.is_cancelled() {
+                    return Err(FfiSourceError::Cancelled);
+                }
+                let (media, file_id) = prepared?;
+                let request = open_request(file_id, title, start_at, paused);
+                tokio::task::spawn_blocking(move || {
+                    let session = session.upgrade().ok_or(FfiSourceError::Closed)?;
+                    media.load(&session, pending, request).map_err(open_error)
+                })
+                .await
+                .map_err(|_| FfiSourceError::Other)?
+            })
+            .await
+    }
+}
+
+fn open_error(error: SessionError) -> FfiSourceError {
+    match error {
+        SessionError::Cancelled => FfiSourceError::Cancelled,
+        SessionError::Closed => FfiSourceError::Closed,
+        _ => FfiSourceError::Other,
+    }
+}
+
+/// A file that is ready to be loaded.
+enum Media {
+    Local(LocalFile),
+    Stream {
+        source: Arc<dyn MediaSource>,
+        filename: String,
+    },
+}
+
+impl Media {
+    fn load(
+        self,
+        session: &PlayerSession,
+        pending: PendingOpen,
+        request: OpenRequest,
+    ) -> Result<u64, SessionError> {
+        match self {
+            Media::Local(file) => {
+                let hold = file.guard.map(|guard| Box::new(guard) as MediaHold);
+                session.open_pending_local(pending, file.path, hold, request)
+            }
+            Media::Stream { source, filename } => {
+                session.open_pending_source(pending, source, &filename, request)
+            }
+        }
+    }
+}
+
+/// Size and modification time.
+type Facts = (u64, Option<i64>);
+
+/// Connects, and finds the record progress is saved under.
+async fn prepare(
+    core: &CoreShared,
+    source_id: u64,
+    path: &str,
+    file_id: Option<u64>,
+) -> Result<(Media, Option<u64>), FfiSourceError> {
+    let invalid = || FfiSourceError::InvalidAddress {
+        problem: FfiAddressProblem::InvalidPath,
+    };
+    let segments = path_segments(path).map_err(|_| invalid())?;
+    let filename = segments.last().ok_or_else(invalid)?.to_string();
+    let locator = segments.join("/");
+
+    let (media, facts) = match core.manager.local_file(source_id, &locator).await? {
+        Some(file) => {
+            // The grant travels with the check, and is returned if it fails.
+            let (file, facts) = tokio::task::spawn_blocking(move || {
+                let facts = readable_file(&file.root, &file.path)?;
+                Ok::<_, FfiSourceError>((file, facts))
+            })
+            .await
+            .map_err(|_| FfiSourceError::Other)??;
+            (Media::Local(file), Some(facts))
+        }
+        None => {
+            let source = core.manager.open_media(source_id, &locator).await?;
+            (Media::Stream { source, filename }, None)
+        }
+    };
+    let file_id = match file_id {
+        Some(file_id) => Some(file_id),
+        None => file_record(core, source_id, &locator, &media, facts).await,
+    };
+    Ok((media, file_id))
+}
+
+/// Fails for what the player could only report as a playback error.
+fn readable_file(root: &Path, path: &Path) -> Result<Facts, FfiSourceError> {
+    let explain = |error: std::io::Error| match error.kind() {
+        ErrorKind::NotFound if !root.is_dir() => FfiSourceError::Offline,
+        ErrorKind::NotFound => FfiSourceError::NotFound,
+        ErrorKind::PermissionDenied => FfiSourceError::PermissionDenied { account: None },
+        _ => FfiSourceError::Other,
+    };
+    let metadata = std::fs::metadata(path).map_err(explain)?;
+    if !metadata.is_file() {
+        return Err(FfiSourceError::NotFound);
+    }
+    std::fs::File::open(path).map_err(explain)?;
+    Ok((metadata.len(), epoch_seconds(metadata.modified().ok())))
+}
+
+fn epoch_seconds(time: Option<SystemTime>) -> Option<i64> {
+    let since = time?.duration_since(UNIX_EPOCH).ok()?;
+    i64::try_from(since.as_secs()).ok()
+}
+
+/// Looks the file up, registering it outside the library if it is new. A
+/// failure only costs the progress, never the playback.
+async fn file_record(
+    core: &CoreShared,
+    source_id: u64,
+    locator: &str,
+    media: &Media,
+    facts: Option<Facts>,
+) -> Option<u64> {
+    let name = locator.to_string();
+    let known = on_database(core, move |db| db.find_file(source_id, &name)).await;
+    let record = match known {
+        Some(Some(file_id)) => return Some(file_id),
+        Some(None) => {
+            let facts = match (facts, media) {
+                (Some(facts), _) => facts,
+                (None, Media::Stream { source, .. }) => {
+                    match core.manager.stat(source_id, locator).await {
+                        Ok(entry) => (
+                            entry.size.unwrap_or_else(|| source.content_length()),
+                            epoch_seconds(entry.modified),
+                        ),
+                        Err(_) => (source.content_length(), None),
+                    }
+                }
+                (None, Media::Local(_)) => (0, None),
+            };
+            let name = locator.to_string();
+            on_database(core, move |db| {
+                db.register_file_with_facts(source_id, &name, facts.0, facts.1)
+            })
+            .await
+        }
+        None => None,
+    };
+    if record.is_none() {
+        // No path or error text: either could name the user's files.
+        tracing::warn!(source_id, "file not recorded; progress will not be saved");
+    }
+    record
+}
+
+/// Runs a query on a blocking thread; `None` when it fails.
+async fn on_database<T: Send + 'static>(
+    core: &CoreShared,
+    query: impl FnOnce(&VeloxDatabase) -> Result<T, velox_storage::StorageError> + Send + 'static,
+) -> Option<T> {
+    let db = Arc::clone(&core.db);
+    tokio::task::spawn_blocking(move || query(&db))
+        .await
+        .ok()?
+        .ok()
+}
