@@ -1849,29 +1849,29 @@ fn search_ignores_case_width_punctuation_and_finds_people_and_two_han_chars() {
     let show = db.test_write_show_scrape(&show_data).expect("show");
     add_episode(db, show.id, 1, 1, "Pilot", &[batch.new_file_ids[1]]);
 
-    let hyphen = db.search("night-signal", 10).expect("hyphen search");
+    let hyphen = db.find("night-signal", 10).expect("hyphen search");
     assert!(hyphen
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == movie.id));
     let full_width = db
-        .search("ＮＩＧＨＴ　ＳＩＧＮＡＬ", 10)
+        .find("ＮＩＧＨＴ　ＳＩＧＮＡＬ", 10)
         .expect("width search");
     assert!(full_width
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == movie.id));
-    let two_han = db.search("夜航", 10).expect("two han search");
+    let two_han = db.find("夜航", 10).expect("two han search");
     assert!(two_han
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == movie.id));
-    let other_han = db.search("星港", 10).expect("show original search");
+    let other_han = db.find("星港", 10).expect("show original search");
     assert!(other_han
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Show && hit.id == show.id));
-    let person = db.search("MINA-HART", 10).expect("person search");
+    let person = db.find("MINA-HART", 10).expect("person search");
     assert!(person
         .media
         .iter()
@@ -1883,9 +1883,9 @@ fn search_ignores_case_width_punctuation_and_finds_people_and_two_han_chars() {
         .iter()
         .any(|hit| hit.media_type == MediaType::Show && hit.id == show.id));
     assert!(person.people.iter().any(|p| p.name == "Mina Hart"));
-    let limited = db.search("star", 1).expect("limited");
+    let limited = db.find("star", 1).expect("limited");
     assert!(limited.media.len() <= 1);
-    let none = db.search("---", 10).expect("punctuation only");
+    let none = db.find("---", 10).expect("punctuation only");
     assert!(none.media.is_empty());
 }
 
@@ -2743,13 +2743,13 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
 
     let mut title_hits = 0usize;
     timed("search_title", 50.0, &mut || {
-        let results = db.search("kestrel odyssey 0420", 20).expect("title search");
+        let results = db.find("kestrel odyssey 0420", 20).expect("title search");
         title_hits = results.media.len();
         assert!(results.media.iter().any(|hit| hit.id == 421));
     });
     let mut actor_hits = 0usize;
     timed("search_actor", 50.0, &mut || {
-        let results = db.search("Performer 0777", 20).expect("actor search");
+        let results = db.find("Performer 0777", 20).expect("actor search");
         actor_hits = results.media.len();
         assert!(!results.media.is_empty());
         assert!(results
@@ -2758,9 +2758,9 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
             .any(|hit| hit.matched_person.as_deref() == Some("Performer 0777")));
     });
     timed("search_pinyin", 50.0, &mut || {
-        let results = db.search("luochao", 20).expect("pinyin search");
+        let results = db.find("luochao", 20).expect("pinyin search");
         assert!(results.media.iter().any(|hit| hit.title == "落潮星球"));
-        let initials = db.search("lcxq", 20).expect("pinyin initials");
+        let initials = db.find("lcxq", 20).expect("pinyin initials");
         assert!(initials.media.iter().any(|hit| hit.title == "落潮星球"));
     });
     timed("library_keyword", 50.0, &mut || {
@@ -4894,7 +4894,7 @@ fn disabled_source_files_are_invisible_everywhere_and_restore() {
             .map(|facet| facet.count),
         Some(0)
     );
-    let search = db.search("hidden", 10).expect("search");
+    let search = db.find("hidden", 10).expect("search");
     assert!(search
         .media
         .iter()
@@ -4968,7 +4968,7 @@ fn disabled_source_files_are_invisible_everywhere_and_restore() {
         .expect("adjacent restored")
         .expect("exists");
     assert_eq!(adjacent.next.expect("next").id, ep2.id);
-    let search = db.search("hidden", 10).expect("search restored");
+    let search = db.find("hidden", 10).expect("search restored");
     assert!(search.media.iter().any(|hit| hit.id == movie_b.id));
     assert!(!db
         .get_continue_watching(10)
@@ -5213,7 +5213,7 @@ fn search_people_only_returns_people_with_visible_works() {
     let _movie = db
         .test_write_movie_scrape(&[batch.new_file_ids[0]], &scrape)
         .expect("movie");
-    let found = db.search("mira fenn", 10).expect("search");
+    let found = db.find("mira fenn", 10).expect("search");
     assert!(found.people.iter().any(|person| person.name == "Mira Fenn"));
     assert!(found
         .media
@@ -5221,7 +5221,7 @@ fn search_people_only_returns_people_with_visible_works() {
         .any(|hit| hit.media_type == MediaType::Movie && hit.title == "F2 Movie"));
 
     db.delete_source(source.id).expect("delete source");
-    let found = db.search("mira fenn", 10).expect("search hidden");
+    let found = db.find("mira fenn", 10).expect("search hidden");
     assert!(found.people.is_empty());
     assert!(found.media.is_empty());
 }
@@ -5340,22 +5340,22 @@ fn search_ignores_accents_without_breaking_japanese_or_korean() {
         &[batch.new_file_ids[2]],
     );
 
-    let accent = db.search("amelie", 10).expect("accent search");
+    let accent = db.find("amelie", 10).expect("accent search");
     assert!(accent
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == accent_movie.id));
-    let original_accent = db.search("etoile", 10).expect("original accent search");
+    let original_accent = db.find("etoile", 10).expect("original accent search");
     assert!(original_accent
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == accent_movie.id));
-    let japanese = db.search("ガラス", 10).expect("japanese search");
+    let japanese = db.find("ガラス", 10).expect("japanese search");
     assert!(japanese
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Show && hit.id == japanese_show.id));
-    let korean = db.search("하늘", 10).expect("korean search");
+    let korean = db.find("하늘", 10).expect("korean search");
     assert!(korean
         .media
         .iter()
@@ -5505,3 +5505,35 @@ fn folder_browse_returns_direct_files_with_matches_progress_and_index() {
         .expect("removed folder")
         .is_empty());
 }
+
+/// Movies, shows and people of one query as a single list, the best match
+/// first: what most tests of matching look at.
+struct Found {
+    media: Vec<velox_model::library::SearchMedia>,
+    people: Vec<velox_model::library::SearchPerson>,
+}
+
+trait Find {
+    fn find(&self, text: &str, limit: usize) -> Result<Found, StorageError>;
+}
+
+impl Find for VeloxDatabase {
+    fn find(&self, text: &str, limit: usize) -> Result<Found, StorageError> {
+        let results = self.search(
+            self.begin_search(),
+            &velox_model::library::SearchQuery {
+                text: text.to_string(),
+                scope: None,
+                limit,
+            },
+        )?;
+        let mut media: Vec<_> = results.best.into_iter().chain(results.media.items).collect();
+        media.truncate(limit);
+        Ok(Found {
+            media,
+            people: results.people.items,
+        })
+    }
+}
+
+mod search_page;

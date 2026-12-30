@@ -487,19 +487,19 @@ fn library_keyword_handles_empty_and_symbol_titles() {
     assert_eq!(total(Some("")), 2);
     assert_eq!(total(Some("   ")), 2);
     assert_eq!(total(Some("!!!")), 1);
-    let hits = db.search("!!!", 10).expect("symbol search");
+    let hits = db.find("!!!", 10).expect("symbol search");
     assert!(hits
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Movie && hit.id == symbol.id));
-    let emoji = db.search("🎬", 10).expect("emoji search");
+    let emoji = db.find("🎬", 10).expect("emoji search");
     assert!(emoji
         .media
         .iter()
         .any(|hit| hit.media_type == MediaType::Show && hit.id == show.id));
-    assert!(db.search("   ", 10).expect("blank search").media.is_empty());
+    assert!(db.find("   ", 10).expect("blank search").media.is_empty());
     assert!(db
-        .search("---", 10)
+        .find("---", 10)
         .expect("punctuation search")
         .media
         .is_empty());
@@ -566,7 +566,7 @@ fn search_ranking_covers_all_actors_and_episode_only_people() {
         "Matched Carol",
     );
 
-    let ranked = db.search("shared ", 2).expect("ranked search");
+    let ranked = db.find("shared ", 2).expect("ranked search");
     assert_eq!(ranked.media.len(), 2);
     assert_eq!(ranked.media[0].id, prefix_movie.id);
     assert_eq!(ranked.media[1].id, middle_movie.id);
@@ -575,7 +575,7 @@ fn search_ranking_covers_all_actors_and_episode_only_people() {
         .iter()
         .all(|hit| hit.id != zzz.id && hit.id != aaa.id));
 
-    let actor_ranked = db.search("matched", 2).expect("actor coverage");
+    let actor_ranked = db.find("matched", 2).expect("actor coverage");
     assert_eq!(actor_ranked.media.len(), 2);
     assert_eq!(actor_ranked.media[0].id, aaa.id);
     assert!(actor_ranked.media.iter().any(|hit| hit.id == aaa.id));
@@ -606,7 +606,7 @@ fn search_ranking_covers_all_actors_and_episode_only_people() {
         MatchOrigin::Auto,
     )
     .expect("link episode");
-    let episode_hit = db.search("episode only", 10).expect("episode actor");
+    let episode_hit = db.find("episode only", 10).expect("episode actor");
     assert!(episode_hit.media.iter().any(|hit| {
         hit.media_type == MediaType::Show
             && hit.id == episode_show.id
@@ -1789,7 +1789,7 @@ fn sort_key_pinyin_and_trigger_sync() {
     assert_eq!(letters, vec!["A", "A", "B", "D", "D", "L", "#"]);
     let travel_id = ids[4];
     for keyword in ["luochao", "lcxq"] {
-        let hits = db.search(keyword, 10).expect("pinyin search");
+        let hits = db.find(keyword, 10).expect("pinyin search");
         assert!(hits
             .media
             .iter()

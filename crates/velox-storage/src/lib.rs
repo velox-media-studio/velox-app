@@ -15,6 +15,8 @@ mod progress;
 mod review;
 mod schema;
 mod search;
+mod search_index;
+mod search_terms;
 mod sections;
 mod selection;
 mod set_aside;
@@ -22,6 +24,7 @@ mod sort;
 mod sources;
 mod tracks;
 mod util;
+mod variants;
 mod visibility;
 mod wall_filter;
 mod watched_paths;
@@ -29,6 +32,7 @@ mod watched_paths;
 pub use group_apply::{GroupApply, GroupLinkWrite};
 pub use image_cache::{CacheTarget, CachedFile};
 pub use media_info::{MediaInfoResult, MediaInfoTarget};
+pub use search::SearchTicket;
 pub use sort::natural_sort_key;
 pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
 
@@ -51,6 +55,8 @@ use thiserror::Error;
 pub enum StorageError {
     #[error("sqlite error: {0}")]
     Sql(#[from] rusqlite::Error),
+    #[error("a newer search replaced this one")]
+    Superseded,
     #[error("database lock poisoned")]
     LockPoisoned,
     #[error("database schema version {found} is newer than supported version {supported}")]
@@ -123,9 +129,13 @@ impl Drop for WriteConn<'_> {
     fn drop(&mut self) {
         let revision = {
             let guard = self.guard.take();
-            guard
-                .as_ref()
-                .and_then(|connection| current_revision(connection).ok())
+            guard.as_ref().and_then(|connection| {
+                // Rows changed while the guard was held get their search keys.
+                if let Err(error) = search_index::flush_search_keys(connection) {
+                    tracing::warn!(%error, "search keys were not updated");
+                }
+                current_revision(connection).ok()
+            })
         };
         if let Some(revision) = revision {
             self.db.report_revision(revision);
@@ -149,6 +159,9 @@ pub struct VeloxDatabase {
     read_next: AtomicU64,
     /// Kept apart so artwork lookups never wait behind a long library query.
     image_read: Mutex<Connection>,
+    /// Search has its own, so a long query never delays the other reads.
+    search_read: Mutex<Connection>,
+    latest_search: Arc<AtomicU64>,
     revision_listener: Mutex<Option<RevisionListener>>,
     last_reported_revision: AtomicU64,
     single_connection: bool,
@@ -230,10 +243,15 @@ impl VeloxDatabase {
         ];
 
         let image_read = Mutex::new(open_read()?);
+        let search_read = Mutex::new(open_read()?);
+        // Also covers rows left queued when the app stopped.
+        search_index::flush_search_keys(&write)?;
 
         let revision = current_revision(&write)?;
         Ok(Self {
             image_read,
+            search_read,
+            latest_search: Arc::default(),
             write: Mutex::new(write),
             read,
             read_next: AtomicU64::new(0),
@@ -292,6 +310,15 @@ impl VeloxDatabase {
         }
         let index = (self.read_next.fetch_add(1, Ordering::Relaxed) % 2) as usize;
         self.read[index]
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)
+    }
+
+    pub(crate) fn search_conn(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
+        if self.single_connection {
+            return self.write.lock().map_err(|_| StorageError::LockPoisoned);
+        }
+        self.search_read
             .lock()
             .map_err(|_| StorageError::LockPoisoned)
     }

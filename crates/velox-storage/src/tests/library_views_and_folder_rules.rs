@@ -814,7 +814,7 @@ fn keyword_symbols_do_not_match_everything() {
             })
             .expect("page");
         assert_eq!(page.total, 0, "keyword {keyword:?} matched too much");
-        let results = db.search(keyword, 10).expect("search");
+        let results = db.find(keyword, 10).expect("search");
         assert!(
             results.media.is_empty(),
             "search {keyword:?} matched too much"
@@ -1134,7 +1134,7 @@ fn art_refs_are_selected_and_loaded_for_all_ui_views() {
         avatar.id
     );
 
-    let search = db.search("Art Person", 10).expect("search");
+    let search = db.find("Art Person", 10).expect("search");
     assert!(!search.people.is_empty());
     assert_eq!(
         search.people[0]
@@ -1144,7 +1144,7 @@ fn art_refs_are_selected_and_loaded_for_all_ui_views() {
             .image_id,
         avatar.id
     );
-    let hit = db.search("Art Movie", 10).expect("movie search");
+    let hit = db.find("Art Movie", 10).expect("movie search");
     assert_eq!(
         hit.media[0].poster.as_ref().expect("hit poster").image_id,
         local_poster.id
