@@ -213,6 +213,8 @@ enum AmbientArtCache {
 
 struct AmbientBackdrop: View {
     let assetName: String?
+    /// How much of the usual colour comes through.
+    var strength: Double = 1
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.veloxAppearance) private var appearanceOverride
     @State private var art: AmbientArt?
@@ -228,7 +230,7 @@ struct AmbientBackdrop: View {
                            height: proxy.size.height + VeloxMetrics.ambientOverscan * 2)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     .saturation(1.7)
-                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * (visible ? 1 : 0))
+                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * strength * (visible ? 1 : 0))
                     .clipped()
             }
         }
@@ -284,7 +286,7 @@ struct ToastBannerModifier: ViewModifier {
                         .foregroundStyle(Color(hex: 0xF3F1EC))
                         .padding(.horizontal, 18)
                         .padding(.vertical, 10)
-                        .background(Color(hex: 0x18181C).opacity(0.92), in: Capsule())
+                        .background(Color(hex: 0x18181C).opacity(0.92), in: .veloxCapsule)
                         .padding(.bottom, 96)
                         .transition(.opacity)
                         .accessibilityIdentifier("toast")
