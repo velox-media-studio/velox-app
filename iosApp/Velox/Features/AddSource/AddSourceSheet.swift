@@ -72,7 +72,7 @@ struct AddSourceSheet: View {
                         AddSourceConnectButton(model: model, focus: $focus)
                             .padding(.horizontal, horizontal)
                             .padding(.vertical, 10)
-                            .background(pinnedBackground)
+                            .background(style.palette.sheet)
                     }
                 }
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pinnedHeight = $0 }
@@ -113,10 +113,6 @@ struct AddSourceSheet: View {
             if !Task.isCancelled { focus = .username }
         }
         .onAppear { model.start() }
-    }
-
-    private var pinnedBackground: AnyShapeStyle {
-        style.compact ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(style.palette.sheet)
     }
 
     private var horizontal: CGFloat { style.compact ? 20 : 26 }

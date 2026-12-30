@@ -100,7 +100,9 @@ extension FolderEntry {
 
     /// Where playback would continue, when the file is partly watched.
     nonisolated var resumeMs: UInt64? {
-        guard !isSeen, let progress, progress.positionMs > 0 else { return nil }
+        guard !isSeen, let progress else { return nil }
+        let total = progress.durationMs > 0 ? progress.durationMs : (durationMs ?? 0)
+        guard PlaybackRule.isInProgress(positionMs: progress.positionMs, durationMs: total) else { return nil }
         return progress.positionMs
     }
 
