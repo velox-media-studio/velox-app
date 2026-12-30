@@ -1,0 +1,853 @@
+{
+  "format_version": 1,
+  "groups": {
+    "runtime": [
+      {
+        "coordinate": "androidx.activity:activity-compose:1.13.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity-compose/1.13.1/activity-compose-1.13.1.aar",
+        "sha256": "a1de0b76e75b941a5db5e7dd5308b855c3302c4a8a5aba4210d9aae17e8da883",
+        "bytes": 144321
+      },
+      {
+        "coordinate": "androidx.activity:activity-ktx:1.13.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity-ktx/1.13.1/activity-ktx-1.13.1.aar",
+        "sha256": "193a7f28bfb54b8b7b39c241452b136c6c3bdaf68f2953c1176de4a05a2d1783",
+        "bytes": 5745
+      },
+      {
+        "coordinate": "androidx.activity:activity:1.13.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/activity/activity/1.13.1/activity-1.13.1.aar",
+        "sha256": "b54d282c7e9a8ea2d4af398113f024aa3d21ff56fa6b3ce7dbc51af49126eb4c",
+        "bytes": 223070
+      },
+      {
+        "coordinate": "androidx.annotation:annotation-experimental:1.4.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-experimental/1.4.1/annotation-experimental-1.4.1.aar",
+        "sha256": "6bd4c7c7476f8260cd3bdbb81183583e93fc9f790c27dea7dc314181cbf87aa0",
+        "bytes": 39841
+      },
+      {
+        "coordinate": "androidx.annotation:annotation:1.9.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/annotation/annotation-jvm/1.9.1/annotation-jvm-1.9.1.jar",
+        "sha256": "1e343917ebf27ba96fe4dc52b1cad7fd32b738fbc6355bb6cd5b3b305d7212d0",
+        "bytes": 60577
+      },
+      {
+        "coordinate": "androidx.arch.core:core-common:2.2.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-common/2.2.0/core-common-2.2.0.jar",
+        "sha256": "65308a06b1c00ee186cb9e19321383f043b993813f1522c47f4a3e3303bdba41",
+        "bytes": 11657
+      },
+      {
+        "coordinate": "androidx.arch.core:core-runtime:2.2.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/arch/core/core-runtime/2.2.0/core-runtime-2.2.0.aar",
+        "sha256": "a1be5e0caa2b07623862af6ae21b3ab0718123245184d0e30dea81b53f990a47",
+        "bytes": 7577
+      },
+      {
+        "coordinate": "androidx.autofill:autofill:1.0.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/autofill/autofill/1.0.0/autofill-1.0.0.aar",
+        "sha256": "c9468f56e05006ea151a426c54957cd0799b8b83a579d2846dd22061f33e5ecd",
+        "bytes": 4280
+      },
+      {
+        "coordinate": "androidx.collection:collection-ktx:1.5.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-ktx/1.5.0/collection-ktx-1.5.0.jar",
+        "sha256": "939b4a8697640e77d83e4e8b4c4a9d18f8130198c5961194af8dd9db9dc7c353",
+        "bytes": 4799
+      },
+      {
+        "coordinate": "androidx.collection:collection:1.5.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/collection/collection-jvm/1.5.0/collection-jvm-1.5.0.jar",
+        "sha256": "70b35924e4babcdffa37d0e575ee039c56a2d97123342624c48b603233704341",
+        "bytes": 877998
+      },
+      {
+        "coordinate": "androidx.compose.animation:animation-core:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-core-android/1.12.1/animation-core-android-1.12.1.aar",
+        "sha256": "29e26959b2c5645c53a42aa8302570bf8cc3644755d6ca97bf1028d08a665b97",
+        "bytes": 428059
+      },
+      {
+        "coordinate": "androidx.compose.animation:animation:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/animation/animation-android/1.12.1/animation-android-1.12.1.aar",
+        "sha256": "4a619ca869b9724e9cf6127ead53d8fb7dd8601a931c4006b15caf5bb3bf19f8",
+        "bytes": 687148
+      },
+      {
+        "coordinate": "androidx.compose.foundation:foundation-layout:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/foundation/foundation-layout-android/1.12.1/foundation-layout-android-1.12.1.aar",
+        "sha256": "274370a88621e001417e76c2d862ffad61ebc8ca2d9f151c7b60dd02d65ebe51",
+        "bytes": 686659
+      },
+      {
+        "coordinate": "androidx.compose.foundation:foundation:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/foundation/foundation-android/1.12.1/foundation-android-1.12.1.aar",
+        "sha256": "444749ea7b5a563e530504b9035c87e47ed0fb62b9f7ba00e90af8aa81e6bfb8",
+        "bytes": 4441822
+      },
+      {
+        "coordinate": "androidx.compose.material3.adaptive:adaptive:1.1.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material3/adaptive/adaptive-android/1.1.0/adaptive-android-1.1.0.aar",
+        "sha256": "79bd119c61f2457dfac9e4d51c1a2bdfc73081945e4c1d28aeb0d485a6c2f409",
+        "bytes": 26392
+      },
+      {
+        "coordinate": "androidx.compose.material3:material3-adaptive-navigation-suite:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-adaptive-navigation-suite-android/1.4.0/material3-adaptive-navigation-suite-android-1.4.0.aar",
+        "sha256": "b0c5c2505c25f1dea0aa292616c79bdb0f1d2c242c6eb49c33ddf2b164a927aa",
+        "bytes": 114573
+      },
+      {
+        "coordinate": "androidx.compose.material3:material3:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material3/material3-android/1.4.0/material3-android-1.4.0.aar",
+        "sha256": "3a37e8b36df3822fe1e6059f0f9fafda8800388860477624ac1b9422c418a36e",
+        "bytes": 5167765
+      },
+      {
+        "coordinate": "androidx.compose.material:material-icons-core:1.7.8",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material/material-icons-core-android/1.7.8/material-icons-core-android-1.7.8.aar",
+        "sha256": "332c06b25e662cc417fb087e76b8faa5cb249f4992ffa3360084a3d4ab882284",
+        "bytes": 823515
+      },
+      {
+        "coordinate": "androidx.compose.material:material-icons-extended:1.7.8",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material/material-icons-extended-android/1.7.8/material-icons-extended-android-1.7.8.aar",
+        "sha256": "64e86269f1106848981dd76f0046f81b46f3bd92efb22645de8fd044c0402b61",
+        "bytes": 35720998
+      },
+      {
+        "coordinate": "androidx.compose.material:material-ripple:1.8.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/material/material-ripple-android/1.8.1/material-ripple-android-1.8.1.aar",
+        "sha256": "a6bc5eb03cd1d714e06339b8e48944462d9994a9e88eb7519af4cf3ec20e3afa",
+        "bytes": 104523
+      },
+      {
+        "coordinate": "androidx.compose.runtime:runtime-annotation:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-annotation-android/1.12.1/runtime-annotation-android-1.12.1.aar",
+        "sha256": "071d6200f5f34ffb5ce69cc19ee8db577c188832bb472779213d4633eca26565",
+        "bytes": 8879
+      },
+      {
+        "coordinate": "androidx.compose.runtime:runtime-retain:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-retain-android/1.12.1/runtime-retain-android-1.12.1.aar",
+        "sha256": "6e32111eed0f67ef2ae70c2d9c83cb6bfb54095fe2fb2fdc800febd14d0d7a61",
+        "bytes": 106961
+      },
+      {
+        "coordinate": "androidx.compose.runtime:runtime-saveable:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-saveable-android/1.12.1/runtime-saveable-android-1.12.1.aar",
+        "sha256": "0c83d47820fbc8ffb6e3e49311ccd4755676d6f94bb8c6d8564ab4c799df8779",
+        "bytes": 103620
+      },
+      {
+        "coordinate": "androidx.compose.runtime:runtime:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/runtime/runtime-android/1.12.1/runtime-android-1.12.1.aar",
+        "sha256": "1701a61d06d2f6144f2cd8b015abbc5ad6952eacb70c24c208cdfd2bb188dde7",
+        "bytes": 1997053
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui-geometry:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-geometry-android/1.12.1/ui-geometry-android-1.12.1.aar",
+        "sha256": "09a23c76f5d52ea5ec61d4a78d4876940f0f033c975e5c604246f89a63532754",
+        "bytes": 59374
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui-graphics:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-graphics-android/1.12.1/ui-graphics-android-1.12.1.aar",
+        "sha256": "1e6451f05ad569e306e7022b3c41d16aa75080bb2c99b59c4d67e7dbf6f428e7",
+        "bytes": 755768
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui-text:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-text-android/1.12.1/ui-text-android-1.12.1.aar",
+        "sha256": "e710a5776966537df09a2e5c4ca1dacc14ca11d7b20a6af16c0e992ddd3aecd3",
+        "bytes": 826234
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui-unit:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-unit-android/1.12.1/ui-unit-android-1.12.1.aar",
+        "sha256": "97d2bf062395d981435bc8d571b1d5d75587a7f26f3444671b2287f233e18ae7",
+        "bytes": 100425
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui-util:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-util-android/1.12.1/ui-util-android-1.12.1.aar",
+        "sha256": "cd47f06626c19a06086e16823a32e49e0a0c7d903451668da2f777d063507aa5",
+        "bytes": 22858
+      },
+      {
+        "coordinate": "androidx.compose.ui:ui:1.12.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/compose/ui/ui-android/1.12.1/ui-android-1.12.1.aar",
+        "sha256": "3f1ae17e237d9dc0a2a0f42cb04b85b8de6e12f67adc5f5c12173fe31e501cb2",
+        "bytes": 4048262
+      },
+      {
+        "coordinate": "androidx.concurrent:concurrent-futures:1.1.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/concurrent/concurrent-futures/1.1.0/concurrent-futures-1.1.0.jar",
+        "sha256": "0ce067c514a0d1049d1bebdf709e344ed3266fe9744275682937cdcb13334e9e",
+        "bytes": 25987
+      },
+      {
+        "coordinate": "androidx.core:core-ktx:1.18.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/core/core-ktx/1.18.0/core-ktx-1.18.0.aar",
+        "sha256": "c7c511e3df838fcbcb61ace36944de6bb7c10eb597be546974f001119939c85d",
+        "bytes": 184113
+      },
+      {
+        "coordinate": "androidx.core:core-viewtree:1.0.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/core/core-viewtree/1.0.0/core-viewtree-1.0.0.aar",
+        "sha256": "dc1b678d58ebcf2bfa1587be68ff826694ce3d221251b9ef30d4d4b36297e6de",
+        "bytes": 6980
+      },
+      {
+        "coordinate": "androidx.core:core:1.18.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/core/core/1.18.0/core-1.18.0.aar",
+        "sha256": "311d83ac67d394076ec21d12ed2d10a44b59cb2929b7dce00e5a90a93842e37d",
+        "bytes": 1364590
+      },
+      {
+        "coordinate": "androidx.customview:customview-poolingcontainer:1.0.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/customview/customview-poolingcontainer/1.0.0/customview-poolingcontainer-1.0.0.aar",
+        "sha256": "3584102fc49bf399c56e3b7be4bfe12000c46112320cd8cf85cc0a8f93f3e752",
+        "bytes": 6608
+      },
+      {
+        "coordinate": "androidx.emoji2:emoji2:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/emoji2/emoji2/1.4.0/emoji2-1.4.0.aar",
+        "sha256": "433febd3434a45667176c76a64f3f205ca6335a6b544c5b5d57f25a38a375242",
+        "bytes": 143546
+      },
+      {
+        "coordinate": "androidx.graphics:graphics-path:1.0.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/graphics/graphics-path/1.0.1/graphics-path-1.0.1.aar",
+        "sha256": "8ca4032b6d79b351f0b59ad4b580eddbb9423e1652f7c958830687f1eee2ec03",
+        "bytes": 39380
+      },
+      {
+        "coordinate": "androidx.interpolator:interpolator:1.0.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/interpolator/interpolator/1.0.0/interpolator-1.0.0.aar",
+        "sha256": "33193135a64fe21fa2c35eec6688f1a76e512606c0fc83dc1b689e37add7732a",
+        "bytes": 7669
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-common-java8:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-java8/2.11.1/lifecycle-common-java8-2.11.1.jar",
+        "sha256": "895e71679cd319db8140664d650af6695b0530f5896be9b8ecccd24cc4f6674f",
+        "bytes": 4452
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-common:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-common-jvm/2.11.1/lifecycle-common-jvm-2.11.1.jar",
+        "sha256": "e6a66e67b9f63a0fb6344f165c1d872376e5fe6d235bffb138af45122cf452a9",
+        "bytes": 65749
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-livedata-core:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-livedata-core/2.11.1/lifecycle-livedata-core-2.11.1.aar",
+        "sha256": "ca91fb3d46a7ba74eceeba816abfd28e885aa2121daa74851f021e1600c06d0e",
+        "bytes": 34157
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-process:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-process/2.11.1/lifecycle-process-2.11.1.aar",
+        "sha256": "b5a3dcc64a185badb88784c16a1c9b229529410cc8776cec3c4b624a4189135a",
+        "bytes": 19824
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-runtime-compose:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-compose-android/2.11.1/lifecycle-runtime-compose-android-2.11.1.aar",
+        "sha256": "74ba4d662557b0d88d32301f63b1e995c9d1b7d9e48dd72d1476c1d252b2d944",
+        "bytes": 95484
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-runtime-ktx:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-ktx-android/2.11.1/lifecycle-runtime-ktx-android-2.11.1.aar",
+        "sha256": "e455fb2d40292c6050d33fbfc5d7575487f957e17ddbbe38aa12f58088ce315a",
+        "bytes": 5166
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-runtime:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-runtime-android/2.11.1/lifecycle-runtime-android-2.11.1.aar",
+        "sha256": "f2d47c2a332fe66a0119958c5d7e4ad8e8f9c1da0672adf00bbd728791c91481",
+        "bytes": 85308
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-compose-android/2.11.1/lifecycle-viewmodel-compose-android-2.11.1.aar",
+        "sha256": "ccbd1f3ed5683847240aec4e3005f3e39178aa0884491b68a905b86b80a71075",
+        "bytes": 83664
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-viewmodel-ktx:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-ktx/2.11.1/lifecycle-viewmodel-ktx-2.11.1.aar",
+        "sha256": "9319f246bb273721a50cd03b50536cbb29f01694ce4df3c132787946dbb32070",
+        "bytes": 5641
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-viewmodel-savedstate:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-savedstate-android/2.11.1/lifecycle-viewmodel-savedstate-android-2.11.1.aar",
+        "sha256": "0956b541392dbb4f05387b045829079433276c6fc221fc494e9cf4378cc95448",
+        "bytes": 81632
+      },
+      {
+        "coordinate": "androidx.lifecycle:lifecycle-viewmodel:2.11.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/lifecycle/lifecycle-viewmodel-android/2.11.1/lifecycle-viewmodel-android-2.11.1.aar",
+        "sha256": "5305020bb0eb1944014407ec16b1c056eba196baa5a4693c05b2267d32e96331",
+        "bytes": 68784
+      },
+      {
+        "coordinate": "androidx.navigation3:navigation3-runtime:1.2.2",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/navigation3/navigation3-runtime-android/1.2.2/navigation3-runtime-android-1.2.2.aar",
+        "sha256": "4efd6b6f1d8a924f6276607b25b0d3291988c2c7347aa6a2335c2bc2c28a0443",
+        "bytes": 138796
+      },
+      {
+        "coordinate": "androidx.navigation3:navigation3-ui:1.2.2",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/navigation3/navigation3-ui-android/1.2.2/navigation3-ui-android-1.2.2.aar",
+        "sha256": "2da1cfacc2370c400cf969bc61986fe72ca9ac1185bb5b1f6fd2c127c2685991",
+        "bytes": 116204
+      },
+      {
+        "coordinate": "androidx.navigationevent:navigationevent-compose:1.1.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/navigationevent/navigationevent-compose-android/1.1.1/navigationevent-compose-android-1.1.1.aar",
+        "sha256": "4c978461881d0506dd8d38deb25f84f56ea28756a14e583f2561c0ee98dff2d6",
+        "bytes": 29796
+      },
+      {
+        "coordinate": "androidx.navigationevent:navigationevent:1.1.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/navigationevent/navigationevent-android/1.1.1/navigationevent-android-1.1.1.aar",
+        "sha256": "4d6c49832f7d92cf6c0b8d8f12ff7fc2fc59b9d09862667b89bb867dbc19760d",
+        "bytes": 49041
+      },
+      {
+        "coordinate": "androidx.profileinstaller:profileinstaller:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/profileinstaller/profileinstaller/1.4.0/profileinstaller-1.4.0.aar",
+        "sha256": "d502141fcce902430f62b674c32aecd0f75262e7ee2cd15c74adb617cd13130a",
+        "bytes": 53890
+      },
+      {
+        "coordinate": "androidx.savedstate:savedstate-compose:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-compose-android/1.4.0/savedstate-compose-android-1.4.0.aar",
+        "sha256": "0f0ae3032d6c6eea834ee22179c8976160d09d841d30e47f53f56b1b3438774b",
+        "bytes": 15893
+      },
+      {
+        "coordinate": "androidx.savedstate:savedstate-ktx:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-ktx/1.4.0/savedstate-ktx-1.4.0.aar",
+        "sha256": "23593939446bc5a154a1e35fddd87b82f19e2adf072207f115bf29a8b431c1d3",
+        "bytes": 5764
+      },
+      {
+        "coordinate": "androidx.savedstate:savedstate:1.4.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/savedstate/savedstate-android/1.4.0/savedstate-android-1.4.0.aar",
+        "sha256": "1656ce62cd233d488bdbbd42e533b80b22435b7a690acae6dbe7302392512c14",
+        "bytes": 136412
+      },
+      {
+        "coordinate": "androidx.startup:startup-runtime:1.1.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/startup/startup-runtime/1.1.1/startup-runtime-1.1.1.aar",
+        "sha256": "e0a6329a371262fe4c450372b70fdaf33b769ef6917094723787cfce896b1dd3",
+        "bytes": 19371
+      },
+      {
+        "coordinate": "androidx.tracing:tracing:1.2.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/tracing/tracing/1.2.0/tracing-1.2.0.aar",
+        "sha256": "6faa90390d1fdbf0adb9a99bf99de67b94c6c6f35aea9510593a9d17973736a2",
+        "bytes": 6060
+      },
+      {
+        "coordinate": "androidx.versionedparcelable:versionedparcelable:1.1.1",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/versionedparcelable/versionedparcelable/1.1.1/versionedparcelable-1.1.1.aar",
+        "sha256": "57e8d93260d18d5b9007c9eed3c64ad159de90c8609ebfc74a347cbd514535a4",
+        "bytes": 31061
+      },
+      {
+        "coordinate": "androidx.window:window-core:1.5.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/window/window-core-android/1.5.0/window-core-android-1.5.0.aar",
+        "sha256": "d0d50db0756194a6d49a66ad8dafd17b24b4c5fbd8379375056e2eb9bdfeaf22",
+        "bytes": 18779
+      },
+      {
+        "coordinate": "androidx.window:window:1.5.0",
+        "official_url": "https://dl.google.com/dl/android/maven2/androidx/window/window/1.5.0/window-1.5.0.aar",
+        "sha256": "5de2d48aa578402f46deb5294a955cee62f0c7d8c1840ef626fc7afb8abe22f9",
+        "bytes": 485264
+      },
+      {
+        "coordinate": "com.google.guava:listenablefuture:1.0",
+        "official_url": "https://repo1.maven.org/maven2/com/google/guava/listenablefuture/1.0/listenablefuture-1.0.jar",
+        "sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+        "bytes": 3149
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
+        "sha256": "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7",
+        "bytes": 1906666
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-android:1.9.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-android/1.9.0/kotlinx-coroutines-android-1.9.0.jar",
+        "sha256": "bd783acd2f9738845d58380f46f45b5cde95d0cb03027d56725338b26bfc4d72",
+        "bytes": 19247
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0.jar",
+        "sha256": "ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a",
+        "bytes": 1463587
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-serialization-core:1.7.3",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-serialization-core-jvm/1.7.3/kotlinx-serialization-core-jvm-1.7.3.jar",
+        "sha256": "f0adde45864144475385cf4aa7e0b7feb27f61fcf9472665ed98cc971b06b1eb",
+        "bytes": 390987
+      },
+      {
+        "coordinate": "org.jetbrains:annotations:23.0.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+        "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+        "bytes": 29371
+      },
+      {
+        "coordinate": "org.jspecify:jspecify:1.0.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jspecify/jspecify/1.0.0/jspecify-1.0.0.jar",
+        "sha256": "1fad6e6be7557781e4d33729d49ae1cdc8fdda6fe477bb0cc68ce351eafdfbab",
+        "bytes": 3819
+      }
+    ],
+    "compiler": [
+      {
+        "coordinate": "com.android.tools:r8:9.6.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar",
+        "sha256": "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac",
+        "bytes": 21410657
+      },
+      {
+        "coordinate": "org.jetbrains.intellij.deps:trove4j:1.0.20200330",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/intellij/deps/trove4j/1.0.20200330/trove4j-1.0.20200330.jar",
+        "sha256": "c5fd725bffab51846bf3c77db1383c60aaaebfe1b7fe2f00d23fe1b7df0a439d",
+        "bytes": 572985
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-build-tools-api:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-build-tools-api/2.5.0/kotlin-build-tools-api-2.5.0.jar",
+        "sha256": "68077e48da6fe8ebcaf03371eb7e0b0103e75256e8a37f57b60fd8e48d3e6b7a",
+        "bytes": 575956
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-compiler-embeddable:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compiler-embeddable/2.5.0/kotlin-compiler-embeddable-2.5.0.jar",
+        "sha256": "16f389272d6bfd2a02dde9b2f5b99048de8a55ffa03877accb45ec46fba15b81",
+        "bytes": 59197151
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-compose-compiler-plugin-embeddable/2.5.0/kotlin-compose-compiler-plugin-embeddable-2.5.0.jar",
+        "sha256": "d9d75b3beb706a2b4c2e896e8669d2e30f7229c920c133b7a8ff558dab181129",
+        "bytes": 879051
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-daemon-embeddable:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-daemon-embeddable/2.5.0/kotlin-daemon-embeddable-2.5.0.jar",
+        "sha256": "68e7b6065b9270e64143b73156898182f9c167c4922ad921d5c1791872a52f8d",
+        "bytes": 372674
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-reflect:1.6.10",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-reflect/1.6.10/kotlin-reflect-1.6.10.jar",
+        "sha256": "3277ac102ae17aad10a55abec75ff5696c8d109790396434b496e75087854203",
+        "bytes": 3038560
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-script-runtime:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-script-runtime/2.5.0/kotlin-script-runtime-2.5.0.jar",
+        "sha256": "a990932c6a7e24c06da8138f1641366f3ccf6b767c79a703c893e4d198789e21",
+        "bytes": 49331
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-serialization-compiler-plugin-embeddable/2.5.0/kotlin-serialization-compiler-plugin-embeddable-2.5.0.jar",
+        "sha256": "93b865bf4a2f4c33693a50eed3e5bdcae62adfdde6c7e39aa40624ce23340695",
+        "bytes": 478244
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
+        "sha256": "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7",
+        "bytes": 1906666
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.8.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.8.0/kotlinx-coroutines-core-jvm-1.8.0.jar",
+        "sha256": "9860906a1937490bf5f3b06d2f0e10ef451e65b95b269f22daf68a3d1f5065c5",
+        "bytes": 1548360
+      },
+      {
+        "coordinate": "org.jetbrains:annotations:23.0.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+        "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+        "bytes": 29371
+      }
+    ],
+    "manifest_merger": [
+      {
+        "coordinate": "com.android.tools.analytics-library:protos:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/analytics-library/protos/32.5.3/protos-32.5.3.jar",
+        "sha256": "14f8d58007454b193ff189f3ac6743373e384db3b32659e9314dd68d92d17876",
+        "bytes": 12503269
+      },
+      {
+        "coordinate": "com.android.tools.analytics-library:shared:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/analytics-library/shared/32.5.3/shared-32.5.3.jar",
+        "sha256": "242df9109de08aeb36fbc77ab26db2ee46b9b022ac4ef53f1ab9cb08f7f4178e",
+        "bytes": 124304
+      },
+      {
+        "coordinate": "com.android.tools.build:aapt2-proto:9.5.3-16666295",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/build/aapt2-proto/9.5.3-16666295/aapt2-proto-9.5.3-16666295.jar",
+        "sha256": "b1831a9100faeb46aa353bac5b144518baea6eb69162658969e22e629f5f8f54",
+        "bytes": 760111
+      },
+      {
+        "coordinate": "com.android.tools.build:manifest-merger:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/build/manifest-merger/32.5.3/manifest-merger-32.5.3.jar",
+        "sha256": "d76a84a56e4dd1e5d29e3862a5a603a8d5b29e0f7f09f8e22ca5ee7811d9515d",
+        "bytes": 272634
+      },
+      {
+        "coordinate": "com.android.tools.layoutlib:layoutlib-api:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/layoutlib/layoutlib-api/32.5.3/layoutlib-api-32.5.3.jar",
+        "sha256": "24d9d0877a956ebd6e586640147bc6bd52ce904f0e6ab740be0899271e354543",
+        "bytes": 126836
+      },
+      {
+        "coordinate": "com.android.tools:annotations:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/annotations/32.5.3/annotations-32.5.3.jar",
+        "sha256": "c2c8afae90aa72cf1b94e345f793f47e4c46336f1ed5b0503afc61326035163a",
+        "bytes": 10691
+      },
+      {
+        "coordinate": "com.android.tools:common:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/common/32.5.3/common-32.5.3.jar",
+        "sha256": "5afc610d5f939fd47204da82a45974c38c6c72ce697059c1418ec65077236aea",
+        "bytes": 567499
+      },
+      {
+        "coordinate": "com.android.tools:dvlib:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/dvlib/32.5.3/dvlib-32.5.3.jar",
+        "sha256": "ff910a7349bc7f22ed2601ee48ad27a6c5bd27b59f82c4610a12d0a4c468bf45",
+        "bytes": 74879
+      },
+      {
+        "coordinate": "com.android.tools:repository:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/repository/32.5.3/repository-32.5.3.jar",
+        "sha256": "fa476fc994561078ca07b2d22d720a98e58a6bbe4fb194e10018fef9f170523f",
+        "bytes": 289001
+      },
+      {
+        "coordinate": "com.android.tools:sdk-common:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/sdk-common/32.5.3/sdk-common-32.5.3.jar",
+        "sha256": "1c31ae4dad5fd22d6cabc938cbd24a4842c133cd2452f9daf8ca32489c909b09",
+        "bytes": 1658317
+      },
+      {
+        "coordinate": "com.android.tools:sdklib:32.5.3",
+        "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/sdklib/32.5.3/sdklib-32.5.3.jar",
+        "sha256": "49ecc5222ed52e365319135808932d7f279a221904aaec5ccfa75293734872d4",
+        "bytes": 1918301
+      },
+      {
+        "coordinate": "com.google.code.findbugs:jsr305:3.0.2",
+        "official_url": "https://repo1.maven.org/maven2/com/google/code/findbugs/jsr305/3.0.2/jsr305-3.0.2.jar",
+        "sha256": "766ad2a0783f2687962c8ad74ceecc38a28b9f72a2d085ee438b7813e928d0c7",
+        "bytes": 19936
+      },
+      {
+        "coordinate": "com.google.code.gson:gson:2.11.0",
+        "official_url": "https://repo1.maven.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar",
+        "sha256": "57928d6e5a6edeb2abd3770a8f95ba44dce45f3b23b7a9dc2b309c581552a78b",
+        "bytes": 298435
+      },
+      {
+        "coordinate": "com.google.errorprone:error_prone_annotations:2.36.0",
+        "official_url": "https://repo1.maven.org/maven2/com/google/errorprone/error_prone_annotations/2.36.0/error_prone_annotations-2.36.0.jar",
+        "sha256": "77440e270b0bc9a249903c5a076c36a722c4886ca4f42675f2903a1c53ed61a5",
+        "bytes": 19401
+      },
+      {
+        "coordinate": "com.google.guava:failureaccess:1.0.2",
+        "official_url": "https://repo1.maven.org/maven2/com/google/guava/failureaccess/1.0.2/failureaccess-1.0.2.jar",
+        "sha256": "8a8f81cf9b359e3f6dfa691a1e776985c061ef2f223c9b2c80753e1b458e8064",
+        "bytes": 4740
+      },
+      {
+        "coordinate": "com.google.guava:guava-testlib:18.0",
+        "official_url": "https://repo1.maven.org/maven2/com/google/guava/guava-testlib/18.0/guava-testlib-18.0.jar",
+        "sha256": "775dd917a6214ac999cfaddc9e0610bca8de39940f2ecd482e015821310906f9",
+        "bytes": 748221
+      },
+      {
+        "coordinate": "com.google.guava:guava:33.4.0-jre",
+        "official_url": "https://repo1.maven.org/maven2/com/google/guava/guava/33.4.0-jre/guava-33.4.0-jre.jar",
+        "sha256": "b918c98a7e44dbe94ebd9fe3e40cddaadb5a93e6a78eb6008b42df237241e538",
+        "bytes": 3080298
+      },
+      {
+        "coordinate": "com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava",
+        "official_url": "https://repo1.maven.org/maven2/com/google/guava/listenablefuture/9999.0-empty-to-avoid-conflict-with-guava/listenablefuture-9999.0-empty-to-avoid-conflict-with-guava.jar",
+        "sha256": "b372a037d4230aa57fbeffdef30fd6123f9c0c2db85d0aced00c91b974f33f99",
+        "bytes": 2199
+      },
+      {
+        "coordinate": "com.google.j2objc:j2objc-annotations:3.0.0",
+        "official_url": "https://repo1.maven.org/maven2/com/google/j2objc/j2objc-annotations/3.0.0/j2objc-annotations-3.0.0.jar",
+        "sha256": "88241573467ddca44ffd4d74aa04c2bbfd11bf7c17e0c342c94c9de7a70a7c64",
+        "bytes": 12467
+      },
+      {
+        "coordinate": "com.google.jimfs:jimfs:1.1",
+        "official_url": "https://repo1.maven.org/maven2/com/google/jimfs/jimfs/1.1/jimfs-1.1.jar",
+        "sha256": "c4828e28d7c0a930af9387510b3bada7daa5c04d7c25a75c7b8b081f1c257ddd",
+        "bytes": 206691
+      },
+      {
+        "coordinate": "com.google.protobuf:protobuf-java:3.25.5",
+        "official_url": "https://repo1.maven.org/maven2/com/google/protobuf/protobuf-java/3.25.5/protobuf-java-3.25.5.jar",
+        "sha256": "8540247fad9e06baefa8fb45eb313802d019f485f14300e0f9d6b556ed88e753",
+        "bytes": 1875414
+      },
+      {
+        "coordinate": "com.google.truth:truth:0.27",
+        "official_url": "https://repo1.maven.org/maven2/com/google/truth/truth/0.27/truth-0.27.jar",
+        "sha256": "80308a6a989a0c966681dcb0d827787b62cb7020584fcfcda5759f2fb810df80",
+        "bytes": 100228
+      },
+      {
+        "coordinate": "com.sun.istack:istack-commons-runtime:3.0.8",
+        "official_url": "https://repo1.maven.org/maven2/com/sun/istack/istack-commons-runtime/3.0.8/istack-commons-runtime-3.0.8.jar",
+        "sha256": "4ffabb06be454a05e4398e20c77fa2b6308d4b88dfbef7ca30a76b5b7d5505ef",
+        "bytes": 27156
+      },
+      {
+        "coordinate": "com.sun.xml.fastinfoset:FastInfoset:1.2.16",
+        "official_url": "https://repo1.maven.org/maven2/com/sun/xml/fastinfoset/FastInfoset/1.2.16/FastInfoset-1.2.16.jar",
+        "sha256": "056f3a1e144409f21ed16afc26805f58e9a21f3fce1543c42d400719d250c511",
+        "bytes": 317195
+      },
+      {
+        "coordinate": "commons-codec:commons-codec:1.17.1",
+        "official_url": "https://repo1.maven.org/maven2/commons-codec/commons-codec/1.17.1/commons-codec-1.17.1.jar",
+        "sha256": "f9f6cb103f2ddc3c99a9d80ada2ae7bf0685111fd6bffccb72033d1da4e6ff23",
+        "bytes": 372687
+      },
+      {
+        "coordinate": "commons-io:commons-io:2.16.1",
+        "official_url": "https://repo1.maven.org/maven2/commons-io/commons-io/2.16.1/commons-io-2.16.1.jar",
+        "sha256": "f41f7baacd716896447ace9758621f62c1c6b0a91d89acee488da26fc477c84f",
+        "bytes": 508826
+      },
+      {
+        "coordinate": "commons-logging:commons-logging:1.2",
+        "official_url": "https://repo1.maven.org/maven2/commons-logging/commons-logging/1.2/commons-logging-1.2.jar",
+        "sha256": "daddea1ea0be0f56978ab3006b8ac92834afeefbd9b7e4e6316fca57df0fa636",
+        "bytes": 61829
+      },
+      {
+        "coordinate": "jakarta.activation:jakarta.activation-api:1.2.1",
+        "official_url": "https://repo1.maven.org/maven2/jakarta/activation/jakarta.activation-api/1.2.1/jakarta.activation-api-1.2.1.jar",
+        "sha256": "8b0a0f52fa8b05c5431921a063ed866efaa41dadf2e3a7ee3e1961f2b0d9645b",
+        "bytes": 44399
+      },
+      {
+        "coordinate": "jakarta.xml.bind:jakarta.xml.bind-api:2.3.2",
+        "official_url": "https://repo1.maven.org/maven2/jakarta/xml/bind/jakarta.xml.bind-api/2.3.2/jakarta.xml.bind-api-2.3.2.jar",
+        "sha256": "69156304079bdeed9fc0ae3b39389f19b3cc4ba4443bc80508995394ead742ea",
+        "bytes": 115498
+      },
+      {
+        "coordinate": "javax.inject:javax.inject:1",
+        "official_url": "https://repo1.maven.org/maven2/javax/inject/javax.inject/1/javax.inject-1.jar",
+        "sha256": "91c77044a50c481636c32d916fd89c9118a72195390452c81065080f957de7ff",
+        "bytes": 2497
+      },
+      {
+        "coordinate": "junit:junit:4.12",
+        "official_url": "https://repo1.maven.org/maven2/junit/junit/4.12/junit-4.12.jar",
+        "sha256": "59721f0805e223d84b90677887d9ff567dc534d7c502ca903c0c2b17f05c116a",
+        "bytes": 314932
+      },
+      {
+        "coordinate": "net.java.dev.jna:jna-platform:5.6.0",
+        "official_url": "https://repo1.maven.org/maven2/net/java/dev/jna/jna-platform/5.6.0/jna-platform-5.6.0.jar",
+        "sha256": "9ecea8bf2b1b39963939d18b70464eef60c508fed8820f9dcaba0c35518eabf7",
+        "bytes": 2735878
+      },
+      {
+        "coordinate": "net.java.dev.jna:jna:5.6.0",
+        "official_url": "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.6.0/jna-5.6.0.jar",
+        "sha256": "5557e235a8aa2f9766d5dc609d67948f2a8832c2d796cea9ef1d6cbe0b3b7eaf",
+        "bytes": 1509440
+      },
+      {
+        "coordinate": "net.sf.kxml:kxml2:2.3.0",
+        "official_url": "https://repo1.maven.org/maven2/net/sf/kxml/kxml2/2.3.0/kxml2-2.3.0.jar",
+        "sha256": "f264dd9f79a1fde10ce5ecc53221eff24be4c9331c830b7d52f2f08a7b633de2",
+        "bytes": 43858
+      },
+      {
+        "coordinate": "org.apache.commons:commons-compress:1.27.1",
+        "official_url": "https://repo1.maven.org/maven2/org/apache/commons/commons-compress/1.27.1/commons-compress-1.27.1.jar",
+        "sha256": "293d80f54b536b74095dcd7ea3cf0a29bbfc3402519281332495f4420d370d16",
+        "bytes": 1087319
+      },
+      {
+        "coordinate": "org.apache.commons:commons-lang3:3.16.0",
+        "official_url": "https://repo1.maven.org/maven2/org/apache/commons/commons-lang3/3.16.0/commons-lang3-3.16.0.jar",
+        "sha256": "08709dd74d602b705ce4017d26544210056a4ba583d5b20c09373406fe7a00f8",
+        "bytes": 674238
+      },
+      {
+        "coordinate": "org.apache.httpcomponents:httpclient:4.5.6",
+        "official_url": "https://repo1.maven.org/maven2/org/apache/httpcomponents/httpclient/4.5.6/httpclient-4.5.6.jar",
+        "sha256": "c03f813195e7a80e3608d0ddd8da80b21696a4c92a6a2298865bf149071551c7",
+        "bytes": 767140
+      },
+      {
+        "coordinate": "org.apache.httpcomponents:httpcore:4.4.16",
+        "official_url": "https://repo1.maven.org/maven2/org/apache/httpcomponents/httpcore/4.4.16/httpcore-4.4.16.jar",
+        "sha256": "6c9b3dd142a09dc468e23ad39aad6f75a0f2b85125104469f026e52a474e464f",
+        "bytes": 327891
+      },
+      {
+        "coordinate": "org.apache.httpcomponents:httpmime:4.5.6",
+        "official_url": "https://repo1.maven.org/maven2/org/apache/httpcomponents/httpmime/4.5.6/httpmime-4.5.6.jar",
+        "sha256": "0b2b1102c18d3c7e05a77214b9b7501a6f6056174ae5604e0e256776eda7553e",
+        "bytes": 41794
+      },
+      {
+        "coordinate": "org.bouncycastle:bcpkix-jdk18on:1.80.2",
+        "official_url": "https://repo1.maven.org/maven2/org/bouncycastle/bcpkix-jdk18on/1.80.2/bcpkix-jdk18on-1.80.2.jar",
+        "sha256": "d43bacacb557e7e9dd6e03f03ca56213214a646cee584e2c657b0e0b0db4a3f5",
+        "bytes": 1136565
+      },
+      {
+        "coordinate": "org.bouncycastle:bcprov-jdk18on:1.80.2",
+        "official_url": "https://repo1.maven.org/maven2/org/bouncycastle/bcprov-jdk18on/1.80.2/bcprov-jdk18on-1.80.2.jar",
+        "sha256": "b33227f07dce264daf1aac2e798ef109a4901f31abedac53635746dd93679d3b",
+        "bytes": 8684703
+      },
+      {
+        "coordinate": "org.bouncycastle:bcutil-jdk18on:1.80.2",
+        "official_url": "https://repo1.maven.org/maven2/org/bouncycastle/bcutil-jdk18on/1.80.2/bcutil-jdk18on-1.80.2.jar",
+        "sha256": "bc78d32d7ffb141ee27e4fb77df04259d842c899e7e8eaf912f990d7253bd3b4",
+        "bytes": 704813
+      },
+      {
+        "coordinate": "org.checkerframework:checker-qual:3.43.0",
+        "official_url": "https://repo1.maven.org/maven2/org/checkerframework/checker-qual/3.43.0/checker-qual-3.43.0.jar",
+        "sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
+        "bytes": 231525
+      },
+      {
+        "coordinate": "org.glassfish.jaxb:jaxb-runtime:2.3.2",
+        "official_url": "https://repo1.maven.org/maven2/org/glassfish/jaxb/jaxb-runtime/2.3.2/jaxb-runtime-2.3.2.jar",
+        "sha256": "e6e0a1e89fb6ff786279e6a0082d5cef52dc2ebe67053d041800737652b4fd1b",
+        "bytes": 1013367
+      },
+      {
+        "coordinate": "org.glassfish.jaxb:txw2:2.3.2",
+        "official_url": "https://repo1.maven.org/maven2/org/glassfish/jaxb/txw2/2.3.2/txw2-2.3.2.jar",
+        "sha256": "4a6a9f483388d461b81aa9a28c685b8b74c0597993bf1884b04eddbca95f48fe",
+        "bytes": 72080
+      },
+      {
+        "coordinate": "org.hamcrest:hamcrest-core:1.3",
+        "official_url": "https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar",
+        "sha256": "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9",
+        "bytes": 45024
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-reflect:2.2.10",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-reflect/2.2.10/kotlin-reflect-2.2.10.jar",
+        "sha256": "c48db4f8cd1bfd67f72d59255065fb41bfda43ca2942dac4d9deb897aa126ba4",
+        "bytes": 3298629
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk7:2.2.10",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk7/2.2.10/kotlin-stdlib-jdk7-2.2.10.jar",
+        "sha256": "cf95eccc6cc784dff479dee0b8834f3584b93292cc5d91972e82f5d7b9e13e3b",
+        "bytes": 945
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib-jdk8:2.2.10",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib-jdk8/2.2.10/kotlin-stdlib-jdk8-2.2.10.jar",
+        "sha256": "8974bfdd08b1d81843fe8d11f0729ab6e5b3c1f88d671ebe0c006358129ce149",
+        "bytes": 951
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.10",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.10/kotlin-stdlib-2.2.10.jar",
+        "sha256": "9c67cc79efd6b9215b49d2a4308f5f3433537376c7c88e89bdd6729bd096e61a",
+        "bytes": 1750374
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.9.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.9.0/kotlinx-coroutines-core-jvm-1.9.0.jar",
+        "sha256": "ad89c2892235e670f222d819cb3d81188143cb19a05b59df9889ae4269f5c70a",
+        "bytes": 1463587
+      },
+      {
+        "coordinate": "org.jetbrains:annotations:23.0.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+        "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+        "bytes": 29371
+      },
+      {
+        "coordinate": "org.jvnet.staxex:stax-ex:1.8.1",
+        "official_url": "https://repo1.maven.org/maven2/org/jvnet/staxex/stax-ex/1.8.1/stax-ex-1.8.1.jar",
+        "sha256": "20522549056e9e50aa35ef0b445a2e47a53d06be0b0a9467d704e2483ffb049a",
+        "bytes": 38099
+      }
+    ],
+    "test": [
+      {
+        "coordinate": "junit:junit:4.13.2",
+        "official_url": "https://repo1.maven.org/maven2/junit/junit/4.13.2/junit-4.13.2.jar",
+        "sha256": "8e495b634469d64fb8acfa3495a065cbacc8a0fff55ce1e31007be4c16dc57d3",
+        "bytes": 384581
+      },
+      {
+        "coordinate": "org.hamcrest:hamcrest-core:1.3",
+        "official_url": "https://repo1.maven.org/maven2/org/hamcrest/hamcrest-core/1.3/hamcrest-core-1.3.jar",
+        "sha256": "66fdef91e9739348df7a096aa384a5685f4e875584cce89386a7a47251c4d8e9",
+        "bytes": 45024
+      },
+      {
+        "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.2.20",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.2.20/kotlin-stdlib-2.2.20.jar",
+        "sha256": "8836ccffd3585fadda9901244b20d42901d2f3cd581058d8434e2ffabcf3a3e7",
+        "bytes": 1761444
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-core-jvm/1.11.0/kotlinx-coroutines-core-jvm-1.11.0.jar",
+        "sha256": "d1d75aa01dffbb4d1c520e67e4c4e7f5f6174718e7cb4632412503f2f0e604fa",
+        "bytes": 1577052
+      },
+      {
+        "coordinate": "org.jetbrains.kotlinx:kotlinx-coroutines-test:1.11.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlinx/kotlinx-coroutines-test-jvm/1.11.0/kotlinx-coroutines-test-jvm-1.11.0.jar",
+        "sha256": "d4f7ee71da708af4719dceb6d3200c8f9dc5146ea1a812cb628ed53c64196f96",
+        "bytes": 105295
+      },
+      {
+        "coordinate": "org.jetbrains:annotations:23.0.0",
+        "official_url": "https://repo1.maven.org/maven2/org/jetbrains/annotations/23.0.0/annotations-23.0.0.jar",
+        "sha256": "7b0f19724082cbfcbc66e5abea2b9bc92cf08a1ea11e191933ed43801eb3cd05",
+        "bytes": 29371
+      }
+    ]
+  }
+}

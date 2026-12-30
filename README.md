@@ -1,0 +1,140 @@
+# Velox
+
+[![CI](https://github.com/velox-media-studio/velox-app/actions/workflows/ci.yml/badge.svg)](https://github.com/velox-media-studio/velox-app/actions/workflows/ci.yml)
+
+[中文说明](README.zh-CN.md)
+
+Velox is an offline-first, cross-platform media player: a Rust core, a native
+UI on each platform, and libmpv for playback.
+
+## Status
+
+**Early development. There is no release to install, and the apps cannot play video yet.** The apps only show screens with sample data. They are not connected to the Rust core or libmpv. Nothing has been tested with a real NAS or on a real iPhone.
+
+**In the Rust core, with tests:**
+
+- File names of movies, episodes and anime
+- NFO files, a TMDB client and an artwork cache
+- Media info read from file headers, without decoding
+- Scanning folders into a SQLite library, with search, continue watching and watched marks
+- Reading from local folders, HTTP, WebDAV and SMB 2/3 (SMB is tested against Samba)
+- Jellyfin and Emby clients (not yet tried against a real Emby server)
+- Playback sessions: tracks, seeking, speed, delays, chapters, and external subtitles in UTF-8, GBK, Big5 and other encodings
+- A local HTTP proxy that reads ahead and reconnects
+
+**Partly done:**
+
+- Movie and series screens, with sample data
+- Matching files to TMDB entries: the matcher exists, scanning does not use it yet
+- Swift and Kotlin bindings: playback, the library database and file names only
+- HDR, Dolby Vision and audio passthrough: options are generated, nothing is verified on a device
+
+**Not started:** video playback in the apps, Plex, NFS, SFTP, network discovery, keychain storage, picture in picture, and apps for Windows, Linux and TV.
+
+The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
+
+## Layout
+
+| Path | What it is |
+|---|---|
+| `crates/velox-model` | Shared data types |
+| `crates/velox-player` | libmpv options, playback state machine, mpv bridge trait |
+| `crates/velox-session` | One playback session: loading, tracks, subtitles, progress, reconnect |
+| `crates/velox-protocol` | Byte sources, file system interface, HTTP and WebDAV, read-ahead, local proxy |
+| `crates/velox-smb` | SMB 2 and 3, built on the `smb2` crate |
+| `crates/velox-mediaserver` | Jellyfin and Emby client |
+| `crates/velox-scan` | Lists a source and records videos and their companion files |
+| `crates/velox-storage` | SQLite library database |
+| `crates/velox-metadata` | File name parser, NFO, TMDB, artwork, matching |
+| `crates/velox-probe` | Reads media info from file headers |
+| `crates/velox-ffi` | UniFFI bindings for Swift and Kotlin |
+| [`androidApp/`](androidApp/README.md) | Jetpack Compose app for Android phones and tablets |
+| [`iosApp/`](iosApp/README.md) | SwiftUI app for iPhone, iPad and Mac |
+
+How data is meant to reach the player:
+
+```text
+HTTP, WebDAV, SMB source  ->  HTTP proxy on 127.0.0.1  ->  libmpv
+local file or file descriptor  ------------------------->  libmpv
+```
+
+The core does this. The apps do not yet.
+
+## Build and test
+
+### Rust core
+
+You need a recent stable Rust toolchain with `rustfmt` and `clippy`. CI runs the
+tests on Linux and Windows.
+
+```bash
+cargo test --workspace
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets -- -D warnings
+cargo deny check licenses      # needs cargo-deny
+```
+
+The SMB tests that need a server are skipped unless one is set up; see
+[`crates/velox-smb/tests/samba/setup.sh`](crates/velox-smb/tests/samba/setup.sh).
+On macOS, `./scripts/test-webdav.sh` checks WebDAV against the built-in Apache.
+
+### Android
+
+No Gradle and no Android Studio. You need JDK 21, Android SDK platform
+`android-37.0`, Build-Tools 37.0.0 and Python 3.
+
+```bash
+python3 androidApp/build.py test
+python3 androidApp/build.py debug
+python3 androidApp/build.py release
+```
+
+The first build downloads pinned libraries from Google's and Maven Central's
+repositories and checks their SHA-256.
+
+`./scripts/build-android.sh` builds the Rust library and Kotlin bindings. It
+needs the Android NDK, `cargo-ndk` and the Rust targets
+`aarch64-linux-android`, `armv7-linux-androideabi` and `x86_64-linux-android`.
+The app does not load them yet.
+
+### Apple
+
+You need Xcode 27.3 or newer.
+
+```bash
+cd iosApp
+xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
+  -destination 'platform=macOS' -derivedDataPath build \
+  CODE_SIGNING_ALLOWED=NO build
+```
+
+For the iOS Simulator, use `-destination 'generic/platform=iOS Simulator'`.
+
+`./scripts/build-apple.sh` builds the Rust XCFramework and Swift bindings. It
+needs the Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
+`aarch64-apple-darwin`. The app does not link them yet.
+
+## Network access
+
+Velox has no server of its own, no accounts and no analytics.
+
+- The apps make no network requests today.
+- The core connects to the sources you give it (HTTP, WebDAV, SMB, Jellyfin,
+  Emby). If such a server redirects a request, the core may follow it to another
+  host.
+- The core can query TMDB (`api.themoviedb.org`, `image.tmdb.org`) only when it
+  is given your own TMDB key.
+- The playback proxy listens on `127.0.0.1` only.
+
+This product uses the TMDB API but is not endorsed or certified by TMDB.
+
+## Related repositories
+
+- [velox-mpv-builds](https://github.com/velox-media-studio/velox-mpv-builds):
+  builds the LGPL-only `libmpv` for Apple platforms and Android.
+- [mpv](https://github.com/velox-media-studio/mpv): the fork those builds use.
+
+## License
+
+[Mozilla Public License 2.0](LICENSE). FFmpeg, mpv and libplacebo are meant to
+be used as LGPL dynamic libraries, built by `velox-mpv-builds`.

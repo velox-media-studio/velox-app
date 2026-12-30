@@ -1,0 +1,32 @@
+# Folder classification: unseen parent names must not outrank the nearest work folder.
+@folder 未知收藏/备份区/作品甲/Season 1
+01.mp4	kind=episode	title=作品甲	s=1	e=1
+02.mp4	kind=episode	title=作品甲	s=1	e=2
+@folder 未知收藏/分类A/分类B/作品乙
+作品乙 - 01.mkv	kind=episode	title=作品乙	run=1
+作品乙 - 02.mkv	kind=episode	title=作品乙	run=2
+@folder 未整理的下载/来自分享/网盘/追剧/另一部/第 2 季
+01.mp4	kind=episode	title=另一部	s=2	e=1
+02.mp4	kind=episode	title=另一部	s=2	e=2
+@folder 剧集/某剧/A-M/第三季
+某剧 第01集.mp4	kind=episode	title=某剧	s=3	e=1
+某剧 第02集.mp4	kind=episode	title=某剧	s=3	e=2
+@folder 资料库/Series/作品丙/Specials
+作品丙 SP01.mkv	kind=episode	title=作品丙	s=0	e=1
+作品丙 SP02.mkv	kind=episode	title=作品丙	s=0	e=2
+@folder 片库/某片 (2020)/花絮
+导演访谈.mp4	kind=extra	title=某片	eptitle=导演访谈
+删减片段.mp4	kind=extra	title=某片	eptitle=删减片段
+@folder 片库/另一片 (2019)/Extras
+Making Of.mkv	kind=extra	title=另一片	eptitle=Making Of
+@folder 片库/第三片 (2018)/Featurettes
+Set Tour.mkv	kind=extra	title=第三片	eptitle=Set Tour
+@folder 电影/2023/海边 (2023).mkv
+海边 (2023).mkv	kind=movie	title=海边	year=2023
+@folder 剧集/电影往事
+电影往事 第01集.mp4	kind=episode	title=电影往事	run=1
+@folder 网盘/下载/下载人生
+第01集.mp4	kind=episode	title=下载人生	run=1
+第02集.mp4	kind=episode	title=下载人生	run=2
+@folder 电影/某片/4K
+某片.2020.2160p.mkv	kind=movie	title=某片	year=2020	res=2160p

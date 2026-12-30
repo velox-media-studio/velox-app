@@ -1,0 +1,238 @@
+# Folder prefix and title rules; all titles and groups are fictional.
+
+# Rule 1a: a file prefix matching the folder title is one whole title.
+@folder 剧/风铃书屋的四季 (2020)
+风铃书屋的四季.Ep01.Chi_Jap.HDTVrip.1280X720.mp4	kind=episode	title=风铃书屋的四季	year=2020	run=1	res=720p
+风铃书屋的四季.Ep02.Chi_Jap.HDTVrip.1280X720.mp4	kind=episode	title=风铃书屋的四季	year=2020	run=2	res=720p
+@folder TV/The 2000 Club
+The 2000 Club S03E01.mp4	kind=episode	title=The 2000 Club	s=3	e=1
+The 2000 Club S03E02.mp4	kind=episode	title=The 2000 Club	s=3	e=2
+@folder 剧/星辰2000社
+星辰_２０００社.EP01.mp4	kind=episode	title=星辰2000社	run=1
+星辰-2000-社.EP02.mp4	kind=episode	title=星辰2000社	run=2
+@folder 剧/月白 1998 记
+月白 1998 记 01.mp4	kind=episode	title=月白 1998 记	run=1
+月白 1998 记 02.mp4	kind=episode	title=月白 1998 记	run=2
+@folder 剧/长夜 第二季
+长夜 第二季 03.mp4	kind=episode	title=长夜	s=2	e=3
+长夜 第二季 04.mp4	kind=episode	title=长夜	s=2	e=4
+
+# Rule 1b: with a useless folder, a shared prefix before episode numbers is the title.
+@folder 下载
+The 2000 Club 01.mp4	kind=episode	title=The 2000 Club	run=1
+The 2000 Club 02.mp4	kind=episode	title=The 2000 Club	run=2
+The 2000 Club 03.mp4	kind=episode	title=The 2000 Club	run=3
+@folder 下载
+月白 1998 记 01.mp4	kind=episode	title=月白 1998 记	run=1
+月白 1998 记 02.mp4	kind=episode	title=月白 1998 记	run=2
+月白 1998 记 03.mp4	kind=episode	title=月白 1998 记	run=3
+
+# Rule 2: title sanity checks.
+@folder 电影/雾港
+2049.mkv	kind=movie	title=雾港	year=-
+@folder 剧/雾港
+S01E01.mp4	kind=episode	title=雾港	s=1	e=1
+@folder 电影/雾港
+DISC1.avi	kind=movie	title=雾港	part=1
+@folder 动漫/雾港
+OVA.mp4	title=雾港	special=1	spnum=-
+@folder 电影
+1080p.mkv	conf=low
+@folder 剧/雾港
+Long Night S01E01.mkv	kind=episode	title=雾港	s=1	e=1	conf=medium
+@folder 混放/追的剧
+雾港.S01E01.mp4	kind=episode	title=雾港	s=1	e=1
+雾港.S01E02.mp4	kind=episode	title=雾港	s=1	e=2
+雾港.2019.1080p.mp4	kind=movie	title=雾港	year=2019	conf=medium
+
+# Rule 3: season-episode hyphen numbers.
+@folder 剧/暮色小卒
+暮色小卒 1-01.mkv	kind=episode	title=暮色小卒	s=1	e=1
+暮色小卒 1-02.mkv	kind=episode	title=暮色小卒	s=1	e=2
+暮色小卒 2-01.mkv	kind=episode	title=暮色小卒	s=2	e=1
+@folder 剧/暮色小卒
+2-01.mkv	kind=episode	title=暮色小卒	s=2	e=1
+2-02.mkv	kind=episode	title=暮色小卒	s=2	e=2
+3-04.mkv	kind=episode	title=暮色小卒	s=3	e=4
+12-07.mkv	kind=episode	title=暮色小卒	s=12	e=7
+30-01.mkv	kind=episode	title=暮色小卒	s=30	e=1
+@folder 剧/暮色小卒
+暮色小卒 01-02.mkv	kind=episode	title=暮色小卒	run=1,2
+暮色小卒 03-04.mkv	kind=episode	title=暮色小卒	run=3,4
+
+# Rule 4: multi-episode markers.
+@folder 电视剧/云渡口
+云渡口.EP01-EP02.合并版.mp4	kind=episode	title=云渡口	run=1,2
+云渡口.EP03-04合集.mp4	kind=episode	title=云渡口	run=3,4
+云渡口.第1集-第2集.mp4	kind=episode	title=云渡口	run=1,2
+云渡口.E05+E06连播.mp4	kind=episode	title=云渡口	run=5,6
+云渡口.E07~E08.mp4	kind=episode	title=云渡口	run=7,8
+云渡口 第3-4集.mp4	kind=episode	title=云渡口	run=3,4
+云渡口 EP09-EP10.mp4	kind=episode	title=云渡口	run=9,10
+@folder 电视剧/云渡口
+云渡口.E11.mp4	kind=episode	title=云渡口	run=11
+云渡口 第12集.mp4	kind=episode	title=云渡口	run=12
+
+# Rule 5: OVA/OAD/SP/番外 subfolders inside a series folder.
+@folder 动漫/潮汐少年团/OVA
+01.mp4	title=潮汐少年团	special=OVA	spnum=1
+02.mp4	title=潮汐少年团	special=OVA	spnum=2
+@folder 动漫/潮汐少年团/OAD
+01.mp4	title=潮汐少年团	special=OAD	spnum=1
+02.mp4	title=潮汐少年团	special=OAD	spnum=2
+@folder 动漫/潮汐少年团/SP
+01.mp4	title=潮汐少年团	s=0	e=1
+02.mp4	title=潮汐少年团	s=0	e=2
+@folder 动漫/潮汐少年团/番外
+01.mp4	title=潮汐少年团	special=番外	spnum=1
+02.mp4	title=潮汐少年团	special=番外	spnum=2
+@folder 动漫/潮汐少年团/OVA
+潮汐少年团 OVA03.mp4	title=潮汐少年团	special=OVA	spnum=3
+@folder 国产剧/瓷窑往事/特别篇
+01.mp4	title=瓷窑往事	s=0	e=1
+02.mp4	title=瓷窑往事	s=0	e=2
+
+# Rule 6: leading six/eight-digit dates.
+@folder 综艺/邻座的同学
+240601 邻座的同学 EP01.mp4	kind=episode	title=邻座的同学	date=2024-06-01
+240608 邻座的同学 EP02.mp4	kind=episode	title=邻座的同学	date=2024-06-08
+20240615 邻座的同学 EP03.mp4	kind=episode	title=邻座的同学	date=2024-06-15
+20240622 邻座的同学 第4期.mp4	kind=episode	title=邻座的同学	date=2024-06-22	issue=4
+240629 邻座的同学.mp4	kind=episode	title=邻座的同学	date=2024-06-29
+240706 邻座的同学 第7期.mp4	kind=episode	title=邻座的同学	date=2024-07-06	issue=7
+@folder 综艺/邻座的同学
+20240301期.mp4	kind=episode	title=邻座的同学	date=2024-03-01
+
+# Rule 7: extra/featurette folders.
+@folder 动画/雾港/特典映像
+01.mp4	kind=extra	title=雾港
+02.mp4	kind=extra	title=雾港
+@folder 动画/雾港/映像特典
+01.mp4	kind=extra	title=雾港
+@folder 动画/雾港/特典
+01.mp4	kind=extra	title=雾港
+@folder 动画/雾港/メイキング
+01.mp4	kind=extra	title=雾港
+@folder 动画/雾港/花絮
+花絮01.mp4	kind=extra	title=雾港
+@folder 动画/雾港/幕后
+幕后01.mp4	kind=extra	title=雾港
+@folder 电影/雾港/Extras
+Deleted Scenes.mkv	kind=extra	title=雾港
+@folder 电影/雾港/Behind the Scenes
+01.mkv	kind=extra	title=雾港
+@folder 电影/雾港
+特典人生 (2020).mkv	kind=movie	title=特典人生	year=2020
+
+# Rule 8: edition between title and year.
+@folder 电影/钟楼上的雾
+钟楼上的雾.终极剪辑版.2019.mkv	kind=movie	title=钟楼上的雾	year=2019	edition=终极剪辑版
+钟楼上的雾.导演剪辑版.2020.mkv	kind=movie	title=钟楼上的雾	year=2020	edition=导演剪辑版
+钟楼上的雾.加长版.2021.mkv	kind=movie	title=钟楼上的雾	year=2021	edition=加长版
+钟楼上的雾.Extended.Cut.2018.mkv	kind=movie	title=钟楼上的雾	year=2018	edition=Extended Cut
+钟楼上的雾.未删减版.2017.mkv	kind=movie	title=钟楼上的雾	year=2017	edition=未删减版
+@folder 电影/钟楼上的雾
+修复人生.2018.mkv	kind=movie	title=修复人生	year=2018
+
+# Rule 9: disc layers between the work folder and BDMV/VIDEO_TS.
+@folder 原盘/寒灯 2009/DISC1/BDMV/STREAM
+00000.m2ts	kind=disc	title=寒灯	year=2009
+@folder 原盘/潮汐 2011/DISK 2/BDMV/STREAM
+00001.m2ts	kind=disc	title=潮汐	year=2011
+@folder DVD/旧桥/CD1/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=旧桥
+@folder 蓝光/雾港/碟1/BDMV/STREAM
+00002.m2ts	kind=disc	title=雾港
+@folder 原盘/长夜/第1碟/BDMV/STREAM
+00003.m2ts	kind=disc	title=长夜
+@folder 原盘/大河/Disc 01/BDMV/STREAM
+00004.m2ts	kind=disc	title=大河
+@folder 电影/雾岭追凶
+CD1.avi	kind=movie	title=雾岭追凶	part=1
+CD2.avi	kind=movie	title=雾岭追凶	part=2
+
+# Rule 10: emoji are separators.
+@folder 剧/北岭小镇
+05🔥.mp4	kind=episode	title=北岭小镇	run=5
+✅03 北岭小镇.mp4	kind=episode	title=北岭小镇	run=3
+【完结】🎬12 北岭小镇.mp4	kind=episode	title=北岭小镇	run=12
+北岭小镇🎬07.mp4	kind=episode	title=北岭小镇	run=7
+🎬 北岭小镇 08 🎬.mp4	kind=episode	title=北岭小镇	run=8
+👨‍👩‍👧‍👦06 北岭小镇.mp4	kind=episode	title=北岭小镇	run=6
+🌧️10 北岭小镇.mp4	kind=episode	title=北岭小镇	run=10
+@folder 电影/云端的裁缝
+🎬云端的裁缝🎬.mkv	kind=movie	title=云端的裁缝
+
+# Rule 11: year folders only count under movie categories.
+@folder 硬盘/Films/1998
+Low Tide Motel.avi	kind=movie	title=Low Tide Motel	year=1998
+Seventh Orchard.avi	kind=movie	title=Seventh Orchard	year=1998
+@folder 硬盘/Movies/1999
+Harbor Lights.avi	kind=movie	title=Harbor Lights	year=1999
+@folder 硬盘/Movie/2000
+Night Orchard.avi	kind=movie	title=Night Orchard	year=2000
+@folder 硬盘/电影/2002
+河岸旧事.avi	kind=movie	title=河岸旧事	year=2002
+@folder 硬盘/Films/2004
+长亭微风.avi	kind=movie	title=长亭微风	year=2004
+@folder TV/1998
+Night Harbor.avi	year=-	title=Night Harbor
+@folder 已看/2023
+归乡.mp4	year=-	title=归乡
+
+# Rule 12: roman numeral after a series title is a season.
+@folder 动漫/时计塔的猫 II
+[某组] 时计塔的猫 II [01][1080p].mp4	kind=episode	title=时计塔的猫	alt=时计塔的猫 II	s=2	e=1	res=1080p	conf=medium
+[某组] 时计塔的猫 II [02][1080p].mp4	kind=episode	title=时计塔的猫	alt=时计塔的猫 II	s=2	e=2	res=1080p	conf=medium
+@folder 动漫/星海
+星海 III [02][1080p].mp4	kind=episode	title=星海	alt=星海 III	s=3	e=2	res=1080p	conf=medium
+@folder 动漫/铁塔
+铁塔 IX E04.mkv	kind=episode	title=铁塔	alt=铁塔 IX	s=9	e=4	conf=medium
+@folder 动漫/长夜之河
+长夜之河 IV - 05 [720p].mp4	kind=episode	title=长夜之河	alt=长夜之河 IV	s=4	e=5	res=720p	conf=medium
+@folder 动漫/雾港
+雾港 VI 第03话.mp4	kind=episode	title=雾港	alt=雾港 VI	s=6	e=3	conf=medium
+@folder 电影/The Lighthouse Accord II (2022)
+The.Lighthouse.Accord.II.2022.mkv	kind=movie	title=The Lighthouse Accord II	year=2022
+@folder 动漫/雾港
+雾港 V 01.mp4	kind=episode	title=雾港 V	run=1
+雾港 X 02.mp4	kind=episode	title=雾港 X	run=2
+
+# Rule 13: phone/camera default names with dates are unknown.
+@folder 手机备份
+手机视频2024-02-10.mp4	kind=unknown
+视频_20240210_153000.mp4	kind=unknown
+录像_2024-03-05_12-30-00.mp4	kind=unknown
+录屏2024-04-01 10.11.12.mov	kind=unknown
+Screen Recording 2024-05-06 at 10.22.31.mov	kind=unknown
+VID-20240210-0001.mp4	kind=unknown
+相机录像2024-06-07.mp4	kind=unknown
+@folder 电影/雾港
+视频人生 (2020).mkv	kind=movie	title=视频人生	year=2020
+录像带 (2019).mkv	kind=movie	title=录像带	year=2019
+Screen Time (2021).mkv	kind=movie	title=Screen Time	year=2021
+
+# Rule 14: a year after an episode number is the episode title when the folder has a year.
+@folder TV/雾港 (2005)/S01
+01 - The Arrival.avi	kind=episode	title=雾港	year=2005	s=1	e=1	eptitle=The Arrival
+02 - Strangers.avi	kind=episode	title=雾港	year=2005	s=1	e=2	eptitle=Strangers
+03 - 1999.avi	kind=episode	title=雾港	year=2005	s=1	e=3	eptitle=1999
+@folder TV/长夜港 (2010)/S02
+01 - 2011.avi	kind=episode	title=长夜港	year=2010	s=2	e=1	eptitle=2011
+02 - 2004.avi	kind=episode	title=长夜港	year=2010	s=2	e=2	eptitle=2004
+03 - 2024.avi	kind=episode	title=长夜港	year=2010	s=2	e=3	eptitle=2024
+04 - 1998 重逢.avi	kind=episode	title=长夜港	year=2010	s=2	e=4	eptitle=1998 重逢
+@folder TV/雾港 (2005)/S01
+04 - The Return.avi	kind=episode	title=雾港	year=2005	s=1	e=4	eptitle=The Return
+
+# Rule 15: unlabelled Title Year keeps the year and adds the full string as an alternate title.
+@folder TV/Harbor Watch
+Harbor Watch.1994.S01E01.mkv	kind=episode	title=Harbor Watch	year=1994	alt=Harbor Watch 1994	s=1	e=1
+Harbor Watch.1995.S01E02.mkv	kind=episode	title=Harbor Watch	year=1995	alt=Harbor Watch 1995	s=1	e=2
+@folder 剧/Harbor Watch
+Harbor Watch 1996 S01E03.mkv	kind=episode	title=Harbor Watch	year=1996	alt=Harbor Watch 1996	s=1	e=3
+Harbor Watch 1997 第4集.mp4	kind=episode	title=Harbor Watch	year=1997	alt=Harbor Watch 1997	run=4
+Harbor Watch 1998 EP05.mp4	kind=episode	title=Harbor Watch	year=1998	alt=Harbor Watch 1998	run=5
+Harbor Watch 1999 - 06.mkv	kind=episode	title=Harbor Watch	year=1999	alt=Harbor Watch 1999	run=6
+@folder 电影/雾港
+1999年的雾港.mkv	kind=movie	title=1999年的雾港	year=-

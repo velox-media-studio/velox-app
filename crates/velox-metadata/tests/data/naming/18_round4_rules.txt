@@ -1,0 +1,261 @@
+# Folder and title rules; all titles, groups and sites are fictional.
+
+# Rule 1: a title followed directly by a number is an episode when folder evidence agrees.
+@folder 电视剧/长夜灯塔
+长夜灯塔01.1080p.mp4	kind=episode	title=长夜灯塔	run=1	res=1080p
+长夜灯塔02.1080p.mp4	kind=episode	title=长夜灯塔	run=2
+@folder 未整理/海边客栈
+海边客栈1.mp4	kind=episode	title=海边客栈	run=1
+海边客栈2.mp4	kind=episode	title=海边客栈	run=2
+@folder 追剧中/山海镖局 更新至12集
+山海镖局10.mp4	kind=episode	title=山海镖局	run=10
+山海镖局11.mp4	kind=episode	title=山海镖局	run=11
+山海镖局12.mp4	kind=episode	title=山海镖局	run=12
+@folder 动漫/星港邮差
+星港邮差03.mp4	kind=episode	title=星港邮差	run=3
+@folder 网盘/雨季侦探
+雨季侦探01_超清.mp4	kind=episode	title=雨季侦探	run=1
+雨季侦探02_超清.mp4	kind=episode	title=雨季侦探	run=2
+雨季侦探03_超清(1).mp4	kind=episode	title=雨季侦探	run=3
+@folder 电视剧/南风巷
+南风巷05(1).mp4	kind=episode	title=南风巷	run=5
+# Counterexamples: sequel movies in a movie category keep the number in the title.
+@folder 电影/系列/雾岭旧事三部曲
+雾岭旧事1.2008.mkv	kind=movie	title=雾岭旧事1	year=2008
+雾岭旧事2.2011.mkv	kind=movie	title=雾岭旧事2	year=2011
+雾岭旧事3.2014.mkv	kind=movie	title=雾岭旧事3	year=2014
+@folder 电影/未整理
+孤星站2 (2019).mkv	kind=movie	title=孤星站2	year=2019
+
+# Rule 2: explicit episode markers that must be recognized.
+@folder 电视剧/白鹭里
+[白鹭里][第09集][蓝光].mkv	kind=episode	title=白鹭里	run=9
+@folder 番剧/星钢厨娘
+[某某汉化组] [星钢厨娘][12END][1080P][简日双语].mp4	kind=episode	title=星钢厨娘	run=12	res=1080p
+[某某汉化组] [星钢厨娘][12Fin][1080P].mp4	kind=episode	title=星钢厨娘	run=12
+[某某汉化组] [星钢厨娘][12完][1080P].mp4	kind=episode	title=星钢厨娘	run=12
+@folder 韩剧/便利店夜班
+便利店夜班 1화.mp4	kind=episode	title=便利店夜班	run=1
+便利店夜班 제1화.mp4	kind=episode	title=便利店夜班	run=1
+便利店夜班 1회.mp4	kind=episode	title=便利店夜班	run=1
+@folder 动漫/龙脊少年
+龙脊少年 150-151.mp4	kind=episode	title=龙脊少年	run=150,151
+@folder 电视剧/女掌柜
+女掌柜#12.mp4	kind=episode	title=女掌柜	run=12
+# Counterexamples: lookalikes that are not episode markers.
+@folder 电影/未整理
+十二宫谜案 (2000).mkv	kind=movie	title=十二宫谜案	year=2000
+第四十九号站台 (2012).mkv	kind=movie	title=第四十九号站台	year=2012
+代号 150-160 (2005).mkv	kind=movie	year=2005
+
+# Rule 3: series-category folders prefer Episode/Low over Movie when no number is found.
+@folder 电视剧/青石长街/第二季
+青石长街 第01集.mp4	kind=episode	title=青石长街	s=2	e=1
+青石长街 完整版.mp4	kind=episode	title=青石长街	number=-	date=-	conf=low
+青石长街 另一版.mp4	kind=episode	number=-	date=-	conf=low
+@folder 国产剧/古巷人家
+古巷人家 高清版.mp4	kind=episode	number=-	date=-	conf=low
+古巷人家 修复版.mp4	kind=episode	number=-	date=-	conf=low
+@folder 日剧/深夜书店
+深夜书店 加长版.mp4	kind=episode	number=-	date=-	conf=low
+深夜书店 导演剪辑版.mp4	kind=episode	number=-	date=-	conf=low
+@folder 综艺/某节目
+某节目 未播画面.mp4	kind=episode	number=-	date=-	conf=low
+某节目 春日企划.mp4	kind=episode	number=-	date=-	conf=low
+@folder 纪录片/某系列
+某系列 解说版.mp4	kind=episode	number=-	date=-	conf=low
+某系列 旁白版.mp4	kind=episode	number=-	date=-	conf=low
+# Counterexamples: movie markers and own year + different title stay Movie.
+@folder 动漫/某作
+某作 剧场版 星海 (2019).mkv	kind=movie	title=某作 剧场版 星海	year=2019
+某作 剧场版 归途 (2020).mkv	kind=movie	title=某作 剧场版 归途	year=2020
+@folder 动画/某作
+某作 电影版 (2019).mkv	kind=movie	title=某作 电影版	year=2019
+另一片 电影版 (2020).mkv	kind=movie	title=另一片 电影版	year=2020
+@folder Anime/Some Show
+Some Show Movie 2019.mkv	kind=movie	title=Some Show Movie	year=2019
+Some Show Movie 2020.mkv	kind=movie	title=Some Show Movie	year=2020
+@folder 纪录片/系列
+某片 (2019).mkv	kind=movie	title=某片	year=2019
+另一片 (2020).mkv	kind=movie	title=另一片	year=2020
+
+# Rule 4: folder annotations such as collection counts and ratings never enter the title.
+@folder 剧集/长河人家 全36集 1080P
+长河人家.第01集.mp4	kind=episode	title=长河人家	run=1	res=1080p
+@folder 剧集/南门客栈 1-3集
+南门客栈-1.mp4	kind=episode	title=南门客栈	run=1
+南门客栈-2.mp4	kind=episode	title=南门客栈	run=2
+南门客栈-3.mp4	kind=episode	title=南门客栈	run=3
+@folder 剧集/北岸旧事 01-24
+北岸旧事.第01集.mp4	kind=episode	title=北岸旧事	run=1
+@folder 剧集/青瓦镇 更新至12集
+青瓦镇 第10集.mp4	kind=episode	title=青瓦镇	run=10
+@folder 电影/山谷回声 (2018) [IMDb 8.5]
+山谷回声.mkv	kind=movie	title=山谷回声	year=2018
+@folder 电影/湖边来信 IMDb 8.5分
+湖边来信.mkv	kind=movie	title=湖边来信
+@folder 电影/雪线之上 IMDb 7.9
+雪线之上.mkv	kind=movie	title=雪线之上
+# Counterexamples: ordinary title numbers and season markers are not annotations.
+@folder 电影/三号公路的夏天 (2017)
+三号公路的夏天.mkv	kind=movie	title=三号公路的夏天	year=2017
+@folder 电影/八分之一的夏天 (2019)
+八分之一的夏天.mkv	kind=movie	title=八分之一的夏天	year=2019
+@folder 剧集/长河人家 第二季
+长河人家 第01集.mp4	kind=episode	title=长河人家	s=2	e=1
+
+# Rule 5: month-day dates combine with a year elsewhere, otherwise Episode/Low with a date episode title.
+@folder 综艺/旅行团 2024
+旅行团 5月1日 上.mp4	kind=episode	title=旅行团	date=2024-05-01	part=1
+旅行团 05月01日 下.mp4	kind=episode	title=旅行团	date=2024-05-01	part=2
+旅行团 5月2日.mp4	kind=episode	title=旅行团	date=2024-05-02
+@folder 综艺/篝火晚会
+篝火晚会 5月1日 上.mp4	kind=episode	title=篝火晚会	part=1	eptitle=5月1日	number=-	date=-	conf=low
+篝火晚会 05月01日 下.mp4	kind=episode	title=篝火晚会	part=2	eptitle=05月01日	number=-	date=-	conf=low
+# Counterexamples: non-date text, invalid dates and full dates behave normally.
+@folder 电影/某片 五月一日
+某片 五月一日.mp4	kind=movie	title=某片 五月一日
+@folder 电影/某片 13月32日
+某片 13月32日.mp4	kind=movie	title=某片 13月32日
+@folder 综艺/某节目 2024
+某节目 2024-05-03 第1期.mp4	kind=episode	title=某节目	date=2024-05-03	issue=1
+
+# Rule 6: trailing year matching the folder and trailing season digit.
+@folder TV/Quiet Harbor 1998
+Quiet.Harbor.1998.S01E01.mkv	kind=episode	title=Quiet Harbor	year=1998	s=1	e=1	alt=Quiet Harbor 1998
+@folder 电视剧/山城旧事 1999
+山城旧事.1999.S01E01.mkv	kind=episode	title=山城旧事	year=1999	s=1	e=1	alt=山城旧事 1999
+@folder 电视剧/海风灯塔 第三季
+海风灯塔3.E01.mp4	kind=episode	title=海风灯塔	s=3	e=1
+海风灯塔3.S03E02.mkv	kind=episode	title=海风灯塔	s=3	e=2
+@folder 动漫/星之工坊 第二季
+星之工坊2.第01话.mp4	kind=episode	title=星之工坊	s=2	e=1
+@folder 剧集/长夜书店 第4季
+长夜书店4.第01集.mp4	kind=episode	title=长夜书店	s=4	e=1
+# Counterexamples: a different trailing digit stays and year phrases keep the year.
+@folder 电视剧/九号站点 第二季
+九号站点9.E01.mp4	kind=episode	title=九号站点9	s=2	e=1
+@folder 美剧/Winter of 1962
+Winter.of.1962.S01E01.mkv	kind=episode	title=Winter of 1962	year=-	s=1	e=1	alt=Winter of
+@folder 电影/Project 1984 (2019)
+Project.1984.1080p.mkv	kind=movie	title=Project 1984	year=2019
+
+# Rule 7: person.year.title collections.
+@folder 电影/林川作品集
+林川.2001.雾里灯塔.mkv	kind=movie	title=雾里灯塔	year=2001
+林川.2004.旧桥.mkv	kind=movie	title=旧桥	year=2004
+林川.2009.冬日站台.mkv	kind=movie	title=冬日站台	year=2009
+@folder 电影/陈默电影合集
+陈默.1998.回声.mkv	kind=movie	title=回声	year=1998
+陈默.2005.长街.mkv	kind=movie	title=长街	year=2005
+# Counterexamples: prefix not in the folder, same year, or a lone file keep the prefix.
+@folder 电影/未整理
+某甲.2001.甲片.mkv	kind=movie	title=某甲. 甲片	year=2001
+某甲.2005.乙片.mkv	kind=movie	title=某甲. 乙片	year=2005
+@folder 电影/归舟作品集
+归舟.2010.甲.mkv	kind=movie	title=归舟. 甲	year=2010
+归舟.2010.乙.mkv	kind=movie	title=归舟. 乙	year=2010
+@folder 电影/归舟作品集
+归舟.2010.丙.mkv	kind=movie	title=归舟. 丙	year=2010
+
+# Rule 8: stereo tags count only before a year or release label.
+@folder Movies
+Marigold.3D.HSBS.2013.mkv	kind=movie	title=Marigold	year=2013
+Lantern.3D.1080p.WEB-DL.mkv	kind=movie	title=Lantern	res=1080p	source=WEB-DL
+Harbor.3D.HSBS.1080p.mkv	kind=movie	title=Harbor	res=1080p
+@folder 电影/未整理
+星港 Half-SBS.2015.mkv	kind=movie	title=星港	year=2015
+星港 Half-OU.720p.mkv	kind=movie	title=星港	res=720p
+星港 H-SBS.2016.mkv	kind=movie	title=星港	year=2016
+# Counterexamples: stereo-looking words without a following year or release tag stay.
+@folder Movies
+The.3D.Adventure.2018.mkv	kind=movie	title=The 3D Adventure	year=2018
+3D打印梦 2015.mkv	kind=movie	title=3D打印梦	year=2015
+Show Half-SBS.mkv	kind=movie	title=Show Half-SBS	year=-
+
+# Rule 9: duplicate-file markers never become the title.
+@folder 电影/未整理
+云海邮路 (2016) - 副本 (2).mkv	kind=movie	title=云海邮路	year=2016
+旧灯塔的副本.mkv	kind=movie	title=旧灯塔
+南岸车站 (2011) - Copy.mkv	kind=movie	title=南岸车站	year=2011
+冬日信号 (2014) copy 2.mkv	kind=movie	title=冬日信号	year=2014
+山谷回声2 (2008) - 副本.mkv	kind=movie	title=山谷回声2	year=2008
+@folder 剧集/青石街
+青石街.S01E02(1).mkv	kind=episode	title=青石街	s=1	e=2
+# Counterexamples: words containing 副本/Copy that are not trailing duplicate markers stay.
+@folder 电影/未整理
+副本人生 (1999).mkv	kind=movie	title=副本人生	year=1999
+Paper Twin.1995.mkv	kind=movie	title=Paper Twin	year=1995
+副本 (2006).mkv	kind=movie	title=副本	year=2006
+
+# Rule 10: an SPs folder turns numbered specials into season 0 and leaves true extras as extras.
+@folder 动漫/星海工坊/SPs
+[FakeGrp] Star Sea [SP01][1080p].mkv	kind=episode	title=星海工坊	s=0	e=1
+[FakeGrp] Star Sea [SP02][1080p].mkv	kind=episode	title=星海工坊	s=0	e=2
+[FakeGrp] Star Sea [OVA2][1080p].mkv	kind=episode	title=星海工坊	s=0	e=2
+[FakeGrp] Star Sea [OAD1][1080p].mkv	kind=episode	title=星海工坊	s=0	e=1
+[FakeGrp] Star Sea OVA3.mkv	kind=episode	title=星海工坊	s=0	e=3
+[FakeGrp] Star Sea [NCOP][1080p].mkv	kind=extra
+[FakeGrp] Star Sea [NCED][1080p].mkv	kind=extra
+[FakeGrp] Star Sea [Menu01][1080p].mkv	kind=extra
+[FakeGrp] Star Sea [PV01][1080p].mkv	kind=extra
+[FakeGrp] Star Sea [CM01][1080p].mkv	kind=extra
+# Counterexamples: outside SPs, explicit specials keep their Special numbering and extras stay extras.
+@folder 动漫/星海工坊
+星海工坊 [SP02][1080p].mkv	kind=episode	title=星海工坊	special=SP	spnum=2
+星海工坊 OVA1.mp4	kind=episode	title=星海工坊	special=OVA	spnum=1
+星海工坊 [PV01][1080p].mkv	kind=extra
+
+# Rule 11: unnumbered specials keep an empty number; half episodes use the label only.
+@folder 动漫/某作
+某作 特别篇.mkv	kind=episode	title=某作	special=特别篇	spnum=-
+某作 番外.mkv	kind=episode	title=某作	special=番外	spnum=-
+某作 OVA.mkv	kind=episode	title=某作	special=OVA	spnum=-
+某作 SP.mkv	kind=episode	title=某作	special=SP	spnum=-
+某作 总集篇.mkv	kind=episode	title=某作	special=总集篇	spnum=-
+某作 新春SP.mkv	kind=episode	title=某作	special=新春SP	spnum=-
+某作 12.5.mkv	kind=episode	title=某作	special=12.5	spnum=-
+某作 07.5.mkv	kind=episode	title=某作	special=07.5	spnum=-
+# Counterexamples: explicitly numbered specials keep the written number.
+[G] 某作 [SP02][1080p].mkv	kind=episode	title=某作	special=SP	spnum=2
+某作 OVA3.mkv	kind=episode	title=某作	special=OVA	spnum=3
+某作 特别篇02.mkv	kind=episode	title=某作	special=特别篇	spnum=2
+
+# Rule 12: files inherit missing resolution/source/codec from the folder.
+@folder 剧集/某剧 1080P
+某剧.第01集.mp4	kind=episode	title=某剧	run=1	res=1080p
+@folder 剧集/某剧 WEB-DL H265 2160p
+某剧.S01E01.mkv	kind=episode	title=某剧	s=1	e=1	res=2160p	source=WEB-DL	codec=H.265
+@folder 动漫/某作 HDR 1080p
+某作 第01话.mkv	kind=episode	title=某作	run=1	res=1080p	hdr=hdr10
+@folder 综艺/某节目 4K
+某节目 第1期.mp4	kind=episode	title=某节目	run=1	res=2160p
+@folder 电影/某片 (2018) BluRay H264 720p
+某片.mkv	kind=movie	title=某片	year=2018	res=720p	source=BluRay	codec=H.264
+# Counterexamples: the file's own tags win, and nothing is inherited from an untagged folder.
+@folder 剧集/某剧 1080P
+某剧.S01E03.720p.mkv	kind=episode	title=某剧	s=1	e=3	res=720p
+@folder 剧集/某剧 WEB-DL H265 1080p
+某剧.S01E04.HDTV.x264.mkv	kind=episode	title=某剧	s=1	e=4	res=1080p	source=HDTV	codec=H.264
+@folder 剧集/某剧
+某剧.S01E05.mkv	kind=episode	title=某剧	s=1	e=5	res=-	source=-	codec=-
+
+# Rule 13: all-lowercase episode titles use the same capitalisation rule as titles.
+@folder TV/Quiet Harbor/Season 1
+quiet.harbor.s01e01.the.long.night.mkv	kind=episode	title=Quiet Harbor	s=1	e=1	eptitle=The Long Night
+@folder 动漫/某作
+[G] Show - 03 the quiet morning [1080p].mkv	kind=episode	title=某作	run=3	eptitle=The Quiet Morning
+某作 第04话 low-tide [1080p].mkv	kind=episode	title=某作	run=4	eptitle=Low-Tide
+某作 第05话 iphone stories [1080p].mkv	kind=episode	title=某作	run=5	eptitle=Iphone Stories
+@folder TV/North Pier/Season 2
+north.pier.s02e01.ashes.and.snow.mkv	kind=episode	title=North Pier	s=2	e=1	eptitle=Ashes And Snow
+north.pier.s02e02.episode number two.mkv	kind=episode	title=North Pier	s=2	e=2	eptitle=Episode Number Two
+@folder 电影/未整理
+the.lantern.road.2012.mkv	kind=movie	title=The Lantern Road	year=2012
+# Counterexamples: existing capitalisation is preserved and non-ASCII episode titles are untouched.
+@folder TV/Quiet Harbor/Season 1
+Quiet.Harbor.S01E02.The.Heir.mkv	kind=episode	title=Quiet Harbor	s=1	e=2	eptitle=The Heir
+@folder TV/North Pier/Season 2
+north.pier.s02e03.iPhone.Case.mkv	kind=episode	title=North Pier	s=2	e=3	eptitle=iPhone Case
+@folder 动漫/某作
+某作 第06话「小标题」.mp4	kind=episode	title=某作	run=6	eptitle=小标题

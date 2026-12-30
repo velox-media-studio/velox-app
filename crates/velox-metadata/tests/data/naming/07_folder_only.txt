@@ -1,0 +1,49 @@
+@folder 下载/新建文件夹/电视剧/云海仙踪/Season 1
+01.mkv	kind=episode	title=云海仙踪	s=1	e=1	conf=medium
+02.mkv	kind=episode	title=云海仙踪	s=1	e=2
+03.mkv	kind=episode	title=云海仙踪	s=1	e=3
+04.mkv	kind=episode	title=云海仙踪	s=1	e=4
+05.mkv	kind=episode	title=云海仙踪	s=1	e=5
+06.mkv	kind=episode	title=云海仙踪	s=1	e=6
+07.mkv	kind=episode	title=云海仙踪	s=1	e=7
+08.mkv	kind=episode	title=云海仙踪	s=1	e=8
+@folder 动漫/雾都物语/第一季
+01.mkv	kind=episode	title=雾都物语	s=1	e=1	conf=medium
+02.mkv	kind=episode	title=雾都物语	s=1	e=2
+03.mkv	kind=episode	title=雾都物语	s=1	e=3
+04.mkv	kind=episode	title=雾都物语	s=1	e=4
+05.mkv	kind=episode	title=雾都物语	s=1	e=5
+06 风起.mkv	kind=episode	title=雾都物语	s=1	e=6	eptitle=风起
+@folder 动漫/片名.S02.2160p
+01.mkv	kind=episode	title=片名	s=2	e=1	conf=medium
+02.mkv	kind=episode	title=片名	s=2	e=2
+03.mkv	kind=episode	title=片名	s=2	e=3
+04.mkv	kind=episode	title=片名	s=2	e=4
+05.mkv	kind=episode	title=片名	s=2	e=5
+06.mkv	kind=episode	title=片名	s=2	e=6
+@folder 剧集/长河落日 第二季
+第01集.mkv	kind=episode	title=长河落日	s=2	e=1	conf=high
+第02集.mkv	kind=episode	title=长河落日	s=2	e=2
+第03集.mkv	kind=episode	title=长河落日	s=2	e=3
+第04集.mkv	kind=episode	title=长河落日	s=2	e=4
+@folder 剧集/旧梦录/第一季
+@kind show
+旧梦录.S01E01.mkv	kind=episode	title=旧梦录	s=1	e=1
+旧梦录.S01E02.mkv	kind=episode	title=旧梦录	s=1	e=2
+旧梦录.2020.1080p.mkv	kind=unknown	title=旧梦录	year=2020	conf=low
+旧梦录.番外.1080p.mkv	kind=episode	title=旧梦录	special=番外
+旧梦录.OVA01.mkv	kind=episode	title=旧梦录	special=OVA	spnum=1
+旧梦录.12.5.mkv	kind=episode	title=旧梦录	special=12.5
+@folder 电影/旧梦录
+@kind movie
+旧梦录.S01E01.mkv	kind=movie	title=旧梦录	conf=low
+旧梦录.2020.S02E03.1080p.mkv	kind=movie	title=旧梦录	year=2020	res=1080p	conf=high
+旧梦录 - 04 [1080p].mkv	kind=movie	title=旧梦录	res=1080p	conf=medium
+旧梦录.E05.mkv	kind=movie	title=旧梦录	conf=low
+旧梦录 第6集.mkv	kind=movie	title=旧梦录	conf=low
+旧梦录.2021.mkv	kind=movie	title=旧梦录	year=2021	conf=high
+@folder 剧集/无声纸鸢/SP
+01.mkv	kind=episode	title=无声纸鸢	s=0	e=1	conf=medium
+02.mkv	kind=episode	title=无声纸鸢	s=0	e=2
+03.mkv	kind=episode	title=无声纸鸢	s=0	e=3
+04.mkv	kind=episode	title=无声纸鸢	s=0	e=4

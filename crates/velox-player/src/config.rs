@@ -1,0 +1,294 @@
+//! Player configuration and deterministic `libmpv` option mapping.
+
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+/// Platform whose initial `libmpv` options should be applied.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum PlayerPlatform {
+    Ios,
+    Macos,
+    Android,
+    Windows,
+    Linux,
+}
+
+/// Hardware decoding preference.
+///
+/// `None` in [`PlayerConfig::hwdec`] means "use the platform default" from
+/// [`platform_defaults`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum HwDecodeMode {
+    /// Hardware decode with automatic software fallback (`auto-safe`).
+    AutoSafe,
+    /// Copy-back hardware decode (`auto-copy-safe`) for filter compatibility.
+    AutoCopySafe,
+    /// Software decoding only (`no`).
+    SoftwareOnly,
+    /// Apple VideoToolbox (`videotoolbox`).
+    VideoToolbox,
+    /// Android MediaCodec with copy-back (`mediacodec,mediacodec-copy`).
+    MediaCodecCopy,
+    /// Windows Direct3D 11 VA (`d3d11va`).
+    D3d11va,
+}
+
+impl HwDecodeMode {
+    /// Returns the `libmpv` option value for this mode.
+    pub fn as_mpv_value(self) -> &'static str {
+        match self {
+            Self::AutoSafe => "auto-safe",
+            Self::AutoCopySafe => "auto-copy-safe",
+            Self::SoftwareOnly => "no",
+            Self::VideoToolbox => "videotoolbox",
+            Self::MediaCodecCopy => "mediacodec,mediacodec-copy",
+            Self::D3d11va => "d3d11va",
+        }
+    }
+}
+
+/// Speaker output mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum AudioOutputMode {
+    /// Preserve the system/file channel layout (`audio-channels=auto-safe`).
+    Auto,
+    /// Downmix to stereo (`audio-channels=stereo`).
+    Stereo,
+    /// Bitstream passthrough (`audio-spdif=ac3,eac3,dts,dts-hd,truehd`).
+    Passthrough,
+}
+
+/// Subtitle rendering preferences.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SubtitleConfig {
+    /// Font family passed as `sub-font`.
+    pub font_family: String,
+    /// Font size passed as `sub-font-size`.
+    pub font_size: u32,
+    /// Whether ASS/SSA styles are overridden (`sub-ass-override=force`).
+    pub ass_override: bool,
+    /// Preferred subtitle languages, joined into `slang` when non-empty.
+    pub preferred_languages: Vec<String>,
+}
+
+impl Default for SubtitleConfig {
+    fn default() -> Self {
+        Self {
+            font_family: "PingFang SC".to_string(),
+            font_size: 46,
+            ass_override: false,
+            preferred_languages: Vec::new(),
+        }
+    }
+}
+
+/// High-level player configuration.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PlayerConfig {
+    /// Target platform. Platform-specific initial options come from
+    /// [`platform_defaults`].
+    pub platform: PlayerPlatform,
+    /// Optional hardware decoding override; `None` uses the platform default.
+    pub hwdec: Option<HwDecodeMode>,
+    /// Audio output mode. Defaults to [`AudioOutputMode::Auto`].
+    pub audio_mode: AudioOutputMode,
+    /// Enables `target-colorspace-hint`.
+    pub enable_hdr_passthrough: bool,
+    /// Enables `hdr-compute-peak`.
+    pub hdr_compute_peak: bool,
+    /// `cache-secs` value.
+    pub cache_secs: u32,
+    /// `demuxer-max-bytes` value in MiB.
+    pub demuxer_max_bytes_mb: u32,
+    /// `alang` preference list. Empty by default so mpv picks the file's own
+    /// default audio track.
+    pub preferred_audio_languages: Vec<String>,
+    /// Subtitle rendering preferences.
+    pub subtitle: SubtitleConfig,
+}
+
+/// Default platform name for the current compile target.
+pub fn default_platform() -> PlayerPlatform {
+    #[cfg(target_os = "ios")]
+    {
+        PlayerPlatform::Ios
+    }
+    #[cfg(target_os = "macos")]
+    {
+        PlayerPlatform::Macos
+    }
+    #[cfg(target_os = "android")]
+    {
+        PlayerPlatform::Android
+    }
+    #[cfg(target_os = "windows")]
+    {
+        PlayerPlatform::Windows
+    }
+    #[cfg(not(any(
+        target_os = "ios",
+        target_os = "macos",
+        target_os = "android",
+        target_os = "windows"
+    )))]
+    {
+        PlayerPlatform::Linux
+    }
+}
+
+/// Central table of initial platform-specific `libmpv` options.
+///
+/// Window/surface integration options are expected to change here when the
+/// native render surface is wired up.
+pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
+    let mut opts = BTreeMap::new();
+    opts.insert("vo".into(), "gpu-next".into());
+
+    match platform {
+        PlayerPlatform::Ios => {
+            opts.insert("gpu-api".into(), "vulkan".into());
+            opts.insert("gpu-context".into(), "moltenvk".into());
+            opts.insert("hwdec".into(), "videotoolbox".into());
+            opts.insert("ao".into(), "audiounit".into());
+            opts.insert("sub-font".into(), "PingFang SC".into());
+        }
+        PlayerPlatform::Macos => {
+            opts.insert("gpu-api".into(), "vulkan".into());
+            opts.insert("gpu-context".into(), "moltenvk".into());
+            opts.insert("hwdec".into(), "videotoolbox".into());
+            opts.insert("ao".into(), "coreaudio".into());
+            opts.insert("sub-font".into(), "PingFang SC".into());
+        }
+        PlayerPlatform::Android => {
+            opts.insert("gpu-context".into(), "android".into());
+            opts.insert("hwdec".into(), "mediacodec,mediacodec-copy".into());
+            opts.insert("ao".into(), "audiotrack".into());
+            opts.insert("sub-font".into(), "Noto Sans CJK SC".into());
+        }
+        PlayerPlatform::Windows => {
+            opts.insert("gpu-api".into(), "d3d11".into());
+            opts.insert("hwdec".into(), "d3d11va".into());
+            opts.insert("ao".into(), "wasapi".into());
+            opts.insert("sub-font".into(), "Microsoft YaHei UI".into());
+        }
+        PlayerPlatform::Linux => {
+            opts.insert("hwdec".into(), "auto-safe".into());
+            opts.insert("sub-font".into(), "Noto Sans CJK SC".into());
+        }
+    }
+
+    opts
+}
+
+impl Default for PlayerConfig {
+    fn default() -> Self {
+        Self::for_platform(default_platform())
+    }
+}
+
+impl PlayerConfig {
+    /// Builds the initial configuration for a platform.
+    ///
+    /// Platform-specific option values are centralized in [`platform_defaults`].
+    pub fn for_platform(platform: PlayerPlatform) -> Self {
+        let defaults = platform_defaults(platform);
+        let font_family = defaults
+            .get("sub-font")
+            .cloned()
+            .unwrap_or_else(|| SubtitleConfig::default().font_family);
+        Self {
+            platform,
+            hwdec: None,
+            audio_mode: AudioOutputMode::Auto,
+            enable_hdr_passthrough: true,
+            hdr_compute_peak: true,
+            cache_secs: 30,
+            demuxer_max_bytes_mb: 128,
+            preferred_audio_languages: Vec::new(),
+            subtitle: SubtitleConfig {
+                font_family,
+                ..SubtitleConfig::default()
+            },
+        }
+    }
+
+    /// Converts high-level player config into deterministic `libmpv`
+    /// key/value options.
+    ///
+    /// Callers must apply the returned options with `set_option` before
+    /// `mpv_initialize`, or with `set_property_string` after initialization.
+    pub fn to_mpv_options(&self) -> BTreeMap<String, String> {
+        let mut opts = platform_defaults(self.platform);
+
+        if let Some(hwdec) = self.hwdec {
+            opts.insert("hwdec".into(), hwdec.as_mpv_value().into());
+        }
+
+        opts.insert(
+            "target-colorspace-hint".into(),
+            yes_no(self.enable_hdr_passthrough),
+        );
+        opts.insert("tone-mapping".into(), "auto".into());
+        opts.insert("hdr-compute-peak".into(), yes_no(self.hdr_compute_peak));
+        opts.insert("video-sync".into(), "audio".into());
+
+        match self.audio_mode {
+            AudioOutputMode::Auto => {
+                opts.insert("audio-channels".into(), "auto-safe".into());
+                opts.insert("audio-normalize-downmix".into(), "no".into());
+                opts.insert("audio-spdif".into(), String::new());
+            }
+            AudioOutputMode::Stereo => {
+                opts.insert("audio-channels".into(), "stereo".into());
+                opts.insert("audio-normalize-downmix".into(), "yes".into());
+                opts.insert("audio-spdif".into(), String::new());
+            }
+            AudioOutputMode::Passthrough => {
+                opts.insert("audio-channels".into(), "auto-safe".into());
+                opts.insert("audio-normalize-downmix".into(), "no".into());
+                opts.insert("audio-spdif".into(), "ac3,eac3,dts,dts-hd,truehd".into());
+            }
+        }
+
+        opts.insert("sub-ass".into(), "yes".into());
+        opts.insert(
+            "sub-ass-override".into(),
+            if self.subtitle.ass_override {
+                "force".into()
+            } else {
+                "no".into()
+            },
+        );
+        opts.insert("sub-font".into(), self.subtitle.font_family.clone());
+        opts.insert("sub-font-size".into(), self.subtitle.font_size.to_string());
+        opts.insert("embeddedfonts".into(), "yes".into());
+        opts.insert("sub-auto".into(), "no".into());
+
+        opts.insert("alang".into(), self.preferred_audio_languages.join(","));
+        opts.insert("slang".into(), self.subtitle.preferred_languages.join(","));
+
+        opts.insert("cache".into(), "yes".into());
+        opts.insert("cache-secs".into(), self.cache_secs.to_string());
+        opts.insert(
+            "demuxer-max-bytes".into(),
+            format!("{}MiB", self.demuxer_max_bytes_mb),
+        );
+        opts.insert("demuxer-max-back-bytes".into(), "32MiB".into());
+        opts.insert("keep-open".into(), "yes".into());
+        opts.insert("keep-open-pause".into(), "no".into());
+        opts.insert(
+            "reset-on-next-file".into(),
+            "audio-delay,sub-delay,secondary-sid,aid,sid".into(),
+        );
+
+        opts
+    }
+}
+
+fn yes_no(v: bool) -> String {
+    if v {
+        "yes".into()
+    } else {
+        "no".into()
+    }
+}

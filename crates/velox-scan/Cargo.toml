@@ -1,0 +1,18 @@
+[package]
+name = "velox-scan"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dev-dependencies]
+bytes.workspace = true
+rusqlite.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+velox-model = { path = "../velox-model" }
+velox-protocol = { path = "../velox-protocol" }
+velox-storage = { path = "../velox-storage" }

@@ -1,0 +1,54 @@
+@folder 动画/星之船
+星之船.OVA01.1080p.mkv	kind=episode	title=星之船	special=OVA	spnum=1
+星之船.OAD02.720p.mkv	kind=episode	title=星之船	special=OAD	spnum=2	res=720p
+星之船.SP03.1080p.mkv	kind=episode	title=星之船	special=SP	spnum=3
+星之船.番外01.1080p.mkv	kind=episode	title=星之船	special=番外	spnum=1
+星之船.番外.1080p.mkv	kind=episode	title=星之船	special=番外
+星之船.特别篇.1080p.mkv	kind=episode	title=星之船	special=特别篇
+星之船.特别篇02.1080p.mkv	kind=episode	title=星之船	special=特别篇	spnum=2
+星之船.12.5.1080p.mkv	kind=episode	title=星之船	special=12.5
+星之船.SP.1080p.mkv	kind=episode	title=星之船	special=SP
+@folder 电影/片名A/Extras
+制作特辑.mkv	kind=extra	title=片名A
+幕后访谈.mkv	kind=extra	title=片名A
+花絮一.mkv	kind=extra	title=片名A
+@folder 电影/片名B/Featurettes
+片段一.mkv	kind=extra	title=片名B
+片段二.mkv	kind=extra	title=片名B
+@folder 电影/片名C/Trailers
+预告片一.mkv	kind=extra	title=片名C
+预告片二.mkv	kind=extra	title=片名C
+@folder 电影/片名D/Sample
+sample.mkv	kind=extra	title=片名D
+@folder 电影/片名E/花絮
+片段A.mkv	kind=extra	title=片名E
+片段B.mkv	kind=extra	title=片名E
+@folder 电影/片名F/预告
+先导.mkv	kind=extra	title=片名F
+@folder 电影/片名G/幕后
+拍摄记录.mkv	kind=extra	title=片名G
+@folder 电影/片名H
+片名H.2020.-trailer.mkv	kind=extra	title=片名H	year=2020
+片名H.2020.sample.mkv	kind=extra	title=片名H	year=2020
+片名H.NCOP.mkv	kind=extra	title=片名H
+片名H.NCED01.mkv	kind=extra	title=片名H
+片名H.Creditless.mkv	kind=extra	title=片名H
+片名H.Menu.mkv	kind=extra	title=片名H
+[星岚字幕组] 片名H [PV].mkv	kind=extra	title=片名H	group=星岚字幕组
+片名H.CM.mkv	kind=extra	title=片名H
+片名H.预告.mkv	kind=extra	title=片名H
+@folder 电影/The Menu Board
+The.Menu.Board.2022.1080p.mkv	kind=movie	title=The Menu Board	year=2022	res=1080p	conf=high
+The.Menu.Board.2022.mkv	kind=movie	title=The Menu Board	year=2022	conf=high
+@folder 电影/片名I
+片名I.Creditless.1080p.mkv	kind=extra	title=片名I	res=1080p
+片名I.PV01.1080p.mkv	kind=extra	title=片名I	res=1080p
+片名I.CM02.720p.mkv	kind=extra	title=片名I	res=720p
+@folder 电影/光盘一/BDMV/STREAM
+00001.m2ts	kind=disc	title=光盘一
+00002.m2ts	kind=disc	title=光盘一
+@folder 电影/光盘二/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=光盘二
+VTS_01_2.VOB	kind=disc	title=光盘二
+@folder 剧集/某剧/Specials
+某剧.SP01.1080p.mkv	kind=episode	title=某剧	s=0	e=1

@@ -1,0 +1,11 @@
+# Camera/screen-recording identifiers stay unknown; numeric movie titles do not.
+@folder 手机备份/导出
+RPReplay_Final9999999999.mp4	kind=unknown
+GOPR1234.MP4	kind=unknown
+DJI_0099.MP4	kind=unknown
+ch02_20250101000000.mp4	kind=unknown
+IMG_9999.mp4	kind=unknown
+VID_20250101_010101.mp4	kind=unknown
+20250101010101.mp4	kind=unknown
+@folder 电影/数字片名
+2274.mkv	kind=movie	title=2274

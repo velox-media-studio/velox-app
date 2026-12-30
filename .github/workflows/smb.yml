@@ -1,0 +1,88 @@
+name: SMB
+
+on:
+  pull_request:
+    paths:
+      - "crates/velox-smb/**"
+      - "crates/velox-protocol/**"
+      - ".github/workflows/smb.yml"
+  push:
+    branches: [main]
+    paths:
+      - "crates/velox-smb/**"
+      - "crates/velox-protocol/**"
+      - ".github/workflows/smb.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  smb:
+    name: SMB integration (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      VELOX_SMB_TEST_REQUIRED: "1"
+      VELOX_SMB_TEST_HOST: 127.0.0.1
+      VELOX_SMB_TEST_PORT: "1445"
+      VELOX_SMB_TEST_USER: alice
+      VELOX_SMB_TEST_PASSWORD: velox-test-alice-pass
+      VELOX_SMB_TEST_DOMAIN: WORKGROUP
+      VELOX_SMB_TEST_RESTRICTED_USER: bob
+      VELOX_SMB_TEST_RESTRICTED_PASSWORD: velox-test-bob-pass
+      VELOX_SMB_TEST_DISABLED_USER: disabled
+      VELOX_SMB_TEST_DISABLED_PASSWORD: velox-test-disabled-pass
+      VELOX_SMB_TEST_EMPTY_USER: empty
+      VELOX_SMB_TEST_SMB202_PORT: "1446"
+      VELOX_SMB_TEST_SMB210_PORT: "1447"
+      VELOX_SMB_TEST_SMB300_PORT: "1448"
+      VELOX_SMB_TEST_SMB311_PORT: "1449"
+      VELOX_SMB_TEST_SIGNING_PORT: "1450"
+      VELOX_SMB_TEST_ENCRYPTION_PORT: "1451"
+      VELOX_SMB_TEST_SMB1_PORT: "1452"
+      VELOX_SMB_TEST_CONTROL_PORT: "1460"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Samba
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq samba samba-common-bin
+      - name: Cache cargo
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ runner.os }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ github.job }}-cargo-
+      - name: Start test Samba servers
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+        run: bash crates/velox-smb/tests/samba/setup.sh "$VELOX_SMB_TEST_SAMBA_DIR"
+      - name: Run SMB tests
+        timeout-minutes: 8
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+          VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
+        run: cargo test --locked -p velox-smb -- --test-threads=1
+      - name: Stop test Samba servers
+        if: always()
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+        run: |
+          for port in 1445 1446 1447 1448 1449 1450 1451 1452 1460; do
+            bash crates/velox-smb/tests/samba/smb_ctl.sh stop "$port" || true
+          done

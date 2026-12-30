@@ -1,0 +1,22 @@
+@folder 电影/标题拆分二
+中文名/English/日本語.2019.1080p.mkv	kind=movie	title=中文名	alt=English	alt=日本語	year=2019	res=1080p
+【星岚字幕组】中文名 / Romaji 名.2020.1080p.mkv	kind=movie	title=中文名	alt=Romaji 名	year=2020	res=1080p	group=星岚字幕组
+2019 孤岛迷踪 1080p.mkv	kind=movie	title=孤岛迷踪	year=2019	res=1080p
+@folder 电影/编号七.{tmdb-321}
+编号七.2009.1080p.mkv	kind=movie	title=编号七	year=2009	tmdb=321
+@folder 剧集/夜航船/第一季
+02 小标题.mkv	kind=episode	title=夜航船	s=1	e=2	eptitle=小标题
+@folder 电影/分段画质不同
+长短片.2020.CD1.1080p.mkv	kind=movie	title=长短片	year=2020	part=1	res=1080p
+长短片.2020.CD2.720p.mkv	kind=movie	title=长短片	year=2020	part=2	res=720p
+@folder 动画/【星岚字幕组】中文名 / Romaji 名
+@kind movie
+影片.2020.1080p.mkv	kind=movie	title=影片	alt=中文名	alt=Romaji 名	year=2020	res=1080p
+@folder 电影
+2003 A Reef Voyage.mkv	kind=movie	title=A Reef Voyage	alt=2003 A Reef Voyage	year=2003
+@folder 电影/序号合集
+1.片名.2001.mkv	kind=movie	title=片名	year=2001
+2.片名.2002.mkv	kind=movie	title=片名	year=2002
+10.片名.2003.mkv	kind=movie	title=片名	year=2003
+@folder 电影/单个序号
+1.片名.2001.mkv	kind=movie	title=1 片名	alt=片名	year=2001

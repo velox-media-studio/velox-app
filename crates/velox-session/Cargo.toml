@@ -1,0 +1,23 @@
+[package]
+name = "velox-session"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+bytes.workspace = true
+chardetng = "0.1"
+encoding_rs = "0.8"
+sha2 = "0.11"
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+url.workspace = true
+velox-player = { path = "../velox-player" }
+velox-protocol = { path = "../velox-protocol" }
+
+[dev-dependencies]
+libloading = "0.8"
+tokio = { workspace = true, features = ["test-util"] }
+velox-protocol = { path = "../velox-protocol", features = ["test-hooks"] }

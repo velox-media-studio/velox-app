@@ -1,0 +1,515 @@
+use crate::StorageError;
+use rusqlite::Connection;
+use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
+
+pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
+
+const MIGRATION_V1_TEMPLATE: &str = r#"
+DROP TABLE IF EXISTS playback_progress;
+
+CREATE TABLE IF NOT EXISTS track_preferences (
+    scope_id TEXT PRIMARY KEY,
+    preferred_audio_lang TEXT,
+    preferred_audio_track_id INTEGER,
+    preferred_subtitle_lang TEXT,
+    preferred_subtitle_track_id INTEGER,
+    preferred_subtitle_lang_2 TEXT,
+    preferred_subtitle_track_id_2 INTEGER,
+    subtitles_enabled INTEGER NOT NULL DEFAULT 1
+);
+
+CREATE TABLE IF NOT EXISTS settings (
+    key TEXT PRIMARY KEY,
+    value TEXT NOT NULL,
+    updated_at_epoch_sec INTEGER NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS library_revision (
+    id INTEGER PRIMARY KEY CHECK (id = 0),
+    revision INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO library_revision (id, revision) VALUES (0, 0);
+
+CREATE TABLE IF NOT EXISTS sources (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    kind TEXT NOT NULL,
+    name TEXT NOT NULL,
+    address TEXT NOT NULL,
+    options TEXT NOT NULL DEFAULT '',
+    credential_ref TEXT,
+    removed_at_epoch_sec INTEGER,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    available INTEGER NOT NULL DEFAULT 1,
+    last_scan_at_epoch_sec INTEGER,
+    last_scan_status TEXT,
+    last_scan_message TEXT,
+    created_at_epoch_sec INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_sources_sort ON sources(sort_order, id);
+CREATE INDEX IF NOT EXISTS idx_sources_address ON sources(kind, address);
+
+CREATE TABLE IF NOT EXISTS scans (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL DEFAULT '',
+    started_at_epoch_sec INTEGER NOT NULL,
+    finished_at_epoch_sec INTEGER,
+    status TEXT NOT NULL,
+    files_seen INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_scans_source_status ON scans(source_id, status);
+
+CREATE TABLE IF NOT EXISTS files (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    locator TEXT NOT NULL,
+    folder TEXT NOT NULL DEFAULT '',
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    modified_at_epoch_sec INTEGER,
+    etag TEXT,
+    duration_ms INTEGER,
+    width INTEGER,
+    height INTEGER,
+    video_codec TEXT,
+    hdr_format TEXT,
+    audio_codec TEXT,
+    audio_channels INTEGER,
+    bit_rate_bps INTEGER,
+    has_atmos INTEGER NOT NULL DEFAULT 0,
+    first_seen_at_epoch_sec INTEGER NOT NULL,
+    missing_since_epoch_sec INTEGER,
+    seen_in_scan INTEGER NOT NULL DEFAULT 0,
+    probed INTEGER NOT NULL DEFAULT 0,
+    match_state TEXT NOT NULL DEFAULT 'pending',
+    in_library INTEGER NOT NULL DEFAULT 0,
+    UNIQUE(source_id, locator)
+);
+CREATE INDEX IF NOT EXISTS idx_files_folder ON files(source_id, folder, locator);
+CREATE INDEX IF NOT EXISTS idx_files_missing ON files(missing_since_epoch_sec);
+CREATE INDEX IF NOT EXISTS idx_files_match_state ON files(match_state, id);
+
+CREATE TABLE IF NOT EXISTS file_tracks (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    kind TEXT NOT NULL,
+    ordering INTEGER NOT NULL,
+    stream_index INTEGER NOT NULL,
+    language TEXT,
+    title TEXT,
+    codec TEXT,
+    profile TEXT,
+    channels INTEGER,
+    is_default INTEGER NOT NULL DEFAULT 0,
+    is_forced INTEGER NOT NULL DEFAULT 0,
+    is_external INTEGER NOT NULL DEFAULT 0,
+    external_path TEXT,
+    PRIMARY KEY (file_id, kind, ordering, stream_index)
+);
+CREATE INDEX IF NOT EXISTS idx_file_tracks_file ON file_tracks(file_id, ordering);
+
+CREATE TABLE IF NOT EXISTS library_folders (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    included INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'auto',
+    PRIMARY KEY (source_id, path)
+);
+
+CREATE TABLE IF NOT EXISTS pinned_folders (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    path TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (source_id, path)
+);
+CREATE INDEX IF NOT EXISTS idx_pinned_folders_sort ON pinned_folders(sort_order, source_id, path);
+
+CREATE TABLE IF NOT EXISTS scan_seen_files (
+    scan_id INTEGER NOT NULL REFERENCES scans(id) ON DELETE CASCADE,
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    is_new INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (scan_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_scan_seen_file ON scan_seen_files(file_id);
+
+CREATE TABLE IF NOT EXISTS folder_attachments (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL,
+    name TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    modified_at_epoch_sec INTEGER,
+    etag TEXT,
+    PRIMARY KEY (source_id, folder, name)
+);
+CREATE INDEX IF NOT EXISTS idx_folder_attachments_folder
+    ON folder_attachments(source_id, folder);
+
+CREATE TABLE IF NOT EXISTS play_states (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    watched INTEGER NOT NULL DEFAULT 0,
+    last_played_at_epoch_sec INTEGER,
+    updated_at_epoch_sec INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_play_states_last_played
+    ON play_states(last_played_at_epoch_sec, file_id);
+
+CREATE TABLE IF NOT EXISTS movies (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    sort_title TEXT NOT NULL,
+    year INTEGER,
+    overview TEXT,
+    runtime_ms INTEGER,
+    rating REAL,
+    tmdb_id INTEGER,
+    imdb_id TEXT,
+    match_status TEXT NOT NULL DEFAULT 'unmatched',
+    added_at_epoch_sec INTEGER NOT NULL,
+    title_search TEXT NOT NULL DEFAULT '',
+    original_search TEXT NOT NULL DEFAULT '',
+    sort_key TEXT NOT NULL DEFAULT '',
+    title_pinyin TEXT NOT NULL DEFAULT '',
+    title_initials TEXT NOT NULL DEFAULT '',
+    original_pinyin TEXT NOT NULL DEFAULT '',
+    original_initials TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_movies_imdb ON movies(imdb_id);
+CREATE INDEX IF NOT EXISTS idx_movies_added ON movies(added_at_epoch_sec, id);
+CREATE INDEX IF NOT EXISTS idx_movies_year ON movies(year, id);
+CREATE INDEX IF NOT EXISTS idx_movies_rating ON movies(rating, id);
+
+CREATE TABLE IF NOT EXISTS movie_genres (
+    movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+    genre TEXT NOT NULL,
+    PRIMARY KEY (movie_id, genre)
+);
+
+CREATE TABLE IF NOT EXISTS movie_files (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+    added_at_epoch_sec INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_movie_files_movie ON movie_files(movie_id);
+
+CREATE TABLE IF NOT EXISTS shows (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    sort_title TEXT NOT NULL,
+    year INTEGER,
+    overview TEXT,
+    rating REAL,
+    tmdb_id INTEGER,
+    imdb_id TEXT,
+    match_status TEXT NOT NULL DEFAULT 'unmatched',
+    added_at_epoch_sec INTEGER NOT NULL,
+    latest_episode_added_at_epoch_sec INTEGER NOT NULL DEFAULT 0,
+    title_search TEXT NOT NULL DEFAULT '',
+    original_search TEXT NOT NULL DEFAULT '',
+    sort_key TEXT NOT NULL DEFAULT '',
+    title_pinyin TEXT NOT NULL DEFAULT '',
+    title_initials TEXT NOT NULL DEFAULT '',
+    original_pinyin TEXT NOT NULL DEFAULT '',
+    original_initials TEXT NOT NULL DEFAULT ''
+);
+CREATE INDEX IF NOT EXISTS idx_shows_tmdb ON shows(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_shows_imdb ON shows(imdb_id);
+CREATE INDEX IF NOT EXISTS idx_shows_added ON shows(added_at_epoch_sec, id);
+CREATE INDEX IF NOT EXISTS idx_shows_latest_episode_added
+    ON shows(latest_episode_added_at_epoch_sec, id);
+CREATE INDEX IF NOT EXISTS idx_shows_year ON shows(year, id);
+CREATE INDEX IF NOT EXISTS idx_shows_rating ON shows(rating, id);
+
+CREATE TABLE IF NOT EXISTS show_genres (
+    show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+    genre TEXT NOT NULL,
+    PRIMARY KEY (show_id, genre)
+);
+
+CREATE TABLE IF NOT EXISTS seasons (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+    season_number INTEGER NOT NULL,
+    title TEXT,
+    overview TEXT,
+    UNIQUE(show_id, season_number)
+);
+CREATE INDEX IF NOT EXISTS idx_seasons_show ON seasons(show_id, season_number);
+
+CREATE TABLE IF NOT EXISTS episodes (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    show_id INTEGER NOT NULL REFERENCES shows(id) ON DELETE CASCADE,
+    season_id INTEGER NOT NULL REFERENCES seasons(id) ON DELETE CASCADE,
+    season_number INTEGER NOT NULL,
+    episode_number INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    overview TEXT,
+    runtime_ms INTEGER,
+    rating REAL,
+    tmdb_id INTEGER,
+    match_status TEXT NOT NULL DEFAULT 'unmatched',
+    added_at_epoch_sec INTEGER NOT NULL,
+    first_file_added_at_epoch_sec INTEGER,
+    UNIQUE(show_id, season_number, episode_number)
+);
+CREATE INDEX IF NOT EXISTS idx_episodes_show ON episodes(show_id, season_number, episode_number);
+CREATE INDEX IF NOT EXISTS idx_episodes_tmdb ON episodes(tmdb_id);
+
+CREATE TABLE IF NOT EXISTS episode_files (
+    file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
+    episode_id INTEGER NOT NULL REFERENCES episodes(id) ON DELETE CASCADE,
+    show_id INTEGER,
+    season_number INTEGER,
+    PRIMARY KEY (file_id, episode_id)
+);
+CREATE INDEX IF NOT EXISTS idx_episode_files_episode
+    ON episode_files(episode_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_episode_files_show_file
+    ON episode_files(show_id, file_id);
+CREATE INDEX IF NOT EXISTS idx_episode_files_show_cover
+    ON episode_files(show_id, episode_id, season_number, file_id);
+
+CREATE TRIGGER IF NOT EXISTS trg_episode_files_fill_show
+AFTER INSERT ON episode_files
+BEGIN
+    UPDATE episode_files
+    SET show_id = (SELECT show_id FROM episodes WHERE id = NEW.episode_id),
+        season_number = (SELECT season_number FROM episodes WHERE id = NEW.episode_id)
+    WHERE rowid = NEW.rowid;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodes_sync_episode_files
+AFTER UPDATE OF show_id, season_number ON episodes
+BEGIN
+    UPDATE episode_files
+    SET show_id = NEW.show_id,
+        season_number = NEW.season_number
+    WHERE episode_id = NEW.id;
+END;
+
+CREATE TABLE IF NOT EXISTS people (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    name TEXT NOT NULL,
+    name_search TEXT NOT NULL,
+    tmdb_id INTEGER,
+    imdb_id TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_people_name_search ON people(name_search);
+CREATE INDEX IF NOT EXISTS idx_people_tmdb ON people(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_people_imdb ON people(imdb_id);
+
+CREATE TABLE IF NOT EXISTS credits (
+    media_type TEXT NOT NULL,
+    media_id INTEGER NOT NULL,
+    person_id INTEGER NOT NULL REFERENCES people(id) ON DELETE CASCADE,
+    role TEXT NOT NULL DEFAULT '',
+    department TEXT NOT NULL DEFAULT '',
+    character_name TEXT NOT NULL DEFAULT '',
+    ordering INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (media_type, media_id, person_id, role, character_name)
+);
+CREATE INDEX IF NOT EXISTS idx_credits_media ON credits(media_type, media_id, ordering);
+CREATE INDEX IF NOT EXISTS idx_credits_person ON credits(person_id, media_type, media_id);
+
+CREATE TABLE IF NOT EXISTS images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    owner_type TEXT NOT NULL,
+    owner_id INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    remote_url TEXT,
+    local_path TEXT,
+    width INTEGER,
+    height INTEGER,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    last_used_at_epoch_sec INTEGER NOT NULL,
+    user_generated INTEGER NOT NULL DEFAULT 0,
+    created_at_epoch_sec INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_images_owner ON images(owner_type, owner_id, kind);
+
+CREATE TRIGGER IF NOT EXISTS trg_files_delete_cleanup
+AFTER DELETE ON files
+BEGIN
+    DELETE FROM images WHERE owner_type = 'file' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_movies_delete_cleanup
+AFTER DELETE ON movies
+BEGIN
+    DELETE FROM movie_genres WHERE movie_id = OLD.id;
+    DELETE FROM credits WHERE media_type = 'movie' AND media_id = OLD.id;
+    DELETE FROM images WHERE owner_type = 'movie' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_delete_cleanup
+AFTER DELETE ON shows
+BEGIN
+    DELETE FROM show_genres WHERE show_id = OLD.id;
+    DELETE FROM credits WHERE media_type = 'show' AND media_id = OLD.id;
+    DELETE FROM images WHERE owner_type = 'show' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_seasons_delete_cleanup
+AFTER DELETE ON seasons
+BEGIN
+    DELETE FROM credits WHERE media_type = 'season' AND media_id = OLD.id;
+    DELETE FROM images WHERE owner_type = 'season' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodes_delete_cleanup
+AFTER DELETE ON episodes
+BEGIN
+    DELETE FROM credits WHERE media_type = 'episode' AND media_id = OLD.id;
+    DELETE FROM images WHERE owner_type = 'episode' AND owner_id = OLD.id;
+END;
+
+CREATE VIEW IF NOT EXISTS present_files AS
+SELECT f.*
+FROM files f
+JOIN sources s ON s.id = f.source_id
+WHERE f.missing_since_epoch_sec IS NULL
+  AND s.removed_at_epoch_sec IS NULL;
+
+CREATE VIEW IF NOT EXISTS library_files AS
+SELECT * FROM present_files WHERE in_library != 0;
+
+CREATE VIEW IF NOT EXISTS movie_watched AS
+SELECT
+    mf.movie_id AS movie_id,
+    MAX(CASE
+        WHEN ps.watched != 0
+          OR (ps.duration_ms > 0
+              AND ps.position_ms * 100 >= ps.duration_ms * __WATCHED_PERCENT__)
+        THEN 1 ELSE 0
+    END) AS watched
+FROM movie_files mf
+JOIN play_states ps ON ps.file_id = mf.file_id
+GROUP BY mf.movie_id;
+
+CREATE VIEW IF NOT EXISTS movie_play AS
+WITH movie_files_ranked AS MATERIALIZED (
+    SELECT
+        mf.movie_id AS movie_id,
+        ps.file_id AS file_id,
+        ps.position_ms AS position_ms,
+        ps.duration_ms AS duration_ms,
+        ps.last_played_at_epoch_sec AS last_played_at_epoch_sec,
+        ps.updated_at_epoch_sec AS updated_at_epoch_sec,
+        CASE
+            WHEN ps.watched != 0
+              OR (ps.duration_ms > 0
+                  AND ps.position_ms * 100 >= ps.duration_ms * __WATCHED_PERCENT__)
+            THEN 1 ELSE 0
+        END AS file_watched,
+        ROW_NUMBER() OVER (
+            PARTITION BY mf.movie_id
+            ORDER BY ps.last_played_at_epoch_sec IS NULL ASC,
+                     ps.last_played_at_epoch_sec DESC,
+                     ps.updated_at_epoch_sec DESC,
+                     ps.file_id DESC
+        ) AS rn
+    FROM play_states ps
+    CROSS JOIN movie_files mf ON mf.file_id = ps.file_id
+),
+movie_totals AS MATERIALIZED (
+    SELECT movie_id, MAX(file_watched) AS watched
+    FROM movie_files_ranked
+    GROUP BY movie_id
+)
+SELECT
+    r.movie_id AS movie_id,
+    r.file_id AS file_id,
+    r.position_ms AS position_ms,
+    r.duration_ms AS duration_ms,
+    COALESCE(t.watched, 0) AS watched,
+    r.last_played_at_epoch_sec AS last_played_at_epoch_sec,
+    r.updated_at_epoch_sec AS updated_at_epoch_sec
+FROM movie_files_ranked r
+LEFT JOIN movie_totals t ON t.movie_id = r.movie_id
+WHERE r.rn = 1;
+
+CREATE VIEW IF NOT EXISTS episode_watched AS
+SELECT
+    ef.episode_id AS episode_id,
+    MAX(CASE
+        WHEN ps.watched != 0
+          OR (ps.duration_ms > 0
+              AND ps.position_ms * 100 >= ps.duration_ms * __WATCHED_PERCENT__)
+        THEN 1 ELSE 0
+    END) AS watched
+FROM episode_files ef
+JOIN play_states ps ON ps.file_id = ef.file_id
+GROUP BY ef.episode_id;
+
+CREATE VIEW IF NOT EXISTS episode_play AS
+WITH episode_files_ranked AS MATERIALIZED (
+    SELECT
+        ef.episode_id AS episode_id,
+        ps.file_id AS file_id,
+        ps.position_ms AS position_ms,
+        ps.duration_ms AS duration_ms,
+        ps.last_played_at_epoch_sec AS last_played_at_epoch_sec,
+        ps.updated_at_epoch_sec AS updated_at_epoch_sec,
+        CASE
+            WHEN ps.watched != 0
+              OR (ps.duration_ms > 0
+                  AND ps.position_ms * 100 >= ps.duration_ms * __WATCHED_PERCENT__)
+            THEN 1 ELSE 0
+        END AS file_watched,
+        ROW_NUMBER() OVER (
+            PARTITION BY ef.episode_id
+            ORDER BY ps.last_played_at_epoch_sec IS NULL ASC,
+                     ps.last_played_at_epoch_sec DESC,
+                     ps.updated_at_epoch_sec DESC,
+                     ps.file_id DESC
+        ) AS rn
+    FROM play_states ps
+    CROSS JOIN episode_files ef ON ef.file_id = ps.file_id
+),
+episode_totals AS MATERIALIZED (
+    SELECT episode_id, MAX(file_watched) AS watched
+    FROM episode_files_ranked
+    GROUP BY episode_id
+)
+SELECT
+    r.episode_id AS episode_id,
+    r.file_id AS file_id,
+    r.position_ms AS position_ms,
+    r.duration_ms AS duration_ms,
+    COALESCE(t.watched, 0) AS watched,
+    r.last_played_at_epoch_sec AS last_played_at_epoch_sec,
+    r.updated_at_epoch_sec AS updated_at_epoch_sec
+FROM episode_files_ranked r
+LEFT JOIN episode_totals t ON t.episode_id = r.episode_id
+WHERE r.rn = 1;
+"#;
+
+fn migration_v1() -> String {
+    MIGRATION_V1_TEMPLATE
+        .replace("__WATCHED_PERCENT__", &WATCHED_PERCENT.to_string())
+        .replace(
+            "__MIN_POSITION_MS__",
+            &IN_PROGRESS_MIN_POSITION_MS.to_string(),
+        )
+}
+
+pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
+    let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    if version > CURRENT_SCHEMA_VERSION {
+        return Err(StorageError::UnsupportedSchemaVersion {
+            found: version,
+            supported: CURRENT_SCHEMA_VERSION,
+        });
+    }
+    if version < 1 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(&migration_v1())?;
+        tx.pragma_update(None, "user_version", 1)?;
+        tx.commit()?;
+    }
+    Ok(())
+}

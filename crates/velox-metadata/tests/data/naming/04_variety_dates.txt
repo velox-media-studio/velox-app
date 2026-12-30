@@ -1,0 +1,38 @@
+@folder 综艺/周末漫游/第四季
+周末漫游.2024-05-01期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-01
+周末漫游.20240502期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-02
+周末漫游.2024.05.03期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-03
+周末漫游.2024-05-04.1080p.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-04	res=1080p
+周末漫游 2024年5月5日 1080p.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-05	res=1080p
+周末漫游.2024-05-06期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-06
+周末漫游.2024-05-07期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-07
+周末漫游.2024-05-08期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-08
+周末漫游.2024-05-09期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-09
+周末漫游.2024-05-10期.mp4	kind=episode	title=周末漫游	s=4	date=2024-05-10
+@folder 综艺/星城食记/S04
+星城食记.2024-06-01期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-01
+星城食记.2024-06-02期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-02
+星城食记.2024-06-03期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-03
+星城食记.2024-06-04期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-04
+星城食记.2024-06-05期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-05
+星城食记.2024-06-06期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-06
+星城食记.2024-06-07期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-07
+星城食记.2024-06-08期.mp4	kind=episode	title=星城食记	s=4	date=2024-06-08
+@folder 综艺/城市漫游记
+城市漫游记S4.2024-07-01期.mp4	kind=episode	title=城市漫游记	s=4	date=2024-07-01
+城市漫游记 2024-07-02期.mp4	kind=episode	title=城市漫游记	date=2024-07-02
+城市漫游记.2024.07.03 期.mp4	kind=episode	title=城市漫游记	date=2024-07-03
+城市漫游记 20240704期.mp4	kind=episode	title=城市漫游记	date=2024-07-04
+@folder 综艺/城市漫游记/第四季
+城市漫游记.2024-05-01期.mp4	kind=episode	title=城市漫游记	s=4	date=2024-05-01
+城市漫游记S4.2024-05-02期.mp4	kind=episode	title=城市漫游记	s=4	date=2024-05-02
+城市漫游记 2024-05-03期.mp4	kind=episode	title=城市漫游记	s=4	date=2024-05-03
+城市漫游记.20240504.mp4	kind=episode	title=城市漫游记	s=4	date=2024-05-04
+@folder 综艺/夜市人生/第三季
+夜市人生 第3期 01.mp4	kind=episode	title=夜市人生	s=3	e=1
+夜市人生 第3期 第12集.mp4	kind=episode	title=夜市人生	s=3	e=12
+夜市人生 第3期 EP05.mp4	kind=episode	title=夜市人生	s=3	e=5
+夜市人生 第03期 第07集 1080p.mp4	kind=episode	title=夜市人生	s=3	e=7
+@folder 综艺/夜市人生/第三季
+夜市人生 第3期上.mp4	kind=episode	title=夜市人生	s=3	e=3	part=1
+夜市人生 第3期下.mp4	kind=episode	title=夜市人生	s=3	e=3	part=2

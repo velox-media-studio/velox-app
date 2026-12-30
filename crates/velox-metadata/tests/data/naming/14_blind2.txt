@@ -1,0 +1,443 @@
+# [国产剧]
+@folder 国产剧/柳叶渡
+柳叶渡 上.mkv	title=柳叶渡	part=1
+柳叶渡 下.mkv	title=柳叶渡	part=2
+@folder 网盘/追剧/栀子弄
+栀子弄.第01集.标清.mp4	kind=episode	title=栀子弄	run=1
+栀子弄.第02集.标清.mp4	kind=episode	title=栀子弄	run=2
+[某某字幕组]栀子弄.EP03.1080p.mp4	kind=episode	title=栀子弄	run=3	res=1080p
+4.mp4	kind=episode	title=栀子弄	run=4
+05.4K.mp4	kind=episode	title=栀子弄	run=5	res=2160p
+@folder 国产剧/青瓦巷 (2021)
+01.mp4	kind=episode	title=青瓦巷	year=2021	run=1
+02.mp4	kind=episode	title=青瓦巷	year=2021	run=2
+03 4K.mp4	kind=episode	title=青瓦巷	run=3
+第04集.mp4	kind=episode	title=青瓦巷	run=4
+青瓦巷05.mp4	kind=episode	title=青瓦巷	run=5
+@folder 国产剧/盐码头/盐码头 2
+01.mp4	kind=episode	title=盐码头	s=2	e=1
+02.mp4	kind=episode	title=盐码头	s=2	e=2
+盐码头2.第03集.1080p.mp4	kind=episode	title=盐码头	s=2	e=3	res=1080p
+@folder 【4K】长风渡口（全40集）
+长风渡口.EP01.2160p.WEB-DL.H265-FakeGrp.mkv	kind=episode	title=长风渡口	run=1	res=2160p
+长风渡口.EP02.2160p.WEB-DL.H265-FakeGrp.mkv	kind=episode	title=长风渡口	run=2	res=2160p
+长风渡口 第03集_高清.mp4	kind=episode	title=长风渡口	run=3
+长风渡口.04.4K.高码率.mp4	kind=episode	title=长风渡口	run=4	res=2160p
+长风渡口 05 (1).mp4	kind=episode	title=长风渡口	run=5
+39-40大结局.mp4	kind=episode	title=长风渡口	run=39,40
+@folder 未整理/掌灯人
+第一集.mp4	kind=episode	title=掌灯人	run=1
+第二集.mp4	kind=episode	title=掌灯人	run=2
+第十一集.mp4	kind=episode	title=掌灯人	run=11
+第二十三集.mp4	kind=episode	title=掌灯人	run=23
+@folder 华语/山河旧账/第一季 (2020)
+山河旧账 S01E01.mp4	kind=episode	title=山河旧账	s=1	e=1
+S01E02.mp4	kind=episode	title=山河旧账	s=1	e=2
+3.mp4	kind=episode	title=山河旧账	s=1	e=3
+@folder 华语/山河旧账/第二季
+01.mp4	kind=episode	title=山河旧账	s=2	e=1
+02.mp4	kind=episode	title=山河旧账	s=2	e=2
+@folder 国产剧/九号渡轮
+九号渡轮-1.mp4	kind=episode	title=九号渡轮	run=1
+九号渡轮-2.mp4	kind=episode	title=九号渡轮	run=2
+九号渡轮（3）.mp4	kind=episode	title=九号渡轮	run=3
+九号渡轮 4.mp4	kind=episode	title=九号渡轮	run=4
+@folder 国产剧/[2019] 南门旧事
+[2019] 南门旧事 - 01.mp4	kind=episode	title=南门旧事	year=2019	run=1
+南门旧事.2019.E02.mp4	kind=episode	title=南门旧事	year=2019	run=2
+@folder 国产剧/1987弄堂
+1987弄堂 01.mp4	kind=episode	title=1987弄堂	run=1
+1987弄堂 02.mp4	kind=episode	title=1987弄堂	run=2
+1987弄堂 03.mp4	kind=episode	title=1987弄堂	run=3
+@folder 已看/三十六号院
+36号院01.mp4	kind=episode	run=1
+36号院02.mp4	kind=episode	run=2
+36号院03.mp4	kind=episode	run=3
+@folder 剧集/雾中证词
+雾中证词.The.Fog.Witness.2023.S01E05.1080p.WEB-DL.mkv	kind=episode	title=雾中证词	alt=The Fog Witness	year=2023	s=1	e=5	res=1080p
+雾中证词.The.Fog.Witness.2023.S01E06.1080p.WEB-DL.mkv	kind=episode	title=雾中证词	alt=The Fog Witness	year=2023	s=1	e=6
+雾中证词 第7集.mp4	kind=episode	title=雾中证词	run=7
+@folder 国产剧/春风不渡关
+春风不渡关🌸第01集.mp4	kind=episode	title=春风不渡关	run=1
+春风不渡关 🌸 第02集.mp4	kind=episode	title=春风不渡关	run=2
+春风不渡关　第０３集.mp4	kind=episode	title=春风不渡关	run=3
+春风不渡关   第04集   超清版.mp4	kind=episode	title=春风不渡关	run=4
+@folder 网盘/来自分享/炉火
+01 炉火初燃.mp4	kind=episode	title=炉火	run=1	eptitle=炉火初燃
+02 旧账新算.mp4	kind=episode	title=炉火	run=2	eptitle=旧账新算
+03 雪夜来客.mp4	kind=episode	title=炉火	run=3	eptitle=雪夜来客
+@folder 国产剧/铜雀街十二时
+铜雀街十二时.E01E02.1080p.mp4	kind=episode	title=铜雀街十二时	run=1,2
+铜雀街十二时.E03E04.1080p.mp4	kind=episode	title=铜雀街十二时	run=3,4
+@folder 国产剧/白鹭洲/S1
+01.mp4	kind=episode	title=白鹭洲	s=1	e=1
+02.mp4	kind=episode	title=白鹭洲	s=1	e=2
+@folder 国产剧/磬
+磬.01.mp4	kind=episode	title=磬	run=1
+磬.02.mp4	kind=episode	title=磬	run=2
+# [日番]
+@folder 动画/苍蓝牧场
+苍蓝牧场 - 11 [1080p].mp4	kind=episode	title=苍蓝牧场	run=11
+苍蓝牧场 - 12 END [1080p].mp4	kind=episode	title=苍蓝牧场	run=12
+苍蓝牧场 - 13 [1080p].mp4	kind=episode	title=苍蓝牧场	run=13
+苍蓝牧场 - 14 [1080p].mp4	kind=episode	title=苍蓝牧场	run=14
+@folder 动画/[FakeGrp] Yozora Tram [BD 1080p]
+[FakeGrp] Yozora Tram - 01 [BD 1080p FLAC].mkv	kind=episode	title=Yozora Tram	run=1	res=1080p
+[FakeGrp] Yozora Tram - 02 [BD 1080p FLAC].mkv	kind=episode	title=Yozora Tram	run=2
+[FakeGrp] Yozora Tram - OVA 01 [BD 1080p FLAC].mkv	kind=episode	title=Yozora Tram	special=OVA
+[FakeGrp] Yozora Tram - 07.5 [BD 1080p FLAC].mkv	kind=episode	title=Yozora Tram	special=07.5	spnum=-
+@folder 动画/星屑邮局
+[FakeGrp] Hoshikuzu Post Office - 01 [1080p].mkv	kind=episode	title=星屑邮局	alt=Hoshikuzu Post Office	run=1	res=1080p
+[FakeGrp] Hoshikuzu Post Office - 02 [1080p].mkv	kind=episode	title=星屑邮局	run=2	res=1080p
+[FakeGrp] Hoshikuzu Post Office - 03v2 [1080p].mkv	kind=episode	title=星屑邮局	run=3
+[某某字幕组] 星屑邮局 - 04 [720p].mp4	kind=episode	title=星屑邮局	run=4	res=720p
+@folder 动画/Tsukimi Alchemy 2nd Season
+[FakeGrp] Tsukimi Alchemy 2nd Season - 01 [1080p].mkv	kind=episode	title=Tsukimi Alchemy	s=2	e=1
+[FakeGrp] Tsukimi Alchemy 2nd Season - 02 [1080p].mkv	kind=episode	title=Tsukimi Alchemy	s=2	e=2
+[FakeGrp] Tsukimi Alchemy S2 - 03 [1080p].mkv	kind=episode	title=Tsukimi Alchemy	s=2	e=3
+@folder 动画/灯塔守望者 续篇
+[某某字幕组] 灯塔守望者 续篇 [01][1080p][简中].mp4	title=灯塔守望者 续篇	alt=灯塔守望者	kind=episode	run=1	res=1080p
+[某某字幕组] 灯塔守望者 续篇 [02][1080p][简中].mp4	title=灯塔守望者 续篇	alt=灯塔守望者	kind=episode	run=2
+@folder 动画/铁壶物语
+[FakeGrp][Tetsubin Monogatari][01][BDRip 1920x1080 HEVC].mkv	kind=episode	title=铁壶物语	alt=Tetsubin Monogatari	run=1	res=1080p
+[FakeGrp][Tetsubin Monogatari][13][BDRip 1920x1080 HEVC].mkv	kind=episode	title=铁壶物语	alt=Tetsubin Monogatari	run=13
+[FakeGrp][Tetsubin Monogatari][13.5][BDRip 1920x1080 HEVC].mkv	kind=episode	title=铁壶物语	alt=Tetsubin Monogatari	special=13.5	spnum=-
+[FakeGrp][Tetsubin Monogatari][24][BDRip 1920x1080 HEVC].mkv	kind=episode	title=铁壶物语	alt=Tetsubin Monogatari	run=24
+[FakeGrp][Tetsubin Monogatari][OVA][BDRip 1920x1080 HEVC].mkv	kind=episode	title=铁壶物语	alt=Tetsubin Monogatari	special=OVA
+@folder 番剧/海猫侦探团
+海猫侦探团 - 312.mp4	kind=episode	title=海猫侦探团	run=312
+海猫侦探团 - 313.mp4	kind=episode	title=海猫侦探团	run=313
+海猫侦探团 第314话.mp4	kind=episode	title=海猫侦探团	run=314
+海猫侦探团 315 [720P].mp4	kind=episode	title=海猫侦探团	run=315	res=720p
+海猫侦探团 总集篇.mp4	kind=episode	title=海猫侦探团	special=总集篇	spnum=-
+@folder 番剧/ぼくらの放課後レシピ
+ぼくらの放課後レシピ 第1話.mp4	kind=episode	title=ぼくらの放課後レシピ	run=1
+ぼくらの放課後レシピ 第2話.mp4	kind=episode	title=ぼくらの放課後レシピ	run=2
+ぼくらの放課後レシピ 第3話「焦げたプリン」.mp4	kind=episode	title=ぼくらの放課後レシピ	run=3	eptitle=焦げたプリン
+@folder 动画/Kurogane Drive/Season 1
+[FakeGrp] Kurogane Drive - 01.mkv	kind=episode	title=Kurogane Drive	s=1	e=1
+[FakeGrp] Kurogane Drive - 02.mkv	kind=episode	title=Kurogane Drive	s=1	e=2
+@folder 动画/Kurogane Drive/Specials
+[FakeGrp] Kurogane Drive - SP01.mkv	kind=episode	title=Kurogane Drive	s=0	e=1
+[FakeGrp] Kurogane Drive - SP02.mkv	kind=episode	title=Kurogane Drive	s=0	e=2
+@folder 动画/迷路的河童
+[某某字幕组][迷路的河童][01-12合集][720p].mp4	kind=episode	title=迷路的河童
+@folder 动画/魔女与第七班车
+[FakeGrp] 魔女与第七班车 - 07 [1080p].mkv	kind=episode	title=魔女与第七班车	run=7
+[某某字幕组] 魔女与第七班车 08 [720p].mp4	kind=episode	title=魔女与第七班车	run=8
+魔女与第七班车09.mp4	kind=episode	title=魔女与第七班车	run=9
+10.mp4	kind=episode	title=魔女与第七班车	run=10
+@folder 动画/100万光年の手紙
+[FakeGrp] 100万光年の手紙 - 01 [1080p].mkv	kind=episode	title=100万光年の手紙	run=1
+[FakeGrp] 100万光年の手紙 - 02 [1080p].mkv	kind=episode	title=100万光年の手紙	run=2
+@folder 动画/机巧庭园 第三季
+机巧庭园 第三季 第01话.mp4	kind=episode	title=机巧庭园	s=3	e=1
+机巧庭园 第三季 第02话.mp4	kind=episode	title=机巧庭园	s=3	e=2
+机巧庭园 第三季 OVA.mp4	kind=episode	title=机巧庭园	special=OVA
+@folder 动画/Mahou Shokudou S2
+[FakeGrp] Mahou Shokudou S2 - 05 (WEB 1080p AAC) [A1B2C3D4].mkv	kind=episode	title=Mahou Shokudou	s=2	e=5	res=1080p
+[FakeGrp] Mahou Shokudou S2 - 06 (WEB 1080p AAC) [9F8E7D6C].mkv	kind=episode	title=Mahou Shokudou	s=2	e=6
+@folder 番剧/雨天占卜师
+雨天占卜师 01v2.mp4	kind=episode	title=雨天占卜师	run=1
+雨天占卜师 02.mp4	kind=episode	title=雨天占卜师	run=2
+雨天占卜师 SP.mp4	kind=episode	title=雨天占卜师	special=SP	spnum=-
+雨天占卜师 OVA2.mp4	kind=episode	title=雨天占卜师	special=OVA
+@folder 动画/七号机库
+[FakeGrp] Hangar Seven - 01 [1080p].mkv	kind=episode	title=七号机库	alt=Hangar Seven	run=1
+[FakeGrp] Hangar Seven - 02 [1080p].mkv	kind=episode	title=七号机库	alt=Hangar Seven	run=2
+@folder 追番中
+[FakeGrp] Neko no Shoin - 05 [1080p].mkv	kind=episode	title=Neko no Shoin	run=5
+[某某字幕组] 风铃骑士团 - 11 [1080p].mp4	kind=episode	title=风铃骑士团	run=11
+[FakeGrp] Sora no Kakera - 02 [720p].mkv	kind=episode	title=Sora no Kakera	run=2
+@folder 动画/棱镜少女队 (2018)
+EP01.mkv	kind=episode	title=棱镜少女队	year=2018	run=1
+EP02.mkv	kind=episode	title=棱镜少女队	year=2018	run=2
+EP25.mkv	kind=episode	title=棱镜少女队	run=25
+NCOP.mkv	kind=extra	title=棱镜少女队
+NCED.mkv	kind=extra	title=棱镜少女队
+PV1.mkv	kind=extra	title=棱镜少女队
+@folder 动画/时计塔的见习生
+时计塔的见习生 - 01 [BD 1080p].mkv	kind=episode	title=时计塔的见习生	run=1	res=1080p
+时计塔的见习生 - 02 [BD 1080p].mkv	kind=episode	title=时计塔的见习生	run=2
+[某某字幕组] Tokeitou no Minarai - 03 [720p].mp4	kind=episode	title=时计塔的见习生	run=3	res=720p
+# [欧美剧]
+@folder TV/Tinker's Row
+Tinkers.Row.S01E01.mkv	kind=episode	title=Tinker's Row	s=1	e=1
+Tinkers.Row.S01E02.REPACK.720p.mkv	kind=episode	title=Tinker's Row	s=1	e=2	res=720p
+Tinkers Row - s01e03 - A (Very) Long Night.mkv	kind=episode	title=Tinker's Row	s=1	e=3
+@folder 美剧/红杉街9号/S1
+红杉街9号.E01.mp4	kind=episode	title=红杉街9号	s=1	e=1
+红杉街9号.E02.mp4	kind=episode	title=红杉街9号	s=1	e=2
+红杉街9号.E03.mp4	kind=episode	title=红杉街9号	s=1	e=3
+@folder TV/The Harbor Accord/Season 1
+The.Harbor.Accord.S01E01.Pilot.1080p.WEB.h264-FakeGrp.mkv	kind=episode	title=The Harbor Accord	s=1	e=1	res=1080p
+The.Harbor.Accord.S01E02.Low.Tide.1080p.WEB.h264-FakeGrp.mkv	kind=episode	title=The Harbor Accord	s=1	e=2	eptitle=Low Tide
+the.harbor.accord.1x03.hdtv.mkv	kind=episode	title=The Harbor Accord	s=1	e=3
+@folder TV/The Harbor Accord/Season 2
+The Harbor Accord - 2x01 - Salt and Iron.mkv	kind=episode	title=The Harbor Accord	s=2	e=1	eptitle=Salt and Iron
+The.Harbor.Accord.S02E02E03.720p.mkv	kind=episode	title=The Harbor Accord	s=2	e=2,3	res=720p
+E04.mkv	kind=episode	title=The Harbor Accord	s=2	e=4
+@folder TV/The Harbor Accord/Specials
+The.Harbor.Accord.S00E01.Holiday.Special.mkv	kind=episode	title=The Harbor Accord	s=0	e=1
+02 - Cast Reunion.mkv	title=The Harbor Accord	s=0	e=2
+@folder 美剧/Station 31B (2022)
+Station.31B.S01E01.2160p.WEB-DL.mkv	kind=episode	title=Station 31B	year=2022	s=1	e=1	res=2160p
+Station.31B.S01E02.2160p.WEB-DL.mkv	kind=episode	title=Station 31B	s=1	e=2
+@folder 美剧/Winter of 1962
+Winter.of.1962.S01E01.1080p.mkv	kind=episode	title=Winter of 1962	s=1	e=1
+Winter.of.1962.S01E02.1080p.mkv	kind=episode	title=Winter of 1962	s=1	e=2
+Winter.of.1962.S01E03.PROPER.1080p.mkv	kind=episode	title=Winter of 1962	s=1	e=3
+@folder 美剧/荒原信使.第一季
+荒原信使.Dust.Courier.S01E01.中英字幕.mp4	kind=episode	title=荒原信使	alt=Dust Courier	s=1	e=1
+荒原信使.Dust.Courier.S01E02.中英字幕.mp4	kind=episode	title=荒原信使	alt=Dust Courier	s=1	e=2
+荒原信使03.mp4	kind=episode	title=荒原信使	s=1	e=3
+@folder 英剧/Marlow & Finch/Series 3
+Marlow.and.Finch.3x01.mkv	kind=episode	title=Marlow & Finch	s=3	e=1
+Marlow.and.Finch.3x02.mkv	kind=episode	title=Marlow & Finch	s=3	e=2
+@folder TV/Copper Vale/S04
+copper.vale.s04e07.720p.hdtv.x264-fakegrp.mkv	kind=episode	title=Copper Vale	s=4	e=7	res=720p
+cv.s04e08.720p.mkv	kind=episode	title=Copper Vale	s=4	e=8
+Copper Vale - S04E09 - The 2000 Dollar Lie.mkv	kind=episode	title=Copper Vale	s=4	e=9	eptitle=The 2000 Dollar Lie
+@folder TV/Nine Lanterns
+Nine Lanterns Season 1 Episode 1.mp4	kind=episode	title=Nine Lanterns	s=1	e=1
+Nine Lanterns Season 1 Episode 2.mp4	kind=episode	title=Nine Lanterns	s=1	e=2
+Nine Lanterns S01 E03.mp4	kind=episode	title=Nine Lanterns	s=1	e=3
+@folder 美剧/冰港疑云 S02
+01.mp4	kind=episode	title=冰港疑云	s=2	e=1
+02.mp4	kind=episode	title=冰港疑云	s=2	e=2
+03 (1).mp4	kind=episode	title=冰港疑云	s=2	e=3
+@folder Downloads/The.Ledger.Men.S01.1080p.WEB-DL.DDP5.1-FakeGrp
+The.Ledger.Men.S01E01.1080p.WEB-DL.DDP5.1-FakeGrp.mkv	kind=episode	title=The Ledger Men	s=1	e=1
+The.Ledger.Men.S01E02.1080p.WEB-DL.DDP5.1-FakeGrp.mkv	kind=episode	title=The Ledger Men	s=1	e=2
+Sample.mkv	kind=extra
+@folder TV/Orchard Street (2015)/Season 01
+Orchard Street (2015) - S01E01 - Moving Day [1080p].mkv	kind=episode	title=Orchard Street	year=2015	s=1	e=1	eptitle=Moving Day
+Orchard Street (2015) - S01E02 - The Fence [1080p].mkv	kind=episode	title=Orchard Street	year=2015	s=1	e=2	eptitle=The Fence
+@folder TV/Orchard Street (2015)/Season 01/Featurettes
+Building the Set.mkv	kind=extra	title=Orchard Street
+@folder 欧美剧/A-M/Atlas of Small Crimes
+Atlas.of.Small.Crimes.101.mkv	kind=episode	title=Atlas of Small Crimes	s=1	e=1
+Atlas.of.Small.Crimes.102.mkv	kind=episode	title=Atlas of Small Crimes	s=1	e=2
+@folder TV/Signal 2049
+Signal.2049.S01E01.mkv	kind=episode	title=Signal 2049	s=1	e=1
+Signal.2049.S01E02.mkv	kind=episode	title=Signal 2049	s=1	e=2
+@folder TV/The Quiet Cartographer
+The Quiet Cartographer Part 1.mkv	title=The Quiet Cartographer
+The Quiet Cartographer Part 2.mkv	title=The Quiet Cartographer
+@folder 美剧/浮岛法庭
+浮岛法庭.第1季.第01集.mp4	kind=episode	title=浮岛法庭	s=1	e=1
+浮岛法庭.第1季.第02集.mp4	kind=episode	title=浮岛法庭	s=1	e=2
+浮岛法庭 第二季 第01集.mp4	kind=episode	title=浮岛法庭	s=2	e=1
+# [韩剧日剧]
+@folder 韩剧/雨巷律所
+雨巷律所 EP07 (1).mp4	kind=episode	title=雨巷律所	run=7
+@folder 韩剧/屋塔房天文台
+屋塔房天文台.E01.1080p.韩语中字.mp4	kind=episode	title=屋塔房天文台	run=1	res=1080p
+屋塔房天文台.E02.1080p.韩语中字.mp4	kind=episode	title=屋塔房天文台	run=2
+屋塔房天文台.E16.END.1080p.mp4	kind=episode	title=屋塔房天文台	run=16
+@folder 韩剧/Midnight.Laundry.2022
+Midnight.Laundry.E01.221003.720p-FakeGrp.mp4	kind=episode	title=Midnight Laundry	run=1
+Midnight.Laundry.E02.221004.720p-FakeGrp.mp4	kind=episode	title=Midnight Laundry	run=2
+@folder 日剧/深夜便当屋/深夜便当屋2
+第01話.mp4	kind=episode	title=深夜便当屋	s=2	e=1
+第02話.mp4	kind=episode	title=深夜便当屋	s=2	e=2
+最終話.mp4	kind=episode	title=深夜便当屋	s=2
+@folder 日剧/坂の上の調律師
+坂の上の調律師 ep01.mp4	kind=episode	title=坂の上の調律師	run=1
+坂の上の調律師 ep02.mp4	kind=episode	title=坂の上の調律師	run=2
+坂の上の調律師 SP.mp4	kind=episode	title=坂の上の調律師	special=SP	spnum=-
+@folder 已看/潮汐恋人
+潮汐恋人01.mkv	kind=episode	title=潮汐恋人	run=1
+潮汐恋人02.mkv	kind=episode	title=潮汐恋人	run=2
+潮汐恋人03.中字.mkv	kind=episode	title=潮汐恋人	run=3
+@folder 韩剧/第二次退房/Season 2
+第二次退房.S02E01.mkv	kind=episode	title=第二次退房	s=2	e=1
+2.mkv	kind=episode	title=第二次退房	s=2	e=2
+@folder 日剧/法医室の窓 (2017)
+01.mp4	kind=episode	title=法医室の窓	year=2017	run=1
+02.mp4	kind=episode	title=法医室の窓	year=2017	run=2
+# [综艺纪录片]
+@folder 综艺/清晨面铺 2024
+清晨面铺 2024-06-02.mp4	kind=episode	title=清晨面铺	date=2024-06-02
+清晨面铺 2024-06-09 加长版.mp4	title=清晨面铺	date=2024-06-09
+清晨面铺.240616.mp4	title=清晨面铺	date=2024-06-16
+清晨面铺 第8期（下）.mp4	kind=episode	title=清晨面铺	run=8	part=2
+@folder 综艺/周末开饭啦
+2024-05-01 第3期 上.mp4	kind=episode	title=周末开饭啦	date=2024-05-01	issue=3	part=1
+2024-05-01 第3期 下.mp4	kind=episode	title=周末开饭啦	date=2024-05-01	issue=3	part=2
+20240508 第4期.mp4	kind=episode	title=周末开饭啦	date=2024-05-08	issue=4
+周末开饭啦 2024.05.15 第5期（下）.mp4	kind=episode	title=周末开饭啦	date=2024-05-15	issue=5	part=2
+周末开饭啦 加更版 第5期.mp4	title=周末开饭啦	run=5
+周末开饭啦 先导片.mp4	title=周末开饭啦	special=先导片	spnum=-
+@folder 综艺/哈哈研究所 第二季
+EP01 上.mp4	kind=episode	title=哈哈研究所	s=2	e=1	part=1
+EP01 下.mp4	kind=episode	title=哈哈研究所	s=2	e=1	part=2
+EP03 上.mp4	kind=episode	title=哈哈研究所	s=2	e=3	part=1
+第4期.mp4	kind=episode	title=哈哈研究所	s=2	e=4
+@folder 综艺/出发吧背包客 2023
+出发吧背包客.20230707.HD1080p.mp4	kind=episode	title=出发吧背包客	date=2023-07-07	res=1080p
+出发吧背包客.20230714.HD1080p.mp4	kind=episode	title=出发吧背包客	date=2023-07-14
+出发吧背包客.20230721期.超前聚会.mp4	title=出发吧背包客	date=2023-07-21
+@folder 综艺/脱口秀大乱斗
+脱口秀大乱斗 第1期上.mp4	kind=episode	title=脱口秀大乱斗	run=1	part=1
+脱口秀大乱斗 第1期下.mp4	kind=episode	title=脱口秀大乱斗	run=1	part=2
+脱口秀大乱斗 第2期（上）_超清.mp4	kind=episode	title=脱口秀大乱斗	run=2	part=1
+@folder 综艺/The Kiln Challenge/Season 5
+The.Kiln.Challenge.S05E01.1080p.mkv	kind=episode	title=The Kiln Challenge	s=5	e=1
+The.Kiln.Challenge.S05E02.1080p.mkv	kind=episode	title=The Kiln Challenge	s=5	e=2
+@folder Variety/Late Desk with Orla Penn
+Late.Desk.with.Orla.Penn.2024.03.11.720p.WEB.mkv	kind=episode	title=Late Desk with Orla Penn	date=2024-03-11	res=720p
+Late.Desk.with.Orla.Penn.2024.03.12.720p.WEB.mkv	kind=episode	title=Late Desk with Orla Penn	date=2024-03-12
+@folder 纪录片/深海邮差 (2020)
+深海邮差.E01.洋流.2160p.mkv	kind=episode	title=深海邮差	year=2020	run=1	eptitle=洋流	res=2160p
+深海邮差.E02.热泉.2160p.mkv	kind=episode	title=深海邮差	year=2020	run=2	eptitle=热泉
+深海邮差.E03.长夜.2160p.mkv	kind=episode	title=深海邮差	year=2020	run=3	eptitle=长夜
+@folder 纪录片/一碗人间
+一碗人间 第一季 第1集 面.mp4	kind=episode	title=一碗人间	s=1	e=1	eptitle=面
+一碗人间 第一季 第2集 汤.mp4	kind=episode	title=一碗人间	s=1	e=2	eptitle=汤
+@folder 纪录片/Planet of Rivers
+Planet of Rivers - 1of4 - Source.mkv	kind=episode	title=Planet of Rivers	run=1	eptitle=Source
+Planet of Rivers - 2of4 - Delta.mkv	kind=episode	title=Planet of Rivers	run=2	eptitle=Delta
+@folder 纪录片
+极地邮局.2021.1080p.纪录片.mp4	kind=movie	title=极地邮局	year=2021	res=1080p
+The.Last.Beekeeper.of.Varn.2018.DOCU.720p.mkv	kind=movie	title=The Last Beekeeper of Varn	year=2018
+@folder 综艺/乡间合唱团
+乡间合唱团 01期.mp4	kind=episode	title=乡间合唱团	run=1
+乡间合唱团 02期.mp4	kind=episode	title=乡间合唱团	run=2
+乡间合唱团 总决赛.mp4	title=乡间合唱团
+@folder 综艺/明日厨神
+明日厨神.S03E01.2024.01.05.mp4	kind=episode	title=明日厨神	s=3	e=1	airdate=2024-01-05
+明日厨神.S03E02.2024.01.12.mp4	kind=episode	title=明日厨神	s=3	e=2	airdate=2024-01-12
+# [电影]
+@folder 电影/未整理
+九.2019.mp4	kind=movie	title=九	year=2019
+银河修理工2：回声 (2022).mkv	kind=movie	title=银河修理工2：回声	year=2022
+长夜将熄灯 4K 高码率.mp4	kind=movie	title=长夜将熄灯	year=-	res=2160p
+The.Orchid.Protocol.2016.Extended.1080p.BluRay.mkv	kind=movie	title=The Orchid Protocol	year=2016
+Zero Hour in Velmora 2012 720p.mkv	kind=movie	title=Zero Hour in Velmora	year=2012	res=720p
+春堤迟鹤.HD.mp4	kind=movie	title=春堤迟鹤	year=-
+@folder 电影/剪纸人 (2020)
+剪纸人.2020.1080p.mkv	kind=movie	title=剪纸人	year=2020
+sample-剪纸人.mkv	kind=extra
+@folder 已看/2022
+玻璃海.mkv	kind=movie	title=玻璃海
+A.Map.of.Quiet.Places.2022.mkv	kind=movie	title=A Map of Quiet Places	year=2022
+@folder 电影/日本
+潮風の約束 (2015).mkv	kind=movie	title=潮風の約束	year=2015
+星降る駅.Station.of.Falling.Stars.2018.1080p.mkv	kind=movie	title=星降る駅	alt=Station of Falling Stars	year=2018
+@folder 电影/2023
+纸船与潮水.2023.1080p.BluRay.x264-FakeGrp.mkv	kind=movie	title=纸船与潮水	year=2023	res=1080p
+夜航列车员.Night.Conductor.2023.2160p.UHD.mkv	kind=movie	title=夜航列车员	alt=Night Conductor	year=2023	res=2160p
+Glass Orchard (2023).mp4	kind=movie	title=Glass Orchard	year=2023
+@folder 电影/[2019] 橘子海
+橘子海.mp4	kind=movie	title=橘子海	year=2019
+@folder 电影/沙丘邮差 上下
+沙丘邮差 上.mkv	kind=movie	title=沙丘邮差	part=1
+沙丘邮差 下.mkv	kind=movie	title=沙丘邮差	part=2
+@folder 电影/未分类
+铸剑师2.mp4	kind=movie	title=铸剑师2
+铸剑师.mp4	kind=movie	title=铸剑师
+末班渡轮 II.mkv	kind=movie	title=末班渡轮 II
+月背来信：归途.2022.mp4	kind=movie	title=月背来信：归途	year=2022
+滩.2016.720p.mp4	kind=movie	title=滩	year=2016
+@folder 电影
+2046号房客.2017.1080p.mp4	kind=movie	title=2046号房客	year=2017
+1999.The.Vanishing.Hour.2009.BluRay.mkv	kind=movie	title=1999 The Vanishing Hour	year=2009
+The.Year.3000.Problem.2014.1080p.mkv	kind=movie	title=The Year 3000 Problem	year=2014
+Seven.Below.Zero.2011.Directors.Cut.1080p.mkv	kind=movie	title=Seven Below Zero	year=2011	edition=Director's Cut
+Final.Cut.of.the.Gardener.2020.WEBRip.mkv	kind=movie	title=Final Cut of the Gardener	year=2020
+HDR.2018.1080p.WEB-DL.mkv	kind=movie	title=HDR	year=2018
+@folder 【4K】星港守夜人（导演剪辑版）
+星港守夜人.导演剪辑版.2160p.REMUX.mkv	kind=movie	title=星港守夜人	edition=导演剪辑版	res=2160p
+@folder 电影/华语
+[example.com]老城钟声.2015.HD中字.mp4	kind=movie	title=老城钟声	year=2015
+www.example.org - 檐下 (2012) 国语中字.mp4	kind=movie	title=檐下	year=2012
+【高清】稻田里的无线电.mp4	kind=movie	title=稻田里的无线电	year=-
+三十天晴.mkv	kind=movie	title=三十天晴	year=-
+@folder 已看
+The.Paper.Lighthouse.2008.DVDRip.XviD-FakeGrp.avi	kind=movie	title=The Paper Lighthouse	year=2008
+蓝色邮筒 (2013).mkv	kind=movie	title=蓝色邮筒	year=2013
+Ｔｈｅ　Ｓａｌｔ　Ｒｏａｄ (2010).mp4	kind=movie	title=The Salt Road	year=2010
+钟表匠的夏天 🎬 4K.mp4	kind=movie	title=钟表匠的夏天	res=2160p
+@folder 电影/The Amber Fox (2021)
+movie.mkv	kind=movie	title=The Amber Fox	year=2021
+The Amber Fox (2021)-trailer.mp4	kind=extra	title=The Amber Fox
+@folder 电影/无声的铁河 (2007)
+CD1.avi	kind=movie	title=无声的铁河	year=2007	part=1
+CD2.avi	kind=movie	title=无声的铁河	year=2007	part=2
+@folder 电影/Harvest of Static (1998)
+Harvest.of.Static.1998.cd1.avi	kind=movie	title=Harvest of Static	year=1998	part=1
+Harvest.of.Static.1998.cd2.avi	kind=movie	title=Harvest of Static	year=1998	part=2
+@folder 电影/雪线以上 (2016)
+1.mp4	kind=movie	title=雪线以上	year=2016
+@folder 电影/Iron Meadow (2019)/BDMV/STREAM
+00800.m2ts	kind=disc	title=Iron Meadow	year=2019
+@folder 原盘/渔火 (2004)/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=渔火	year=2004
+@folder 电影/机器园丁系列
+机器园丁.2001.mkv	kind=movie	title=机器园丁	year=2001
+机器园丁2.2004.mkv	kind=movie	title=机器园丁2	year=2004
+机器园丁3：重启.2010.mkv	kind=movie	title=机器园丁3：重启	year=2010
+@folder 电影/A-M
+Blue.Hour.Motel.1994.REMASTERED.1080p.mkv	kind=movie	title=Blue Hour Motel	year=1994
+Cinder & Salt (2017) [2160p] [HDR].mkv	kind=movie	title=Cinder & Salt	year=2017	res=2160p
+Mr. Pelham's 9th Door.2022.mp4	kind=movie	title=Mr. Pelham's 9th Door	year=2022
+@folder 下载
+鲸落之前.2024.HD1080P.国英双语中字.mp4	kind=movie	title=鲸落之前	year=2024	res=1080p
+云端修表铺-1080p.mp4	kind=movie	title=云端修表铺	res=1080p
+折纸将军 (1).mp4	kind=movie	title=折纸将军
+逆光 The Backlight 2021.mkv	kind=movie	title=逆光	alt=The Backlight	year=2021
+@folder 混合
+孤灯.2011.mp4	kind=movie	title=孤灯	year=2011
+雪国快递 S01E01.mp4	kind=episode	title=雪国快递	s=1	e=1
+雪国快递 S01E02.mp4	kind=episode	title=雪国快递	s=1	e=2
+Paper.Tigers.of.Elm.Road.2019.mkv	kind=movie	title=Paper Tigers of Elm Road	year=2019
+@folder 我的电影
+@kind movie
+第七个证人.mp4	kind=movie	title=第七个证人
+24小时修伞铺.mp4	kind=movie	title=24小时修伞铺
+第101次告别.mp4	kind=movie	title=第101次告别
+# [花絮特典]
+@folder 电影/雾都琴师 (2018)
+雾都琴师.2018.1080p.mkv	kind=movie	title=雾都琴师	year=2018
+雾都琴师.预告片.mp4	kind=extra	title=雾都琴师
+雾都琴师-花絮.mp4	kind=extra	title=雾都琴师
+@folder 电影/雾都琴师 (2018)/花絮
+导演访谈.mp4	kind=extra	title=雾都琴师
+删减片段.mp4	kind=extra	title=雾都琴师
+@folder 剧集/赤水渡/特别篇
+01.mp4	kind=episode	title=赤水渡	s=0	e=1
+02.mp4	kind=episode	title=赤水渡	s=0	e=2
+@folder 剧集/赤水渡/花絮
+开机仪式.mp4	kind=extra	title=赤水渡
+杀青特辑.mp4	kind=extra	title=赤水渡
+片场笑场合集 01.mp4	kind=extra	title=赤水渡
+@folder 动画/银针与线/SP
+银针与线 SP1.mkv	kind=episode	title=银针与线	s=0	e=1
+银针与线 SP2.mkv	kind=episode	title=银针与线	s=0	e=2
+@folder 动画/银针与线/特典
+[FakeGrp] 银针与线 - Menu01 [1080p].mkv	kind=extra	title=银针与线
+[FakeGrp] 银针与线 - CM [1080p].mkv	kind=extra	title=银针与线
+[FakeGrp] 银针与线 - NCOP [1080p].mkv	kind=extra	title=银针与线
+@folder TV/Copper Vale/Extras
+Behind the Scenes.mkv	kind=extra	title=Copper Vale
+Gag Reel S04.mkv	kind=extra	title=Copper Vale
+# [家庭录像与认不出]
+@folder 手机备份
+IMG_1234.mp4	kind=unknown
+IMG_20240213_190522.mp4	kind=unknown
+VID_20231001_083015.mp4	kind=unknown
+@folder 家庭录像/2019春节
+MVI_0042.MOV	kind=unknown
+00012.MTS	kind=unknown
+@folder
+手机视频_20240101123000.mp4	kind=unknown
+a3f9c2e81b7d4f60.mp4	kind=unknown
+屏幕录制 2024-03-02 21.14.07.mov	kind=unknown
+@folder DCIM/100APPLE
+IMG_0007.MOV	kind=unknown
+RPReplay_Final1700000000.mp4	kind=unknown
+@folder 未整理/监控导出
+ch01_20240610000000.mp4	kind=unknown
+新建文件夹视频.mp4	kind=unknown
+DJI_0031.MP4	kind=unknown

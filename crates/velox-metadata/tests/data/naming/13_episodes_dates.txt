@@ -1,0 +1,73 @@
+# Episode shapes, dates/issues, parts and movie-only counterexamples.
+@folder 剧集/长街
+长街-01.mp4	kind=episode	title=长街	run=1
+长街-02.mp4	kind=episode	title=长街	run=2
+长街（3）.mp4	kind=episode	title=长街	run=3
+长街 4.mp4	kind=episode	title=长街	run=4
+@folder 剧集/青石
+青石03.中字.mkv	kind=episode	title=青石	run=3
+@folder 剧集/竹影
+竹影.04.4K.高码率.mp4	kind=episode	title=竹影	run=4	res=2160p
+@folder 番剧/云雀
+云雀 - 314.mp4	kind=episode	title=云雀	run=314
+云雀 315 [720P].mp4	kind=episode	title=云雀	run=315	res=720p
+@folder 剧集/白塔
+白塔.E01E02.1080p.mkv	kind=episode	title=白塔	run=1,2
+白塔.E03E04.1080p.mkv	kind=episode	title=白塔	run=3,4
+@folder 剧集/长河
+39-40大结局.mp4	kind=episode	title=长河	run=39,40
+@folder 动画/河童
+[河童][01-12合集][720p].mp4	kind=episode	title=河童	run=1,2,3,4,5,6,7,8,9,10,11,12
+@folder 纪录片/Planet X
+Planet X - 1of4 - Ice.mkv	kind=episode	title=Planet X	run=1	eptitle=Ice
+Planet X - 2of4 - Desert.mkv	kind=episode	title=Planet X	run=2	eptitle=Desert
+@folder 动画/星夜
+星夜 第1话「起风」.mp4	kind=episode	title=星夜	run=1	eptitle=起风
+星夜 第3话「小标题」.mp4	kind=episode	title=星夜	run=3	eptitle=小标题
+@folder TV/Tide Watchers
+Tide.Watchers.101.mkv	kind=episode	title=Tide Watchers	s=1	e=1
+Tide.Watchers.102.mkv	kind=episode	title=Tide Watchers	s=1	e=2
+@folder TV/Quiet Ledger
+Quiet.Ledger.201.mkv	kind=episode	title=Quiet Ledger	s=2	e=1
+Quiet.Ledger.202.mkv	kind=episode	title=Quiet Ledger	s=2	e=2
+@folder 剧集/海燕
+海燕 - 312.mp4	kind=episode	title=海燕	run=312
+海燕 - 313.mp4	kind=episode	title=海燕	run=313
+@folder 日剧/末班车/Season 2
+01.mp4	kind=episode	title=末班车	s=2	e=1
+02.mp4	kind=episode	title=末班车	s=2	e=2
+最終話.mp4	kind=episode	title=末班车	s=2	e=3	conf=low
+@folder 日剧/夜灯
+最終話.mp4	kind=episode	title=夜灯	special=最終話
+@folder 电影/静海 (2020)
+1.mp4	kind=movie	title=静海	year=2020
+@folder 综艺/新晨
+新晨.240616.mp4	kind=episode	title=新晨	date=2024-06-16
+新晨.240617.mp4	kind=episode	title=新晨	date=2024-06-17
+@folder 电影/旧梦
+旧片.240616.mkv	kind=movie	title=旧片 240616	date=-
+@folder 剧集/明日
+明日.S03E01.2024.01.05.mp4	kind=episode	title=明日	s=3	e=1	date=-	airdate=2024-01-05
+@folder 综艺/周末
+2024-05-01 第3期 上.mp4	kind=episode	title=周末	date=2024-05-01	issue=3	part=1
+20240508 第4期.mp4	kind=episode	title=周末	date=2024-05-08	issue=4
+2024.06.01 第9期（下）.mp4	kind=episode	title=周末	date=2024-06-01	issue=9	part=2
+@folder 电影/双城 上下
+双城 上.mkv	kind=movie	title=双城	part=1
+双城 中.mkv	kind=movie	title=双城	part=2
+双城 下.mkv	kind=movie	title=双城	part=3
+@folder 剧集/桥
+桥 上部.mkv	title=桥	part=1
+桥 下部.mkv	title=桥	part=2
+@folder 剧集/河
+河 EP01 上.mp4	kind=episode	title=河	run=1	part=1
+河 EP01 下.mp4	kind=episode	title=河	run=1	part=2
+河 EP02 中.mp4	kind=episode	title=河	run=2	part=2
+@folder 电影/远山 (2018)
+远山 Part 1.mkv	kind=movie	title=远山	part=1
+远山 pt2.mkv	kind=movie	title=远山	part=2
+@folder 电影/长片 (2017)
+长片.CD1.1080p.mkv	kind=movie	title=长片	part=1
+长片.CD2.1080p.mkv	kind=movie	title=长片	part=2
+@folder 综艺/新晨
+新晨.241332.mp4	kind=episode	title=新晨 241332	date=-	conf=low

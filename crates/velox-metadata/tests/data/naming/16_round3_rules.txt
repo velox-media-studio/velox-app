@@ -1,0 +1,158 @@
+# Rule 1: numbers stay in the title; leading episode numbers objects.
+@folder 剧集/旧城纪事 (2020)
+旧城纪事 1984 - S01E01 - 序幕.mkv	kind=episode	title=旧城纪事 1984	year=2020	s=1	e=1	eptitle=序幕
+@folder 电影/Project 1984 (2019)
+Project.1984.1080p.mkv	kind=movie	title=Project 1984	year=2019
+@folder 电影/重返 1999 (2018)
+重返 1999.1080p.mkv	kind=movie	title=重返 1999	year=2018
+@folder 电影/片库
+2.71.2015.mkv	kind=movie	title=2.71	year=2015
+3.14.2017.mkv	kind=movie	title=3.14	year=2017
+@folder Series/Low Tide/Season 1
+03 - 40 Days.mkv	kind=episode	title=Low Tide	s=1	e=3	eptitle=40 Days
+04 - 1984.mkv	kind=episode	title=Low Tide	s=1	e=4
+07 - The Long Road.mkv	kind=episode	title=Low Tide	s=1	e=7	eptitle=The Long Road
+
+# Rule 2: release words are labels only after year/quality/season-episode.
+@folder 电影/未看
+Web.of.Cam.2018.mkv	kind=movie	title=Web of Cam	year=2018
+The.TC.Hour.2019.mkv	kind=movie	title=The TC Hour	year=2019
+My.Proper.Plan.2017.mkv	kind=movie	title=My Proper Plan	year=2017
+The.SCR.File.2016.mkv	kind=movie	title=The SCR File	year=2016
+@folder 电影/未整理
+Quiet.Harbor.2021.HC.1080p.mkv	kind=movie	title=Quiet Harbor	year=2021	res=1080p
+Another.Film.2020.PROPER.2160p.mkv	kind=movie	title=Another Film	year=2020	res=2160p
+Third.Film.2022.R5.720p.mkv	kind=movie	title=Third Film	year=2022	res=720p
+Fourth.Film.2019.UNCUT.1080p.mkv	kind=movie	title=Fourth Film	year=2019
+@folder 电影/动画电影
+冰海.国粤英三语.2021.mkv	kind=movie	title=冰海	year=2021
+@folder 剧集/北风
+北风.中英字幕.01.mkv	kind=episode	title=北风	run=1
+北风.韩语中字.02.mkv	kind=episode	title=北风	run=2
+北风 03 超前点映.mp4	kind=episode	title=北风	run=3
+@folder 下载/山谷人家 更新至18集
+01.mp4	kind=episode	title=山谷人家	run=1
+
+# Rule 3: 第N集 followed directly by other Han characters.
+@folder 电影/旧梦
+第十集密令.2018.mkv	kind=movie	title=第十集密令	year=2018
+第七集邮册.2012.mkv	kind=movie	title=第七集邮册	year=2012
+第五集外传.2016.mkv	kind=movie	title=第五集外传	year=2016
+第四集锦.2020.mkv	kind=movie	title=第四集锦	year=2020
+@folder 剧集/传奇
+传奇 第1集起程.mp4	kind=episode	title=传奇	run=1	eptitle=起程
+传奇 第2集发展.mp4	kind=episode	title=传奇	run=2	eptitle=发展
+
+# Rule 4: seasons include 部/3rd Season/S3/第三季; final season flag; movie 部 stays.
+@folder 剧集/长河 第三部
+长河 第三部 - 01.mkv	kind=episode	title=长河	s=3	e=1
+长河 第三部 - 02.mkv	kind=episode	title=长河	s=3	e=2
+@folder 动画/某作 3rd Season
+某作 3rd Season - 02.mkv	kind=episode	title=某作	s=3	e=2
+@folder 剧集/某作 S3
+某作 S3 - 03.mkv	kind=episode	title=某作	s=3	e=3
+@folder 电影/某片 第三部
+某片 第三部.2018.mkv	kind=movie	title=某片 第三部	year=2018
+@folder 动画/某作 最终季
+某作 最终季 - 01.mkv	kind=episode	title=某作	final=true	run=1
+某作 最终季 - 02.mkv	kind=episode	title=某作	final=true	run=2
+@folder TV/Final Chapter Final Season
+Final Chapter Final Season - 03.mkv	kind=episode	title=Final Chapter	final=true	run=3
+
+# Rule 5: whole-season single-file collections.
+@folder 动画/某地
+某故事 全8话合集.mkv	kind=episode	title=某故事	run=1,2,3,4,5,6,7,8
+某故事 第二季 全6话合集.mkv	kind=episode	title=某故事	s=2	e=1,2,3,4,5,6
+@folder 剧集/某地
+另一故事 共5集全集.mkv	kind=episode	title=另一故事	run=1,2,3,4,5
+@folder 电影/合集
+第三故事.全24集.更新至08集.完结.720p.mkv	kind=movie	title=第三故事	year=-	res=720p
+
+# Rule 6: extras and extra folders.
+@folder 电影/某片 (2020)
+某片 (2020).mkv	kind=movie	title=某片	year=2020
+某片 (2020)-deleted.mp4	kind=extra	title=某片
+某片 (2020)-interview.mp4	kind=extra	title=某片
+某片 (2020)-short.mp4	kind=extra	title=某片
+@folder 剧集/长剧 (2021)/花絮
+预告片3.mp4	kind=extra	title=长剧
+片花12.mp4	kind=extra	title=长剧
+片尾曲.mp4	kind=extra	title=长剧
+主题曲MV.mp4	kind=extra	title=长剧
+@folder 动画/某作/Scans
+scan01.mkv	kind=extra	title=某作
+@folder 动画/某作/特典
+NCOP.mkv	kind=extra	title=某作
+
+# Rule 7: movie lists with serial prefixes vs series episodes.
+@folder 电影/收藏
+01.某片甲.mp4	kind=movie	title=某片甲
+02.某片乙.mp4	kind=movie	title=某片乙
+03.某片丙.mp4	kind=movie	title=某片丙
+@folder 我的收藏
+@kind movie
+01 - 东岸.mp4	kind=movie	title=东岸
+02 - 西岸.mp4	kind=movie	title=西岸
+@folder 剧集/某剧
+01.起程.mp4	kind=episode	title=某剧	run=1	eptitle=起程
+02.发展.mp4	kind=episode	title=某剧	run=2	eptitle=发展
+
+# Rule 8: miniseries / series Part N are episodes; movies keep parts.
+@folder TV/North Station (Miniseries)
+North.Station.Part.1.1080p.mkv	kind=episode	title=North Station	res=1080p
+North.Station.Part.2.1080p.mkv	kind=episode	title=North Station	res=1080p
+@folder 迷你剧/风起时
+风起时 Part 1.mkv	kind=episode	title=风起时	run=1
+风起时 Part 2.mkv	kind=episode	title=风起时	run=2
+@folder 剧集/南港
+南港 Part 3.mkv	kind=episode	title=南港	run=3
+@folder 电影/孤岛 (2018)
+孤岛 Part 1.mkv	kind=movie	title=孤岛	year=2018	part=1
+孤岛 Part 2.mkv	kind=movie	title=孤岛	year=2018	part=2
+
+# Rule 9: variety dates, issue numbers, colon titles and tight parts.
+@folder 综艺/某节目/2025
+0615.mp4	kind=episode	title=某节目	date=2025-06-15
+1231.mp4	kind=episode	title=某节目	date=2025-12-31
+0103.mp4	kind=episode	title=某节目	date=2025-01-03
+0230.mp4	date=-
+@folder 综艺/某节目
+某节目 EP12上：嘉宾甲.mp4	kind=episode	title=某节目	run=12	part=1
+某节目 EP12下：嘉宾乙.mp4	kind=episode	title=某节目	run=12	part=2
+某节目 第8期 2025-01-02.mp4	kind=episode	title=某节目	date=2025-01-02	issue=8
+
+# Rule 10: specials including bracket forms and whole-word spring/end SP.
+@folder 番剧/某作
+某作 [05(OAD)][1080p].mkv	kind=episode	title=某作	special=OAD
+某作 [SP02][1080p].mkv	kind=episode	title=某作	special=SP
+某作 新春SP.mp4	kind=episode	title=某作	special=新春SP	spnum=-
+某作 年末SP.mp4	kind=episode	title=某作	special=年末SP	spnum=-
+@folder 电影/SPACE
+SPACE.2019.mkv	kind=movie	title=SPACE	year=2019
+
+# Rule 11: parenthesized and spaced editions.
+@folder 电影/某片
+Picture (Director's Cut) (2014).mkv	kind=movie	title=Picture	year=2014	edition=Director's Cut
+某片 加长版 2018.mkv	kind=movie	title=某片	year=2018	edition=加长版
+Another (Extended Edition) (2020).mkv	kind=movie	title=Another	year=2020	edition=Extended Edition
+The Uncut Lawn.2017.mkv	kind=movie	title=The Uncut Lawn	year=2017	edition=-
+
+# Rule 12: casing from folder or title case for all-lowercase names.
+@folder TV/Green Compass
+green.compass.s01e01.mkv	kind=episode	title=Green Compass	s=1	e=1
+@folder TV/iPhone Stories
+iphone.stories.s01e01.mkv	kind=episode	title=iPhone Stories	s=1	e=1
+@folder 电影/未整理
+quiet harbor.2020.mkv	kind=movie	title=Quiet Harbor	year=2020
+eBay Story.mkv	kind=movie	title=eBay Story
+
+# Rule 13: underscore-separated bilingual titles.
+@folder 电影/未整理
+雾城_The.Fog.City_2016.mkv	kind=movie	title=雾城	alt=The Fog City	year=2016
+海辺_Seaside_2017.mkv	kind=movie	title=海辺	alt=Seaside	year=2017
+长安_Fortress.2018.mkv	kind=movie	title=长安	alt=Fortress	year=2018
+My_Home_Town.mkv	kind=movie	title=My Home Town
+
+# Loose alternates retain removed year/tag material as the last candidate.
+@folder 电影/未整理
+HDR.2018.1080p.WEB-DL.mkv	kind=movie	title=HDR	year=2018	alt=HDR 2018 1080p WEB-DL

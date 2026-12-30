@@ -1,0 +1,300 @@
+# Folder and episode rules; all titles, groups and sites are fictional.
+
+# Rule 1: season folders never become titles.
+@folder 剧/Flint Harbor/Season Two
+Season 2 Episode 1 - Arrival.mp4	kind=episode	title=Flint Harbor	s=2	e=1	eptitle=Arrival
+Season 2 Episode 2 - Departure.mp4	kind=episode	title=Flint Harbor	s=2	e=2	eptitle=Departure
+@folder 剧/Flint Harbor/Series 3
+Flint Harbor - S03E02 - Driftwood.mkv	kind=episode	title=Flint Harbor	s=3	e=2	eptitle=Driftwood
+Flint Harbor - S03E03 - Lanterns.mkv	kind=episode	title=Flint Harbor	s=3	e=3	eptitle=Lanterns
+@folder 剧/Flint Harbor/Book 4
+Flint Harbor S04E03.mkv	kind=episode	title=Flint Harbor	s=4	e=3
+Flint Harbor S04E04.mkv	kind=episode	title=Flint Harbor	s=4	e=4
+@folder 动漫/回声邮局/第一季
+第1话.mp4	kind=episode	title=回声邮局	s=1	e=1
+第2话.mp4	kind=episode	title=回声邮局	s=1	e=2
+@folder 动漫/回声邮局/第二季
+02.mp4	kind=episode	title=回声邮局	s=2	e=2
+03.mp4	kind=episode	title=回声邮局	s=2	e=3
+@folder 韩剧/海风诊所/시즌 2
+03.mp4	kind=episode	title=海风诊所	s=2	e=3
+04.mp4	kind=episode	title=海风诊所	s=2	e=4
+@folder 动漫/纸灯馆/2期
+04.mp4	kind=episode	title=纸灯馆	s=2	e=4
+05.mp4	kind=episode	title=纸灯馆	s=2	e=5
+@folder 电影/Season of Glass (2018)
+Season.of.Glass.2018.mkv	kind=movie	title=Season of Glass	year=2018
+@folder 电影/One Bright Day (1996)
+One.Bright.Day.1996.mkv	kind=movie	title=One Bright Day	year=1996
+
+# Rule 2: disc categories are never titles; use the work layer above BDMV/VIDEO_TS.
+@folder BD/Ember Station/BDMV/STREAM
+00001.m2ts	kind=disc	title=Ember Station
+@folder UHD/长桥 (2013)/BDMV/STREAM
+00800.m2ts	kind=disc	title=长桥	year=2013
+@folder 蓝光/雾港 (2005)/BDMV/STREAM
+00001.m2ts	kind=disc	title=雾港	year=2005
+@folder 原盘/旧桥/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=旧桥
+@folder REMUX/DVD/长夜/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=长夜
+@folder ISO/新片/BDMV/STREAM
+00005.m2ts	kind=disc	title=新片
+@folder 电影/Season of Glass (2018)/BDMV/STREAM
+00001.m2ts	kind=disc	title=Season of Glass	year=2018
+
+# Rule 3: dates after season/episode numbers are air dates; only explicit multi-episode forms list episodes.
+@folder Docs/Planet of Salt
+Planet of Salt - S01E01 - 2022-03-04 - White Flats.mkv	kind=episode	title=Planet of Salt	s=1	e=1	airdate=2022-03-04	date=-
+Planet of Salt - S01E02 - 2022-03-11 - Brine.mkv	kind=episode	title=Planet of Salt	s=1	e=2	airdate=2022-03-11	date=-
+@folder 剧/寒星
+寒星 - S01E02-E03 - 夜航.mkv	kind=episode	title=寒星	s=1	e=2,3
+寒星 - S01E04-05.mkv	kind=episode	title=寒星	s=1	e=4,5
+寒星 - S01E06~07.mkv	kind=episode	title=寒星	s=1	e=6,7
+寒星 3x07-08 重逢.avi	kind=episode	title=寒星	s=3	e=7,8
+寒星 - S01E08 & S01E09.mkv	kind=episode	title=寒星	s=1	e=8,9
+寒星 S01E01 & S01E03.mkv	kind=episode	title=寒星	s=1	e=1,3
+寒星 - 3x10 & 3x11.mkv	kind=episode	title=寒星	s=3	e=10,11
+寒星 - E12+E13.mkv	kind=episode	title=寒星	run=12,13
+寒星 第14、15集.mp4	kind=episode	title=寒星	run=14,15
+寒星 第16-17集.mp4	kind=episode	title=寒星	run=16,17
+寒星 第18和19集.mp4	kind=episode	title=寒星	run=18,19
+寒星 S01E20 - 2022-03-04 - 终章.mkv	kind=episode	title=寒星	s=1	e=20	airdate=2022-03-04	date=-
+寒星 S01E03 04.mkv	kind=episode	title=寒星	s=1	e=3
+寒星 S01E05 - 1080p.mkv	kind=episode	title=寒星	s=1	e=5	res=1080p
+
+# Rule 4: half episodes are unnumbered specials in every form.
+@folder Anime/Paper Crane Academy
+[FakeSubs] Paper Crane Academy S2 - 06.5 [1080p].mkv	kind=episode	title=Paper Crane Academy	special=06.5	spnum=-
+@folder 动漫/雨宿里的魔女 第2期
+雨宿里的魔女 第2期 #12.5 特别篇.mp4	kind=episode	title=雨宿里的魔女	special=12.5	spnum=-
+@folder 动漫/纸灯馆
+纸灯馆 第12.5话.mp4	kind=episode	title=纸灯馆	special=12.5	spnum=-
+纸灯馆 [06.5][1080p].mp4	kind=episode	title=纸灯馆	special=06.5	spnum=-
+纸灯馆 E06.5.mp4	kind=episode	title=纸灯馆	special=06.5	spnum=-
+纸灯馆 EP12.5.mp4	kind=episode	title=纸灯馆	special=12.5	spnum=-
+纸灯馆 S2 - 06.5.mkv	kind=episode	title=纸灯馆	special=06.5	spnum=-
+纸灯馆 #12.5.mp4	kind=episode	title=纸灯馆	special=12.5	spnum=-
+@folder 电影/声道测试
+声道测试 5.1.mkv	kind=movie	number=-	date=-
+@folder 电影/声道测试
+声道测试 7.1.mkv	kind=movie	number=-	date=-
+@folder 电影/声道测试
+声道测试 2.0.mkv	kind=movie	number=-	date=-
+@folder 电影/大小测试
+大小测试 [1.2G].mkv	kind=movie	title=大小测试	number=-	date=-
+@folder 电影/版本测试
+版本号 v1.2.mp4	kind=movie	title=版本号	number=-	date=-
+
+# Rule 5: N期 followed by another episode number is a season; variety 第N期 stays an issue.
+@folder 动漫/夏日观星社
+夏日观星社2期 03.mp4	kind=episode	title=夏日观星社	s=2	e=3
+夏日观星社 2期 第3话.mp4	kind=episode	title=夏日观星社	s=2	e=3
+@folder 动漫/纸灯馆
+纸灯馆2期 04.mp4	kind=episode	title=纸灯馆	s=2	e=4
+纸灯馆 第2期.mp4	kind=episode	title=纸灯馆	run=2
+@folder 电视剧/长风渡口
+长风渡口 3期 05.mp4	kind=episode	title=长风渡口	s=3	e=5
+长风渡口 3期 第6集.mp4	kind=episode	title=长风渡口	s=3	e=6
+@folder 综艺/周末开饭啦
+周末开饭啦 第2期.mp4	kind=episode	title=周末开饭啦	run=2
+周末开饭啦 第3期 嘉宾小满.mp4	kind=episode	title=周末开饭啦	run=3
+
+# Rule 6: Korean season folders.
+@folder 韩剧/海风诊所 시즌2
+海风诊所2.E01.mp4	kind=episode	title=海风诊所	s=2	e=1
+海风诊所2.E02.mp4	kind=episode	title=海风诊所	s=2	e=2
+@folder 韩剧/海风诊所 시즌 3
+海风诊所3.E02.mp4	kind=episode	title=海风诊所	s=3	e=2
+@folder 韩剧/月光铺 시즌2
+月光铺.E03.mp4	kind=episode	title=月光铺	s=2	e=3
+@folder 韩剧/月光铺 시즌4
+月光铺 第05集.mp4	kind=episode	title=月光铺	s=4	e=5
+@folder 韩剧/海风诊所 시즌2
+海风诊所2.S02E06.mkv	kind=episode	title=海风诊所	s=2	e=6
+@folder 电影/시즌 (2008)
+시즌.2008.mkv	kind=movie	title=시즌	year=2008
+
+# Rule 7: direct episode numbers before language/final markers need sibling or count evidence.
+@folder 电视剧/顶楼的第七户
+顶楼的第七户01韩语中字.mp4	kind=episode	title=顶楼的第七户	run=1
+顶楼的第七户02韩语中字.mp4	kind=episode	title=顶楼的第七户	run=2
+顶楼的第七户03国语配音.mp4	kind=episode	title=顶楼的第七户	run=3
+@folder 移动硬盘/追剧/逆光的证人[全36集][国语中字]
+逆光的证人 36END.mp4	kind=episode	title=逆光的证人	run=36
+@folder 电视剧/某剧
+某剧12完.mp4	kind=episode	title=某剧	run=12
+某剧13完.mp4	kind=episode	title=某剧	run=13
+@folder 电视剧/青禾社
+青禾社08双语.mp4	kind=episode	title=青禾社	run=8
+青禾社09双语.mp4	kind=episode	title=青禾社	run=9
+@folder 电视剧/配音组
+配音组04国语配音.mp4	kind=episode	title=配音组	run=4
+配音组05国语配音.mp4	kind=episode	title=配音组	run=5
+@folder 电视剧/某剧 全36集
+某剧 06END.mp4	kind=episode	title=某剧	run=6
+@folder 电影/未整理
+海风镇12完.mp4	kind=movie	title=海风镇12	conf=low
+@folder 电视剧/顶楼的第七户
+顶楼的第七户 韩语中字.mp4	kind=episode	title=顶楼的第七户	number=-	date=-	conf=low
+
+# Rule 8: Chinese title directly followed by year and edition.
+@folder 电影/老片
+铁皮屋顶1994修复版.mp4	kind=movie	title=铁皮屋顶	year=1994
+某片2003国语版.mp4	kind=movie	title=某片	year=2003
+长桥1987高清版.mp4	kind=movie	title=长桥	year=1987
+旧码头1999未删减版.mkv	kind=movie	title=旧码头	year=1999	edition=未删减版
+白塔2001珍藏版.mkv	kind=movie	title=白塔	year=2001
+铁皮屋顶修复版.mp4	kind=movie	title=铁皮屋顶	year=-
+@folder 电影/老片
+侦探社2046.mkv	kind=movie	title=侦探社2046	year=-
+怪谈1984号.mkv	kind=movie	title=怪谈1984号	year=-
+
+# Rule 9: all 某某版 suffixes disappear entirely; real editions go to edition.
+@folder 电影/版本
+旧梦.2018.国语版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.粤语版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.双语版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.合集版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.完整版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.未删减版.mkv	kind=movie	title=旧梦	year=2018	edition=未删减版
+旧梦.2018.修复版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.高清版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.珍藏版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.抢先版.mkv	kind=movie	title=旧梦	year=2018
+旧梦 2018 国语版.mkv	kind=movie	title=旧梦	year=2018
+旧梦.2018.导演剪辑版.mkv	kind=movie	title=旧梦	year=2018	edition=导演剪辑版
+故事版画.mkv	kind=movie	title=故事版画	year=-
+
+# Rule 10: three-digit season/episode numbering for Western shows only.
+@folder Series/Cold Meridian
+cold.meridian.101.hdtv-fakegrp.avi	kind=episode	title=Cold Meridian	s=1	e=1
+cold.meridian.102.hdtv-fakegrp.avi	kind=episode	title=Cold Meridian	s=1	e=2
+cold.meridian.103.hdtv-fakegrp.avi	kind=episode	title=Cold Meridian	s=1	e=3
+cold.meridian.201.hdtv-fakegrp.avi	kind=episode	title=Cold Meridian	s=2	e=1
+@folder Series/Amber Coast
+amber_coast_101.web-dl.mkv	kind=episode	title=Amber Coast	s=1	e=1
+amber_coast_102.web-dl.mkv	kind=episode	title=Amber Coast	s=1	e=2
+amber_coast_201.web-dl.mkv	kind=episode	title=Amber Coast	s=2	e=1
+@folder Series/Silver Pines
+Silver.Pines.301.HDTV.mkv	kind=episode	title=Silver Pines	s=3	e=1
+Silver.Pines.302.HDTV.mkv	kind=episode	title=Silver Pines	s=3	e=2
+@folder Series/North Line
+north.line.201.mkv	kind=episode	title=North Line	s=2	e=1
+north.line.202.mkv	kind=episode	title=North Line	s=2	e=2
+@folder Series/Ash Harbor
+ash_harbor_101_720p.mkv	kind=episode	title=Ash Harbor	s=1	e=1	res=720p
+ash_harbor_102_720p.mkv	kind=episode	title=Ash Harbor	s=1	e=2	res=720p
+@folder Series/Quiet Coast
+quiet.coast.112.mkv	kind=episode	title=Quiet Coast	run=112
+quiet.coast.113.mkv	kind=episode	title=Quiet Coast	run=113
+@folder 动漫/长篇/纸灯馆
+[FakeSubs] 纸灯馆 - 101 [720p].mkv	kind=episode	title=纸灯馆	run=101	res=720p
+[FakeSubs] 纸灯馆 - 102 [720p].mkv	kind=episode	title=纸灯馆	run=102	res=720p
+@folder 动漫/长篇/海猫商会/501-600
+海猫商会 501.mp4	kind=episode	title=海猫商会	run=501
+海猫商会 502.mp4	kind=episode	title=海猫商会	run=502
+海猫商会 600.mp4	kind=episode	title=海猫商会	run=600
+
+# Rule 11: folder "Title Year" is the title for series; bracketed or release-pack years stay years.
+@folder 美剧/Precinct 1994
+Precinct.1994.S01E01.Pilot.1080p.WEB-DL.mkv	kind=episode	title=Precinct 1994	alt=Precinct	s=1	e=1	eptitle=Pilot	res=1080p
+Precinct.1994.S01E02.Cold.Coffee.1080p.WEB-DL.mkv	kind=episode	title=Precinct 1994	alt=Precinct	s=1	e=2	eptitle=Cold Coffee
+@folder 美剧/Harbor 2001
+Harbor.2001.S02E03.Pilot.mkv	kind=episode	title=Harbor 2001	alt=Harbor	s=2	e=3	eptitle=Pilot
+@folder Series/Saltmarsh (2019)/S03
+Saltmarsh (2019) - S03E01 - Low Water.mkv	kind=episode	title=Saltmarsh	year=2019	s=3	e=1
+@folder downloads/Precinct.1994.S01.1080p.WEB-DL-FakeGrp
+Precinct.1994.S01E01.Pilot.1080p.WEB-DL-FakeGrp.mkv	kind=episode	title=Precinct	year=1994	s=1	e=1	res=1080p
+
+# Rule 12: bracket title matching the folder keeps the folder title and leaves the episode title.
+@folder 网盘/脱口秀之夜
+【脱口秀之夜】超前聚会.mp4	kind=episode	title=脱口秀之夜	eptitle=超前聚会	number=-	date=-	conf=low
+@folder 网盘/星夜漫谈
+【星夜漫谈】特别企划.mp4	kind=episode	title=星夜漫谈	eptitle=特别企划	number=-	date=-	conf=low
+@folder 剧/长街夜话
+[长街夜话] 开场故事.mp4	kind=episode	title=长街夜话	eptitle=开场故事	number=-	date=-	conf=low
+@folder 剧/青石巷口
+【青石巷口】第2期.mp4	kind=episode	title=青石巷口	run=2
+@folder 综艺/周末开饭啦
+【周末开饭啦】2024-05-01 第3期.mp4	kind=episode	title=周末开饭啦	date=2024-05-01	issue=3
+@folder 剧/雾港旧账
+【雾港旧账前传】.mp4	kind=episode	title=雾港旧账前传	number=-	date=-
+
+# Rule 13: person collection folders strip the matching prefix; elsewhere keep full with second half as candidate.
+@folder 电影/导演合集/陆鸣远
+陆鸣远.-.渡口.2003.mkv	kind=movie	title=渡口	year=2003
+陆鸣远.-.渡口之后.2007.mkv	kind=movie	title=渡口之后	year=2007
+@folder 电影/导演合集/林川
+林川 - 长桥 2001.mkv	kind=movie	title=长桥	year=2001
+@folder 电影/演员合集/苏遥
+苏遥.旧桥.2004.mkv	kind=movie	title=旧桥	year=2004
+@folder Movies/Actor Collection/Erin Vale
+Erin Vale - Lantern Road 2006.mkv	kind=movie	title=Lantern Road	year=2006
+@folder 电影/影人作品/白河
+白河 - 归途 2008.mkv	kind=movie	title=归途	year=2008
+@folder 电影/系列/陆鸣远
+陆鸣远.-.渡口.2003.mkv	kind=movie	title=陆鸣远 - 渡口	alt=渡口	year=2003
+
+# Rule 14: extra words inside numbered episode titles are not extras.
+@folder Series/Tin Parade
+01 - The Drum Major.mkv	kind=episode	title=Tin Parade	run=1	eptitle=The Drum Major
+02 - Brass and Bone.mkv	kind=episode	title=Tin Parade	run=2	eptitle=Brass and Bone
+03 - 76 Trombones Short.mkv	kind=episode	title=Tin Parade	run=3	eptitle=76 Trombones Short
+@folder 剧/雾港旧账/Season 2
+雾港旧账.S02E03 - Trailer Park.mkv	kind=episode	title=雾港旧账	s=2	e=3	eptitle=Trailer Park
+雾港旧账.S02E04 - The Scene.mkv	kind=episode	title=雾港旧账	s=2	e=4	eptitle=The Scene
+雾港旧账.S02E05 - Sample Lesson.mkv	kind=episode	title=雾港旧账	s=2	e=5	eptitle=Sample Lesson
+@folder 剧/雾港旧账/Season 1
+雾港旧账.S01E05 - The Meeting Room.mkv	kind=episode	title=雾港旧账	s=1	e=5	eptitle=The Meeting Room
+雾港旧账.S01E06 - Short Story.mkv	kind=episode	title=雾港旧账	s=1	e=6	eptitle=Short Story
+雾港旧账.S01E07 - Interview.mkv	kind=episode	title=雾港旧账	s=1	e=7	eptitle=Interview
+雾港旧账.S01E08 - Short.mkv	kind=episode	title=雾港旧账	s=1	e=8	eptitle=Short
+@folder 电影/纸船渡海 (2022)
+纸船渡海-trailer.mp4	kind=extra
+@folder 电影/纸船渡海 (2022)/花絮
+导演访谈.mp4	kind=extra
+@folder 剧/雾港旧账/Season 1
+雾港旧账.S01E10-trailer.mkv	kind=extra
+
+# Rule 15: EP number plus compact date is a dated issue.
+@folder 综艺/旅行搭子
+旅行搭子.EP01.240702.嘉宾阿哲.mp4	kind=episode	title=旅行搭子	date=2024-07-02	issue=1	eptitle=嘉宾阿哲
+旅行搭子.EP02.240709.嘉宾小鱼.mp4	kind=episode	title=旅行搭子	date=2024-07-09	issue=2	eptitle=嘉宾小鱼
+旅行搭子.EP03.240716.嘉宾小满.mp4	kind=episode	title=旅行搭子	date=2024-07-16	issue=3
+旅行搭子 EP04.240723.mp4	kind=episode	title=旅行搭子	date=2024-07-23	issue=4
+@folder 综艺/行路记
+行路记.EP05.240801.山城.mp4	kind=episode	title=行路记	date=2024-08-01	issue=5
+行路记.EP06.241399.mp4	kind=episode	title=行路记	run=6	date=-
+
+# Rule 16: bare year folders count only under year-sorted trees or directly under a movie category.
+@folder 电影/按年份/2008
+山那边的回声.mkv	kind=movie	title=山那边的回声	year=2008
+末班公交.mkv	kind=movie	title=末班公交	year=2008
+@folder 电影/年份/2011
+旧码头.mkv	kind=movie	title=旧码头	year=2011
+@folder 电影/年代/1999
+长街.mkv	kind=movie	title=长街	year=1999
+@folder Movies/by year/2004
+Harbor Lights.mkv	kind=movie	title=Harbor Lights	year=2004
+@folder Movies/years/2012
+Amber Coast.mkv	kind=movie	title=Amber Coast	year=2012
+@folder 电影/2024
+海上来信.mkv	kind=movie	title=海上来信	year=2024
+@folder 电影/按年份/2008
+末班公交 2009.mkv	kind=movie	title=末班公交	year=2009
+@folder 电影/已看/2023
+旧梦.mkv	kind=movie	title=旧梦	year=-
+@folder 已看/2023
+旧梦.mkv	kind=movie	title=旧梦	year=-
+@folder 电视剧/2023
+旧梦 第1集.mp4	kind=episode	title=旧梦	run=1	year=-
+
+# Rule 17: fullwidth inputs normalize spaces/digits/letters and remove whole 版 tags.
+@folder 电影/全角
+２０３３：火种　国语版.mp4	kind=movie	title=2033：火种
+Ｔｈｅ　Ｐａｐｅｒ　Ｋｉｎｇ　２０１０.mp4	kind=movie	title=The Paper King	year=2010
+ｔｈｅ　ｓａｌｔ　ｒｏａｄ　２００５.mp4	kind=movie	title=The Salt Road	year=2005
+旧梦　修复版.mp4	kind=movie	title=旧梦
+旧梦　２０１８　未删减版.mp4	kind=movie	title=旧梦	year=2018	edition=未删减版
+Ａｐａｒｔｍｅｎｔ　４Ｂ.mkv	kind=movie	title=Apartment 4B

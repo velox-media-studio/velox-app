@@ -1,0 +1,107 @@
+@folder 电影/旧日回声
+旧日回声.2018.1080p.BluRay.x264-NovaRip.mkv	kind=movie	title=旧日回声	year=2018	res=1080p	group=NovaRip	conf=high
+旧日回声.2018.2160p.BluRay.x265-NovaRip.mkv	kind=movie	title=旧日回声	year=2018	res=2160p	group=NovaRip
+旧日回声.2018.1080p.WEB-DL.H.264-NovaRip.mkv	kind=movie	title=旧日回声	year=2018	res=1080p
+旧日回声.2018.导演剪辑版.1080p.BluRay.mkv	kind=movie	title=旧日回声	year=2018	edition=导演剪辑版	res=1080p
+旧日回声.2018.加长版.1080p.BluRay.mkv	kind=movie	title=旧日回声	year=2018	edition=加长版
+旧日回声.2018.{edition-Director's Cut}.1080p.BluRay.mkv	kind=movie	title=旧日回声	year=2018	edition=Director's Cut
+旧日回声.2018.未删减版.1080p.BluRay.mkv	kind=movie	title=旧日回声	year=2018	edition=未删减版
+旧日回声.2018.完整版.1080p.BluRay.mkv	kind=movie	title=旧日回声	year=2018
+@folder 电影/星港迷航
+星港迷航.2021.1080p.BluRay.x264-NovaRip.mkv	kind=movie	title=星港迷航	year=2021	res=1080p	conf=high
+星港迷航.2021.2160p.BluRay.x265-NovaRip.mkv	kind=movie	title=星港迷航	year=2021	res=2160p
+星港迷航.2021.720p.WEBRip.x264-NovaRip.mkv	kind=movie	title=星港迷航	year=2021	res=720p
+星港迷航.2021.1080p.WEB-DL.H.264-NovaRip.mkv	kind=movie	title=星港迷航	year=2021	res=1080p
+星港迷航.2021.HDR.1080p.BluRay.x264-NovaRip.mkv	kind=movie	title=星港迷航	year=2021	hdr=HDR10
+星港迷航.2021.1080p.REMUX.mkv	kind=movie	title=星港迷航	year=2021	res=1080p
+星港迷航.2021.1080p.BluRay.mkv	kind=movie	title=星港迷航	year=2021
+星港迷航.2021.2160p.WEB-DL.DV.HDR10.mkv	kind=movie	title=星港迷航	year=2021	res=2160p	hdr=DV,HDR10
+@folder 电影/合集/夜航三部曲
+01.远山.2001.1080p.mkv	kind=movie	title=远山	year=2001	conf=high
+02.回声.2004.1080p.mkv	kind=movie	title=回声	year=2004
+03.归途.2007.1080p.mkv	kind=movie	title=归途	year=2007
+04.星海.2010.720p.mkv	kind=movie	title=星海	year=2010
+05.长夜.2013.1080p.mkv	kind=movie	title=长夜	year=2013
+06.黎明.2016.1080p.mkv	kind=movie	title=黎明	year=2016
+@folder 电影/标题拆分
+远星纪元2.The.Farstar.Era.II.2023.1080p.mkv	kind=movie	title=远星纪元2	alt=The Farstar Era II	year=2023	res=1080p	conf=high
+中文名.English.Title.2019.1080p.mkv	kind=movie	title=中文名	alt=English Title	year=2019
+【星岚字幕组】山海奇谭.The.Mountain.Sea.2022.1080p.mkv	kind=movie	title=山海奇谭	alt=The Mountain Sea	year=2022	group=星岚字幕组
+[星岚字幕组] 极光之城.Aurora.City.2021.2160p.mkv	kind=movie	title=极光之城	alt=Aurora City	year=2021	group=星岚字幕组	res=2160p
+[宣传] 星尘往事.2020.1080p.mkv	kind=movie	title=星尘往事	year=2020
+www.fictionbay.test 海域之光.2019.1080p.mkv	kind=movie	title=海域之光	year=2019
+[www.fictionbay.test] 风之城.2018.1080p.mkv	kind=movie	title=风之城	year=2018
+@folder 电影/年份
+2017.2009.1080p.mkv	kind=movie	title=2017	year=2009	conf=high
+2274.2019.1080p.mkv	kind=movie	title=2274	year=2019
+Glass.Harbor.2091.2017.1080p.mkv	kind=movie	title=Glass Harbor 2091	year=2017
+2003.A.Reef.Voyage.1968.1080p.mkv	kind=movie	title=2003 A Reef Voyage	year=1968
+(2019) 孤岛来信 1080p.mkv	kind=movie	title=孤岛来信	year=2019	res=1080p
+[2019] 潮汐之声 1080p.mkv	kind=movie	title=潮汐之声	year=2019
+2019年 雪原纪事 1080p.mkv	kind=movie	title=雪原纪事	year=2019
+2274.1080p.mkv	kind=movie	title=2274	year=-
+@folder 电影/长片分段
+长片.2020.CD1.1080p.mkv	kind=movie	title=长片	year=2020	part=1	res=1080p
+长片.2020.CD2.1080p.mkv	kind=movie	title=长片	year=2020	part=2
+@folder 电影/双碟
+双碟.2019.Disc 1.1080p.mkv	kind=movie	title=双碟	year=2019	part=1
+双碟.2019.Disc 2.1080p.mkv	kind=movie	title=双碟	year=2019	part=2
+@folder 电影/上下部
+上下部.2018.Part1.1080p.mkv	kind=movie	title=上下部	year=2018	part=1
+上下部.2018.Part2.1080p.mkv	kind=movie	title=上下部	year=2018	part=2
+@folder 电影/未配对
+Standalone.Part1.2017.1080p.mkv	kind=movie	title=Standalone	part=1	year=2017
+Reed.Canal.Part.Two.2024.1080p.mkv	kind=movie	title=Reed Canal Part Two	year=2024
+@folder 电影/剧场版
+某动画剧场版.2020.1080p.mkv	kind=movie	title=某动画剧场版	year=2020
+剧场版 星之旅.2019.1080p.mkv	kind=movie	title=剧场版 星之旅	year=2019
+@folder 电影/片名清理
+[星岚字幕组] 雨后初晴.2016.1080p.mkv	kind=movie	title=雨后初晴	year=2016	group=星岚字幕组
+【白鲸字幕组】晴空物语.2015.720p.mkv	kind=movie	title=晴空物语	year=2015	group=白鲸字幕组	res=720p
+雪落无声.2014.1080p.国英双语.mkv	kind=movie	title=雪落无声	year=2014
+微风来信.2013.1080p.中英字幕.mkv	kind=movie	title=微风来信	year=2013
+海岸线.2012.1080p.简繁内封.mkv	kind=movie	title=海岸线	year=2012
+旧时光.2011.1080p.内嵌.mkv	kind=movie	title=旧时光	year=2011
+山城故事.2010.1080p.国语中字.mkv	kind=movie	title=山城故事	year=2010
+无声纸鸢.2009.1080p.无水印.mkv	kind=movie	title=无声纸鸢	year=2009
+冬日暖阳.2008.1080p.未删减.mkv	kind=movie	title=冬日暖阳	year=2008
+夏日微光.2007.1080p.高清.mkv	kind=movie	title=夏日微光	year=2007
+秋日私语.2006.1080p.完整版.mkv	kind=movie	title=秋日私语	year=2006
+冬夜星辰.2005.1080p.双音轨.mkv	kind=movie	title=冬夜星辰	year=2005
+春汛九里.2004.国语中字.1080p.mkv	kind=movie	title=春汛九里	year=2004
+秋水长天.2003.高清.未删减.1080p.mkv	kind=movie	title=秋水长天	year=2003
+@folder 电影/片名清理2
+高清.1080p.mkv	kind=movie	title=高清	year=-	conf=medium
+未删减.1080p.mkv	kind=movie	title=未删减	year=-
+国语中字.1080p.mkv	kind=movie	title=国语中字	year=-
+中英字幕.720p.mkv	kind=movie	title=中英字幕	year=-
+简繁内封.1080p.mkv	kind=movie	title=简繁内封	year=-
+双音轨.1080p.mkv	kind=movie	title=双音轨	year=-
+@folder 电影/中文名/English/日本語
+@kind movie
+影片.2018.1080p.mkv	title=影片	alt=中文名	alt=English	alt=日本語	year=2018	kind=movie
+另一部.2017.720p.mkv	title=另一部	alt=中文名	alt=English	alt=日本語	year=2017	kind=movie
+@folder 电影/【星岚字幕组】中文名
+影片名.2019.1080p.mkv	title=影片名	alt=中文名	year=2019	kind=movie
+@folder 电影/只有片名
+无年份影片.mkv	kind=movie	title=无年份影片	conf=low
+只有发布信息.1080p.mkv	kind=movie	title=只有发布信息	conf=medium	res=1080p
+无年份有组.720p.WEB-DL.mkv	kind=movie	title=无年份有组	conf=medium	res=720p
+年份在后.2015.mkv	kind=movie	title=年份在后	year=2015	conf=high
+旧梦.2014.mkv	kind=movie	title=旧梦	year=2014
+1999.mkv	kind=movie	title=1999	year=-	conf=low
+1987.mkv	kind=movie	title=1987	year=-	conf=low
+2049.mkv	kind=movie	title=2049	year=-	conf=low
+1902.mkv	kind=movie	title=1902	year=-	conf=low
+2100.mkv	kind=movie	title=2100	year=-	conf=low
+2000.mkv	kind=movie	title=2000	year=-	conf=low
+@folder 电影/特殊标题
+47.2001.1080p.mkv	kind=movie	title=47	year=2001	conf=high
+317.2006.1080p.mkv	kind=movie	title=317	year=2006
+第73街区.2009.1080p.mkv	kind=movie	title=第73街区	year=2009
+第五扇窗.1997.1080p.mkv	kind=movie	title=第五扇窗	year=1997
+第八个守灯人.2023.1080p.mkv	kind=movie	title=第八个守灯人	year=2023
+十二岛记.2002.1080p.mkv	kind=movie	title=十二岛记	year=2002
+二十盏灯.2020.1080p.mkv	kind=movie	title=二十盏灯	year=2020
+三棱镜.2023.1080p.mkv	kind=movie	title=三棱镜	year=2023
+Reed.Canal.Part.Two.2024.2160p.UHD.BluRay.REMUX.DV.HDR10.TrueHD.Atmos.7.1.HEVC-OrchidRip.mkv	kind=movie	title=Reed Canal Part Two	year=2024	res=2160p	hdr=DV,HDR10	group=OrchidRip	conf=high

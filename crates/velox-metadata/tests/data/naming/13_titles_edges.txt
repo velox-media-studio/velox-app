@@ -1,0 +1,44 @@
+# Title punctuation, script priority, numbers, seasonal suffixes and release-word counterexamples.
+@folder 电影/未整理
+Dr. Okafor's 3rd Floor.2021.1080p.mkv	kind=movie	title=Dr. Okafor's 3rd Floor	year=2021
+长安：夜雨.2019.1080p.mkv	kind=movie	title=长安：夜雨	year=2019
+HDR.2018.1080p.WEB-DL.mkv	kind=movie	title=HDR	year=2018
+Final Cut of the Harbor.2021.1080p.mkv	kind=movie	title=Final Cut of the Harbor	year=2021
+The Extended Family.2019.1080p.mkv	kind=movie	title=The Extended Family	year=2019	edition=-
+The HDR Room.2020.1080p.mkv	kind=movie	title=The HDR Room	year=2020
+Some Film.2018.DOCU.720p.mkv	kind=movie	title=Some Film	year=2018
+@folder 动画/雾港少女
+[ArcSub] Kiri no Minato Shoujo - 01 [1080p].mkv	kind=episode	title=雾港少女	alt=Kiri no Minato Shoujo	run=1
+[ArcSub] 雾港少女 - 02 [1080p].mkv	kind=episode	title=雾港少女	run=2
+@folder TV/The Keeper's Gate/S01
+the.keepers.gate.s01e01.mkv	kind=episode	title=The Keeper's Gate	s=1	e=1
+THE.KEEPERS.GATE.S01E02.mkv	kind=episode	title=The Keeper's Gate	s=1	e=2
+@folder TV/Salt & Iron/S02
+Salt.and.Iron.S02E01.mkv	kind=episode	title=Salt & Iron	s=2	e=1
+Salt.and.Iron.S02E02.mkv	kind=episode	title=Salt & Iron	s=2	e=2
+@folder TV/Misty Valley/S01
+mv.s01e01.mkv	kind=episode	title=Misty Valley	s=1	e=1
+Misty.Valley.S01E02.mkv	kind=episode	title=Misty Valley	s=1	e=2
+@folder 剧集/1987弄堂
+1987弄堂 01.mp4	kind=episode	title=1987弄堂	run=1
+1987弄堂 02.mp4	kind=episode	title=1987弄堂	run=2
+@folder 电影/未分类
+The 3001 Room.2019.1080p.mkv	kind=movie	title=The 3001 Room	year=2019
+归港 II.mkv	kind=movie	title=归港 II
+片名 2.mkv	kind=movie	title=片名 2
+@folder 美剧/Winter of 1962
+Winter.of.1962.S01E01.mkv	kind=episode	title=Winter of 1962	alt=Winter of	year=-	s=1	e=1
+Winter.of.1962.S01E02.mkv	kind=episode	title=Winter of 1962	alt=Winter of	year=-	s=1	e=2
+@folder 动画/山茶花 续篇
+[ArcSub] 山茶花 续篇 [01][1080p].mp4	kind=episode	title=山茶花 续篇	alt=山茶花	run=1
+[ArcSub] 山茶花 续篇 [02][1080p].mp4	kind=episode	title=山茶花 续篇	alt=山茶花	run=2
+@folder 动画/山茶花 续
+山茶花 续 01.mp4	kind=episode	title=山茶花 续	alt=山茶花	run=1
+@folder 动画/海风物语 2nd Season
+[ArcSub] 海风物语 2nd Season - 01 [1080p].mkv	kind=episode	title=海风物语	s=2	e=1
+[ArcSub] 海风物语 2nd Season - 02 [1080p].mkv	kind=episode	title=海风物语	s=2	e=2
+@folder 电影/海边旧事
+海边旧事 🎬 4K.mp4	kind=movie	title=海边旧事	res=2160p
+折纸将军 (1).mp4	kind=movie	title=折纸将军
+@folder 动画/星光 第三季
+星光 第三季 OVA.mp4	kind=episode	title=星光	special=OVA

@@ -1,0 +1,227 @@
+//! Folder-aware media naming parser.
+//!
+//! The parser is deliberately pure and side-effect free: it works on a
+//! relative folder path plus the video file names inside that folder.
+
+mod folders;
+mod numbering;
+mod release;
+mod round6;
+mod titles;
+mod tokens;
+
+pub(crate) use release::{legacy_audio_tag, legacy_hdr_tag};
+
+use serde::{Deserialize, Serialize};
+use velox_model::library::FolderKind;
+use velox_model::HdrFormat;
+
+/// What kind of media item a file represents.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ParsedKind {
+    Movie,
+    Episode,
+    Extra(ExtraKind),
+    Disc,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ExtraKind {
+    Trailer,
+    Featurette,
+    Sample,
+    Menu,
+    CleanOpening,
+    CleanEnding,
+    Promo,
+    Creditless,
+    Other,
+}
+
+/// Coarse script classification of a title candidate.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TitleScript {
+    Han,
+    Kana,
+    Hangul,
+    Latin,
+    Cyrillic,
+    Arabic,
+    Mixed,
+    Other,
+}
+
+/// Where a title candidate came from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum TitleOrigin {
+    File,
+    /// Folder depth counted from the file's own folder (1 = immediate parent).
+    Folder(usize),
+    /// A looser title variant that keeps material removed as a year/tag.
+    Loose,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedTitle {
+    pub text: String,
+    pub script: TitleScript,
+    pub origin: TitleOrigin,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AirDate {
+    pub year: u16,
+    pub month: u8,
+    pub day: u8,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Numbering {
+    None,
+    Season {
+        season: u32,
+        episodes: Vec<u32>,
+        explicit_season: bool,
+    },
+    /// Numbered episodes where the season is not visible (common for anime).
+    Running {
+        episodes: Vec<u32>,
+    },
+    Date {
+        season: Option<u32>,
+        year: u16,
+        month: u8,
+        day: u8,
+        part: Option<u32>,
+        issue: Option<u32>,
+    },
+    Special {
+        number: Option<u32>,
+        label: String,
+    },
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExternalIds {
+    pub tmdb: Option<u64>,
+    pub imdb: Option<String>,
+    pub tvdb: Option<u64>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReleaseInfo {
+    pub resolution: Option<String>,
+    pub hdr: Vec<HdrFormat>,
+    pub source: Option<String>,
+    pub video_codec: Option<String>,
+    pub audio: Vec<String>,
+    pub release_group: Option<String>,
+    pub subtitle_languages: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Confidence {
+    High,
+    Medium,
+    Low,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParsedMedia {
+    pub kind: ParsedKind,
+    pub titles: Vec<ParsedTitle>,
+    pub year: Option<u16>,
+    pub air_date: Option<AirDate>,
+    pub final_season: bool,
+    pub numbering: Numbering,
+    pub episode_title: Option<String>,
+    pub part: Option<u32>,
+    pub edition: Option<String>,
+    pub ids: ExternalIds,
+    pub release: ReleaseInfo,
+    pub confidence: Confidence,
+    pub display_name: String,
+}
+
+/// Parse every video file in one folder together.
+///
+/// `folder` is the path relative to the source root, separated by `/`; the
+/// root itself is the empty string. `file_names` are the video file names in
+/// that folder, and the returned vector matches them one-to-one in order.
+pub fn parse_folder(folder: &str, file_names: &[&str], kind: FolderKind) -> Vec<ParsedMedia> {
+    folders::parse_folder_impl(folder, file_names, kind)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::tokens::with_test_current_year;
+    use super::*;
+    use velox_model::library::FolderKind;
+
+    fn first_parsed(file: &str) -> ParsedMedia {
+        parse_folder("", &[file], FolderKind::Auto)
+            .into_iter()
+            .next()
+            .unwrap()
+    }
+
+    #[test]
+    fn parse_year_limit_tracks_current_year() {
+        with_test_current_year(2026, || {
+            let p = first_parsed("风铃纪事.2028.mkv");
+            assert_eq!(p.year, None);
+            assert_eq!(p.titles.first().unwrap().text, "风铃纪事 2028");
+            let p = first_parsed("长桥旧事.2035.mkv");
+            assert_eq!(p.year, None);
+        });
+        with_test_current_year(2027, || {
+            let p = first_parsed("风铃纪事.2028.mkv");
+            assert_eq!(p.year, Some(2028));
+            assert_eq!(p.titles.first().unwrap().text, "风铃纪事");
+        });
+        with_test_current_year(2034, || {
+            let p = first_parsed("长桥旧事.2035.mkv");
+            assert_eq!(p.year, Some(2035));
+            assert_eq!(p.titles.first().unwrap().text, "长桥旧事");
+        });
+    }
+
+    #[test]
+    fn date_checks_use_the_same_year_limit() {
+        with_test_current_year(2026, || {
+            assert!(super::numbering::detect_full_date("2028-03-04").is_none());
+            assert!(super::numbering::detect_short_date("280304").is_none());
+        });
+        with_test_current_year(2027, || {
+            assert_eq!(
+                super::numbering::detect_full_date("2028-03-04").map(|d| d.year),
+                Some(2028)
+            );
+            assert_eq!(
+                super::numbering::detect_short_date("280304").map(|d| d.year),
+                Some(2028)
+            );
+        });
+        with_test_current_year(2034, || {
+            assert_eq!(
+                super::numbering::detect_full_date("2035-01-02").map(|d| d.year),
+                Some(2035)
+            );
+        });
+    }
+
+    #[test]
+    fn title_number_follows_year_limit() {
+        with_test_current_year(2026, || {
+            let p = first_parsed("侦探社2046.S01E01.mkv");
+            assert_eq!(p.titles.first().unwrap().text, "侦探社2046");
+            assert_eq!(p.year, None);
+        });
+        with_test_current_year(2050, || {
+            let p = first_parsed("侦探社2046.S01E01.mkv");
+            assert_eq!(p.titles.first().unwrap().text, "侦探社");
+            assert_eq!(p.year, Some(2046));
+        });
+    }
+}

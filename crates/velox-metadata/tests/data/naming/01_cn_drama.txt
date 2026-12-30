@@ -1,0 +1,68 @@
+@folder 国产剧/星河长明/第一季
+星河长明 - 01 [1080p].mkv	kind=episode	title=星河长明	s=1	e=1	conf=high
+星河长明 - 02v2 [1080p].mkv	kind=episode	title=星河长明	s=1	e=2
+[青禾字幕组] 星河长明 第03集 [1080p].mkv	kind=episode	title=星河长明	s=1	e=3	group=青禾字幕组
+星河长明 第4话 1080p.mp4	kind=episode	title=星河长明	s=1	e=4
+星河长明 第5話 1080p.mkv	kind=episode	title=星河长明	s=1	e=5
+星河长明 第6回 1080p.mkv	kind=episode	title=星河长明	s=1	e=6
+星河长明 第7期 1080p.mkv	kind=episode	title=星河长明	s=1	e=7
+星河长明 第八集 1080p.mkv	kind=episode	title=星河长明	s=1	e=8
+星河长明 第九话 1080p.mkv	kind=episode	title=星河长明	s=1	e=9
+星河长明 第10集 1080p.mkv	kind=episode	title=星河长明	s=1	e=10
+@folder 国产剧/山海有约/Season 2
+山海有约.S02E01.1080p.mp4	kind=episode	title=山海有约	s=2	e=1
+山海有约.S2E2.2160p.mkv	kind=episode	title=山海有约	s=2	e=2	res=2160p
+山海有约.第3集.1080p.mkv	kind=episode	title=山海有约	s=2	e=3
+山海有约.第4集.1080p.mkv	kind=episode	title=山海有约	s=2	e=4
+山海有约.第5集.1080p.mkv	kind=episode	title=山海有约	s=2	e=5
+山海有约.第6集.1080p.mkv	kind=episode	title=山海有约	s=2	e=6
+山海有约.第7集.1080p.mkv	kind=episode	title=山海有约	s=2	e=7
+山海有约.第8集.1080p.mkv	kind=episode	title=山海有约	s=2	e=8
+@folder 国产剧/青瓦长街
+青瓦长街.S01E01.1080p.WEB-DL.mp4	kind=episode	title=青瓦长街	s=1	e=1	res=1080p	conf=high
+青瓦长街.S01E02-E03.1080p.WEB-DL.mp4	kind=episode	title=青瓦长街	s=1	e=2,3
+青瓦长街.S01E04-E06.1080p.WEB-DL.mp4	kind=episode	title=青瓦长街	s=1	e=4,5,6
+青瓦长街.S01E07.1080p.WEB-DL.mp4	kind=episode	title=青瓦长街	s=1	e=7
+[雾港字幕组] 青瓦长街 - 08 [1080p].mkv	kind=episode	title=青瓦长街	run=8
+[雾港字幕组] 青瓦长街 - 09 [1080p].mkv	kind=episode	title=青瓦长街	run=9
+[雾港字幕组] 青瓦长街 - 10v2 [1080p].mkv	kind=episode	title=青瓦长街	run=10
+青瓦长街 第11集 [1080p].mkv	kind=episode	title=青瓦长街	run=11
+青瓦长街 第十二集 [1080p].mkv	kind=episode	title=青瓦长街	run=12
+青瓦长街 EP13 [1080p].mkv	kind=episode	title=青瓦长街	run=13
+@folder 国产剧/青瓷记/第一季
+[远山字幕组] 青瓷记 第01集 全12集 1080p.mkv	kind=episode	title=青瓷记	s=1	e=1
+青瓷记 第02集 共24集 1080p.mkv	kind=episode	title=青瓷记	s=1	e=2
+青瓷记 第03集 更新至08集 1080p.mkv	kind=episode	title=青瓷记	s=1	e=3
+青瓷记 第04集 完结 1080p.mkv	kind=episode	title=青瓷记	s=1	e=4
+青瓷记 第05集 国语中字 1080p.mkv	kind=episode	title=青瓷记	s=1	e=5
+青瓷记 第06集 中英字幕 1080p.mkv	kind=episode	title=青瓷记	s=1	e=6
+青瓷记 第07集 简繁内封 1080p.mkv	kind=episode	title=青瓷记	s=1	e=7
+青瓷记 第08集 内嵌 无水印 1080p.mkv	kind=episode	title=青瓷记	s=1	e=8
+@folder 国产剧/云上书院/S01
+云上书院.第1季第1集.1080p.mkv	kind=episode	title=云上书院	s=1	e=1
+云上书院.第一季第二集.1080p.mkv	kind=episode	title=云上书院	s=1	e=2
+云上书院.Season 1 Episode 3.1080p.mkv	kind=episode	title=云上书院	s=1	e=3
+云上书院.1x04.1080p.mkv	kind=episode	title=云上书院	s=1	e=4
+云上书院.S1E05.1080p.mkv	kind=episode	title=云上书院	s=1	e=5
+云上书院.S01E06.1080p.mkv	kind=episode	title=云上书院	s=1	e=6
+云上书院.第7集.1080p.mkv	kind=episode	title=云上书院	s=1	e=7
+云上书院.第八集.1080p.mkv	kind=episode	title=云上书院	s=1	e=8
+@folder 国产剧/风起长河/第一季
+[松果字幕组] 风起长河 - 01 初到小镇 [1080p].mkv	kind=episode	title=风起长河	s=1	e=1	eptitle=初到小镇
+[松果字幕组] 风起长河 - 02 新的线索 [1080p].mkv	kind=episode	title=风起长河	s=1	e=2	eptitle=新的线索
+风起长河.S01E03 旧友重逢.1080p.mkv	kind=episode	title=风起长河	s=1	e=3	eptitle=旧友重逢
+风起长河 第4集 风雨欲来 1080p.mkv	kind=episode	title=风起长河	s=1	e=4	eptitle=风雨欲来
+风起长河 第五集 灯下 [1080p].mkv	kind=episode	title=风起长河	s=1	e=5	eptitle=灯下
+风起长河 EP06 归来 [1080p].mkv	kind=episode	title=风起长河	s=1	e=6	eptitle=归来
+风起长河 E07 重逢 [1080p].mkv	kind=episode	title=风起长河	s=1	e=7	eptitle=重逢
+风起长河 #08 远行 [1080p].mkv	kind=episode	title=风起长河	s=1	e=8	eptitle=远行
+@folder 电视剧/旧城纪事/第二季
+旧城纪事 第二季 01.mkv	kind=episode	title=旧城纪事	s=2	e=1
+旧城纪事 第二季 02.mkv	kind=episode	title=旧城纪事	s=2	e=2
+旧城纪事.第2季.第3集.mkv	kind=episode	title=旧城纪事	s=2	e=3
+旧城纪事.第2季 04.mkv	kind=episode	title=旧城纪事	s=2	e=4
+旧城纪事.S2 - 05.mkv	kind=episode	title=旧城纪事	s=2	e=5
+旧城纪事.E06.mkv	kind=episode	title=旧城纪事	s=2	e=6
+@folder 国产剧/家庭日常/Season 1
+家庭日常.S01E01.1080p.mkv	kind=episode	title=家庭日常	s=1	e=1
+家庭日常.S01E02.1080p.mkv	kind=episode	title=家庭日常	s=1	e=2

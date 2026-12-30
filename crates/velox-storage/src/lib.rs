@@ -1,0 +1,258 @@
+mod attachments;
+mod folder;
+mod folders;
+mod home;
+mod images;
+mod library;
+mod links;
+mod media;
+mod progress;
+mod schema;
+mod search;
+mod selection;
+mod sort;
+mod sources;
+mod tracks;
+mod util;
+mod visibility;
+
+pub use sources::{DiscardResult, FinishScanOptions, ScanGuardInfo};
+
+#[cfg(test)]
+mod tests;
+
+use crate::util::current_revision;
+use rusqlite::{Connection, OpenFlags};
+use std::ops::{Deref, DerefMut};
+use std::path::Path;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+type RevisionListener = Arc<dyn Fn(u64) + Send + Sync>;
+use std::time::Duration;
+use thiserror::Error;
+
+/// Errors returned by the library database.
+#[derive(Debug, Error)]
+pub enum StorageError {
+    #[error("sqlite error: {0}")]
+    Sql(#[from] rusqlite::Error),
+    #[error("database lock poisoned")]
+    LockPoisoned,
+    #[error("database schema version {found} is newer than supported version {supported}")]
+    UnsupportedSchemaVersion { found: i64, supported: i64 },
+    #[error("invalid state: {0}")]
+    InvalidState(String),
+    #[error("invalid data: {0}")]
+    InvalidData(String),
+    #[error("source already exists: {id}")]
+    DuplicateSource { id: u64 },
+    #[error("{entity} {id} not found")]
+    NotFound { entity: &'static str, id: u64 },
+}
+
+impl StorageError {
+    /// True when SQLite reported a busy or locked database.
+    pub fn is_busy(&self) -> bool {
+        matches!(
+            self,
+            StorageError::Sql(rusqlite::Error::SqliteFailure(error, _))
+                if matches!(
+                    error.code,
+                    rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+                )
+        )
+    }
+}
+
+/// Guard for the dedicated write connection.
+///
+/// Reports revision changes after the SQLite connection guard has been
+/// released, so listeners never run while a database lock is held.
+pub(crate) struct WriteConn<'a> {
+    db: &'a VeloxDatabase,
+    guard: Option<MutexGuard<'a, Connection>>,
+}
+
+impl Deref for WriteConn<'_> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        self.guard.as_ref().expect("write connection present")
+    }
+}
+
+impl DerefMut for WriteConn<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        self.guard.as_mut().expect("write connection present")
+    }
+}
+
+impl Drop for WriteConn<'_> {
+    fn drop(&mut self) {
+        let revision = {
+            let guard = self.guard.take();
+            guard
+                .as_ref()
+                .and_then(|connection| current_revision(connection).ok())
+        };
+        if let Some(revision) = revision {
+            self.db.report_revision(revision);
+        }
+    }
+}
+
+/// Local media library database.
+///
+/// File locators, folder paths and cached image paths are stored as
+/// source-relative paths using `/` separators; absolute paths, backslashes,
+/// drive prefixes and `.`/`..` segments are rejected at the API boundary.
+///
+/// All methods are synchronous and block while SQLite performs disk I/O.
+/// Do not call them from a UI thread; move calls to a worker thread or executor.
+/// A dedicated write connection and a dedicated read connection are used so
+/// reads can proceed while a scan is writing in WAL mode.
+pub struct VeloxDatabase {
+    pub(crate) write: Mutex<Connection>,
+    pub(crate) read: [std::sync::Arc<Mutex<Connection>>; 2],
+    read_next: AtomicU64,
+    revision_listener: Mutex<Option<RevisionListener>>,
+    last_reported_revision: AtomicU64,
+}
+
+static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
+
+impl VeloxDatabase {
+    /// Opens or initializes the library database at `path`, applying migrations.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
+        let path = path.as_ref();
+        let memory = path.to_string_lossy() == ":memory:";
+        let memory_uri = if memory {
+            let id = MEMORY_COUNTER.fetch_add(1, Ordering::Relaxed);
+            Some(format!(
+                "file:velox_mem_{}_{}?mode=memory&cache=shared",
+                std::process::id(),
+                id
+            ))
+        } else {
+            None
+        };
+
+        let mut write = if let Some(uri) = &memory_uri {
+            open_uri(uri)?
+        } else {
+            Connection::open(path)?
+        };
+        write.busy_timeout(Duration::from_secs(5))?;
+
+        // Check the schema version before any pragma that could modify the file.
+        let found: i64 = write.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+        if found > schema::CURRENT_SCHEMA_VERSION {
+            return Err(StorageError::UnsupportedSchemaVersion {
+                found,
+                supported: schema::CURRENT_SCHEMA_VERSION,
+            });
+        }
+
+        write.execute_batch(
+            "PRAGMA journal_mode = WAL;
+             PRAGMA synchronous = NORMAL;
+             PRAGMA foreign_keys = ON;
+             PRAGMA recursive_triggers = ON;
+             PRAGMA temp_store = MEMORY;
+             PRAGMA cache_size = -32768;",
+        )?;
+        schema::migrate(&mut write)?;
+        write.execute_batch("PRAGMA foreign_keys = ON;")?;
+
+        let open_read = || -> Result<Connection, StorageError> {
+            let read = if let Some(uri) = &memory_uri {
+                open_uri(uri)?
+            } else {
+                Connection::open(path)?
+            };
+            read.busy_timeout(Duration::from_secs(5))?;
+            read.execute_batch(
+                "PRAGMA foreign_keys = ON;
+                 PRAGMA recursive_triggers = ON;
+                 PRAGMA temp_store = MEMORY;
+                 PRAGMA cache_size = -32768;",
+            )?;
+            read.execute_batch("PRAGMA query_only = ON;")?;
+            Ok(read)
+        };
+        let read = [
+            std::sync::Arc::new(Mutex::new(open_read()?)),
+            std::sync::Arc::new(Mutex::new(open_read()?)),
+        ];
+
+        let revision = current_revision(&write)?;
+        Ok(Self {
+            write: Mutex::new(write),
+            read,
+            read_next: AtomicU64::new(0),
+            revision_listener: Mutex::new(None),
+            last_reported_revision: AtomicU64::new(revision),
+        })
+    }
+
+    /// Registers one optional listener invoked after a write connection that
+    /// changed the library revision has been released.
+    pub fn set_revision_listener(&self, listener: Option<Arc<dyn Fn(u64) + Send + Sync>>) {
+        if let Ok(mut guard) = self.revision_listener.lock() {
+            *guard = listener;
+        }
+        if let Ok(read) = self.read_conn() {
+            if let Ok(revision) = current_revision(&read) {
+                self.last_reported_revision
+                    .store(revision, Ordering::SeqCst);
+            }
+        }
+    }
+
+    fn report_revision(&self, revision: u64) {
+        let previous = self
+            .last_reported_revision
+            .fetch_max(revision, Ordering::SeqCst);
+        if revision <= previous {
+            return;
+        }
+        // Another writer may advance the revision between fetch_max and this
+        // load; notifying the maximum seen prevents older revisions from
+        // arriving after newer ones.
+        let latest = self.last_reported_revision.load(Ordering::SeqCst);
+        let listener = self
+            .revision_listener
+            .lock()
+            .ok()
+            .and_then(|guard| guard.clone());
+        if let Some(listener) = listener {
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| listener(latest)));
+        }
+    }
+
+    pub(crate) fn write_conn(&self) -> Result<WriteConn<'_>, StorageError> {
+        let guard = self.write.lock().map_err(|_| StorageError::LockPoisoned)?;
+        Ok(WriteConn {
+            db: self,
+            guard: Some(guard),
+        })
+    }
+
+    pub(crate) fn read_conn(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
+        let index = (self.read_next.fetch_add(1, Ordering::Relaxed) % 2) as usize;
+        self.read[index]
+            .lock()
+            .map_err(|_| StorageError::LockPoisoned)
+    }
+}
+
+fn open_uri(uri: &str) -> Result<Connection, StorageError> {
+    let flags = OpenFlags::SQLITE_OPEN_READ_WRITE
+        | OpenFlags::SQLITE_OPEN_CREATE
+        | OpenFlags::SQLITE_OPEN_URI
+        | OpenFlags::SQLITE_OPEN_NO_MUTEX;
+    Ok(Connection::open_with_flags(uri, flags)?)
+}

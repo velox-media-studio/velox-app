@@ -1,0 +1,28 @@
+[package]
+name = "velox-ffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+name = "velox_ffi"
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[[bin]]
+name = "uniffi-bindgen"
+path = "src/bin/uniffi-bindgen.rs"
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+uniffi = { workspace = true, features = ["cli", "tokio"] }
+velox-metadata = { path = "../velox-metadata" }
+velox-model = { path = "../velox-model" }
+velox-player = { path = "../velox-player" }
+velox-protocol = { path = "../velox-protocol" }
+velox-session = { path = "../velox-session" }
+velox-storage = { path = "../velox-storage" }
+tracing.workspace = true
+
+[dev-dependencies]
+rusqlite.workspace = true

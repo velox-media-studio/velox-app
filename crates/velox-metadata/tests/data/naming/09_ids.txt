@@ -1,0 +1,18 @@
+@folder 电影/编号一
+[星岚字幕组] 编号片一.2020.{tmdb-12345}.1080p.mkv	kind=movie	title=编号片一	year=2020	tmdb=12345	res=1080p	group=星岚字幕组
+编号片二.2019.[tmdbid=54321].720p.mkv	kind=movie	title=编号片二	year=2019	tmdb=54321	res=720p
+编号片三.2018.{imdb-tt1234567}.1080p.mkv	kind=movie	title=编号片三	year=2018	imdb=tt1234567
+编号片四.2017.tt7654321.1080p.mkv	kind=movie	title=编号片四	year=2017	imdb=tt7654321
+编号片五.2016.{tvdb-9999}.1080p.mkv	kind=movie	title=编号片五	year=2016	tvdb=9999
+编号片六.2016.{tmdb-111}.{imdb-tt2222222}.{tvdb-333}.1080p.mkv	kind=movie	title=编号片六	year=2016	tmdb=111	imdb=tt2222222	tvdb=333
+编号电影.2015.1080p.{tmdb-42}.mkv	kind=movie	title=编号电影	year=2015	tmdb=42	res=1080p
+编号电影二.2014.1080p.[imdbid=tt4444444].mkv	kind=movie	title=编号电影二	year=2014	imdb=tt4444444
+编号电影三.2013.{edition-加长版}.1080p.mkv	kind=movie	title=编号电影三	year=2013	edition=加长版
+编号电影四.2012.{edition-Special Cut}.{tmdb-55}.1080p.mkv	kind=movie	title=编号电影四	year=2012	edition=Special Cut	tmdb=55
+编号电影五.2011.[edition-导演剪辑].1080p.mkv	kind=movie	title=编号电影五	year=2011	edition=导演剪辑
+编号电影六.2010.{tmdbid-12}.1080p.mkv	kind=movie	title=编号电影六	year=2010	tmdb=12
+@folder 剧集/编号剧
+编号剧.S01E02.{tmdb-777}.1080p.mkv	kind=episode	title=编号剧	s=1	e=2	tmdb=777	res=1080p	conf=high
+编号剧集.E03.[tmdbid=888].720p.mkv	kind=episode	title=编号剧集	run=3	tmdb=888	res=720p
+@folder 剧集/编号剧二
+{tvdb-456}.编号剧集二.S02E01.1080p.mkv	kind=episode	title=编号剧集二	s=2	e=1	tvdb=456	conf=high

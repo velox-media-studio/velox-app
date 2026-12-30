@@ -1,0 +1,205 @@
+import XCTest
+import UIKit
+
+final class VeloxUITests: XCTestCase {
+    @MainActor
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-uiLang", "zh-Hans"] + arguments
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func isPad() -> Bool {
+        UIDevice.current.userInterfaceIdiom == .pad
+    }
+
+    @MainActor
+    func testPadLandscapeHidesAndRestoresSidebar() throws {
+        guard isPad() else { throw XCTSkip("iPad only") }
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 8))
+        let sidebarItem = app.buttons["文件源"].firstMatch
+        XCTAssertFalse(sidebarItem.exists, "Sidebar should be hidden on detail screen")
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists)
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(sidebarItem.waitForExistence(timeout: 8), "Sidebar should be restored after leaving detail")
+        XCTAssertTrue(app.buttons["媒体库"].firstMatch.exists || app.staticTexts["libraryTitle"].exists)
+    }
+
+    @MainActor
+    func testEdgeSwipeBack() throws {
+        let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 5))
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.0, dy: 0.5))
+        let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5))
+        start.press(forDuration: 0.1, thenDragTo: end)
+        XCTAssertTrue(app.staticTexts["libraryTitle"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
+    func testQualityMenuDismissesOutsideAndOnSelection() throws {
+        let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["qualityButton"].waitForExistence(timeout: 5))
+        app.buttons["qualityButton"].tap()
+        let option = app.buttons["qualityOption-1080p"]
+        XCTAssertTrue(option.waitForExistence(timeout: 3))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.88)).tap()
+        XCTAssertFalse(option.waitForExistence(timeout: 1), "Tapping outside should close quality menu")
+
+        app.buttons["qualityButton"].tap()
+        XCTAssertTrue(option.waitForExistence(timeout: 3))
+        option.tap()
+        XCTAssertFalse(option.waitForExistence(timeout: 1), "Selecting quality should close menu")
+    }
+
+    @MainActor
+    func testVersionSwitchChangesPlayTime() throws {
+        let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 5))
+        XCTAssertTrue((play.value as? String ?? "").contains("1:12:40"))
+        app.buttons["versionRow-1002"].tap()
+        XCTAssertTrue((play.value as? String ?? "").contains("20:00"), "Expected selected version resume position, got \(play.value ?? "")")
+    }
+
+    @MainActor
+    func testMarkWatchedAndUndo() throws {
+        let app = launch(["-uiPage", "detail", "-uiCase", "unwatched", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 5))
+        let mark = app.buttons["markWatchedButton"]
+        mark.tap()
+        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 3))
+        XCTAssertTrue((app.buttons["playButton"].value as? String ?? "").contains("重播"))
+        XCTAssertTrue(mark.label.contains("标为没看过"))
+        mark.tap()
+        XCTAssertTrue((app.buttons["playButton"].value as? String ?? "").contains("播放"))
+        XCTAssertTrue(mark.label.contains("标为看过"))
+    }
+
+    @MainActor
+    func testPhoneScrollThenChangeSeason() throws {
+        guard !isPad() else { throw XCTSkip("iPhone only") }
+        let app = launch(["-uiPage", "series", "-uiCase", "default", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.staticTexts["第七个信号"].firstMatch.waitForExistence(timeout: 5))
+        let scroll = app.scrollViews.firstMatch
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)))
+        XCTAssertTrue(app.buttons["navSeasonMenu"].waitForExistence(timeout: 3), "Season menu should appear in navigation bar after scrolling past picker")
+        app.buttons["navSeasonMenu"].tap()
+        app.buttons["第 2 季"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["navSeasonMenu"].label.contains("第 2 季"))
+    }
+
+    @MainActor
+    func testPosterOnlyAndOfflineRules() throws {
+        guard !isPad() else { throw XCTSkip("iPhone only") }
+        // Poster-only layout: 176x264 centered at the top, title below.
+        var app = launch(["-uiPage", "detail", "-uiCase", "noBackdrop", "-uiAppearance", "dark"])
+        let poster = app.descendants(matching: .any).matching(identifier: "posterCard").firstMatch
+        XCTAssertTrue(poster.waitForExistence(timeout: 6))
+        XCTAssertEqual(poster.frame.width, 176, accuracy: 1.5)
+        XCTAssertEqual(poster.frame.height, 264, accuracy: 1.5)
+        let window = app.windows.firstMatch.frame
+        XCTAssertEqual(poster.frame.midX, window.midX, accuracy: 1.5)
+        let title = app.descendants(matching: .any).matching(identifier: "detailTitle").firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 3))
+        XCTAssertGreaterThanOrEqual(title.frame.minY, poster.frame.maxY)
+        app.terminate()
+
+        // One offline version: cloud row is tappable and shows a toast.
+        app = launch(["-uiPage", "detail", "-uiCase", "mixedOffline", "-uiAppearance", "dark"])
+        let offlineRow = app.buttons["versionRow-1002"]
+        XCTAssertTrue(offlineRow.waitForExistence(timeout: 6))
+        offlineRow.tap()
+        XCTAssertTrue(app.staticTexts["离线，暂时放不了"].waitForExistence(timeout: 3))
+        app.terminate()
+
+        // All movie versions offline: reconnect button, offline note, no from-start, watched still works.
+        app = launch(["-uiPage", "detail", "-uiCase", "sourceOffline", "-uiAppearance", "dark"])
+        let play = app.buttons["playButton"]
+        XCTAssertTrue(play.waitForExistence(timeout: 6))
+        XCTAssertTrue((play.value as? String ?? "").contains("重新连接"))
+        XCTAssertTrue(app.descendants(matching: .any)["offlineNote"].exists)
+        XCTAssertFalse(app.buttons["playFromStartButton"].exists)
+        XCTAssertTrue(app.buttons["markWatchedButton"].exists)
+        app.terminate()
+
+        // All series episodes offline: reconnect button and episode tap toast; text stays unfaded.
+        app = launch(["-uiPage", "series", "-uiCase", "showOffline", "-uiAppearance", "dark"])
+        let seriesPlay = app.buttons["seriesPlayButton"]
+        XCTAssertTrue(seriesPlay.waitForExistence(timeout: 6))
+        XCTAssertTrue((seriesPlay.value as? String ?? "").contains("重新连接"))
+        XCTAssertTrue(app.descendants(matching: .any)["offlineNote"].exists)
+        let row = app.buttons["episodeRow-102001"]
+        XCTAssertTrue(row.waitForExistence(timeout: 4))
+        row.tap()
+        XCTAssertTrue(app.staticTexts["离线，暂时放不了"].waitForExistence(timeout: 3))
+        app.terminate()
+    }
+
+    @MainActor
+    func testFileInfoAndQualityFollowPageTheme() throws {
+        guard !isPad() else { throw XCTSkip("iPhone only") }
+        for theme in ["dark", "light"] {
+            let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", theme])
+            XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 6))
+            app.buttons["moreButton"].tap()
+            app.buttons["文件信息"].firstMatch.tap()
+            let sheet = app.descendants(matching: .any)["fileInfoSheet"]
+            XCTAssertTrue(sheet.waitForExistence(timeout: 4))
+            let window = app.windows.firstMatch.frame
+            let pixels = ScreenPixels(image: XCUIScreen.main.screenshot().image, screenWidth: window.width)!
+            let rect = CGRect(x: window.width * 0.15, y: window.height * 0.55, width: window.width * 0.7, height: window.height * 0.28)
+            let lum = pixels.averageLuminance(in: rect)
+            if theme == "dark" {
+                XCTAssertLessThan(lum, 0.25, "file info sheet should be dark")
+            } else {
+                XCTAssertGreaterThan(lum, 0.55, "file info sheet should be light")
+            }
+            app.terminate()
+
+            let qualityApp = launch(["-uiPage", "quality", "-uiCase", "default", "-uiAppearance", theme])
+            let menu = qualityApp.descendants(matching: .any)["qualityMenu"]
+            XCTAssertTrue(menu.waitForExistence(timeout: 6))
+            let frame = menu.frame
+            let screen = qualityApp.windows.firstMatch.frame
+            let menuPixels = ScreenPixels(image: XCUIScreen.main.screenshot().image, screenWidth: screen.width)!
+            let menuLum = menuPixels.averageLuminance(in: frame.insetBy(dx: 8, dy: 8))
+            if theme == "dark" {
+                XCTAssertLessThan(menuLum, 0.35, "quality menu should be dark")
+            } else {
+                XCTAssertGreaterThan(menuLum, 0.55, "quality menu should be light")
+            }
+            qualityApp.terminate()
+        }
+    }
+
+    @MainActor
+    func testFileInfoSheet() throws {
+        let app = launch(["-uiPage", "detail", "-uiCase", "default", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["moreButton"].waitForExistence(timeout: 5))
+        app.buttons["moreButton"].tap()
+        app.buttons["文件信息"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["雾港"].waitForExistence(timeout: 3) || app.staticTexts["文件名"].waitForExistence(timeout: 3))
+        XCTAssertTrue(app.staticTexts["movies"].exists)
+    }
+}
+
+extension VeloxUITests {
+    @MainActor
+    func testThousandEpisodesScrollsSmoothly() throws {
+        guard !isPad() else { throw XCTSkip("iPhone only") }
+        let app = launch(["-uiPage", "series", "-uiCase", "thousandEpisodes", "-uiAppearance", "dark"])
+        XCTAssertTrue(app.buttons["seriesPlayButton"].waitForExistence(timeout: 5))
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<6 {
+            scroll.swipeUp(velocity: .fast)
+        }
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episodeRow-'"))
+        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 3), "Episode rows should remain responsive after fast scrolling")
+    }
+}

@@ -1,0 +1,107 @@
+# androidApp
+
+Jetpack Compose app for Android phones and tablets. The app currently draws the movie
+detail and series pages with sample data only; Rust FFI and libmpv are not
+connected yet.
+
+## Build and check
+
+The app is built directly with the Android SDK; there is no wrapper or
+project-generator dependency. Use JDK 21, Android SDK platform 37
+(`platforms;android-37.0`), and Build-Tools 37.0.0. Python 3 standard library is
+the only build-script dependency.
+
+```bash
+python3 androidApp/build.py debug            # debug APK (sample data + artwork)
+python3 androidApp/build.py debug --install -s emulator-5554
+python3 androidApp/build.py release          # R8 release APK
+python3 androidApp/build.py test             # JVM unit tests
+python3 androidApp/build.py lock             # re-resolve and rewrite dependencies.json
+```
+
+Common flags: `--offline` (only use already cached verified artifacts) and
+`--jobs N` (clamped to 4).
+
+- Debug uses `src/main`, `src/debug`, and `src/test`; release uses `src/main`
+  and `src/release` only, so sample code and artwork never enter a release APK.
+- Outputs go to `androidApp/build/outputs/apk/debug/androidApp-debug.apk` and
+  `androidApp/build/outputs/apk/release/androidApp-release.apk` (or
+  `androidApp-release-unsigned.apk` when signing is not configured). Release
+  mapping is written to `androidApp/build/outputs/mapping/release/mapping.txt`.
+- Dependency versions and hashes live in `androidApp/dependencies.json`. Only
+  `build.py lock` resolves versions; builds download only the pinned files from
+  `dl.google.com` and `repo1.maven.org`, verifying SHA-256 while streaming.
+- Downloads, extracted libraries, and stage caches share the user cache
+  (`~/Library/Caches/velox-android-build` on macOS,
+  `$XDG_CACHE_HOME/velox-android-build` or `~/.cache/velox-android-build` on
+  Linux). Override it with `--cache-dir DIR` or `VELOX_ANDROID_CACHE`.
+- Incremental builds are keyed by input content hashes. A failed stage leaves
+  no partial output; the APK is published atomically.
+
+Useful environment variables:
+
+- `JAVA_HOME`: JDK 21 installation.
+- `ANDROID_HOME` / `ANDROID_SDK_ROOT`: Android SDK location.
+- `VELOX_RELEASE_STORE_FILE`, `VELOX_RELEASE_STORE_PASSWORD`,
+  `VELOX_RELEASE_KEY_ALIAS`, `VELOX_RELEASE_KEY_PASSWORD`: release signing.
+  Without them `build.py release` writes an unsigned APK and prints why.
+- Debug signing uses `~/.android/debug.keystore` when present; otherwise a
+  debug keystore is generated under `androidApp/build/keystore/`.
+
+## Native libraries and bindings (later)
+
+Run `../scripts/build-android.sh` to build the Rust library, generate bindings,
+and invoke the debug APK build:
+
+- `src/main/jniLibs/<abi>/libvelox_ffi.so`
+- `src/main/java/uniffi/velox_ffi/velox_ffi.kt`
+
+## Screenshots
+
+With a debug build installed on a running emulator whose serial starts with
+`emulator-`:
+
+```bash
+SERIAL=emulator-5554 ./scripts/android-ui-screenshots.sh
+SKIP_BUILD=1 SERIAL=emulator-5554 ./scripts/android-ui-screenshots.sh
+```
+
+The script rebuilds/installs with `androidApp/build.py debug --install` unless
+`SKIP_BUILD=1`. It writes screenshots to `/private/tmp/velox-android-ui-3/`
+(or `OUT_DIR`). It captures movie and series normal, poster-only, no-artwork,
+offline (voff/off), and 200% font-scale states across phone, tablet landscape,
+and tablet portrait in dark and light themes. It also renders the matching
+states from `docs/prototype/ui.html` with headless Chrome and writes
+side-by-side `compare_*.png` images when Node and Python Pillow are
+available.
+
+Debug launch extras:
+
+```bash
+adb -s emulator-5554 shell am start -S -n io.github.veloxmediastudio.velox/.MainActivity \
+  --es screen detail --es scenario default --es theme dark
+```
+
+`screen`: `library`, `files`, `search`, `detail`, `quality`, `series`.
+`scenario`: `default`, `poster`, `noart`, `noArtwork`, `noBackdrop`,
+`noOverview`, `noCast`, `singleVersion`, `multiVersion`, `mixedOffline`,
+`voff`, `offline`, `off`, `unwatched`, `watching`, `watched`, `longTitle`,
+`singleSeason`, `multiSeason`, `manyEpisodes`, `seriesPoster`, `seriesNoart`,
+`showOffline`, `seriesOff`, `loading`, `error`. `title_zh_1` … `title_zh_12`
+and `title_en_1` … `title_en_12` render title-length pixel-test fixtures.
+`theme`: `light` or `dark`; `fontScale`: float (for example `2.0`).
+The screenshot script sets the emulator system locale to `zh-CN` so captures
+match the Chinese prototype; UI strings also include English in
+`values/strings.xml` and Chinese in `values-zh-rCN/strings.xml`.
+
+## Versions
+
+- Kotlin 2.5.0 with Compose and kotlinx.serialization compiler plugins
+- Compose BOM 2026.09.00 (Compose 1.12.1, Material3 1.4.0)
+- Navigation 3 1.2.2
+- compileSdk/targetSdk 37, minSdk 26, Build-Tools 37.0.0, JVM target 17
+- Android manifest merger 32.5.3, R8 9.6.3
+
+Compose BOM 2026.09.00 is used instead of newer BOMs because newer Compose
+artifacts declare `minCompileMinorSdk=1` (compileSdk 37.1) while this machine
+has the Android 37.0 platform installed.

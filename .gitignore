@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+*.pdb
+.DS_Store
+build/
+dist/
+androidApp/build/
+iosApp/build/
+iosApp/Frameworks/VeloxCore.xcframework/
+iosApp/Generated/
+androidApp/src/main/jniLibs/
+androidApp/src/main/java/uniffi/
+
+__pycache__/
+*.pyc

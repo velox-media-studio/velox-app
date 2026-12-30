@@ -1,0 +1,45 @@
+@folder 电影/发布信息
+测试片名.2020.1080p.x264.10bit-AsterRip.mkv	kind=movie	title=测试片名	year=2020	res=1080p	group=AsterRip
+测试片名二.2020.1080p.Ma10p.Hi10P-AsterRip.mkv	kind=movie	title=测试片名二	year=2020	res=1080p
+测试片名三.2020.1080p.DDP5.1.AAC2.0.x265-AsterRip.mkv	kind=movie	title=测试片名三	year=2020	res=1080p
+测试片名四.2020.1080p.DTS-HD.MA.5.1.H.265-AsterRip.mkv	kind=movie	title=测试片名四	year=2020	res=1080p
+测试片名五.2020.1080p.E-AC-3.5.1.60fps.23.976-AsterRip.mkv	kind=movie	title=测试片名五	year=2020	res=1080p
+测试片名六.2020.1080p.2Audio.v2-AsterRip.mkv	kind=movie	title=测试片名六	year=2020	res=1080p
+测试片名七.2020.1080p.[A1B2C3D4].x264-AsterRip.mkv	kind=movie	title=测试片名七	year=2020	res=1080p
+测试片名八.2020.1080p.MOTA.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=movie	title=测试片名八	year=2020	res=1080p
+测试片名九.2020.MOTA.WEB-DL.720p-AsterRip.mkv	kind=movie	title=测试片名九	year=2020	res=720p
+测试片名十.2020.1080p.x264.60fps.23.976.2Audio-AsterRip.mkv	kind=movie	title=测试片名十	year=2020	res=1080p
+测试片名十一.2020.1080p.HDR10+.DDP5.1.H.265-AsterRip.mkv	kind=movie	title=测试片名十一	year=2020	res=1080p	hdr=HDR10+
+测试片名十二.2020.1080p.DV.HLG.H.265-AsterRip.mkv	kind=movie	title=测试片名十二	year=2020	res=1080p	hdr=DV,HLG
+@folder 剧集/剧集发布信息
+测试剧.S01E01.1080p.MOTA.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=测试剧	s=1	e=1	res=1080p	group=AsterRip	eptitle=-
+测试剧.S01E02.MOTA.WEB-DL.1080p.H.264-AsterRip.mkv	kind=episode	title=测试剧	s=1	e=2	eptitle=-
+测试剧.S01E03.KTR.WEBRip.1080p.H.264-AsterRip.mkv	kind=episode	title=测试剧	s=1	e=3	eptitle=-
+测试剧.S01E04.720p.ZQR.WEB-DL.H.264-AsterRip.mkv	kind=episode	title=测试剧	s=1	e=4	res=720p	eptitle=-
+@folder 剧集/特别小数
+测试剧.12.5.1080p.mkv	kind=episode	title=测试剧	special=12.5	res=1080p
+测试剧.OVA.1080p.mkv	kind=episode	title=测试剧	special=OVA	res=1080p
+@folder 电影/数字标题
+47.2001.1080p.mkv	kind=movie	title=47	year=2001
+1931.2023.1080p.mkv	kind=movie	title=1931	year=2023
+7-2-4.2020.1080p.mkv	kind=movie	title=7-2-4	year=2020
+53.Lantern.2006.1080p.mkv	kind=movie	title=53 Lantern	year=2006
+The.583.2014.1080p.mkv	kind=movie	title=The 583	year=2014
+317.2007.1080p.mkv	kind=movie	title=317	year=2007
+Kestrel.27.1995.1080p.mkv	kind=movie	title=Kestrel 27	year=1995
+Harbor.58.2009.1080p.mkv	kind=movie	title=Harbor 58	year=2009
+第73街区.2009.1080p.mkv	kind=movie	title=第73街区	year=2009
+第五扇窗.1997.1080p.mkv	kind=movie	title=第五扇窗	year=1997
+第八个守灯人.2023.1080p.mkv	kind=movie	title=第八个守灯人	year=2023
+十二岛记.2002.1080p.mkv	kind=movie	title=十二岛记	year=2002
+二十盏灯.2020.1080p.mkv	kind=movie	title=二十盏灯	year=2020
+三棱镜.2023.1080p.mkv	kind=movie	title=三棱镜	year=2023
+Reed.Canal.Part.Two.2024.1080p.mkv	kind=movie	title=Reed Canal Part Two	year=2024
+@folder 电影/额外词
+The.Menu.Board.2022.1080p.mkv	kind=movie	title=The Menu Board	year=2022
+某动画剧场版.2020.1080p.mkv	kind=movie	title=某动画剧场版	year=2020
+测试剧.全24集.更新至08集.完结.720p.mkv	kind=movie	title=测试剧	year=-	res=720p	conf=medium
+Part.Two.2020.1080p.mkv	kind=movie	title=Part Two	year=2020
+Menu.2022.1080p.mkv	kind=movie	title=Menu	year=2022
+1987.1987.1080p.mkv	kind=movie	title=1987	year=1987
+2017.2009.1080p.mkv	kind=movie	title=2017	year=2009

@@ -1,0 +1,67 @@
+@folder 欧美剧/暗潮/Season 1
+暗潮.S01E01.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=1	res=1080p	group=AsterRip	conf=high
+暗潮.S01E02.2160p.WEB-DL.DDP5.1.H.265-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=2	res=2160p
+暗潮.S01E03.1080p.WEB-DL.AAC2.0.x264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=3	group=AsterRip
+暗潮.S01E04.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=4
+暗潮.S01E05.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=5
+暗潮.S01E06.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=6
+暗潮.S01E07.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=7
+暗潮.S01E08.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=8
+暗潮.S01E09.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=9
+暗潮.S01E10.1080p.WEB-DL.DDP5.1.H.264-AsterRip.mkv	kind=episode	title=暗潮	s=1	e=10
+@folder 欧美剧/北境灯塔
+北境灯塔.S02E01-E02.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=1,2	group=HarborRip
+北境灯塔.S02E03-04.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=3,4
+北境灯塔.S02E05E06.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=5,6
+北境灯塔.S02E07.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=7
+北境灯塔.S02E08.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=8
+北境灯塔.S02E09.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=9
+北境灯塔.S02E10.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=10
+北境灯塔.S02E11.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=11
+北境灯塔.S02E12.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=12
+北境灯塔.S02E13.1080p.BluRay.x264-HarborRip.mkv	kind=episode	title=北境灯塔	s=2	e=13
+@folder 欧美剧/星环纪元/Season 3
+星环纪元.3x01.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=1
+星环纪元.3x02.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=2
+星环纪元.Season 3 Episode 3.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=3
+星环纪元.S03E04.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=4
+星环纪元.S03E05.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=5
+星环纪元.S03E06.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=6
+星环纪元.S03E07.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=7
+星环纪元.S03E08.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=8
+星环纪元.S03E09.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=9
+星环纪元.S03E10.1080p.WEB-DL.mkv	kind=episode	title=星环纪元	s=3	e=10
+@folder 欧美剧/静默频率/第二季
+静默频率.E01.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=1	group=HarborRip
+静默频率.E02.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=2
+静默频率.EP03.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=3
+静默频率.第04集.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=4
+静默频率.S02E05.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=5
+静默频率.2x06.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=6
+静默频率.第2季第7集.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=7
+静默频率.S2 - 08.1080p.WEBRip.x265-HarborRip.mkv	kind=episode	title=静默频率	s=2	e=8
+@folder 欧美剧/九号站台
+7-2-4.S01E01.1080p.WEB-DL.DDP5.1.H.264-QuillRip.mkv	kind=episode	title=7-2-4	s=1	e=1	res=1080p	group=QuillRip
+The.583.S02E03.1080p.WEB-DL.AAC2.0.H.264-QuillRip.mkv	kind=episode	title=The 583	s=2	e=3
+53.Lantern.S03E04.1080p.WEB-DL.DDP5.1.x264-QuillRip.mkv	kind=episode	title=53 Lantern	s=3	e=4
+1931.S01E05.1080p.WEB-DL.DDP5.1.H.264-QuillRip.mkv	kind=episode	title=1931	year=-	s=1	e=5
+Kestrel.27.S01E06.1080p.WEB-DL.H.264-QuillRip.mkv	kind=episode	title=Kestrel 27	s=1	e=6
+Harbor.58.S01E07.1080p.WEB-DL.H.264-QuillRip.mkv	kind=episode	title=Harbor 58	s=1	e=7
+@folder 欧美剧/深空信标
+深空信标.S01E01.2160p.DV.HDR10.WEB-DL.DDP5.1.Atmos.H.265-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=1	res=2160p	hdr=DV,HDR10	group=EmberRip
+深空信标.S01E02.2160p.HDR10+.WEB-DL.DDP5.1.H.265-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=2	res=2160p	hdr=HDR10+
+深空信标.S01E03.2160p.HLG.WEB-DL.DDP5.1.H.265-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=3	res=2160p	hdr=HLG
+深空信标.S01E04.1080p.BluRay.REMUX.TrueHD.Atmos.H.264-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=4	res=1080p	group=EmberRip
+深空信标.S01E05.1080p.WEB-DL.DTS-HD.MA.5.1.H.264-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=5	group=EmberRip
+深空信标.S01E06.1080p.WEB-DL.EAC3.5.1.H.264-EmberRip.mkv	kind=episode	title=深空信标	s=1	e=6	group=EmberRip
+@folder 欧美剧/长夜将至/Season 1
+长夜将至.S01E01.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=1
+长夜将至.S01E02.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=2
+长夜将至.S01E03.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=3
+[虚构] 长夜将至 - 04 [1080p].mkv	kind=episode	title=长夜将至	s=1	e=4	group=虚构
+长夜将至.S01E05.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=5
+长夜将至.S01E06.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=6
+长夜将至.S01E07.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=7
+长夜将至.S01E08.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=8
+长夜将至.S01E09.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=9
+长夜将至.S01E10.1080p.WEB-DL.mkv	kind=episode	title=长夜将至	s=1	e=10

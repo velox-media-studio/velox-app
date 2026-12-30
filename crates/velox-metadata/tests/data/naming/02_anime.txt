@@ -1,0 +1,104 @@
+@folder 动漫/星海航线/第一季
+[星岚字幕组] 星海航线 - 01 [1080p].mkv	kind=episode	title=星海航线	s=1	e=1	group=星岚字幕组	res=1080p	conf=high
+[星岚字幕组] 星海航线 - 02v2 [1080p].mkv	kind=episode	title=星海航线	s=1	e=2
+星海航线.S01E03.1080p.mkv	kind=episode	title=星海航线	s=1	e=3
+星海航线.S01E04-E05.1080p.mkv	kind=episode	title=星海航线	s=1	e=4,5
+星海航线.S01E06E07.1080p.mkv	kind=episode	title=星海航线	s=1	e=6,7
+星海航线.S01E08-10.1080p.mkv	kind=episode	title=星海航线	s=1	e=8,9,10
+星海航线 第11集 1080p.mkv	kind=episode	title=星海航线	s=1	e=11
+星海航线 第十二集 1080p.mkv	kind=episode	title=星海航线	s=1	e=12
+星海航线 EP13 [1080p].mkv	kind=episode	title=星海航线	s=1	e=13
+星海航线 E14 [1080p].mkv	kind=episode	title=星海航线	s=1	e=14
+@folder 动漫/星海航线
+[雾港字幕组] 星海航线 [15][1080p].mkv	kind=episode	title=星海航线	run=15	group=雾港字幕组	conf=medium
+[雾港字幕组] 星海航线 [16][1080p].mkv	kind=episode	title=星海航线	run=16
+[雾港字幕组] 星海航线 [17][1080p].mkv	kind=episode	title=星海航线	run=17
+[雾港字幕组] 星海航线 [18][1080p].mkv	kind=episode	title=星海航线	run=18
+[雾港字幕组] 星海航线 [19][1080p].mkv	kind=episode	title=星海航线	run=19
+[雾港字幕组] 星海航线 [20][1080p].mkv	kind=episode	title=星海航线	run=20
+[雾港字幕组] 星海航线 [21][720p].mkv	kind=episode	title=星海航线	run=21	res=720p
+[雾港字幕组] 星海航线 [22][720p].mkv	kind=episode	title=星海航线	run=22
+[雾港字幕组] 星海航线 [23][1080p].mkv	kind=episode	title=星海航线	run=23
+[雾港字幕组] 星海航线 [24][1080p].mkv	kind=episode	title=星海航线	run=24
+@folder 动漫/星海航线/第二季
+[星岚字幕组] 星海航线 第二季 - 01 [1080p].mkv	kind=episode	title=星海航线	s=2	e=1
+[星岚字幕组] 星海航线 2nd Season - 02 [1080p].mkv	kind=episode	title=星海航线	s=2	e=2
+[星岚字幕组] 星海航线 Season 2 - 03 [1080p].mkv	kind=episode	title=星海航线	s=2	e=3
+[星岚字幕组] 星海航线 S2 - 04 [1080p].mkv	kind=episode	title=星海航线	s=2	e=4
+[星岚字幕组] 星海航线 第二季 05 [1080p].mkv	kind=episode	title=星海航线	s=2	e=5
+[星岚字幕组] 星海航线 II - 06 [1080p].mkv	kind=episode	title=星海航线	s=2	e=6
+星海航线.第2季.第07集.1080p.mkv	kind=episode	title=星海航线	s=2	e=7
+星海航线.S02.E08.1080p.mkv	kind=episode	title=星海航线	s=2	e=8
+星海航线.S02E09.1080p.mkv	kind=episode	title=星海航线	s=2	e=9
+星海航线.第2季.10.1080p.mkv	kind=episode	title=星海航线	s=2	e=10
+@folder 动漫/长夜行
+[云帆字幕组] 长夜行 - 001 [1080p].mkv	kind=episode	title=长夜行	run=1
+[云帆字幕组] 长夜行 - 1087 [1080p].mkv	kind=episode	title=长夜行	run=1087
+[云帆字幕组] 长夜行 - 02v2 [720p].mkv	kind=episode	title=长夜行	run=2	res=720p
+[云帆字幕组] 长夜行 [01-02][1080p].mkv	kind=episode	title=长夜行	run=1,2	conf=medium
+长夜行.第01-02集.1080p.mkv	kind=episode	title=长夜行	run=1,2	conf=high
+长夜行 #03 [1080p].mkv	kind=episode	title=长夜行	run=3
+长夜行 EP04 [1080p].mkv	kind=episode	title=长夜行	run=4
+长夜行 E05 [1080p].mkv	kind=episode	title=长夜行	run=5
+长夜行 Ep.06 [1080p].mkv	kind=episode	title=长夜行	run=6
+长夜行 - 07 [1080p].mkv	kind=episode	title=长夜行	run=7
+@folder 动漫/月下航线 第二季
+月下航线 - 01 [1080p].mkv	kind=episode	title=月下航线	s=2	e=1
+月下航线 - 02 [1080p].mkv	kind=episode	title=月下航线	s=2	e=2
+月下航线 [03][1080p].mkv	kind=episode	title=月下航线	s=2	e=3	conf=medium
+月下航线 04.mkv	kind=episode	title=月下航线	s=2	e=4	conf=medium
+月下航线 05 归途.mkv	kind=episode	title=月下航线	s=2	e=5	eptitle=归途	conf=medium
+月下航线.E06.mkv	kind=episode	title=月下航线	s=2	e=6	conf=high
+@folder 动漫/风与海/Specials
+风与海.OVA01.1080p.mkv	kind=episode	title=风与海	s=0	e=1
+风与海.OAD.1080p.mkv	kind=episode	title=风与海	special=OAD
+风与海.SP02.1080p.mkv	kind=episode	title=风与海	s=0	e=2
+风与海.番外.1080p.mkv	kind=episode	title=风与海	special=番外
+风与海.特别篇.1080p.mkv	kind=episode	title=风与海	special=特别篇
+01.mkv	kind=episode	title=风与海	s=0	e=1
+@folder 动漫/风与海/特别篇
+风与海 - 01 [1080p].mkv	kind=episode	title=风与海	s=0	e=1
+风与海 - 02 [1080p].mkv	kind=episode	title=风与海	s=0	e=2
+风与海.EP03.mkv	kind=episode	title=风与海	s=0	e=3
+风与海 第4集.mkv	kind=episode	title=风与海	s=0	e=4
+风与海 [05].mkv	kind=episode	title=风与海	s=0	e=5
+@folder 动漫/风与海/SP
+风与海 - 01 [1080p].mkv	kind=episode	title=风与海	s=0	e=1
+风与海 - 02 [1080p].mkv	kind=episode	title=风与海	s=0	e=2
+风与海 - 03 [1080p].mkv	kind=episode	title=风与海	s=0	e=3
+@folder 动漫/中文名/English/日本語
+01.mkv	kind=episode	title=日本語	alt=中文名	alt=English	run=1	conf=medium
+02.mkv	kind=episode	title=日本語	alt=中文名	alt=English	run=2
+03.mkv	kind=episode	title=日本語	alt=中文名	alt=English	run=3
+@folder 动漫/片名.S02.2160p
+01.mkv	kind=episode	title=片名	s=2	e=1	conf=medium
+02.mkv	kind=episode	title=片名	s=2	e=2
+03.mkv	kind=episode	title=片名	s=2	e=3
+片名 - 04 [1080p].mkv	kind=episode	title=片名	s=2	e=4	conf=high
+@folder 动漫/星尘物语
+[星岚字幕组] 星尘物语 [01][1080p].mkv	kind=episode	title=星尘物语	run=1	conf=medium
+[星岚字幕组] 星尘物语 [02][1080p].mkv	kind=episode	title=星尘物语	run=2
+[星岚字幕组] 星尘物语 [03][1080p].mkv	kind=episode	title=星尘物语	run=3
+[星岚字幕组] 星尘物语 [04][1080p].mkv	kind=episode	title=星尘物语	run=4
+[星岚字幕组] 星尘物语 [05][1080p].mkv	kind=episode	title=星尘物语	run=5
+[星岚字幕组] 星尘物语 [06][1080p].mkv	kind=episode	title=星尘物语	run=6
+[星岚字幕组] 星尘物语 [07][1080p].mkv	kind=episode	title=星尘物语	run=7
+[星岚字幕组] 星尘物语 [08][1080p].mkv	kind=episode	title=星尘物语	run=8
+@folder 动漫/月桂物语/第一季
+[月桂字幕组] 月桂物语 [01][1080p].mkv	kind=episode	title=月桂物语	s=1	e=1
+[月桂字幕组] 月桂物语 [02v2][1080p].mkv	kind=episode	title=月桂物语	s=1	e=2
+[月桂字幕组] 月桂物语 - 03 [1080p].mkv	kind=episode	title=月桂物语	s=1	e=3
+[月桂字幕组] 月桂物语 - 04v2 [1080p].mkv	kind=episode	title=月桂物语	s=1	e=4
+[月桂字幕组] 月桂物语 EP05 [1080p].mkv	kind=episode	title=月桂物语	s=1	e=5
+@folder 动画/夜航船
+夜航船.2023.S01E01.1080p.WEB-DL.mkv	kind=episode	title=夜航船	year=2023	s=1	e=1	res=1080p
+夜航船.2023.S01E01.2160p.WEB-DL.mkv	kind=episode	title=夜航船	year=2023	s=1	e=1	res=2160p
+夜航船.2023.S01E02.1080p.WEB-DL.mkv	kind=episode	title=夜航船	year=2023	s=1	e=2
+夜航船.2023.S01E02.2160p.WEB-DL.mkv	kind=episode	title=夜航船	year=2023	s=1	e=2	res=2160p
+夜航船.2023.S01E03.1080p.WEB-DL.mkv	kind=episode	title=夜航船	year=2023	s=1	e=3
+@folder 动漫/海雾之城
+海雾之城 01 启程.mkv	kind=episode	title=海雾之城	run=1	eptitle=启程
+海雾之城 02 相遇.mkv	kind=episode	title=海雾之城	run=2	eptitle=相遇
+海雾之城 03 分歧.mkv	kind=episode	title=海雾之城	run=3	eptitle=分歧
+海雾之城 04.mkv	kind=episode	title=海雾之城	run=4
+海雾之城 05 归岸.mkv	kind=episode	title=海雾之城	run=5	eptitle=归岸

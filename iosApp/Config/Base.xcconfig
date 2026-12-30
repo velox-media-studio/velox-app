@@ -1,0 +1,34 @@
+// Shared build settings for the Velox Apple app.
+PRODUCT_NAME = Velox
+PRODUCT_BUNDLE_IDENTIFIER = io.github.veloxmediastudio.velox
+MARKETING_VERSION = 0.1.0
+CURRENT_PROJECT_VERSION = 1
+SDKROOT = auto
+SUPPORTED_PLATFORMS = iphoneos iphonesimulator macosx
+TARGETED_DEVICE_FAMILY = 1,2
+SUPPORTS_MACCATALYST = NO
+SUPPORTS_MAC_DESIGNED_FOR_IPHONE_IPAD = NO
+IPHONEOS_DEPLOYMENT_TARGET = 18.0
+MACOSX_DEPLOYMENT_TARGET = 15.0
+SWIFT_VERSION = 6.0
+SWIFT_DEFAULT_ACTOR_ISOLATION = MainActor
+SWIFT_STRICT_CONCURRENCY = complete
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+GENERATE_INFOPLIST_FILE = YES
+ENABLE_PREVIEWS = YES
+ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS = NO
+ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor
+DEVELOPMENT_ASSET_PATHS[config=Debug] = $(SRCROOT)/DebugAssets
+DEVELOPMENT_ASSET_PATHS[config=Release] =
+EXCLUDED_SOURCE_FILE_NAMES[config=Release] = SampleAssets.xcassets
+INFOPLIST_KEY_CFBundleDisplayName = Velox
+INFOPLIST_KEY_UIApplicationSceneManifest_Generation = NO
+INFOPLIST_FILE = Config/Info.plist
+INFOPLIST_KEY_UILaunchScreen_Generation = YES
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
+INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.entertainment
+INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*] = NSApplication
+#include? "Local.xcconfig"
