@@ -1,24 +1,30 @@
 #!/usr/bin/env bash
+# Usage: SERIAL=<serial> [SKIP_BUILD=1] [OUT_DIR=...] [JOBS=2] ./scripts/android-ui-screenshots.sh
+# Auto-selection only picks a single emulator- device; set SERIAL explicitly for a
+# physical device (including a loopback adb device) or multiple emulators.
 set -euo pipefail
+
+if [ "${1:-}" = "-h" ] || [ "${1:-}" = "--help" ]; then
+  sed -n '2,4p' "${BASH_SOURCE[0]}"
+  exit 0
+fi
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ADB="${ADB:-${ANDROID_HOME:-$HOME/Library/Android/sdk}/platform-tools/adb}"
 SERIAL="${SERIAL:-}"
 if [ -z "$SERIAL" ]; then
-  SERIAL="$("$ADB" devices | awk 'NR>1 && $1 ~ /^emulator-/ {print $1; exit}')"
+  SERIAL="$(python3 "$ROOT/scripts/android_device_select.py" "$ADB")" || {
+    echo "Set SERIAL=<serial> to choose the target device explicitly." >&2
+    exit 2
+  }
 fi
-OUT="${OUT_DIR:-/private/tmp/velox-android-ui-3}"
+OUT="${OUT_DIR:-${TMPDIR:-/tmp}/velox-android-ui}"
 PKG="io.github.veloxmediastudio.velox"
 ACT="$PKG/.MainActivity"
-
-case "$SERIAL" in
-  emulator-*) ;;
-  *) echo "Refusing to screenshot non-emulator serial '$SERIAL'" >&2; exit 2 ;;
-esac
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" \
-    python3 "$ROOT/androidApp/build.py" debug --install -s "$SERIAL" --jobs 4
+    python3 "$ROOT/androidApp/build.py" debug --install -s "$SERIAL" --jobs "${JOBS:-2}"
 fi
 mkdir -p "$OUT"
 

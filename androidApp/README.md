@@ -59,7 +59,9 @@ and invoke the debug APK build:
 ## Screenshots
 
 With a debug build installed on a running emulator whose serial starts with
-`emulator-`:
+`emulator-` (auto-selected only when it is the sole online emulator; set
+`SERIAL` explicitly for a physical device, a loopback adb device, or multiple
+emulators):
 
 ```bash
 SERIAL=emulator-5554 ./scripts/android-ui-screenshots.sh
@@ -67,7 +69,7 @@ SKIP_BUILD=1 SERIAL=emulator-5554 ./scripts/android-ui-screenshots.sh
 ```
 
 The script rebuilds/installs with `androidApp/build.py debug --install` unless
-`SKIP_BUILD=1`. It writes screenshots to `/private/tmp/velox-android-ui-3/`
+`SKIP_BUILD=1`. It writes screenshots to `${TMPDIR:-/tmp}/velox-android-ui/`
 (or `OUT_DIR`). It captures movie and series normal, poster-only, no-artwork,
 offline (voff/off), and 200% font-scale states across phone, tablet landscape,
 and tablet portrait in dark and light themes. It also renders the matching
@@ -90,7 +92,7 @@ adb -s emulator-5554 shell am start -S -n io.github.veloxmediastudio.velox/.Main
 `showOffline`, `seriesOff`, `loading`, `error`. `title_zh_1` … `title_zh_12`
 and `title_en_1` … `title_en_12` render title-length pixel-test fixtures.
 `theme`: `light` or `dark`; `fontScale`: float (for example `2.0`).
-The screenshot script sets the emulator system locale to `zh-CN` so captures
+The screenshot script sets the device system locale to `zh-CN` so captures
 match the Chinese prototype; UI strings also include English in
 `values/strings.xml` and Chinese in `values-zh-rCN/strings.xml`.
 
