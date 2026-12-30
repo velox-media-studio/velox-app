@@ -173,6 +173,7 @@ struct LibraryView: View {
                         text: text, palette: .palette(for: .dark), detail: Self.route(hero.key)
                     )
                     .environment(\.colorScheme, .dark)
+                    .overlay(alignment: .top) { spokenTitle(metrics) }
                     .clipShape(UnevenRoundedRectangle(
                         bottomLeadingRadius: roundsHero(metrics) ? 34 : 0,
                         bottomTrailingRadius: roundsHero(metrics) ? 34 : 0,
@@ -264,6 +265,17 @@ struct LibraryView: View {
             .padding(.bottom, metrics.isPhone ? 108 : 24)
             .ignoresSafeArea()
         }
+    }
+
+    /// The picture carries no title, so VoiceOver gets the page's name here.
+    private func spokenTitle(_ metrics: LibraryMetrics) -> some View {
+        Color.clear
+            .frame(height: 1)
+            .padding(.top, metrics.safeTop)
+            .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: text("title")))
+            .accessibilityAddTraits([.isHeader, .isStaticText])
+            .accessibilityIdentifier("libraryTitle")
     }
 
     private func roundsHero(_ metrics: LibraryMetrics) -> Bool {
