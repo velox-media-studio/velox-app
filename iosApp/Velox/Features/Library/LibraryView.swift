@@ -269,12 +269,11 @@ struct LibraryView: View {
 
     /// The picture carries no title, so VoiceOver gets the page's name here.
     private func spokenTitle(_ metrics: LibraryMetrics) -> some View {
-        Color.clear
-            .frame(height: 1)
+        Text(verbatim: text("title"))
+            .font(.system(size: 1))
+            .foregroundStyle(.clear)
             .padding(.top, metrics.safeTop)
-            .accessibilityElement()
-            .accessibilityLabel(Text(verbatim: text("title")))
-            .accessibilityAddTraits([.isHeader, .isStaticText])
+            .accessibilityAddTraits(.isHeader)
             .accessibilityIdentifier("libraryTitle")
     }
 

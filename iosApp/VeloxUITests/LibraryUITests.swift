@@ -30,6 +30,8 @@ final class LibraryUITests: XCTestCase {
         let app = launch()
         let resume = element(app, "libraryResume")
         XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        // The picture shows no title, but the page still has a name.
+        XCTAssertTrue(app.staticTexts["libraryTitle"].exists)
         resume.tap()
         XCTAssertTrue(resume.waitForNonExistence(timeout: 10))
     }
