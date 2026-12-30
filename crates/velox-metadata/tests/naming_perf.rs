@@ -65,6 +65,7 @@ fn perf_5000_files_in_one_folder() {
     );
 }
 
+#[cfg(unix)]
 fn cpu_time() -> std::time::Duration {
     unsafe {
         let mut usage: libc::rusage = std::mem::zeroed();
@@ -80,6 +81,49 @@ fn cpu_time() -> std::time::Duration {
         user + sys
     }
 }
+
+#[cfg(windows)]
+fn cpu_time() -> std::time::Duration {
+    #[repr(C)]
+    #[derive(Default)]
+    struct FileTime {
+        low: u32,
+        high: u32,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetCurrentProcess() -> *mut std::ffi::c_void;
+        fn GetProcessTimes(
+            process: *mut std::ffi::c_void,
+            creation: *mut FileTime,
+            exit: *mut FileTime,
+            kernel: *mut FileTime,
+            user: *mut FileTime,
+        ) -> i32;
+    }
+
+    let [mut creation, mut exit, mut kernel, mut user] =
+        std::array::from_fn::<_, 4, _>(|_| FileTime::default());
+    let ok = unsafe {
+        GetProcessTimes(
+            GetCurrentProcess(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(ok, 0, "GetProcessTimes failed");
+    // Both counts are in units of 100 ns.
+    let ticks = |t: FileTime| (u64::from(t.high) << 32) | u64::from(t.low);
+    std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+}
+
+/// Windows counts CPU time in steps of about 16 ms, so one sample there has to
+/// span many of them. Elsewhere one parse is enough.
+const MIN_SAMPLE: std::time::Duration =
+    std::time::Duration::from_millis(if cfg!(windows) { 500 } else { 0 });
 
 fn perf_shape_files(shape: &str, n: usize) -> Vec<String> {
     (0..n)
@@ -115,9 +159,16 @@ fn measure_perf_shape(folder: &str, shape: &str, n: usize) -> std::time::Duratio
     let mut best = std::time::Duration::MAX;
     for _ in 0..2 {
         let start = cpu_time();
-        let parsed = parse_folder(folder, &refs, FolderKind::Auto);
-        let elapsed = cpu_time() - start;
-        assert_eq!(parsed.len(), n);
+        let mut runs = 0;
+        let elapsed = loop {
+            let parsed = parse_folder(folder, &refs, FolderKind::Auto);
+            assert_eq!(parsed.len(), n);
+            runs += 1;
+            let spent = cpu_time() - start;
+            if spent >= MIN_SAMPLE {
+                break spent / runs;
+            }
+        };
         if elapsed < best {
             best = elapsed;
         }
