@@ -190,6 +190,7 @@ pub(crate) fn file_match_state_from_str(value: &str) -> Option<FileMatchState> {
         "pending" => Some(FileMatchState::Pending),
         "auto" => Some(FileMatchState::Auto),
         "manual" => Some(FileMatchState::Manual),
+        "ignored" => Some(FileMatchState::Ignored),
         _ => None,
     }
 }

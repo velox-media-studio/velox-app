@@ -1,12 +1,14 @@
 mod attachments;
 mod folder;
 mod folders;
+mod group_apply;
 mod home;
 mod images;
 mod library;
 mod links;
 mod media;
 mod progress;
+mod review;
 mod schema;
 mod search;
 mod selection;
@@ -16,6 +18,7 @@ mod tracks;
 mod util;
 mod visibility;
 
+pub use group_apply::{GroupApply, GroupLinkWrite};
 pub use sources::{DiscardResult, FinishScanOptions, ScanGuardInfo};
 
 #[cfg(test)]
@@ -52,6 +55,23 @@ pub enum StorageError {
 }
 
 impl StorageError {
+    /// True for errors that must stop the whole run instead of skipping one
+    /// group (disk full, corrupt database, I/O failure).
+    pub fn is_fatal(&self) -> bool {
+        matches!(
+            self,
+            StorageError::Sql(rusqlite::Error::SqliteFailure(error, _))
+                if matches!(
+                    error.code,
+                    rusqlite::ErrorCode::DiskFull
+                        | rusqlite::ErrorCode::DatabaseCorrupt
+                        | rusqlite::ErrorCode::SystemIoFailure
+                        | rusqlite::ErrorCode::NotADatabase
+                        | rusqlite::ErrorCode::ReadOnly
+                )
+        )
+    }
+
     /// True when SQLite reported a busy or locked database.
     pub fn is_busy(&self) -> bool {
         matches!(
@@ -118,6 +138,7 @@ pub struct VeloxDatabase {
     read_next: AtomicU64,
     revision_listener: Mutex<Option<RevisionListener>>,
     last_reported_revision: AtomicU64,
+    single_connection: bool,
 }
 
 static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -195,6 +216,7 @@ impl VeloxDatabase {
             read_next: AtomicU64::new(0),
             revision_listener: Mutex::new(None),
             last_reported_revision: AtomicU64::new(revision),
+            single_connection: memory,
         })
     }
 
@@ -242,6 +264,9 @@ impl VeloxDatabase {
     }
 
     pub(crate) fn read_conn(&self) -> Result<MutexGuard<'_, Connection>, StorageError> {
+        if self.single_connection {
+            return self.write.lock().map_err(|_| StorageError::LockPoisoned);
+        }
         let index = (self.read_next.fetch_add(1, Ordering::Relaxed) % 2) as usize;
         self.read[index]
             .lock()

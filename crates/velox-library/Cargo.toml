@@ -1,0 +1,23 @@
+[package]
+name = "velox-library"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+velox-metadata = { path = "../velox-metadata" }
+velox-model = { path = "../velox-model" }
+velox-probe = { path = "../velox-probe" }
+velox-protocol = { path = "../velox-protocol" }
+velox-scan = { path = "../velox-scan" }
+velox-storage = { path = "../velox-storage" }
+
+[dev-dependencies]
+rusqlite.workspace = true
+velox-test-support = { path = "../velox-test-support" }

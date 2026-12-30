@@ -1,10 +1,11 @@
-mod library_fix;
+mod filters_search_and_scan_state;
+mod library_views_and_folder_rules;
+mod media_lifecycle;
 mod random;
 mod random_model;
-mod rework;
-mod round2;
-mod round3;
 mod scan_rules;
+mod selection_and_playback;
+mod show_merge_and_tmdb_cache;
 
 use crate::util::{normalize_search, title_search_text};
 use crate::{StorageError, VeloxDatabase};
@@ -387,88 +388,6 @@ fn show_watched(db: &VeloxDatabase, show_id: u64) -> i64 {
         .expect("read")
         .query_row(&sql, params![show_id as i64], |row| row.get(0))
         .unwrap_or(0)
-}
-
-#[test]
-fn migration_upgrades_legacy_database_without_losing_data() {
-    let _serial = serial_test_guard();
-    let path = unique_db_path();
-    remove_db_files(&path);
-    {
-        let conn = Connection::open(&path).expect("raw open");
-        conn.execute_batch(
-            "
-            CREATE TABLE playback_progress (
-                media_id TEXT PRIMARY KEY,
-                position_ms INTEGER NOT NULL,
-                duration_ms INTEGER NOT NULL,
-                watched INTEGER NOT NULL DEFAULT 0,
-                updated_at_epoch_sec INTEGER NOT NULL
-            );
-            CREATE TABLE track_preferences (
-                scope_id TEXT PRIMARY KEY,
-                preferred_audio_lang TEXT,
-                preferred_audio_track_id INTEGER,
-                preferred_subtitle_lang TEXT,
-                preferred_subtitle_track_id INTEGER,
-                preferred_subtitle_lang_2 TEXT,
-                preferred_subtitle_track_id_2 INTEGER,
-                subtitles_enabled INTEGER NOT NULL DEFAULT 1
-            );
-            CREATE TABLE settings (
-                key TEXT PRIMARY KEY,
-                value TEXT NOT NULL,
-                updated_at_epoch_sec INTEGER NOT NULL
-            );
-            INSERT INTO playback_progress VALUES ('legacy-media', 12000, 60000, 1, 111);
-            INSERT INTO track_preferences VALUES ('legacy-scope', 'eng', 2, 'spa', 4, NULL, NULL, 0);
-            INSERT INTO settings VALUES ('theme', 'dark', 5);
-            PRAGMA user_version = 0;
-            ",
-        )
-        .expect("legacy schema");
-    }
-    let db = VeloxDatabase::open(&path).expect("open upgraded");
-    let pref = db
-        .get_track_preference("legacy-scope")
-        .expect("get legacy pref");
-    assert_eq!(
-        pref,
-        Some(TrackPreference {
-            scope_id: "legacy-scope".to_string(),
-            preferred_audio_lang: Some("eng".to_string()),
-            preferred_audio_track_id: Some(2),
-            preferred_subtitle_lang: Some("spa".to_string()),
-            preferred_subtitle_track_id: Some(4),
-            subtitles_enabled: false,
-            preferred_subtitle_lang_2: None,
-            preferred_subtitle_track_id_2: None,
-        })
-    );
-    assert_eq!(
-        db.get_setting("theme").expect("get legacy setting"),
-        Some("dark".to_string())
-    );
-    let version: i64 = db
-        .read_conn()
-        .expect("read conn")
-        .query_row("PRAGMA user_version", [], |row| row.get(0))
-        .expect("user version");
-    assert_eq!(version, 1);
-    let old_table: i64 = db
-        .read_conn()
-        .expect("read conn")
-        .query_row(
-            "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'playback_progress'",
-            [],
-            |row| row.get(0),
-        )
-        .expect("legacy table lookup");
-    assert_eq!(old_table, 0);
-    db.create_source(&source_input("new-source", SourceKind::Local))
-        .expect("new schema usable");
-    drop(db);
-    remove_db_files(&path);
 }
 
 #[test]

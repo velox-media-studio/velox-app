@@ -100,6 +100,8 @@ pub struct ScanReport {
     pub failure: Option<ScanFailureInfo>,
     /// True when an empty scan was prevented from marking files missing.
     pub empty_scan_skipped: bool,
+    /// True when stored folder attachments changed during the scan.
+    pub attachments_changed: bool,
 }
 
 /// Tuning knobs for a scan.

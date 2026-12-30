@@ -15,3 +15,6 @@ thiserror.workspace = true
 tokio.workspace = true
 unicode-normalization.workspace = true
 velox-model = { path = "../velox-model" }
+
+[dev-dependencies]
+velox-test-support = { path = "../velox-test-support" }

@@ -307,6 +307,7 @@ pub enum FfiFileMatchState {
     Pending,
     Auto,
     Manual,
+    Ignored,
 }
 
 impl From<model::FileMatchState> for FfiFileMatchState {
@@ -315,6 +316,7 @@ impl From<model::FileMatchState> for FfiFileMatchState {
             model::FileMatchState::Pending => FfiFileMatchState::Pending,
             model::FileMatchState::Auto => FfiFileMatchState::Auto,
             model::FileMatchState::Manual => FfiFileMatchState::Manual,
+            model::FileMatchState::Ignored => FfiFileMatchState::Ignored,
         }
     }
 }
@@ -722,6 +724,7 @@ impl From<model::FileTrack> for FfiFileTrack {
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiMovieVersion {
     pub file: FfiLibraryFile,
+    pub part: Option<u32>,
     pub source_name: String,
     pub source_available: bool,
     pub available: bool,
@@ -739,6 +742,7 @@ impl From<model::MovieVersion> for FfiMovieVersion {
     fn from(value: model::MovieVersion) -> Self {
         Self {
             file: value.file.into(),
+            part: value.part,
             source_name: value.source_name,
             source_available: value.source_available,
             available: value.available,

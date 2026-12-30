@@ -72,12 +72,15 @@ struct FolderState {
     bdmv_candidates: Vec<ScannedFile>,
 }
 
+type FolderCallback = std::sync::Mutex<Box<dyn FnMut(String) + Send>>;
+
 struct Scanner {
     fs: Arc<dyn FileSystem>,
     db: Arc<VeloxDatabase>,
     source_id: u64,
     scope: String,
     options: ScanOptions,
+    folder_events: Option<FolderCallback>,
     cancel: CancellationToken,
     job_token: CancellationToken,
     scan_id: Option<u64>,
@@ -318,17 +321,19 @@ async fn run_folder_task(
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) async fn scan_source_impl(
     fs: Arc<dyn FileSystem>,
     db: Arc<VeloxDatabase>,
     source_id: u64,
-    scope: &str,
+    scope: String,
     options: ScanOptions,
     cancel: CancellationToken,
     progress: impl FnMut(ScanProgress) + Send + 'static,
+    folder_events: Option<Box<dyn FnMut(String) + Send>>,
 ) -> Result<ScanReport, ScanError> {
     let started = Instant::now();
-    let scope = normalize_scope(scope)?;
+    let scope = normalize_scope(&scope)?;
     let db_for_load = Arc::clone(&db);
     let source = tokio::task::spawn_blocking(move || db_for_load.get_source(source_id))
         .await
@@ -365,6 +370,7 @@ pub(crate) async fn scan_source_impl(
         source_id,
         scope,
         options,
+        folder_events: folder_events.map(std::sync::Mutex::new),
         cancel,
         job_token,
         scan_id: None,
@@ -1023,6 +1029,10 @@ impl Scanner {
                 self.videos_found += 1;
             }
         }
+        match self.flush_files().await? {
+            Control::Continue => {}
+            other => return Ok(other),
+        }
         self.listed_folders.insert(folder.clone());
         self.listed_children.insert(folder.clone(), state.seen_dirs);
         if !state.attachments.is_empty() {
@@ -1048,9 +1058,14 @@ impl Scanner {
                 }
                 Err(err) => return Err(ScanError::Storage(err.to_string())),
             }
-            self.scanned_folders.push(folder);
+            self.scanned_folders.push(folder.clone());
         }
         self.folders_scanned += 1;
+        if let Some(callback) = self.folder_events.as_ref() {
+            if let Ok(mut callback) = callback.lock() {
+                (*callback)(folder);
+            }
+        }
         self.emit(ScanStage::Scanning, false);
         Ok(Control::Continue)
     }
@@ -1348,6 +1363,10 @@ impl Scanner {
                 && !self.saw_not_found
                 && !self.confirmed_deleted;
             if noop {
+                let db = Arc::clone(&self.db);
+                let source_id = self.source_id;
+                let _ =
+                    tokio::task::spawn_blocking(move || db.touch_source_scan_time(source_id)).await;
                 return Ok(Control::Continue);
             }
             if self.ensure_scan().await?.is_none() {
@@ -1558,6 +1577,7 @@ impl Scanner {
             outcome,
             failure,
             empty_scan_skipped: self.empty_scan_skipped,
+            attachments_changed: self.attachments_changed,
         }
     }
 }

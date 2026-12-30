@@ -42,6 +42,8 @@ pub struct MatchQuery {
     pub year: Option<u16>,
     pub ids: ExternalIds,
     pub seasons: Vec<u32>,
+    /// Highest episode number seen for each season in filenames/NFO.
+    pub season_max_episodes: Vec<(u32, u32)>,
     pub max_running_number: Option<u32>,
     pub runtime_ms: Option<u64>,
 }
@@ -549,11 +551,30 @@ fn evaluate_seasons(
     }
     let mut reasons = Vec::new();
     let available: HashMap<u32, u32> = details.seasons.iter().copied().collect();
+    let mut missing_season = false;
     for season in &query.seasons {
         let present = available.get(season).is_some_and(|count| *count > 0);
         if !present {
             reasons.push(MatchReason::MissingSeason);
+            missing_season = true;
             break;
+        }
+    }
+    for (season, max_episode) in &query.season_max_episodes {
+        match available.get(season) {
+            Some(count) => {
+                if *max_episode > count.saturating_add(3)
+                    && !reasons.contains(&MatchReason::RunningNumberOutOfRange)
+                {
+                    reasons.push(MatchReason::RunningNumberOutOfRange);
+                }
+            }
+            None => {
+                if !missing_season && !reasons.contains(&MatchReason::MissingSeason) {
+                    reasons.push(MatchReason::MissingSeason);
+                    missing_season = true;
+                }
+            }
         }
     }
     if let Some(max_running) = query.max_running_number {

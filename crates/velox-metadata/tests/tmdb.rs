@@ -860,6 +860,7 @@ async fn tmdb_client_matches_using_fake_server() {
             year: Some(2019),
             ids: Default::default(),
             seasons: vec![],
+            season_max_episodes: Vec::new(),
             max_running_number: None,
             runtime_ms: Some(100 * 60_000),
         })
@@ -1309,6 +1310,7 @@ async fn lightweight_direct_lookup_and_details_requests() {
                 ..Default::default()
             },
             seasons: vec![],
+            season_max_episodes: Vec::new(),
             max_running_number: None,
             runtime_ms: None,
         })

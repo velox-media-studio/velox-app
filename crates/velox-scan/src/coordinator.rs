@@ -23,6 +23,7 @@ struct Job {
     done: watch::Sender<bool>,
     waiters: Mutex<HashMap<u64, Arc<ProgressSink>>>,
     next_waiter: AtomicU64,
+    runtime: tokio::runtime::Handle,
 }
 
 impl Job {
@@ -77,13 +78,13 @@ impl Job {
         }
     }
 
-    fn wait_progress(&self) {
+    async fn wait_progress(&self) {
         let subscribers: Vec<Arc<ProgressSink>> = match self.waiters.lock() {
             Ok(guard) => guard.values().cloned().collect(),
             Err(poisoned) => poisoned.into_inner().values().cloned().collect(),
         };
         for sink in subscribers {
-            let _ = sink.wait_last(Duration::from_millis(50));
+            let _ = sink.wait_last_async(Duration::from_millis(50)).await;
         }
     }
 }
@@ -149,6 +150,7 @@ fn cancelled_report() -> ScanReport {
         outcome: ScanOutcome::Cancelled,
         failure: None,
         empty_scan_skipped: false,
+        attachments_changed: false,
     }
 }
 
@@ -219,6 +221,7 @@ impl ScanCoordinator {
                     done: watch::channel(false).0,
                     waiters: Mutex::new(HashMap::new()),
                     next_waiter: AtomicU64::new(1),
+                    runtime: tokio::runtime::Handle::current(),
                 });
                 let waiter_id = job.add_waiter(Arc::clone(&sink));
                 state.jobs.insert(id, Arc::clone(&job));
@@ -350,7 +353,8 @@ impl ScanCoordinator {
         }
         for job in starts {
             let coordinator = Arc::clone(self);
-            tokio::spawn(async move {
+            let runtime = job.runtime.clone();
+            runtime.spawn(async move {
                 coordinator.run_job(job).await;
             });
         }
@@ -365,15 +369,9 @@ impl ScanCoordinator {
         let options = job.options.clone();
         let cancel = job.cancel.clone();
         let inner = tokio::spawn(async move {
-            scan_source(
-                fs,
-                db,
-                source_id,
-                &scope,
-                options,
-                cancel,
-                move |progress| job_for_progress.broadcast(&progress),
-            )
+            scan_source(fs, db, source_id, scope, options, cancel, move |progress| {
+                job_for_progress.broadcast(&progress)
+            })
             .await
         });
         let report = match inner.await {
@@ -384,7 +382,7 @@ impl ScanCoordinator {
                 format!("scan task failed: {error}")
             })),
         };
-        job.wait_progress();
+        job.wait_progress().await;
         {
             let mut guard = match job.result.lock() {
                 Ok(guard) => guard,

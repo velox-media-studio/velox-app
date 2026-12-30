@@ -12,3 +12,6 @@ velox-protocol = { path = "../velox-protocol" }
 
 [dev-dependencies]
 tokio.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

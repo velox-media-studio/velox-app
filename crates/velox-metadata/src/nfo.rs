@@ -747,7 +747,7 @@ fn parse_xml_documents(xml: &str) -> Result<Vec<NfoMetadata>, NfoError> {
                 }
             }
             "imdbid" | "imdb" => {
-                if !value.is_empty() {
+                if is_imdb_id(value) {
                     doc.meta.imdb_id = Some(value.to_string());
                 }
             }

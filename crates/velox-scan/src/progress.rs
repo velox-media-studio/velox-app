@@ -90,12 +90,28 @@ impl ProgressSink {
         seq
     }
 
-    pub(crate) fn wait_last(&self, timeout: Duration) -> bool {
+    pub(crate) fn is_delivered(&self) -> bool {
         let seq = self.last_seq.load(Ordering::Relaxed);
         if seq == 0 {
             return true;
         }
-        self.wait_delivered(seq, timeout)
+        let (lock, _) = &*self.shared;
+        let guard = match lock.lock() {
+            Ok(guard) => guard,
+            Err(poisoned) => poisoned.into_inner(),
+        };
+        guard.delivered >= seq
+    }
+
+    pub(crate) async fn wait_last_async(&self, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        while !self.is_delivered() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        true
     }
 
     pub(crate) fn wait_delivered(&self, seq: u64, timeout: Duration) -> bool {

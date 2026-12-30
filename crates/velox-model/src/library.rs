@@ -144,11 +144,13 @@ pub struct FileTrack {
 }
 
 /// How a file's automatic matching is handled.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum FileMatchState {
+    #[default]
     Pending,
     Auto,
     Manual,
+    Ignored,
 }
 
 /// A file known to the library.
@@ -466,6 +468,7 @@ pub struct Movie {
     pub imdb_id: Option<String>,
     pub match_status: MatchStatus,
     pub added_at_epoch_sec: i64,
+    pub needs_completion: bool,
 }
 
 /// A show stored in the library.
@@ -483,6 +486,7 @@ pub struct Show {
     pub imdb_id: Option<String>,
     pub match_status: MatchStatus,
     pub added_at_epoch_sec: i64,
+    pub needs_completion: bool,
 }
 
 /// A season belonging to a show.
@@ -722,6 +726,8 @@ pub struct FileDetail {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MovieVersion {
     pub file: LibraryFile,
+    /// Disc/part number when a movie file is one part of a multipart version.
+    pub part: Option<u32>,
     pub source_name: String,
     pub source_available: bool,
     pub available: bool,
@@ -1069,4 +1075,149 @@ pub struct UnmatchedItems {
     pub shows: Vec<Show>,
     pub episodes: Vec<Episode>,
     pub files: Vec<LibraryFile>,
+}
+
+/// Who a review group is waiting for before it can be matched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewTarget {
+    Movie,
+    Show,
+    Unknown,
+}
+
+impl ReviewTarget {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReviewTarget::Movie => "movie",
+            ReviewTarget::Show => "show",
+            ReviewTarget::Unknown => "unknown",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "movie" => Some(ReviewTarget::Movie),
+            "show" => Some(ReviewTarget::Show),
+            "unknown" => Some(ReviewTarget::Unknown),
+            _ => None,
+        }
+    }
+}
+
+/// Why a group of files needs the user's attention.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ReviewReason {
+    Ambiguous,
+    NotFound,
+    Offline,
+    NotConfigured,
+    KeyRejected,
+    EpisodeUnknown,
+    NeedsConversion,
+}
+
+impl ReviewReason {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ReviewReason::Ambiguous => "ambiguous",
+            ReviewReason::NotFound => "not_found",
+            ReviewReason::Offline => "offline",
+            ReviewReason::NotConfigured => "not_configured",
+            ReviewReason::KeyRejected => "key_rejected",
+            ReviewReason::EpisodeUnknown => "episode_unknown",
+            ReviewReason::NeedsConversion => "needs_conversion",
+        }
+    }
+
+    pub fn from_db_str(value: &str) -> Option<Self> {
+        match value {
+            "ambiguous" => Some(ReviewReason::Ambiguous),
+            "not_found" => Some(ReviewReason::NotFound),
+            "offline" => Some(ReviewReason::Offline),
+            "not_configured" => Some(ReviewReason::NotConfigured),
+            "key_rejected" => Some(ReviewReason::KeyRejected),
+            "episode_unknown" => Some(ReviewReason::EpisodeUnknown),
+            "needs_conversion" => Some(ReviewReason::NeedsConversion),
+            _ => None,
+        }
+    }
+}
+
+/// One candidate stored for a review group.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewCandidate {
+    pub target: ReviewTarget,
+    pub tmdb_id: u64,
+    pub title: String,
+    pub original_title: Option<String>,
+    pub year: Option<u16>,
+    pub overview: Option<String>,
+    pub poster_path: Option<String>,
+    /// Regular/special season number and episode count pairs for shows.
+    pub seasons: Vec<(u32, u32)>,
+    /// Match reasons as JSON text for diagnostics.
+    pub reasons_json: String,
+}
+
+/// A group of files waiting for the user to confirm a match.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReviewGroup {
+    pub id: u64,
+    pub source_id: u64,
+    pub folder: String,
+    pub target: ReviewTarget,
+    pub title: String,
+    pub year: Option<u16>,
+    pub reason: ReviewReason,
+    pub muted: bool,
+    /// Known show TMDB id when only the episode number is uncertain.
+    pub known_show_tmdb_id: Option<u64>,
+    pub query_key: String,
+    pub last_attempt_at_epoch_sec: i64,
+    pub file_ids: Vec<u64>,
+    pub candidates: Vec<ReviewCandidate>,
+}
+
+/// Input for storing a review group and its candidates.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewReviewGroup {
+    pub source_id: u64,
+    pub folder: String,
+    pub target: ReviewTarget,
+    pub title: String,
+    pub year: Option<u16>,
+    pub reason: ReviewReason,
+    pub known_show_tmdb_id: Option<u64>,
+    pub query_key: String,
+    pub last_attempt_at_epoch_sec: i64,
+    pub file_ids: Vec<u64>,
+    pub candidates: Vec<ReviewCandidate>,
+}
+
+/// Link information already stored for a file, used when new files follow it.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FileLinkInfo {
+    pub file_id: u64,
+    pub match_state: FileMatchState,
+    pub movie_id: Option<u64>,
+    pub movie_tmdb_id: Option<u64>,
+    pub show_ids: Vec<u64>,
+    pub episodes: Vec<LinkedEpisode>,
+}
+
+/// One episode linked to a file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkedEpisode {
+    pub episode_id: u64,
+    pub show_id: u64,
+    pub show_tmdb_id: Option<u64>,
+    pub season_number: u32,
+    pub episode_number: u32,
+}
+
+/// Source-level update returned by a review group replacement.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReviewReplaceResult {
+    pub groups_saved: u64,
+    pub files_in_review: u64,
 }

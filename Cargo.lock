@@ -2459,6 +2459,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "velox-library"
+version = "0.1.0"
+dependencies = [
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.27",
+ "tokio",
+ "tokio-util",
+ "tracing",
+ "velox-metadata",
+ "velox-model",
+ "velox-probe",
+ "velox-protocol",
+ "velox-scan",
+ "velox-storage",
+ "velox-test-support",
+]
+
+[[package]]
 name = "velox-mediaserver"
 version = "0.1.0"
 dependencies = [
@@ -2488,6 +2508,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "velox-model",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2512,6 +2533,7 @@ name = "velox-probe"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "libc",
  "thiserror 2.0.27",
  "tokio",
  "velox-model",
@@ -2555,6 +2577,7 @@ dependencies = [
  "velox-model",
  "velox-protocol",
  "velox-storage",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2605,6 +2628,17 @@ dependencies = [
  "unicode-normalization",
  "url",
  "velox-model",
+]
+
+[[package]]
+name = "velox-test-support"
+version = "0.1.0"
+dependencies = [
+ "bytes",
+ "serde_json",
+ "tokio",
+ "tokio-util",
+ "velox-protocol",
 ]
 
 [[package]]

@@ -2153,3 +2153,35 @@ async fn coordinator_converts_task_panic_to_error_and_releases_source() {
     assert_eq!(report.outcome, ScanOutcome::Completed);
     assert_eq!(report.files_new, 1);
 }
+
+#[tokio::test]
+async fn unchanged_attachment_only_rescan_updates_last_scan_time_without_revision() {
+    let fs = Arc::new(FakeFs::new());
+    let db = memory_db();
+    let source = create_source(&db, "attachment-time", SourceKind::Local);
+    fs.set_folder("", vec![ffile("", "movie.srt", 10, 1)]);
+    let first = run_scan(&fs, &db, source, "", test_options()).await;
+    assert_eq!(first.outcome, ScanOutcome::Completed);
+    let rev = revision(&db);
+    let first_time = db
+        .get_source(source)
+        .unwrap()
+        .unwrap()
+        .last_scan_at_epoch_sec
+        .expect("first scan timestamp");
+    tokio::time::sleep(Duration::from_millis(1100)).await;
+    let second = run_scan(&fs, &db, source, "", test_options()).await;
+    assert_eq!(second.outcome, ScanOutcome::Completed);
+    let second_time = db
+        .get_source(source)
+        .unwrap()
+        .unwrap()
+        .last_scan_at_epoch_sec
+        .expect("second scan timestamp");
+    assert!(second_time > first_time, "last_scan_at should advance");
+    assert_eq!(
+        revision(&db),
+        rev,
+        "unchanged rescan must not bump revision"
+    );
+}

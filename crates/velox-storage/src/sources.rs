@@ -2143,7 +2143,7 @@ fn apply_confirmed_move(
         included,
         mv.old_file_id as i64,
     ])?;
-    if old_match_state == "auto" {
+    if old_match_state == "auto" || old_match_state == "ignored" {
         crate::links::reset_auto_match_for_moved_file(conn, mv.old_file_id)?;
     }
     conn.prepare_cached(
@@ -2152,7 +2152,10 @@ fn apply_confirmed_move(
     )?
     .execute(params![scan_id as i64, mv.old_file_id as i64])?;
     if has_links
-        && (old_locator != new_locator || old_in_library != included || old_match_state == "auto")
+        && (old_locator != new_locator
+            || old_in_library != included
+            || old_match_state == "auto"
+            || old_match_state == "ignored")
     {
         crate::links::recompute_added_for_file(conn, mv.old_file_id)?;
     }

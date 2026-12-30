@@ -9,9 +9,10 @@ use crate::matching::{
 };
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use thiserror::Error;
 use tokio::sync::Semaphore;
@@ -179,6 +180,8 @@ pub struct TmdbClient {
     http: reqwest::Client,
     semaphore: Arc<Semaphore>,
     retry_base: Duration,
+    request_count: Arc<AtomicU64>,
+    response_cache: Arc<Mutex<HashMap<String, Vec<u8>>>>,
 }
 
 impl fmt::Debug for TmdbClient {
@@ -665,6 +668,36 @@ pub struct SeasonScrapeBundle {
     pub episodes: Vec<EpisodeScrape>,
 }
 
+/// One season summary used by the library pipeline.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibrarySeasonSummary {
+    pub season_number: u32,
+    pub episode_count: u32,
+    pub air_date: Option<String>,
+}
+
+/// Show metadata and season summaries fetched in one request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibraryShow {
+    pub scrape: ShowScrape,
+    pub seasons: Vec<LibrarySeasonSummary>,
+}
+
+/// One episode with its air date and scrape metadata.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibraryEpisodeData {
+    pub episode_number: u32,
+    pub air_date: Option<String>,
+    pub scrape: EpisodeScrape,
+}
+
+/// Season metadata and episodes fetched in one request.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct LibrarySeason {
+    pub season: SeasonScrape,
+    pub episodes: Vec<LibraryEpisodeData>,
+}
+
 #[derive(Debug, Clone)]
 enum AttemptOutcome<T> {
     Ok(T),
@@ -689,6 +722,8 @@ impl TmdbClient {
             http,
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
             retry_base: Duration::from_millis(100),
+            request_count: Arc::new(AtomicU64::new(0)),
+            response_cache: Arc::new(Mutex::new(HashMap::new())),
         })
     }
 
@@ -701,6 +736,12 @@ impl TmdbClient {
     pub fn with_retry_base(mut self, delay: Duration) -> Self {
         self.retry_base = delay;
         self
+    }
+
+    /// Number of HTTP requests attempted by this client (including retries
+    /// and clones sharing the same counter).
+    pub fn request_count(&self) -> u64 {
+        self.request_count.load(Ordering::Relaxed)
     }
 
     fn build_url(&self, path: &str) -> Result<reqwest::Url, TmdbError> {
@@ -751,6 +792,16 @@ impl TmdbClient {
         path: &str,
         query: &[(&str, String)],
     ) -> Result<T, TmdbError> {
+        if Self::cacheable_path(path) {
+            let cache_key = Self::cache_key(path, query);
+            if let Ok(guard) = self.response_cache.lock() {
+                if let Some(bytes) = guard.get(&cache_key) {
+                    if let Ok(value) = serde_json::from_slice::<T>(bytes) {
+                        return Ok(value);
+                    }
+                }
+            }
+        }
         let mut retries = 0usize;
         let mut rate_retries = 0usize;
         loop {
@@ -807,6 +858,7 @@ impl TmdbClient {
         if let Credential::Bearer(token) = &self.credential {
             request = request.header("Authorization", format!("Bearer {token}"));
         }
+        self.request_count.fetch_add(1, Ordering::Relaxed);
         let response = match request.send().await {
             Ok(response) => response,
             Err(_) => return AttemptOutcome::Retry(TmdbError::Offline),
@@ -836,7 +888,14 @@ impl TmdbClient {
             Err(_) => return AttemptOutcome::Retry(TmdbError::Offline),
         };
         match serde_json::from_slice::<T>(&bytes) {
-            Ok(value) => AttemptOutcome::Ok(value),
+            Ok(value) => {
+                if Self::cacheable_path(path) {
+                    if let Ok(mut guard) = self.response_cache.lock() {
+                        guard.insert(Self::cache_key(path, query), bytes.to_vec());
+                    }
+                }
+                AttemptOutcome::Ok(value)
+            }
             Err(_) => AttemptOutcome::Fatal(TmdbError::Decode),
         }
     }
@@ -1037,6 +1096,130 @@ impl TmdbClient {
                 })
             }
         }
+    }
+
+    /// Fetches full matching details with the same requests used by
+    /// [`Self::scrape_movie`] / [`Self::scrape_show`], so the pipeline can
+    /// reuse the cached response without a second HTTP call.
+    pub async fn library_details(
+        &self,
+        kind: MatchKind,
+        id: u64,
+    ) -> Result<crate::matching::SourceDetails, TmdbError> {
+        match kind {
+            MatchKind::Show => {
+                let details = self.tv_details(id).await?;
+                let mut aliases = collect_translation_titles(
+                    details.translations.as_ref(),
+                    details.alternative_titles.as_ref(),
+                );
+                aliases.extend(non_empty(details.original_name.clone()));
+                aliases.extend(non_empty(details.name.clone()));
+                Ok(crate::matching::SourceDetails {
+                    aliases: dedup_nonempty(aliases),
+                    runtime_ms: None,
+                    last_air_year: year_from_date(details.last_air_date.as_deref()),
+                    seasons: details
+                        .seasons
+                        .iter()
+                        .filter_map(|season| {
+                            season
+                                .episode_count
+                                .map(|count| (season.season_number, count))
+                        })
+                        .collect(),
+                })
+            }
+            _ => {
+                let details = self.movie_details(id).await?;
+                let mut aliases = collect_translation_titles(
+                    details.translations.as_ref(),
+                    details.alternative_titles.as_ref(),
+                );
+                aliases.extend(non_empty(details.original_title.clone()));
+                aliases.extend(non_empty(details.title.clone()));
+                Ok(crate::matching::SourceDetails {
+                    aliases: dedup_nonempty(aliases),
+                    runtime_ms: details
+                        .runtime
+                        .filter(|minutes| *minutes > 0)
+                        .map(|minutes| minutes as u64 * 60_000),
+                    last_air_year: None,
+                    seasons: Vec::new(),
+                })
+            }
+        }
+    }
+
+    fn cacheable_path(path: &str) -> bool {
+        let path = path.strip_prefix("/3").unwrap_or(path);
+        let Some(rest) = path
+            .strip_prefix("/movie/")
+            .or_else(|| path.strip_prefix("/tv/"))
+        else {
+            return false;
+        };
+        !rest.is_empty() && rest.chars().all(|ch| ch.is_ascii_digit())
+    }
+
+    fn cache_key(path: &str, query: &[(&str, String)]) -> String {
+        let mut key = String::from(path);
+        key.push('?');
+        for (name, value) in query {
+            key.push_str(name);
+            key.push('=');
+            key.push_str(value);
+            key.push('&');
+        }
+        key
+    }
+
+    /// Fetches show metadata together with season summaries in one request.
+    pub async fn library_show(&self, id: u64) -> Result<LibraryShow, TmdbError> {
+        let details = self.tv_details(id).await?;
+        let scrape = self.convert_show(&details);
+        let seasons = details
+            .seasons
+            .iter()
+            .map(|season| LibrarySeasonSummary {
+                season_number: season.season_number,
+                episode_count: season.episode_count.unwrap_or(0),
+                air_date: non_empty(season.air_date.clone()),
+            })
+            .collect();
+        Ok(LibraryShow { scrape, seasons })
+    }
+
+    /// Fetches one season with episode air dates and scrape metadata in one
+    /// request.
+    pub async fn library_season(
+        &self,
+        tv_id: u64,
+        season_number: u32,
+    ) -> Result<LibrarySeason, TmdbError> {
+        let details = self.season_details(tv_id, season_number).await?;
+        let dates: HashMap<u32, String> = details
+            .episodes
+            .iter()
+            .filter_map(|episode| {
+                non_empty(episode.air_date.clone())
+                    .map(|air_date| (episode.episode_number, air_date))
+            })
+            .collect();
+        let bundle = self.convert_season(&details);
+        let episodes = bundle
+            .episodes
+            .into_iter()
+            .map(|scrape| LibraryEpisodeData {
+                episode_number: scrape.episode_number,
+                air_date: dates.get(&scrape.episode_number).cloned(),
+                scrape,
+            })
+            .collect();
+        Ok(LibrarySeason {
+            season: bundle.season,
+            episodes,
+        })
     }
 
     /// Scrapes a movie into the library `MovieScrape` structure.

@@ -167,6 +167,9 @@ CREATE TABLE IF NOT EXISTS movies (
     imdb_id TEXT,
     match_status TEXT NOT NULL DEFAULT 'unmatched',
     added_at_epoch_sec INTEGER NOT NULL,
+    needs_completion INTEGER NOT NULL DEFAULT 0,
+    completion_attempt_at_epoch_sec INTEGER,
+    completion_attempts INTEGER NOT NULL DEFAULT 0,
     title_search TEXT NOT NULL DEFAULT '',
     original_search TEXT NOT NULL DEFAULT '',
     sort_key TEXT NOT NULL DEFAULT '',
@@ -176,6 +179,7 @@ CREATE TABLE IF NOT EXISTS movies (
     original_initials TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_movies_title_year_match ON movies(title_search, year);
 CREATE INDEX IF NOT EXISTS idx_movies_imdb ON movies(imdb_id);
 CREATE INDEX IF NOT EXISTS idx_movies_added ON movies(added_at_epoch_sec, id);
 CREATE INDEX IF NOT EXISTS idx_movies_year ON movies(year, id);
@@ -190,6 +194,7 @@ CREATE TABLE IF NOT EXISTS movie_genres (
 CREATE TABLE IF NOT EXISTS movie_files (
     file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
     movie_id INTEGER NOT NULL REFERENCES movies(id) ON DELETE CASCADE,
+    part INTEGER,
     added_at_epoch_sec INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_movie_files_movie ON movie_files(movie_id);
@@ -206,6 +211,9 @@ CREATE TABLE IF NOT EXISTS shows (
     imdb_id TEXT,
     match_status TEXT NOT NULL DEFAULT 'unmatched',
     added_at_epoch_sec INTEGER NOT NULL,
+    needs_completion INTEGER NOT NULL DEFAULT 0,
+    completion_attempt_at_epoch_sec INTEGER,
+    completion_attempts INTEGER NOT NULL DEFAULT 0,
     latest_episode_added_at_epoch_sec INTEGER NOT NULL DEFAULT 0,
     title_search TEXT NOT NULL DEFAULT '',
     original_search TEXT NOT NULL DEFAULT '',
@@ -216,6 +224,7 @@ CREATE TABLE IF NOT EXISTS shows (
     original_initials TEXT NOT NULL DEFAULT ''
 );
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb ON shows(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_shows_title_year_match ON shows(title_search, year);
 CREATE INDEX IF NOT EXISTS idx_shows_imdb ON shows(imdb_id);
 CREATE INDEX IF NOT EXISTS idx_shows_added ON shows(added_at_epoch_sec, id);
 CREATE INDEX IF NOT EXISTS idx_shows_latest_episode_added
@@ -367,6 +376,104 @@ BEGIN
     DELETE FROM images WHERE owner_type = 'episode' AND owner_id = OLD.id;
 END;
 
+CREATE TABLE IF NOT EXISTS review_groups (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL DEFAULT '',
+    target TEXT NOT NULL DEFAULT 'unknown',
+    title TEXT NOT NULL DEFAULT '',
+    year INTEGER,
+    reason TEXT NOT NULL,
+    muted INTEGER NOT NULL DEFAULT 0,
+    known_show_tmdb_id INTEGER,
+    query_key TEXT NOT NULL DEFAULT '',
+    last_attempt_at_epoch_sec INTEGER NOT NULL,
+    created_at_epoch_sec INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_review_groups_source ON review_groups(source_id, muted, id);
+CREATE TABLE IF NOT EXISTS review_group_files (
+    group_id INTEGER NOT NULL REFERENCES review_groups(id) ON DELETE CASCADE,
+    file_id INTEGER NOT NULL UNIQUE REFERENCES files(id) ON DELETE CASCADE,
+    PRIMARY KEY (group_id, file_id)
+);
+CREATE INDEX IF NOT EXISTS idx_review_group_files_file ON review_group_files(file_id);
+CREATE TABLE IF NOT EXISTS review_candidates (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    group_id INTEGER NOT NULL REFERENCES review_groups(id) ON DELETE CASCADE,
+    target TEXT NOT NULL,
+    tmdb_id INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    original_title TEXT,
+    year INTEGER,
+    overview TEXT,
+    poster_path TEXT,
+    seasons TEXT NOT NULL DEFAULT '[]',
+    reasons TEXT NOT NULL DEFAULT '[]'
+);
+CREATE INDEX IF NOT EXISTS idx_review_candidates_group ON review_candidates(group_id, id);
+
+CREATE TABLE IF NOT EXISTS tmdb_show_cache (
+    tmdb_id INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    fetched_at_epoch_sec INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (tmdb_id, language)
+);
+CREATE TABLE IF NOT EXISTS tmdb_season_cache (
+    tmdb_id INTEGER NOT NULL,
+    season_number INTEGER NOT NULL,
+    language TEXT NOT NULL,
+    fetched_at_epoch_sec INTEGER NOT NULL,
+    payload TEXT NOT NULL,
+    PRIMARY KEY (tmdb_id, season_number, language)
+);
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_group_files
+AFTER DELETE ON review_group_files
+WHEN NOT EXISTS (SELECT 1 FROM review_group_files WHERE group_id = OLD.group_id)
+BEGIN
+    DELETE FROM review_groups WHERE id = OLD.group_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_movie_files
+AFTER INSERT ON movie_files
+BEGIN
+    DELETE FROM review_group_files WHERE file_id = NEW.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_episode_files
+AFTER INSERT ON episode_files
+BEGIN
+    DELETE FROM review_group_files WHERE file_id = NEW.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_files
+AFTER DELETE ON files
+BEGIN
+    DELETE FROM review_group_files WHERE file_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_source_removed
+AFTER UPDATE OF removed_at_epoch_sec ON sources
+WHEN NEW.removed_at_epoch_sec IS NOT NULL
+BEGIN
+    DELETE FROM review_groups WHERE source_id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_file_missing
+AFTER UPDATE OF missing_since_epoch_sec ON files
+WHEN NEW.missing_since_epoch_sec IS NOT NULL
+BEGIN
+    DELETE FROM review_group_files WHERE file_id = NEW.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_review_cleanup_match_state
+AFTER UPDATE OF match_state ON files
+WHEN NEW.match_state IN ('auto', 'manual', 'ignored')
+BEGIN
+    DELETE FROM review_group_files WHERE file_id = NEW.id;
+END;
+
 CREATE VIEW IF NOT EXISTS present_files AS
 SELECT f.*
 FROM files f
@@ -497,6 +604,8 @@ fn migration_v1() -> String {
         )
 }
 
+/// Applies the schema. Before the first release there are no published databases
+/// to upgrade, so schema changes are made directly in version 1.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     if version > CURRENT_SCHEMA_VERSION {
