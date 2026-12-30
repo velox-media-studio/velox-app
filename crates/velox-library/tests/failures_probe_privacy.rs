@@ -183,7 +183,7 @@ async fn disconnect_mid_run_marks_offline_and_next_run_resumes() {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
     assert!(!server.requests.lock().unwrap().is_empty());
-    drop(server);
+    server.stop().await;
     let report = run.await.unwrap();
     assert_eq!(report.tmdb_status, TmdbStatus::Offline);
     assert!(groups(&db, source)

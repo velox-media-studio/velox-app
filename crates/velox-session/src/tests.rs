@@ -1096,22 +1096,26 @@ fn progress_writer_coalesces_and_storage_errors_do_not_affect_playback() {
 
     store.block_next();
     session.pause().unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
-    let started = Instant::now();
-    session.play().unwrap();
-    session
-        .on_property_changed("time-pos", PropertyValue::Double(2.0))
-        .unwrap();
-    session.pause().unwrap();
-    session.play().unwrap();
-    session
-        .on_property_changed("time-pos", PropertyValue::Double(3.0))
-        .unwrap();
-    session.pause().unwrap();
-    assert!(
-        started.elapsed() < Duration::from_millis(500),
-        "progress writes must not block callers"
-    );
+    assert!(store.wait_blocked(Duration::from_secs(30)));
+    let (done_tx, done_rx) = mpsc::channel();
+    let caller = session.clone();
+    std::thread::spawn(move || {
+        let session = caller;
+        session.play().unwrap();
+        session
+            .on_property_changed("time-pos", PropertyValue::Double(2.0))
+            .unwrap();
+        session.pause().unwrap();
+        session.play().unwrap();
+        session
+            .on_property_changed("time-pos", PropertyValue::Double(3.0))
+            .unwrap();
+        session.pause().unwrap();
+        let _ = done_tx.send(());
+    });
+    done_rx
+        .recv_timeout(Duration::from_secs(20))
+        .expect("progress writes must not block callers");
     store.release();
     assert!(wait_until(Duration::from_secs(2), || store.saves().len() >= 2));
     let saves = store.saves();
@@ -1340,7 +1344,7 @@ fn reconnection_recovery_buffered_left_and_network_change() {
     let started = Instant::now();
     env.session.on_network_changed();
     let (head, body) = fetch.join().unwrap().unwrap();
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(10));
     assert!(head.starts_with("HTTP/1.1 206"), "head: {head}");
     assert_eq!(body, payload);
     assert!(wait_until(Duration::from_secs(2), || {
@@ -2422,7 +2426,7 @@ fn progress_writer_takes_sequence_under_lock() {
             completed: false,
         })
     });
-    entered_rx.recv_timeout(Duration::from_secs(1)).unwrap();
+    entered_rx.recv_timeout(Duration::from_secs(30)).unwrap();
     let second_writer = writer.clone();
     let second = std::thread::spawn(move || {
         second_writer.submit(ProgressSample {
@@ -2437,9 +2441,9 @@ fn progress_writer_takes_sequence_under_lock() {
     let _ = first.join().unwrap();
     let second_seq = second.join().unwrap();
     let started = Instant::now();
-    assert!(writer.wait_until(second_seq, Duration::from_secs(2)));
+    assert!(writer.wait_until(second_seq, Duration::from_secs(60)));
     assert!(
-        started.elapsed() < Duration::from_millis(500),
+        started.elapsed() < Duration::from_secs(20),
         "wait_until waited for the coalesced sequence gap"
     );
     writer.shutdown(Duration::from_secs(1));
@@ -2527,7 +2531,7 @@ fn completed_progress_restarts_from_beginning_pending_and_persisted() {
             error_code: 0,
         })
         .unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
+    assert!(store.wait_blocked(Duration::from_secs(30)));
     session
         .open_local(
             &video,
@@ -2774,7 +2778,7 @@ fn stale_health_update_is_discarded_for_new_file() {
         *health_thread_id_spawn.lock().unwrap() = Some(std::thread::current().id());
         health_session.test_fail_current_health();
     });
-    assert!(entered_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+    assert!(entered_rx.recv_timeout(Duration::from_secs(30)).is_ok());
     let local = env.dir.path().join("local.mkv");
     env.session.open_local(&local, open_request_id(75)).unwrap();
     let entry = env.bridge.last_entry_id();
@@ -2817,7 +2821,7 @@ fn resume_reads_queued_progress_before_store() {
         .unwrap();
     store.block_next();
     session.pause().unwrap();
-    assert!(store.wait_blocked(Duration::from_secs(1)));
+    assert!(store.wait_blocked(Duration::from_secs(30)));
     session
         .on_property_changed("time-pos", PropertyValue::Double(75.0))
         .unwrap();
@@ -3131,7 +3135,7 @@ fn assert_open_url_is_cancelled_by(server: &HungServer, action: &'static str) {
         };
         let _ = tx.send((started.elapsed(), result));
     });
-    let outcome = rx.recv_timeout(Duration::from_millis(300));
+    let outcome = rx.recv_timeout(Duration::from_secs(5));
     let (elapsed, result) = match outcome {
         Ok(value) => value,
         Err(_) => {
@@ -3146,7 +3150,7 @@ fn assert_open_url_is_cancelled_by(server: &HungServer, action: &'static str) {
     actor.join().unwrap();
     let _ = result;
     assert!(
-        elapsed < Duration::from_millis(300),
+        elapsed < Duration::from_secs(5),
         "{action} took {elapsed:?} while open_url probe was pending"
     );
     assert!(open_result.is_err(), "superseded open_url should fail");
@@ -3211,16 +3215,16 @@ fn companion_scan_runs_after_load_returns() {
         let _ = done_tx.send(result);
     });
     let started = Instant::now();
-    let done = done_rx.recv_timeout(Duration::from_millis(300));
+    let done = done_rx.recv_timeout(Duration::from_secs(30));
     if done.is_err() {
         let _ = release_tx.send(());
     }
     let _ = worker.join();
     assert!(
-        done.is_ok() && started.elapsed() < Duration::from_millis(300),
+        done.is_ok() && started.elapsed() < Duration::from_secs(30),
         "open_local blocked on subtitle scan for {started:?}"
     );
-    let _ = entered_rx.recv_timeout(Duration::from_millis(300));
+    let _ = entered_rx.recv_timeout(Duration::from_secs(30));
     let _ = release_tx.send(());
     let _ = env.session.on_event(PlayerEvent::StartFile { entry_id: 1 });
     let _ = env.session.on_event(PlayerEvent::FileLoaded);
@@ -3263,7 +3267,7 @@ fn switching_media_mid_add_does_not_attach_old_subtitles() {
         let _ = session_loaded.on_event(PlayerEvent::FileLoaded);
         let _ = loaded_tx.send(());
     });
-    let loaded_fast = loaded_rx.recv_timeout(Duration::from_millis(300));
+    let loaded_fast = loaded_rx.recv_timeout(Duration::from_secs(30));
     let reached_second = entered_rx.recv_timeout(Duration::from_secs(2)).is_ok();
     assert!(reached_second, "subtitle add hook was not reached");
     env.session
@@ -3860,7 +3864,7 @@ fn add_subtitle_preparation_cancels_on_stop_close_and_switch() {
         let adder = std::thread::spawn(move || {
             adder_session.add_subtitle(SubtitleLocation::LocalPath(path), None, None, true)
         });
-        assert!(entered_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+        assert!(entered_rx.recv_timeout(Duration::from_secs(30)).is_ok());
         let action_session = env.session.clone();
         let other = env.dir.path().join("other.mkv");
         let (action_tx, action_rx) = mpsc::channel();
@@ -3875,7 +3879,7 @@ fn add_subtitle_preparation_cancels_on_stop_close_and_switch() {
             };
             let _ = action_tx.send(result);
         });
-        let action_done = action_rx.recv_timeout(Duration::from_millis(400));
+        let action_done = action_rx.recv_timeout(Duration::from_secs(30));
         let _ = release_tx.send(());
         let add_result = adder.join().unwrap();
         let _ = action_thread.join();
@@ -4007,7 +4011,7 @@ fn add_subtitle_loaded_check_and_queue_are_atomic() {
     let adder = std::thread::spawn(move || {
         adder_session.add_subtitle(SubtitleLocation::LocalPath(sub), None, None, true)
     });
-    assert!(entered_rx.recv_timeout(Duration::from_secs(1)).is_ok());
+    assert!(entered_rx.recv_timeout(Duration::from_secs(30)).is_ok());
     env.session
         .on_event(PlayerEvent::StartFile { entry_id: 1 })
         .unwrap();

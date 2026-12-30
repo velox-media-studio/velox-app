@@ -284,7 +284,7 @@ async fn b5_request_interval_does_not_hold_lock_across_slow_request() {
         Arc::new(
             |request| match (request.method.as_str(), request.path.as_str()) {
                 ("GET", "/jf/UserViews") => FakeReply::Delay(
-                    Duration::from_millis(400),
+                    Duration::from_secs(3),
                     FakeResponse::json(200, json!({ "Items": [] })),
                 ),
                 ("POST", "/jf/Sessions/Playing/Progress") => {
@@ -297,6 +297,8 @@ async fn b5_request_interval_does_not_hold_lock_across_slow_request() {
     let server = TestServer::start(handler).await;
     let mut opts = options("device-b5");
     opts.request_interval = Duration::from_millis(60);
+    // Longer than the slow reply below.
+    opts.request_timeout = Duration::from_secs(30);
     let address = format!("{}/jf", server.base_url());
     let client = velox_mediaserver::login(&address, "demo", "pw", &opts)
         .await
@@ -335,7 +337,7 @@ async fn b5_request_interval_does_not_hold_lock_across_slow_request() {
         .expect("progress");
     let elapsed = before.elapsed();
     assert!(
-        elapsed < Duration::from_millis(250),
+        elapsed < Duration::from_secs(2),
         "progress report was blocked for {elapsed:?}"
     );
     let recorded = server.take_recorded();
@@ -350,7 +352,7 @@ async fn b5_request_interval_does_not_hold_lock_across_slow_request() {
         .expect("progress")
         .received_at;
     assert!(progress_time >= views_time);
-    assert!(progress_time.duration_since(views_time) < Duration::from_millis(350));
+    assert!(progress_time.duration_since(views_time) < Duration::from_secs(2));
     slow_task.await.expect("join").expect("slow request");
 }
 

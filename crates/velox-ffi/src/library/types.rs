@@ -880,6 +880,15 @@ pub struct FfiEpisodeWithProgress {
     pub source_available: bool,
     pub duration_ms: Option<u64>,
     pub still: Option<FfiArtRef>,
+    /// Of the file in `file_id`, like the fields below. Its tracks come from
+    /// `get_file_detail`.
+    pub source_id: Option<u64>,
+    pub locator: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub resolution: Option<FfiResolutionBucket>,
+    pub hdr_format: Option<FfiHdrFormat>,
+    pub has_atmos: bool,
+    pub bit_rate_bps: Option<u64>,
 }
 
 impl From<model::EpisodeWithProgress> for FfiEpisodeWithProgress {
@@ -895,6 +904,13 @@ impl From<model::EpisodeWithProgress> for FfiEpisodeWithProgress {
             source_available: value.source_available,
             duration_ms: value.duration_ms,
             still: value.still.map(Into::into),
+            source_id: value.source_id,
+            locator: value.locator,
+            size_bytes: value.size_bytes,
+            resolution: value.resolution.map(Into::into),
+            hdr_format: value.hdr_format.map(Into::into),
+            has_atmos: value.has_atmos,
+            bit_rate_bps: value.bit_rate_bps,
         }
     }
 }
