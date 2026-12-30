@@ -169,6 +169,9 @@ impl From<velox_storage::StorageError> for SourceError {
             velox_storage::StorageError::UnsupportedSchemaVersion { .. } => {
                 SourceError::Storage("unsupported database version".into())
             }
+            velox_storage::StorageError::Superseded => {
+                SourceError::Storage("superseded by a newer search".into())
+            }
             velox_storage::StorageError::LockPoisoned => {
                 SourceError::Storage("database lock poisoned".into())
             }

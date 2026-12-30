@@ -211,6 +211,7 @@ impl ManagerInner {
                     if let Some(cache) = &inner.cache {
                         let _ = cache.remove_source(source_id).await;
                     }
+                    let _ = crate::db_async::forget_browsed(Arc::clone(&inner.db), source_id).await;
                 }
                 inner.invalidate_runtime(&runtime_clone, false).await;
                 let _ =

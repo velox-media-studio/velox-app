@@ -1259,44 +1259,297 @@ impl From<model::LibraryFacets> for FfiLibraryFacets {
     }
 }
 
-/// One search match among movies and shows.
+/// The place of one search in the order they were asked for.
+#[derive(uniffi::Object)]
+pub struct FfiSearchTicket(pub(super) velox_storage::SearchTicket);
+
+/// The folder the user is looking at, so that matches inside it come first.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct FfiSearchHit {
+pub struct FfiSearchScope {
+    pub source_id: u64,
+    /// Path relative to the source root; empty means the root.
+    pub folder: String,
+}
+
+impl From<FfiSearchScope> for model::SearchScope {
+    fn from(value: FfiSearchScope) -> Self {
+        Self {
+            source_id: value.source_id,
+            folder: value.folder,
+        }
+    }
+}
+
+/// How far a movie or episode has been played.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchProgress {
+    pub position_ms: u64,
+    pub duration_ms: u64,
+}
+
+impl From<model::SearchProgress> for FfiSearchProgress {
+    fn from(value: model::SearchProgress) -> Self {
+        Self {
+            position_ms: value.position_ms,
+            duration_ms: value.duration_ms,
+        }
+    }
+}
+
+/// A movie or show in search results or in a person's works.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchMedia {
     pub media_type: FfiMediaType,
     pub id: u64,
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<u16>,
-    pub matched_person: Option<String>,
+    /// The first two genres.
+    pub genres: Vec<String>,
     pub poster: Option<FfiArtRef>,
+    /// Movies only.
+    pub progress: Option<FfiSearchProgress>,
+    /// Shows only: the episode to watch next.
+    pub next_up: Option<FfiNextUp>,
+    pub watched: bool,
+    /// The source of a file that would play is online.
+    pub available: bool,
+    /// The actor this item matched through, when no title matched.
+    pub matched_person: Option<String>,
 }
 
-impl From<model::SearchHit> for FfiSearchHit {
-    fn from(value: model::SearchHit) -> Self {
+impl From<model::SearchMedia> for FfiSearchMedia {
+    fn from(value: model::SearchMedia) -> Self {
         Self {
             media_type: value.media_type.into(),
             id: value.id,
             title: value.title,
             original_title: value.original_title,
             year: value.year,
-            matched_person: value.matched_person,
+            genres: value.genres,
             poster: value.poster.map(Into::into),
+            progress: value.progress.map(Into::into),
+            next_up: value.next_up.map(Into::into),
+            watched: value.watched,
+            available: value.available,
+            matched_person: value.matched_person,
         }
     }
 }
 
-/// Search results across media and people.
+/// One episode in search results.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchEpisode {
+    pub episode_id: u64,
+    pub show_id: u64,
+    pub show_title: String,
+    pub season_number: u32,
+    pub episode_number: u32,
+    pub title: String,
+    pub still: Option<FfiArtRef>,
+    /// The file that would play.
+    pub file_id: u64,
+    pub progress: Option<FfiSearchProgress>,
+    pub watched: bool,
+    pub available: bool,
+}
+
+impl From<model::SearchEpisode> for FfiSearchEpisode {
+    fn from(value: model::SearchEpisode) -> Self {
+        Self {
+            episode_id: value.episode_id,
+            show_id: value.show_id,
+            show_title: value.show_title,
+            season_number: value.season_number,
+            episode_number: value.episode_number,
+            title: value.title,
+            still: value.still.map(Into::into),
+            file_id: value.file_id,
+            progress: value.progress.map(Into::into),
+            watched: value.watched,
+            available: value.available,
+        }
+    }
+}
+
+/// What a file has been recognised as.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiSearchFileOwner {
+    Movie {
+        movie_id: u64,
+        title: String,
+    },
+    Episode {
+        episode_id: u64,
+        show_id: u64,
+        show_title: String,
+        season_number: u32,
+        episode_number: u32,
+        title: String,
+    },
+}
+
+impl From<model::SearchFileOwner> for FfiSearchFileOwner {
+    fn from(value: model::SearchFileOwner) -> Self {
+        match value {
+            model::SearchFileOwner::Movie { movie_id, title } => Self::Movie { movie_id, title },
+            model::SearchFileOwner::Episode {
+                episode_id,
+                show_id,
+                show_title,
+                season_number,
+                episode_number,
+                title,
+            } => Self::Episode {
+                episode_id,
+                show_id,
+                show_title,
+                season_number,
+                episode_number,
+                title,
+            },
+        }
+    }
+}
+
+/// A folder or video file whose name matched.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchFile {
+    pub source_id: u64,
+    pub source_name: String,
+    /// Path relative to the source root, including the name.
+    pub path: String,
+    /// Known to the library database, so it can be played by id.
+    pub file_id: Option<u64>,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub owner: Option<FfiSearchFileOwner>,
+    /// The source is online.
+    pub available: bool,
+}
+
+impl From<model::SearchFile> for FfiSearchFile {
+    fn from(value: model::SearchFile) -> Self {
+        Self {
+            source_id: value.source_id,
+            source_name: value.source_name,
+            path: value.path,
+            file_id: value.file_id,
+            is_dir: value.is_dir,
+            size_bytes: value.size_bytes,
+            owner: value.owner.map(Into::into),
+            available: value.available,
+        }
+    }
+}
+
+/// A person with at least one visible work.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchPerson {
+    pub id: u64,
+    pub name: String,
+    pub avatar: Option<FfiArtRef>,
+    /// Visible movies and shows the person is credited in.
+    pub work_count: u32,
+}
+
+impl From<model::SearchPerson> for FfiSearchPerson {
+    fn from(value: model::SearchPerson) -> Self {
+        Self {
+            id: value.id,
+            name: value.name,
+            avatar: value.avatar.map(Into::into),
+            work_count: value.work_count,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchMediaGroup {
+    pub items: Vec<FfiSearchMedia>,
+    /// More results exist than the limit allowed.
+    pub has_more: bool,
+}
+
+impl From<model::SearchGroup<model::SearchMedia>> for FfiSearchMediaGroup {
+    fn from(value: model::SearchGroup<model::SearchMedia>) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            has_more: value.has_more,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchEpisodeGroup {
+    pub items: Vec<FfiSearchEpisode>,
+    /// More results exist than the limit allowed.
+    pub has_more: bool,
+}
+
+impl From<model::SearchGroup<model::SearchEpisode>> for FfiSearchEpisodeGroup {
+    fn from(value: model::SearchGroup<model::SearchEpisode>) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            has_more: value.has_more,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchFileGroup {
+    pub items: Vec<FfiSearchFile>,
+    /// More results exist than the limit allowed.
+    pub has_more: bool,
+}
+
+impl From<model::SearchGroup<model::SearchFile>> for FfiSearchFileGroup {
+    fn from(value: model::SearchGroup<model::SearchFile>) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            has_more: value.has_more,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSearchPersonGroup {
+    pub items: Vec<FfiSearchPerson>,
+    /// More results exist than the limit allowed.
+    pub has_more: bool,
+}
+
+impl From<model::SearchGroup<model::SearchPerson>> for FfiSearchPersonGroup {
+    fn from(value: model::SearchGroup<model::SearchPerson>) -> Self {
+        Self {
+            items: value.items.into_iter().map(Into::into).collect(),
+            has_more: value.has_more,
+        }
+    }
+}
+
+/// Everything one query found, in the groups the search page shows.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiSearchResults {
-    pub media: Vec<FfiSearchHit>,
-    pub people: Vec<FfiPerson>,
+    /// Matches inside the current folder.
+    pub here: FfiSearchFileGroup,
+    /// The movie or show whose title matches best.
+    pub best: Option<FfiSearchMedia>,
+    pub media: FfiSearchMediaGroup,
+    pub episodes: FfiSearchEpisodeGroup,
+    pub files: FfiSearchFileGroup,
+    pub people: FfiSearchPersonGroup,
 }
 
 impl From<model::SearchResults> for FfiSearchResults {
     fn from(value: model::SearchResults) -> Self {
         Self {
-            media: value.media.into_iter().map(Into::into).collect(),
-            people: value.people.into_iter().map(Into::into).collect(),
+            here: value.here.into(),
+            best: value.best.map(Into::into),
+            media: value.media.into(),
+            episodes: value.episodes.into(),
+            files: value.files.into(),
+            people: value.people.into(),
         }
     }
 }

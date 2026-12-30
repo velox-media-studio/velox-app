@@ -30,6 +30,9 @@ pub enum FfiLibraryError {
     /// The database is locked or a connection lock was poisoned.
     #[error("library is busy")]
     Busy,
+    /// A newer search replaced this one.
+    #[error("superseded by a newer search")]
+    Superseded,
     /// The database reported another storage failure.
     #[error("storage error: {detail}")]
     Storage { detail: String },
@@ -50,6 +53,7 @@ fn map_storage_error(error: StorageError) -> FfiLibraryError {
         },
         StorageError::NotFound { .. } => FfiLibraryError::NotFound,
         StorageError::LockPoisoned => FfiLibraryError::Busy,
+        StorageError::Superseded => FfiLibraryError::Superseded,
         other => FfiLibraryError::Storage {
             detail: other.to_string(),
         },
@@ -226,15 +230,43 @@ impl FfiLibrary {
         .await
     }
 
-    /// Searches titles, original titles, pinyin and people.
+    /// Takes the next place in line for [`Self::search`]. Every search asked
+    /// for before is superseded from this moment. It does not suspend, so the
+    /// places follow the order of the calls.
+    pub fn begin_search(&self) -> Arc<FfiSearchTicket> {
+        Arc::new(FfiSearchTicket(self.db.begin_search()))
+    }
+
+    /// Searches folders, movies, shows, episodes, video files and people.
+    /// Fails with [`FfiLibraryError::Superseded`] once a later ticket is taken.
     pub async fn search(
         &self,
-        query: String,
+        ticket: Arc<FfiSearchTicket>,
+        text: String,
+        scope: Option<FfiSearchScope>,
         limit: u32,
     ) -> Result<FfiSearchResults, FfiLibraryError> {
+        let query = velox_model::library::SearchQuery {
+            text,
+            scope: scope.map(Into::into),
+            limit: limit as usize,
+        };
         self.run(move |db| {
-            db.search(&query, limit as usize)
+            db.search(ticket.0, &query)
                 .map(Into::into)
+                .map_err(map_storage_error)
+        })
+        .await
+    }
+
+    /// The visible movies and shows a person is credited in, newest first.
+    pub async fn person_works(
+        &self,
+        person_id: u64,
+    ) -> Result<Vec<FfiSearchMedia>, FfiLibraryError> {
+        self.run(move |db| {
+            db.person_works(person_id)
+                .map(|items| items.into_iter().map(Into::into).collect())
                 .map_err(map_storage_error)
         })
         .await

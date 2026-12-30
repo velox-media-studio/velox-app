@@ -1123,23 +1123,148 @@ pub struct LibraryFacets {
     pub hdr_formats: Vec<FacetCount>,
 }
 
-/// A search match among movies and shows.
+/// The folder the user is looking at, so that matches inside it come first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct SearchHit {
+pub struct SearchScope {
+    pub source_id: u64,
+    /// Path relative to the source root; empty means the root.
+    pub folder: String,
+}
+
+/// One search request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchQuery {
+    pub text: String,
+    pub scope: Option<SearchScope>,
+    /// Most results in each group.
+    pub limit: usize,
+}
+
+/// One group of results, best first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchGroup<T> {
+    pub items: Vec<T>,
+    /// More results exist than the limit allowed.
+    pub has_more: bool,
+}
+
+impl<T> Default for SearchGroup<T> {
+    fn default() -> Self {
+        Self {
+            items: Vec::new(),
+            has_more: false,
+        }
+    }
+}
+
+/// How far a movie or episode has been played.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchProgress {
+    pub position_ms: u64,
+    pub duration_ms: u64,
+}
+
+/// A movie or show in search results or in a person's works.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchMedia {
     pub media_type: MediaType,
     pub id: u64,
     pub title: String,
     pub original_title: Option<String>,
     pub year: Option<u16>,
-    pub matched_person: Option<String>,
+    /// The first two genres.
+    pub genres: Vec<String>,
     pub poster: Option<ArtRef>,
+    /// Movies only.
+    pub progress: Option<SearchProgress>,
+    /// Shows only: the episode to watch next.
+    pub next_up: Option<NextUp>,
+    pub watched: bool,
+    /// The source of a file that would play is online.
+    pub available: bool,
+    /// The actor this item matched through, when no title matched.
+    pub matched_person: Option<String>,
 }
 
-/// Search results across media and people.
+/// One episode in search results.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchEpisode {
+    pub episode_id: u64,
+    pub show_id: u64,
+    pub show_title: String,
+    pub season_number: u32,
+    pub episode_number: u32,
+    pub title: String,
+    pub still: Option<ArtRef>,
+    /// The file that would play.
+    pub file_id: u64,
+    pub progress: Option<SearchProgress>,
+    pub watched: bool,
+    pub available: bool,
+}
+
+/// What a file has been recognised as.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum SearchFileOwner {
+    Movie {
+        movie_id: u64,
+        title: String,
+    },
+    Episode {
+        episode_id: u64,
+        show_id: u64,
+        show_title: String,
+        season_number: u32,
+        episode_number: u32,
+        title: String,
+    },
+}
+
+/// A folder or video file whose name matched.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchFile {
+    pub source_id: u64,
+    pub source_name: String,
+    /// Path relative to the source root, including the name.
+    pub path: String,
+    /// Known to the library database, so it can be played by id.
+    pub file_id: Option<u64>,
+    pub is_dir: bool,
+    pub size_bytes: u64,
+    pub owner: Option<SearchFileOwner>,
+    /// The source is online.
+    pub available: bool,
+}
+
+/// A person with at least one visible work.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchPerson {
+    pub id: u64,
+    pub name: String,
+    pub avatar: Option<ArtRef>,
+    /// Visible movies and shows the person is credited in.
+    pub work_count: u32,
+}
+
+/// Everything one query found, in the groups the search page shows.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchResults {
-    pub media: Vec<SearchHit>,
-    pub people: Vec<Person>,
+    /// Matches inside the current folder.
+    pub here: SearchGroup<SearchFile>,
+    /// The movie or show whose title matches best.
+    pub best: Option<SearchMedia>,
+    pub media: SearchGroup<SearchMedia>,
+    pub episodes: SearchGroup<SearchEpisode>,
+    pub files: SearchGroup<SearchFile>,
+    pub people: SearchGroup<SearchPerson>,
+}
+
+/// One entry of a folder listing that was read while browsing.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BrowsedEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub size_bytes: u64,
 }
 
 /// Media items that still need a manual or automatic match.

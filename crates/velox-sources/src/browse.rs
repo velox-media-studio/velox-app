@@ -6,7 +6,9 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
-use velox_model::library::{AttachmentKind, FolderFile, FolderKind, LibraryFolderRule, PlayState};
+use velox_model::library::{
+    AttachmentKind, BrowsedEntry, FolderFile, FolderKind, LibraryFolderRule, PlayState,
+};
 use velox_protocol::{DirEntry, EntryKind, FileSystem, ProtocolError};
 use velox_storage::{natural_sort_key, VeloxDatabase};
 
@@ -470,6 +472,45 @@ pub(crate) struct OpenFolderParams {
     pub map_error: ErrorMapper,
 }
 
+/// Lets search find what this listing showed. Runs on its own, so browsing
+/// never waits for the database.
+fn record_for_search(
+    db: Arc<VeloxDatabase>,
+    source_id: u64,
+    path: &str,
+    raw: Arc<Vec<DirEntry>>,
+    complete: bool,
+) {
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || {
+        let entries: Vec<BrowsedEntry> = raw
+            .iter()
+            .filter(|entry| !entry.hidden.unwrap_or(false) && !entry.name.starts_with('.'))
+            .filter(|entry| {
+                entry_is_displayed_folder(entry) || velox_scan::media::is_video_entry(entry)
+            })
+            .map(|entry| BrowsedEntry {
+                name: entry.name.clone(),
+                is_dir: entry.kind == EntryKind::Directory,
+                size_bytes: entry.size.unwrap_or(0),
+            })
+            .collect();
+        if let Err(error) = db.record_browsed_folder(source_id, &path, &entries, complete) {
+            tracing::warn!(%error, "browsed folder was not recorded for search");
+        }
+    });
+}
+
+/// Drops what search remembered of a folder that is no longer there.
+fn forget_for_search(db: Arc<VeloxDatabase>, source_id: u64, path: &str) {
+    let path = path.to_string();
+    tokio::task::spawn_blocking(move || {
+        if let Err(error) = db.forget_browsed(source_id, &path) {
+            tracing::warn!(%error, "browsed folder was not forgotten");
+        }
+    });
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn build_snapshot_blocking(
     path: String,
@@ -745,6 +786,9 @@ pub(crate) async fn open_folder_cursor(
                                 if let (Some(id), Some(cache)) = (source_id, worker_cache.clone()) {
                                     let _ = cache.remove_entry(id, &worker_path).await;
                                 }
+                                if let Some(id) = source_id {
+                                    forget_for_search(Arc::clone(&worker_db), id, &worker_path);
+                                }
                                 let _ = out_tx.send(Err(error)).await;
                                 return;
                             }
@@ -830,6 +874,15 @@ pub(crate) async fn open_folder_cursor(
             _ => None,
         };
         let _ = out_tx.send(Ok(snapshot)).await;
+        if let Some(id) = source_id {
+            record_for_search(
+                Arc::clone(&worker_db),
+                id,
+                &worker_path,
+                Arc::clone(&raw),
+                !raw_truncated,
+            );
+        }
         if let Some((id, cache, guard)) = cache_guard {
             let path_for_store = worker_path.clone();
             let raw_for_store = Arc::clone(&raw);

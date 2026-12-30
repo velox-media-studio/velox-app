@@ -192,6 +192,8 @@ CREATE TABLE IF NOT EXISTS movies (
     title_initials TEXT NOT NULL DEFAULT '',
     original_pinyin TEXT NOT NULL DEFAULT '',
     original_initials TEXT NOT NULL DEFAULT '',
+    search_text TEXT NOT NULL DEFAULT '',
+    search_pinyin TEXT NOT NULL DEFAULT '',
     is_animation INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
@@ -238,6 +240,8 @@ CREATE TABLE IF NOT EXISTS shows (
     title_initials TEXT NOT NULL DEFAULT '',
     original_pinyin TEXT NOT NULL DEFAULT '',
     original_initials TEXT NOT NULL DEFAULT '',
+    search_text TEXT NOT NULL DEFAULT '',
+    search_pinyin TEXT NOT NULL DEFAULT '',
     is_animation INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb ON shows(tmdb_id);
@@ -280,10 +284,14 @@ CREATE TABLE IF NOT EXISTS episodes (
     match_status TEXT NOT NULL DEFAULT 'unmatched',
     added_at_epoch_sec INTEGER NOT NULL,
     first_file_added_at_epoch_sec INTEGER,
+    search_text TEXT NOT NULL DEFAULT '',
+    search_pinyin TEXT NOT NULL DEFAULT '',
     UNIQUE(show_id, season_number, episode_number)
 );
 CREATE INDEX IF NOT EXISTS idx_episodes_show ON episodes(show_id, season_number, episode_number);
 CREATE INDEX IF NOT EXISTS idx_episodes_tmdb ON episodes(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_episodes_search
+    ON episodes(search_text, search_pinyin, show_id, season_number, episode_number, title);
 
 CREATE TABLE IF NOT EXISTS episode_files (
     file_id INTEGER NOT NULL REFERENCES files(id) ON DELETE CASCADE,
@@ -321,11 +329,13 @@ CREATE TABLE IF NOT EXISTS people (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     name TEXT NOT NULL,
     name_search TEXT NOT NULL,
+    search_text TEXT NOT NULL DEFAULT '',
     tmdb_id INTEGER,
     imdb_id TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_people_name_search ON people(name_search);
 CREATE INDEX IF NOT EXISTS idx_people_tmdb ON people(tmdb_id);
+CREATE INDEX IF NOT EXISTS idx_people_search ON people(search_text, name);
 CREATE INDEX IF NOT EXISTS idx_people_imdb ON people(imdb_id);
 
 CREATE TABLE IF NOT EXISTS credits (
@@ -529,6 +539,133 @@ AFTER UPDATE OF match_state ON files
 WHEN NEW.match_state IN ('auto', 'manual', 'ignored')
 BEGIN
     DELETE FROM review_group_files WHERE file_id = NEW.id;
+END;
+
+-- Search. Names of folders and video files, seen by a scan, a playback or a
+-- visit while browsing. Whether an entry still exists is checked when it is
+-- about to be shown.
+CREATE TABLE IF NOT EXISTS search_entries (
+    id INTEGER PRIMARY KEY,
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    folder TEXT NOT NULL,
+    name TEXT NOT NULL,
+    is_dir INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL DEFAULT 0,
+    file_id INTEGER,
+    browsed INTEGER NOT NULL DEFAULT 0,
+    depth INTEGER NOT NULL,
+    sort_key TEXT NOT NULL,
+    search_text TEXT NOT NULL,
+    search_pinyin TEXT NOT NULL,
+    UNIQUE(source_id, folder, name, is_dir)
+);
+CREATE INDEX IF NOT EXISTS idx_search_entries_file ON search_entries(file_id);
+CREATE INDEX IF NOT EXISTS idx_files_hidden
+    ON files(missing_since_epoch_sec, in_library, id)
+    WHERE in_library = 0 OR missing_since_epoch_sec IS NOT NULL;
+
+-- Rows whose search keys are out of date. The triggers only queue them, so any
+-- connection can write; the keys are computed when the write connection is
+-- released.
+CREATE TABLE IF NOT EXISTS search_dirty (
+    kind INTEGER NOT NULL,
+    id INTEGER NOT NULL,
+    PRIMARY KEY (kind, id)
+) WITHOUT ROWID;
+
+CREATE TRIGGER IF NOT EXISTS trg_movies_search_insert
+AFTER INSERT ON movies
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 1, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 1 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_movies_search_update
+AFTER UPDATE OF title, original_title ON movies
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 1, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 1 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_search_insert
+AFTER INSERT ON shows
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 2, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 2 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_shows_search_update
+AFTER UPDATE OF title, original_title ON shows
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 2, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 2 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodes_search_insert
+AFTER INSERT ON episodes
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 3, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 3 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_episodes_search_update
+AFTER UPDATE OF title, original_title ON episodes
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 3, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 3 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_people_search_insert
+AFTER INSERT ON people
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 4, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 4 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_people_search_update
+AFTER UPDATE OF name ON people
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 4, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 4 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_files_search_insert
+AFTER INSERT ON files
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 5, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 5 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_files_search_update
+AFTER UPDATE OF locator ON files
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 5, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 5 AND id = NEW.id);
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_files_search_delete
+AFTER DELETE ON files
+BEGIN
+    DELETE FROM search_entries WHERE file_id = OLD.id AND browsed = 0;
+    UPDATE search_entries SET file_id = NULL WHERE file_id = OLD.id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_files_search_move
+AFTER UPDATE OF locator ON files
+WHEN NEW.locator != OLD.locator
+BEGIN
+    DELETE FROM search_entries WHERE file_id = OLD.id AND browsed = 0;
+    UPDATE search_entries SET file_id = NULL WHERE file_id = OLD.id;
 END;
 
 CREATE VIEW IF NOT EXISTS present_files AS

@@ -563,6 +563,56 @@ pub(crate) fn load_show_resolution(
     resolve_show_next_up(conn, &rows)
 }
 
+/// The next episode of each show, read with one pass over playback state.
+pub(crate) fn load_show_next_ups(
+    conn: &Connection,
+    show_ids: &[u64],
+) -> Result<HashMap<u64, NextUp>, StorageError> {
+    if show_ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let list = show_ids
+        .iter()
+        .map(u64::to_string)
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut progress_map: HashMap<(u64, u64), (ItemProgress, Option<i64>)> = HashMap::new();
+    {
+        let mut stmt = conn.prepare(&format!(
+            "SELECT ep.episode_id, ep.file_id, ep.position_ms, ep.duration_ms,
+                    ep.watched, ep.last_played_at_epoch_sec, ep.updated_at_epoch_sec,
+                    e.show_id
+             FROM episode_play ep
+             JOIN episodes e ON e.id = ep.episode_id
+             WHERE e.show_id IN ({list})"
+        ))?;
+        let rows = stmt.query_map([], |row| {
+            Ok((
+                (row.get::<_, i64>(7)? as u64, row.get::<_, i64>(0)? as u64),
+                ItemProgress {
+                    file_id: row.get::<_, i64>(1)? as u64,
+                    position_ms: row.get::<_, i64>(2)?.max(0) as u64,
+                    duration_ms: row.get::<_, i64>(3)?.max(0) as u64,
+                    watched: row.get::<_, i64>(4)? != 0,
+                    last_played_at_epoch_sec: row.get(5)?,
+                },
+                row.get::<_, Option<i64>>(6)?,
+            ))
+        })?;
+        for row in rows {
+            let (key, progress, updated) = row?;
+            progress_map.insert(key, (progress, updated));
+        }
+    }
+    let mut result = HashMap::new();
+    for (show_id, rows) in load_episode_rows_for_shows(conn, show_ids, &progress_map)? {
+        if let Some(resolution) = resolve_show_next_up(conn, &rows)? {
+            result.insert(show_id, next_up_from_resolution(&resolution));
+        }
+    }
+    Ok(result)
+}
+
 fn next_up_from_resolution(resolution: &ShowResolution) -> NextUp {
     NextUp {
         season_id: resolution.episode.season_id,
