@@ -12,3 +12,6 @@ serde_json.workspace = true
 thiserror.workspace = true
 unicode-normalization.workspace = true
 velox-model = { path = "../velox-model" }
+
+[dev-dependencies]
+velox-test-support = { path = "../velox-test-support" }

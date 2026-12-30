@@ -123,6 +123,7 @@ async fn wait_for_state(
 
 #[tokio::test]
 async fn cancelled_update_commit_still_rotates_secret() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -171,13 +172,15 @@ async fn cancelled_update_commit_still_rotates_secret() {
     update.abort();
     let _ = update.await;
     release_tx.send(()).unwrap();
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + WAIT;
     loop {
         let current = db.get_source(source.id).unwrap().unwrap();
-        if current.credential_ref.as_deref() != Some(old_ref.as_str()) {
+        // The old secret is deleted after the row switches to the new one.
+        if current.credential_ref.as_deref() != Some(old_ref.as_str())
+            && store.inner.get(&old_ref).is_none()
+        {
             let new_ref = current.credential_ref.clone().unwrap();
             assert_eq!(store.inner.get(&new_ref).as_deref(), Some("new"));
-            assert!(store.inner.get(&old_ref).is_none());
             assert_eq!(store.inner.len(), 1);
             break;
         }
@@ -195,6 +198,7 @@ async fn cancelled_update_commit_still_rotates_secret() {
 
 #[tokio::test]
 async fn concurrent_rename_and_password_update_keep_both_changes() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -243,6 +247,7 @@ async fn concurrent_rename_and_password_update_keep_both_changes() {
         let manager = Arc::clone(&manager);
         async move { manager.rename_source(source.id, "Renamed").await }
     });
+    // Gives the rename time to start. Starting later only tests less.
     tokio::time::sleep(Duration::from_millis(30)).await;
     release_tx.send(()).unwrap();
     let updated = update.await.unwrap().unwrap();
@@ -259,6 +264,7 @@ async fn concurrent_rename_and_password_update_keep_both_changes() {
 
 #[tokio::test]
 async fn old_check_timeout_after_connection_update_does_not_mark_new_offline() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let inner_handler = make_webdav_handler(
         ServerAuth::Anonymous,
@@ -320,15 +326,14 @@ async fn old_check_timeout_after_connection_update_does_not_mark_new_offline() {
     );
     // The stale waiter retries on the new generation; let the new check finish
     // before advancing fake time past the old hanging request's timeout.
-    let retried = tokio::time::timeout(Duration::from_secs(2), old_check)
+    let retried = tokio::time::timeout(WAIT, old_check)
         .await
         .expect("stale waiter did not retry")
         .unwrap();
     assert!(retried.is_ok(), "{retried:?}");
     clock.advance_secs(20);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    // Checks that the old request's timeout changes nothing.
+    settle().await;
     assert_eq!(
         manager
             .source_status(source.id)
@@ -351,6 +356,7 @@ async fn old_check_timeout_after_connection_update_does_not_mark_new_offline() {
 
 #[tokio::test]
 async fn old_password_401_after_update_does_not_lock_new_connection() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let inner = make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -362,10 +368,13 @@ async fn old_password_401_after_update_does_not_lock_new_connection() {
     );
     let slow_old = Arc::new(AtomicBool::new(false));
     let slow_old_handler = Arc::clone(&slow_old);
+    let old_arrived = Arc::new(AtomicBool::new(false));
+    let old_arrived_handler = Arc::clone(&old_arrived);
     let old_header = basic_header("alice", "old");
     let handler: Handler = Arc::new(move |request| {
         let is_old = request.header("authorization") == Some(old_header.as_str());
         if slow_old_handler.load(Ordering::SeqCst) && is_old {
+            old_arrived_handler.store(true, Ordering::SeqCst);
             return TestResponse::Delayed {
                 delay: Duration::from_millis(400),
                 inner: Box::new(TestResponse::Response {
@@ -396,7 +405,10 @@ async fn old_password_401_after_update_does_not_lock_new_connection() {
         let manager = Arc::clone(&manager);
         async move { manager.file_system(source.id).list("").await.map(|_| ()) }
     });
-    tokio::time::sleep(Duration::from_millis(50)).await;
+    wait_until("the old-password request to reach the server", || {
+        old_arrived.load(Ordering::SeqCst)
+    })
+    .await;
     manager
         .update_connection(
             source.id,
@@ -417,13 +429,10 @@ async fn old_password_401_after_update_does_not_lock_new_connection() {
             .state,
         SourceState::Online
     );
-    let mut listing = tokio::time::timeout(
-        Duration::from_secs(2),
-        manager.file_system(source.id).list(""),
-    )
-    .await
-    .unwrap()
-    .unwrap();
+    let mut listing = tokio::time::timeout(WAIT, manager.file_system(source.id).list(""))
+        .await
+        .unwrap()
+        .unwrap();
     assert!(listing.next_batch().await.unwrap().is_ok());
     assert!(db
         .get_source(source.id)
@@ -435,6 +444,7 @@ async fn old_password_401_after_update_does_not_lock_new_connection() {
 
 #[tokio::test]
 async fn http_to_https_same_host_redirect_with_login_is_saved() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let (cert, key, fingerprint) = self_signed(vec!["localhost".into()]);
     let tls_handler = make_webdav_handler(
@@ -481,6 +491,7 @@ async fn http_to_https_same_host_redirect_with_login_is_saved() {
 
 #[tokio::test]
 async fn https_to_http_redirect_is_never_accepted() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let (cert, key, fingerprint) = self_signed(vec!["localhost".into()]);
     let handler: Handler =
@@ -571,6 +582,7 @@ fn auth_webdav_handler() -> Handler {
 
 #[tokio::test]
 async fn summaries_lock_webdav_subfolder_and_cache_follows_account() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(auth_webdav_handler()).await;
     let (manager, _db) = real_manager(&clock, MemorySecretStore::new());
@@ -627,6 +639,7 @@ async fn summaries_lock_webdav_subfolder_and_cache_follows_account() {
 
 #[tokio::test]
 async fn update_connection_can_clear_login_and_anonymous_source_does_not_store_secret() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let anonymous_server = start_plain(make_webdav_handler(
         ServerAuth::Anonymous,
@@ -717,6 +730,7 @@ async fn update_connection_can_clear_login_and_anonymous_source_does_not_store_s
 
 #[tokio::test]
 async fn server_5xx_returns_temporarily_unavailable_and_keeps_source_online() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let inner = make_webdav_handler(
         ServerAuth::Anonymous,

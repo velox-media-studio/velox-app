@@ -14,6 +14,7 @@ struct VeloxApp: App {
     @State private var initialTab: RootView.AppTab
 
     init() {
+        CoreBootstrap.start()
         let configuration = LaunchConfiguration()
         #if DEBUG
         let behavior: SampleBehavior
@@ -87,7 +88,12 @@ final class VeloxAppDelegate: NSObject, NSApplicationDelegate {
         // `terminate` may have been called from inside a main-queue block, and the
         // main queue runs nothing else until that block returns. So the teardown
         // starts here, and the reply below goes through the run loop.
-        PlayerModel.shared.shutdown { finished.signal() }
+        // The player goes first: it saves its progress into the core's database.
+        let core = CoreBootstrap.host
+        PlayerModel.shared.shutdown {
+            core?.shutdownNow()
+            finished.signal()
+        }
         DispatchQueue.global(qos: .userInitiated).async {
             // Never block the main thread; if teardown stalls, quit anyway.
             #if DEBUG
@@ -216,6 +222,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options connectionOptions: UIScene.ConnectionOptions) {
         guard let windowScene = scene as? UIWindowScene else { return }
+        CoreBootstrap.start()
         let configuration = LaunchConfiguration()
         #if DEBUG
         let behavior: SampleBehavior

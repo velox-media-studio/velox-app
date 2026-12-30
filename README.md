@@ -70,7 +70,7 @@ The core does this. The Apple app plays local files this way; it does not open n
 ### Rust core
 
 You need a recent stable Rust toolchain with `rustfmt` and `clippy`. CI runs the
-tests on Linux and Windows.
+checks on Linux ARM64. It does not test Windows or macOS.
 
 ```bash
 cargo test --workspace
@@ -104,21 +104,20 @@ The app does not load them yet.
 
 ### Apple
 
-You need Xcode 27.3 or newer.
+You need Xcode 27.3 or newer and the Rust targets `aarch64-apple-ios`,
+`aarch64-apple-ios-sim` and `aarch64-apple-darwin`. GitHub CI runs on Linux ARM
+only and does not build the Apple app, so build and test it on your own Mac
+before merging a change to it, with one command:
 
 ```bash
-./scripts/fetch-mpv.sh apple
-./scripts/build-apple.sh --slice all --profile debug
-xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath iosApp/build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO build
+./scripts/check-apple.sh all
 ```
 
-For the iOS Simulator, use `-destination 'generic/platform=iOS Simulator'`.
-
-The app links the Rust core and libmpv, so fetch libmpv and build the core
-first. The Rust targets `aarch64-apple-ios`, `aarch64-apple-ios-sim` and
-`aarch64-apple-darwin` are needed.
+The first run fetches libmpv and builds the Rust core and the Swift bindings;
+steps that are already done are skipped. Use `build`, `test` or `ui` instead of
+`all` to run one part. Add `--ios 18.5` to use iOS 18.5 instead of 27.0. The
+script creates its own simulators, deletes them when it ends, and writes to
+`build/check-apple/`.
 
 ## Network access
 

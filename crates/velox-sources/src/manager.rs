@@ -24,9 +24,11 @@ use crate::summarize::FolderSummarizer;
 mod check;
 mod connection;
 mod file_system;
+mod playback;
 mod runtime;
 mod scheduler;
 
+pub use playback::LocalFile;
 pub(crate) use runtime::ManagerInner;
 
 /// Current coarse connection state of a source.
@@ -544,7 +546,8 @@ impl SourceManager {
         let is_smb_server =
             shared.kind == velox_model::library::SourceKind::Smb && shared.parsed.share.is_none();
         let fs = self.file_system(source_id);
-        let root_name = crate::suggest::source_root_name(&shared.parsed);
+        let root_name =
+            crate::suggest::source_root_name(&shared.parsed, shared.real_path.as_deref());
         Ok(crate::suggest::suggest_folders_with_options(
             fs,
             is_smb_server,

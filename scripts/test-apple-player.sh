@@ -101,6 +101,32 @@ capture_stable_screenshot() {
     return 1
 }
 
+# The home screen holds as still as a finished page, so check what was captured:
+# the player page is mostly dark, and a video page shows the clip's red corner.
+shows_player() {
+    python3 - "$1" "$2" <<'PYTHON'
+import sys
+from PIL import Image
+
+raw = Image.open(sys.argv[1]).convert("RGB").resize((200, 200)).tobytes()
+pixels = [tuple(raw[i:i + 3]) for i in range(0, len(raw), 3)]
+dark = sum(max(p) < 48 for p in pixels) / len(pixels)
+red = sum(p[0] > 200 and p[1] < 60 and p[2] < 60 for p in pixels)
+sys.exit(0 if dark > 0.6 and (sys.argv[2] == "error" or red > 0) else 1)
+PYTHON
+}
+
+capture_player_screenshot() {
+    local dest="$1" kind="${2:-video}"
+    for _ in $(seq 1 30); do
+        if capture_stable_screenshot "${dest}" 30 && shows_player "${dest}" "${kind}"; then
+            return 0
+        fi
+        sleep 2
+    done
+    return 1
+}
+
 json_ok() {
     python3 - "$1" <<'PY'
 import json, sys
@@ -583,7 +609,9 @@ run_sim_runtime() {
                 xcrun simctl launch "${SIM_UDID}" io.github.veloxmediastudio.velox "${args[@]}" > /dev/null 2>&1
                 wait_for_file "${container}/Documents/shot-ready.json" 60 || fail "shot ready timeout"
                 sleep 0.8
-                capture_stable_screenshot "${dest}" 30 || fail "screenshot did not stabilize: ${dest}"
+                local kind=video
+                [[ " $* " == *" -veloxTestError "* ]] && kind=error
+                capture_player_screenshot "${dest}" "${kind}" || fail "player page not captured: ${dest}"
                 touch "${container}/Documents/shot-quit"
                 sleep 0.5
                 xcrun simctl terminate "${SIM_UDID}" io.github.veloxmediastudio.velox >/dev/null 2>&1 || true
@@ -653,7 +681,7 @@ run_sim() {
             -veloxWaitForHost -muteForTesting -uiLang zh-Hans -veloxKeepControls > /dev/null 2>&1
         wait_for_file "${container}/Documents/shot-ready.json" 60 || fail "iPad shot timeout"
         sleep 0.8
-        capture_stable_screenshot "${OUT}/ipad.png" 30 || fail "iPad screenshot did not stabilize"
+        capture_player_screenshot "${OUT}/ipad.png" || fail "iPad player page not captured"
         cp -f "${OUT}/ipad.png" "${FINAL}/ipad.png"
         touch "${container}/Documents/shot-quit"
         sleep 0.5
