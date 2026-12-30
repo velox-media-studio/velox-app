@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -64,6 +65,22 @@ struct FakeInner {
     now: Duration,
     epoch_base: i64,
     version: u64,
+    /// Wake-up times of the sleep futures that are currently alive.
+    sleepers: HashMap<u64, Duration>,
+    next_sleeper: u64,
+}
+
+/// Removes a sleeper from the register when its future completes or is dropped.
+struct Sleeper {
+    inner: Arc<Mutex<FakeInner>>,
+    id: u64,
+}
+
+impl Drop for Sleeper {
+    fn drop(&mut self) {
+        let mut inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        inner.sleepers.remove(&self.id);
+    }
 }
 
 /// Deterministic clock for tests. Sleeping tasks wake only when advanced.
@@ -81,6 +98,8 @@ impl FakeClock {
                 now: Duration::ZERO,
                 epoch_base: epoch_sec,
                 version: 0,
+                sleepers: HashMap::new(),
+                next_sleeper: 0,
             })),
             tx: Arc::new(tx),
         }
@@ -98,6 +117,20 @@ impl FakeClock {
     pub fn advance_secs(&self, secs: u64) {
         self.advance(Duration::from_secs(secs));
     }
+
+    /// Number of live sleeps that end exactly `delay` from now. A test waits
+    /// for this before advancing, so the sleeper cannot be created too late.
+    pub fn sleepers_in(&self, delay: Duration) -> usize {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        let target = inner.now.saturating_add(delay);
+        inner.sleepers.values().filter(|&&t| t == target).count()
+    }
+
+    /// Number of live sleeps that have not reached their wake-up time.
+    pub fn pending_sleepers(&self) -> usize {
+        let inner = self.inner.lock().unwrap_or_else(|p| p.into_inner());
+        inner.sleepers.values().filter(|&&t| t > inner.now).count()
+    }
 }
 
 impl Clock for FakeClock {
@@ -113,7 +146,19 @@ impl Clock for FakeClock {
     fn sleep_until(&self, target: Duration) -> BoxFuture<'static, ()> {
         let inner = Arc::clone(&self.inner);
         let mut rx = self.tx.subscribe();
+        let id = {
+            let mut state = inner.lock().unwrap_or_else(|p| p.into_inner());
+            let id = state.next_sleeper;
+            state.next_sleeper = id.wrapping_add(1);
+            state.sleepers.insert(id, target);
+            id
+        };
+        let sleeper = Sleeper {
+            inner: Arc::clone(&inner),
+            id,
+        };
         Box::pin(async move {
+            let _sleeper = sleeper;
             loop {
                 {
                     let state = inner.lock().unwrap_or_else(|p| p.into_inner());

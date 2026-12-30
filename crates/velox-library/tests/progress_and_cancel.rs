@@ -2,6 +2,7 @@ mod common;
 
 use common::*;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::RecvTimeoutError;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
@@ -96,21 +97,27 @@ async fn progress_is_monotonic_and_slow_callback_does_not_block() {
     pipeline.set_tmdb(Some(tmdb_client(&server)));
     let events: Arc<Mutex<Vec<LibraryProgress>>> = Arc::new(Mutex::new(Vec::new()));
     let events_clone = Arc::clone(&events);
-    let started = Instant::now();
+    // The callback is stuck until `run` has returned. A pipeline that waited
+    // for it would only get here after the callback gave up.
+    let (release, released) = std::sync::mpsc::channel::<()>();
+    let gave_up = Arc::new(AtomicBool::new(false));
+    let gave_up_clone = Arc::clone(&gave_up);
     let report = pipeline
         .run(source, fs, "", CancellationToken::new(), move |progress| {
-            std::thread::sleep(Duration::from_millis(250));
+            if released.recv_timeout(Duration::from_secs(30)) == Err(RecvTimeoutError::Timeout) {
+                gave_up_clone.store(true, Ordering::SeqCst);
+            }
             events_clone.lock().unwrap().push(progress);
         })
         .await
         .unwrap();
-    let elapsed = started.elapsed();
     assert!(
-        elapsed < Duration::from_millis(800),
-        "slow callback blocked pipeline for {elapsed:?}"
+        !gave_up.load(Ordering::SeqCst),
+        "slow callback blocked the pipeline"
     );
+    drop(release);
     assert_eq!(report.scan.outcome, velox_scan::ScanOutcome::Completed);
-    let deadline = Instant::now() + Duration::from_secs(3);
+    let deadline = Instant::now() + Duration::from_secs(30);
     loop {
         let done = events
             .lock()

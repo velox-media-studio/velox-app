@@ -348,19 +348,6 @@ nonisolated enum SampleData {
         }
     }
 
-    static func initialPath(for configuration: LaunchConfiguration) -> [LibraryRoute] {
-        switch configuration.page {
-        case .detail, .quality:
-            return [.movie(movieID(forCase: configuration.caseName))]
-        case .series:
-            return [.show(showID(forCase: configuration.caseName))]
-        case .player:
-            return [.player(PlayerContext(title: "雾港", startMs: 4_360_000, qualityLabelKey: "detail.original", fileId: 1001))]
-        case .library, .sources, .search:
-            return []
-        }
-    }
-
     static func applyCase(_ name: String, to detail: MovieDetail) -> MovieDetail {
         var result = detail
         switch name {

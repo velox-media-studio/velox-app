@@ -536,11 +536,11 @@ fn check_digest(req: &RawRequest, user: &str, password: &str) -> bool {
 }
 
 pub async fn wait_for<T>(mut condition: impl FnMut() -> Option<T>) -> T {
-    for _ in 0..200 {
-        if let Some(value) = condition() {
-            return value;
-        }
-        tokio::task::yield_now().await;
-    }
-    panic!("condition not reached");
+    let mut found = None;
+    super::wait_until("a test server condition", || {
+        found = condition();
+        found.is_some()
+    })
+    .await;
+    found.expect("condition held")
 }

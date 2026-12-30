@@ -1,3 +1,4 @@
+#if os(iOS) // UIKit and device rotation; the Mac build leaves these out.
 import XCTest
 import UIKit
 
@@ -273,3 +274,4 @@ extension VeloxUITests {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 3), "Episode rows should remain responsive after fast scrolling")
     }
 }
+#endif

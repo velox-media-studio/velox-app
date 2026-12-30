@@ -15,20 +15,16 @@ show Debug-only sample data.
 
 ## Build
 
-Three commands from a clean checkout (macOS, Xcode with iOS simulator runtimes):
+On a Mac with Xcode 27.3 or newer, one command from a clean checkout:
 
 ```bash
-# 1. Fetch the pinned Libmpv + MoltenVK xcframeworks (cached, SHA256 verified)
-./scripts/fetch-mpv.sh apple
-
-# 2. Build the Rust core, generate Swift bindings, and link VeloxCore.xcframework
-./scripts/build-apple.sh --slice all --profile debug
-
-# 3. Build the app for Mac (or use the same scheme with an iOS Simulator destination)
-xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath iosApp/build/DerivedData build
-open iosApp/build/DerivedData/Build/Products/Debug/Velox.app
+./scripts/check-apple.sh build
 ```
+
+The first run fetches the pinned libmpv and MoltenVK xcframeworks (cached,
+SHA256 verified), builds the Rust core and generates the Swift bindings. Steps
+that are already done are skipped. The script builds the app for the iOS
+Simulator, a device and the Mac, in Debug and Release.
 
 `./scripts/build-apple.sh --slice sim` is the fast inner loop while working on
 the Swift interface (`--slice mac|sim|device|all`, `--profile debug|release`).
@@ -63,14 +59,26 @@ xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Release 
 are produced by the scripts above. Building before running them stops with a
 message telling you which commands to run.
 
-## Unit and UI tests
+## Tests
 
-Run steps 1 and 2 above, then run on an iOS Simulator created for this purpose:
+CI has no Mac runners, so run the app's checks on your own Mac before merging.
+From the repository root:
 
 ```sh
-xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=iOS Simulator,id=<UDID>' \
-  -derivedDataPath iosApp/build/DerivedData CODE_SIGNING_ALLOWED=NO test
+scripts/check-apple.sh all          # or: build, test, ui
+scripts/check-apple.sh ui --ios 18.5
+```
+
+It creates its own `velox-check-*` simulators, deletes them when it ends, and
+keeps logs and result bundles in `build/check-apple/`.
+
+## Logic tests without Xcode
+
+`Package.swift` builds `Velox/Models` and `Velox/Support` with their tests, so anything placed in those folders must not need UIKit or SwiftUI. It needs Swift 6.2 or newer. CI runs it on Linux. Strings may be split over several `.xcstrings` catalogs under `Velox/`, each with its own file name. From the repository root:
+
+```sh
+python3 iosApp/scripts/generate-strings.py
+swift test --package-path iosApp
 ```
 
 ## Debug launch arguments

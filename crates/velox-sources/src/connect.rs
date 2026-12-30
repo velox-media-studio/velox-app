@@ -208,9 +208,18 @@ impl DraftConnection {
         )
     }
 
+    /// Name to prefill when saving: the last folder of the address, or the
+    /// share or host when the address has no folder. Local addresses are
+    /// opaque, so their name comes from the resolved folder.
+    pub fn suggested_name(&self) -> Option<String> {
+        crate::suggest::source_root_name(&self.parsed, self.built.real_path.as_deref())
+            .or_else(|| self.parsed.host.clone())
+    }
+
     pub async fn suggest_folders(&self) -> FolderSuggestions {
         let is_smb_server = self.kind == SourceKind::Smb && self.parsed.share.is_none();
-        let root_name = crate::suggest::source_root_name(&self.parsed);
+        let root_name =
+            crate::suggest::source_root_name(&self.parsed, self.built.real_path.as_deref());
         crate::suggest::suggest_folders_with_options(
             Arc::clone(&self.built.fs),
             is_smb_server,

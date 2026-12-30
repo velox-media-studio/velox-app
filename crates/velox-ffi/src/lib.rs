@@ -14,6 +14,9 @@ use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleL
 uniffi::setup_scaffolding!();
 
 mod library;
+// The directory is `core`; the module name avoids shadowing the `core` crate.
+#[path = "core/mod.rs"]
+mod native_core;
 
 /// Broad category of a protocol failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
