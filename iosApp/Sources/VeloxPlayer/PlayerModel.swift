@@ -1,6 +1,11 @@
 import Foundation
 import Observation
 @preconcurrency import VeloxCoreBindings
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 
 /// Position-only observable object. Updating it every ~250 ms invalidates only
 /// views that read these fields (the progress bar), not the whole player page.
@@ -9,14 +14,15 @@ import Observation
 public final class PlayerPosition {
     public var positionMs: UInt64 = 0
     public var bufferedMs: UInt64?
-    public var isScrubbing = false
-    public var scrubMs: UInt64 = 0
+    var scrub = Scrub()
+    public var isScrubbing: Bool { scrub.targetMs != nil }
+    /// What the progress bar and the time beside it show.
+    public var shownMs: UInt64 { scrub.targetMs ?? positionMs }
 
     func reset() {
         positionMs = 0
         bufferedMs = nil
-        isScrubbing = false
-        scrubMs = 0
+        scrub.drop()
     }
 }
 
@@ -138,7 +144,18 @@ public final class PlayerModel {
     private var didDispatchOpen = false
     private var currentFileId: UInt64?
 
-    private init() {}
+    private init() {
+        // On a Mac an app counts as in the background while it is hidden.
+        #if os(macOS)
+        let leftScreen = NSApplication.didHideNotification
+        #else
+        let leftScreen = UIApplication.didEnterBackgroundNotification
+        #endif
+        // Kept for the life of the app, like this model.
+        _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.scrubCancelled() }
+        }
+    }
 
     // MARK: - Opening and closing files
 
@@ -266,6 +283,7 @@ public final class PlayerModel {
                 apply(held)
             }
         case .report:
+            dropScrub()
             isConnecting = false
             openGate.reset()
             status = .error
@@ -412,6 +430,7 @@ public final class PlayerModel {
         openTask = nil
         generation &+= 1
         isDownloading = false
+        dropScrub()
         releaseSecurityScope()
         let engine = self.engine
         self.engine = nil
@@ -544,6 +563,7 @@ public final class PlayerModel {
     }
 
     private func failOpen(_ message: String) {
+        dropScrub()
         status = .error
         openGate.reset()
         errorInfo = PlayerErrorClassifier.presentation(kind: nil, code: 0, message: message)
@@ -570,6 +590,13 @@ public final class PlayerModel {
             debugSeekCompletions += 1
         }
         status = snapshot.status
+        // Not at the end of the film: a drag to the far right gets there and
+        // may come back.
+        if status == .error || status == .idle { dropScrub() }
+        if durationMs != snapshot.durationMs {
+            position.scrub.durationChanged(snapshot.durationMs)
+            if !position.isScrubbing { cancelPendingFastSeek() }
+        }
         if let snapshotTitle = snapshot.title, !snapshotTitle.isEmpty {
             title = snapshotTitle
         } else if title == nil {
@@ -641,13 +668,12 @@ public final class PlayerModel {
         engine?.seekExact(to: target)
     }
 
-    /// Called continuously by the scrubbing slider: intermediate targets are
-    /// coalesced and only the newest target is sent, using mpv's fast seek.
-    public func seekDrag(to milliseconds: UInt64) {
-        let duration = durationMs ?? UInt64.max
-        let target = min(milliseconds, duration)
-        position.isScrubbing = true
-        position.scrubMs = target
+    /// A finger is on the progress bar, `fraction` of the way along. The player
+    /// follows with fast seeks: intermediate targets are coalesced and only the
+    /// newest one is sent.
+    public func scrubMoved(to fraction: Double) {
+        guard hasMedia, status != .error,
+              let target = position.scrub.move(to: fraction, durationMs: durationMs) else { return }
         pendingFastSeekMs = target
         guard fastSeekWorkItem == nil else { return }
         let item = DispatchWorkItem { [weak self] in
@@ -657,6 +683,30 @@ public final class PlayerModel {
         }
         fastSeekWorkItem = item
         DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30), execute: item)
+    }
+
+    /// The finger was lifted: one frame-exact seek to where it was.
+    public func scrubEnded(at fraction: Double) {
+        guard let target = position.scrub.end(at: fraction, durationMs: durationMs) else { return }
+        finishScrub(at: target)
+    }
+
+    /// The drag stopped without being lifted; also safe to call when there is none.
+    public func scrubCancelled() {
+        guard let target = position.scrub.cancel() else { return }
+        finishScrub(at: target)
+    }
+
+    private func finishScrub(at target: UInt64) {
+        cancelPendingFastSeek()
+        position.positionMs = target
+        pendingSeekTargetMs = target
+        engine?.seekExact(to: target)
+    }
+
+    private func dropScrub() {
+        position.scrub.drop()
+        cancelPendingFastSeek()
     }
 
     private func flushFastSeek() {
@@ -672,17 +722,6 @@ public final class PlayerModel {
         pendingFastSeekMs = nil
         fastSeekWorkItem?.cancel()
         fastSeekWorkItem = nil
-    }
-
-    /// Called when scrubbing ends: send one frame-exact seek.
-    public func seekCommit(to milliseconds: UInt64) {
-        let duration = durationMs ?? UInt64.max
-        let target = min(milliseconds, duration)
-        cancelPendingFastSeek()
-        position.isScrubbing = false
-        position.positionMs = target
-        pendingSeekTargetMs = target
-        engine?.seekExact(to: target)
     }
 
     public func skip(by milliseconds: Int64) {
