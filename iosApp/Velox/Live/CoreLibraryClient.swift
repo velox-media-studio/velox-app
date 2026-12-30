@@ -30,12 +30,12 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         try await libraryCall {
             let services = try await host.openServices()
             let detail = try await services.library.getMovieDetail(movieId: id)
-            // The artwork fields are still `String?`; they stay empty until
-            // they take `ImageRef`.
             let movie = MovieDetail(
                 movie: Movie(detail.movie), versions: detail.versions.map(MovieVersion.init),
                 people: detail.people.map(Credit.init),
-                progress: detail.progress.map(PlaybackProgress.init))
+                progress: detail.progress.map(PlaybackProgress.init),
+                backdropImage: picture(detail.backdrop), posterImage: picture(detail.poster),
+                titleLogoImage: picture(detail.logo))
             Self.readFirst(movie.filesLackingMediaInfo, services)
             return movie
         }
@@ -62,7 +62,8 @@ nonisolated final class CoreLibraryClient: LibraryClient {
             }
             let show = ShowDetail(
                 show: Show(detail.show), seasons: seasons, people: detail.people.map(Credit.init),
-                nextUp: next)
+                nextUp: next, backdropImage: picture(detail.backdrop),
+                posterImage: picture(detail.poster), titleLogoImage: picture(detail.logo))
             Self.readFirst(show.filesLackingMediaInfo, services)
             return show
         }
@@ -125,7 +126,7 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         return EpisodeWithProgress(
             episode: Episode(value.episode),
             progress: value.progress.map(PlaybackProgress.init), available: value.available,
-            fileId: value.fileId, file: file,
+            fileId: value.fileId, stillImage: picture(value.still), file: file,
             sourceName: value.sourceName, fileName: value.fileName, folder: value.folder,
             resolution: value.resolution.map(ResolutionBucket.init),
             hasAtmos: value.hasAtmos, bitRateBps: value.bitRateBps,

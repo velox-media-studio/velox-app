@@ -253,6 +253,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         )
         let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
         let initialPath = SampleData.initialPath(for: configuration)
+        PictureStress.start(caseName: configuration.caseName)
         #else
         let client: any LibraryClient = EmptyLibraryClient()
         let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()

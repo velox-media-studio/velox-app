@@ -108,6 +108,11 @@ struct MovieDetailScreen: View {
             }
             #endif
             .sidebarHidden(isCompact ? false : true)
+            .task(id: loadedDetail?.backdropImage) {
+                if isCompact, let backdrop = loadedDetail?.backdropImage {
+                    await Artwork.facts.prepare(.topStrip, of: backdrop)
+                }
+            }
             .task {
                 if initiallyShowQuality {
                     showQuality = true
@@ -153,12 +158,12 @@ struct MovieDetailScreen: View {
             if scrolledPastHero {
                 return colorScheme == .dark ? .dark : .light
             }
-            if case .loaded(let detail) = model.state, let backdrop = detail.backdropImage {
+            if case .loaded(let detail) = model.state, let backdrop = Artwork.present(detail.backdropImage) {
                 let light = colorScheme == .light
                 let heroHeight = light ? VeloxMetrics.phoneHeroLightHeight : VeloxMetrics.phoneHeroHeight
                 let endFraction: CGFloat = light ? 0.34 : 0.22
                 return TopStripAnalyzer.phoneStatusScheme(
-                    assetName: backdrop,
+                    ref: backdrop,
                     scrimAlpha: light ? 0.5 : 0.42,
                     gradientHeight: heroHeight * endFraction,
                     stripHeight: VeloxWindow.safeAreaTop > 0 ? VeloxWindow.safeAreaTop : 54,
@@ -306,6 +311,9 @@ struct MovieDetailLoadedView: View {
     @Environment(\.locale) private var locale
     @State private var suppressTap = false
     @State private var toastMessage: String?
+    /// Pictures of this page that turned out not to be had.
+    @State private var gone: Set<ImageRef> = []
+    @Environment(\.displayScale) private var displayScale
     private var colorScheme: ColorScheme { appearanceOverride ?? systemColorScheme }
 
     private var isLightPhone: Bool { isCompact && colorScheme == .light }
@@ -422,8 +430,16 @@ struct MovieDetailLoadedView: View {
 
     // MARK: Phone
 
-    private var hasBackdrop: Bool { detail.backdropImage != nil }
-    private var hasPoster: Bool { detail.posterImage != nil }
+    private var backdrop: ImageRef? { Artwork.present(detail.backdropImage, unless: gone) }
+    private var poster: ImageRef? { Artwork.present(detail.posterImage, unless: gone) }
+    private var hasBackdrop: Bool { backdrop != nil }
+    private var hasPoster: Bool { poster != nil }
+    private var posterCardWidth: CGFloat { isCompact ? 176 : 200 }
+
+    private func backdropPixels(_ size: CGSize, heroHeight: CGFloat? = nil) -> Double {
+        ArtworkRequest.pixels(frameWidth: size.width, frameHeight: heroHeight ?? size.height,
+                              aspect: 16 / 9, scale: displayScale)
+    }
 
     private var compactHeroHeight: CGFloat {
         if !hasBackdrop { return 0 }
@@ -436,14 +452,14 @@ struct MovieDetailLoadedView: View {
             let topInset = VeloxWindow.safeAreaTop > 0 ? VeloxWindow.safeAreaTop : 54
             ZStack(alignment: .top) {
                 if hasBackdrop || hasPoster {
-                    AmbientBackdrop(assetName: detail.backdropImage ?? detail.posterImage)
+                    AmbientBackdrop(ref: backdrop ?? poster)
                 } else {
                     VeloxDesign.artworkFallbackGradient(for: palette)
                 }
                 ScrollView {
                     ZStack(alignment: .top) {
                         if hasBackdrop {
-                            compactHero
+                            compactHero(pixels: compactPixels(root.size))
                         }
                         VStack(alignment: .leading, spacing: 0) {
                             movieInfo(availableWidth: root.size.width - VeloxMetrics.phoneHorizontal * 2)
@@ -471,6 +487,8 @@ struct MovieDetailLoadedView: View {
                     TopScrollMask(palette: palette, topInset: topInset)
                 }
             }
+            .followArtwork(detail.backdropImage, pixels: compactPixels(root.size), gone: $gone)
+            .followArtwork(hasBackdrop ? nil : detail.posterImage, pixels: posterCardWidth * displayScale, gone: $gone)
             .overlayPreferenceValue(PlayButtonAnchorKey.self) { anchor in
                 if showQuality, selectedVersion?.hasMultipleQualities == true, let anchor {
                     GeometryReader { geo in
@@ -499,10 +517,14 @@ struct MovieDetailLoadedView: View {
         .contentShape(Rectangle())
     }
 
-    private var compactHero: some View {
+    private func compactPixels(_ size: CGSize) -> Double {
+        backdropPixels(size, heroHeight: isLightPhone ? VeloxMetrics.phoneHeroLightHeight : VeloxMetrics.phoneHeroHeight)
+    }
+
+    private func compactHero(pixels: Double) -> some View {
         ZStack {
             if hasBackdrop {
-                ArtworkView(assetName: detail.backdropImage, palette: palette)
+                ArtworkView(ref: backdrop, palette: palette, pixels: pixels)
                     .frame(maxWidth: .infinity)
                     .frame(height: compactHeroHeight)
                     .mask(
@@ -577,7 +599,7 @@ struct MovieDetailLoadedView: View {
 
     private func regularLayout(wide: Bool, size: CGSize) -> some View {
         ZStack {
-            regularBackground(wide: wide)
+            regularBackground(wide: wide, size: size)
             #if os(macOS)
             if VeloxMetrics.usesMacDetailSingleScroll(width: size.width, height: size.height) {
                 macScrollableLayout(size: size)
@@ -600,6 +622,8 @@ struct MovieDetailLoadedView: View {
                     .accessibilityAction(.escape) { showQuality = false }
             }
         }
+        .followArtwork(detail.backdropImage, pixels: backdropPixels(size), gone: $gone)
+        .followArtwork(hasBackdrop ? nil : detail.posterImage, pixels: posterCardWidth * displayScale, gone: $gone)
         .overlayPreferenceValue(PlayButtonAnchorKey.self) { anchor in
             if showQuality, selectedVersion?.hasMultipleQualities == true, let anchor {
                 GeometryReader { geo in
@@ -609,18 +633,14 @@ struct MovieDetailLoadedView: View {
         }
     }
 
-    private var regularBackground: some View {
-        regularBackground(wide: false)
-    }
-
-    private func regularBackground(wide: Bool) -> some View {
+    private func regularBackground(wide: Bool, size: CGSize) -> some View {
         ZStack {
-            if detail.backdropImage != nil {
-                ArtworkView(assetName: detail.backdropImage, palette: .dark)
+            if let backdrop {
+                ArtworkView(ref: backdrop, palette: .dark, pixels: backdropPixels(size))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
-            } else if let poster = detail.posterImage {
-                AmbientBackdrop(assetName: poster)
+            } else if let poster {
+                AmbientBackdrop(ref: poster)
             } else {
                 LinearGradient(
                     colors: [Color(hex: 0x161619), Color(hex: 0x0A0A0C)],
@@ -629,9 +649,9 @@ struct MovieDetailLoadedView: View {
                 )
             }
             regularShade(wide: wide)
-            if let backdrop = detail.backdropImage {
+            if let backdrop {
                 VStack(spacing: 0) {
-                    TopStatusScrim(assetName: backdrop, height: 110, maxOpacity: 0.6)
+                    TopStatusScrim(ref: backdrop, height: 110, maxOpacity: 0.6)
                     Spacer(minLength: 0)
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -763,11 +783,11 @@ struct MovieDetailLoadedView: View {
 
     private func movieInfo(availableWidth: CGFloat) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !hasBackdrop, let poster = detail.posterImage {
-                let cardWidth: CGFloat = isCompact ? 176 : 200
+            if !hasBackdrop, let poster {
+                let cardWidth: CGFloat = posterCardWidth
                 let cardHeight: CGFloat = cardWidth * 3 / 2
                 ZStack {
-                    ArtworkView(assetName: poster, palette: palette)
+                    ArtworkView(ref: poster, palette: palette, pixels: cardWidth * displayScale, aspect: 2 / 3)
                         .frame(width: cardWidth, height: cardHeight)
                         .clipShape(RoundedRectangle(cornerRadius: isCompact ? 14 : 10, style: .continuous))
                         .shadow(color: .black.opacity(0.35), radius: isCompact ? 18 : 12, x: 0, y: isCompact ? 10 : 6)

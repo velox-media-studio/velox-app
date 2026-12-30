@@ -11,10 +11,18 @@ private nonisolated final class Count: @unchecked Sendable {
     private let lock = NSLock()
     private var scans: [[String]] = []
     private var reads = 0
+    private var readsOnMain = 0
     var all: [[String]] { lock.withLock { scans } }
     var readCount: Int { lock.withLock { reads } }
+    var mainThreadReads: Int { lock.withLock { readsOnMain } }
     func scanned(_ stamp: FolderStamp) { lock.withLock { scans.append(stamp.items.keys.sorted()) } }
-    func read() { lock.withLock { reads += 1 } }
+    func read() {
+        let main = Thread.isMainThread
+        lock.withLock {
+            reads += 1
+            if main { readsOnMain += 1 }
+        }
+    }
 }
 
 private nonisolated func temporaryFolder() throws -> URL {
@@ -155,8 +163,14 @@ struct AppFolderAppleTests {
         host.start()
         defer { host.shutdown() }
         let services = try #require(await host.services())
+        let count = Count()
         func sync() -> AppFolderSync {
-            AppFolderSync(root: documents, file: memory, services: { await host.services() })
+            AppFolderSync(
+                root: documents, file: memory, services: { await host.services() },
+                read: {
+                    count.read()
+                    return FolderStamp.read($0)
+                })
         }
 
         // Picking the folder in the system's panel is the same source.
@@ -182,6 +196,9 @@ struct AppFolderAppleTests {
         #expect(sources.isEmpty)
         #expect(second.hasContent == true)
         await second.stop()
+        // Thousands of files must not hold up the app.
+        #expect(count.readCount > 0)
+        #expect(count.mainThreadReads == 0)
     }
 }
 

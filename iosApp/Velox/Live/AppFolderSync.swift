@@ -32,28 +32,35 @@ final class AppFolderSync {
     @ObservationIgnored private let root: URL
     @ObservationIgnored private let file: URL
     @ObservationIgnored private let services: () async -> CoreServices?
+    /// Goes through every file, so it is never called on the main thread.
+    @ObservationIgnored private let read: @Sendable (URL) -> FolderStamp?
     @ObservationIgnored private var watcher: FolderWatcher?
     @ObservationIgnored private(set) var settle: FolderSettle?
 
-    init(root: URL, file: URL, services: @escaping () async -> CoreServices?) {
+    init(
+        root: URL, file: URL, services: @escaping () async -> CoreServices?,
+        read: @escaping @Sendable (URL) -> FolderStamp? = { FolderStamp.read($0) }
+    ) {
         self.root = root
         self.file = file
         self.services = services
+        self.read = read
     }
 
     /// Adds the source if that was never done, then follows the folder.
     func start() async {
         guard settle == nil, let services = await services() else { return }
-        hasContent = FolderStamp.read(root).map { !$0.isEmpty }
+        hasContent = await look().map { !$0.isEmpty }
         await addOnce(services)
         let root = root
+        let read = read
         let watcher = FolderWatcher(root: root) { [weak self] in
             Task { await self?.check() }
         }
         self.watcher = watcher
         settle = FolderSettle(
             scanned: AppFolderMemory.load(file).scanned,
-            read: { FolderStamp.read(root) },
+            read: { read(root) },
             observe: { [weak self] stamp in
                 watcher.watch(stamp)
                 await self?.looked(stamp)
@@ -73,6 +80,18 @@ final class AppFolderSync {
         await settle?.stop()
     }
 
+    /// One look at the folder, away from the main thread.
+    private func look() async -> FolderStamp? {
+        await Self.background(read, root)
+    }
+
+    @concurrent
+    private nonisolated static func background(
+        _ read: @Sendable (URL) -> FolderStamp?, _ root: URL
+    ) async -> FolderStamp? {
+        read(root)
+    }
+
     private func looked(_ stamp: FolderStamp) {
         let content = !stamp.isEmpty
         if hasContent != content { hasContent = content }
@@ -82,7 +101,7 @@ final class AppFolderSync {
         var memory = AppFolderMemory.load(file)
         guard !memory.added else { return }
         // Before saving, which scans: what comes afterwards is still new.
-        let stamp = FolderStamp.read(root)
+        let stamp = await look()
         do {
             let draft = SourceDraft(kind: .local, address: appFolderAddress)
             let connection = try await services.sources.startConnect(draft: draft.ffi).result()
