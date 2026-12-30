@@ -27,7 +27,12 @@ struct SourceDetailView: View {
             let model = SourceDetailModel(id: id, store: app.sources.store, setup: setup, locale: app.locale)
             self.model = model
             await model.load()
-            open(SettingsStart.initial.action, in: model)
+            guard let action = SettingsStart.initial.action else { return }
+            // The source list may still be on its way.
+            for _ in 0..<50 where model.source == nil {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            open(action, in: model)
         }
     }
 

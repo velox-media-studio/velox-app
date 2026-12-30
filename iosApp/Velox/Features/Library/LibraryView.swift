@@ -278,7 +278,7 @@ struct LibraryView: View {
         }
         .scrollPosition($position)
         .ignoresSafeArea(edges: .top)
-        .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway)
+        .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway && !covered)
         .background {
             if metrics.isPhone, hero != nil, case .asset(let name) = split.heroImage {
                 LibraryBackdrop(assetName: name, palette: palette)

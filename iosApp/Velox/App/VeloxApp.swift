@@ -325,7 +325,10 @@ struct AppAppearance: ViewModifier {
         content
             .environment(\.veloxAppearance, model.preferredColorScheme)
             .modifier(AppPaletteEnvironment(preferred: model.preferredColorScheme))
+            // On iOS the pages say which scheme they want themselves.
+            #if os(macOS)
             .preferredColorScheme(model.preferredColorScheme)
+            #endif
             .onChange(of: model.preferredColorScheme) { _, scheme in
                 apply(scheme)
             }

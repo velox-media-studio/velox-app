@@ -77,6 +77,12 @@ final class SettingsUITests: XCTestCase {
         var app = launch(prefs)
         tap(app.buttons["settingsAppearance"])
         tap(app.buttons["浅色"].firstMatch)
+        // Kept in the result, to see that the page changed at once.
+        sleep(1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "appearance-light"
+        shot.lifetime = .keepAlways
+        add(shot)
         app.terminate()
         app = launch(prefs + ["-uiKeepPrefs"])
         let row = app.buttons["settingsAppearance"]

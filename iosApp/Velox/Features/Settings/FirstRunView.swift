@@ -10,6 +10,14 @@ struct FirstRunView: View {
     @State private var picksFolder = false
     @State private var picksFile = false
 
+    /// Leaves the cards where the design has them, 120 points up, with the
+    /// line under them in between. An iPad adds its own bottom inset.
+    #if os(macOS)
+    private let wideBottom: CGFloat = 68
+    #else
+    private let wideBottom: CGFloat = 48
+    #endif
+
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
     private var palette: VeloxPalette { .palette(for: colorScheme) }
 
@@ -86,7 +94,7 @@ struct FirstRunView: View {
                 .sourceFont(wide ? 17 : 15)
                 .lineSpacing(3)
                 .foregroundStyle(palette.secondaryText)
-                .padding(.top, wide ? 10 : 8)
+                .padding(.top, wide ? 14 : 8)
                 .padding(.bottom, wide ? 34 : 24)
             let layout = wide ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 10))
             layout {
@@ -119,7 +127,7 @@ struct FirstRunView: View {
         .fixedSize(horizontal: false, vertical: true)
         .frame(width: max(0, column), alignment: wide ? .center : .leading)
         .padding(.top, 44)
-        .padding(.bottom, wide ? 72 : 8)
+        .padding(.bottom, wide ? wideBottom : 8)
     }
 
     private func choice(

@@ -224,6 +224,7 @@ struct RootView: View {
             .background(
                 selectedTab == .settings ? VeloxPalette.palette(for: colorScheme).onFill : .clear,
                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(.horizontal, 8)
             .accessibilityAddTraits(selectedTab == .settings ? .isSelected : [])
             .accessibilityIdentifier("sidebarSettings")
         }
@@ -289,7 +290,7 @@ struct RootView: View {
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
             LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
-                        pastHero: $pastHero, covered: !libraryPath.isEmpty,
+                        pastHero: $pastHero, covered: libraryCovered,
                         openSettings: libraryOpenSettings)
                 #if !os(macOS)
                 .navigationDestination(isPresented: settingsPushed(over: .library)) {
@@ -302,6 +303,13 @@ struct RootView: View {
                     destination(for: route)
                 }
         }
+    }
+
+    private var libraryCovered: Bool {
+        #if !os(macOS)
+        if settingsOver == .library { return true }
+        #endif
+        return !libraryPath.isEmpty
     }
 
     private var libraryOpenSettings: (() -> Void)? {
