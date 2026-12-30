@@ -1,14 +1,14 @@
 import Foundation
 
 enum L10n {
-    static func string(_ key: String, locale: Locale) -> String {
+    static func string(_ key: String, locale: Locale, table: String = "Localizable") -> String {
         let folder = locale.identifier.lowercased().hasPrefix("zh") ? "zh-Hans" : "en"
         if let path = Bundle.main.path(forResource: folder, ofType: "lproj"),
            let bundle = Bundle(path: path) {
-            let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")
+            let value = bundle.localizedString(forKey: key, value: nil, table: table)
             if value != key { return value }
         }
-        return Bundle.main.localizedString(forKey: key, value: key, table: "Localizable")
+        return Bundle.main.localizedString(forKey: key, value: key, table: table)
     }
 
     static func template(_ key: String, locale: Locale) -> String {
@@ -17,7 +17,7 @@ enum L10n {
 }
 
 enum VeloxFormat {
-    static func clock(seconds: UInt64) -> String {
+    nonisolated static func clock(seconds: UInt64) -> String {
         let total = Int(seconds)
         let h = total / 3600
         let m = (total % 3600) / 60
@@ -28,7 +28,7 @@ enum VeloxFormat {
         return String(format: "%d:%02d", m, s)
     }
 
-    static func clock(milliseconds: UInt64) -> String {
+    nonisolated static func clock(milliseconds: UInt64) -> String {
         clock(seconds: milliseconds / 1000)
     }
 
