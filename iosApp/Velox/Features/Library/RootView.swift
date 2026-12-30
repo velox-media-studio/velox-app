@@ -70,8 +70,10 @@ struct RootView: View {
                     .background(palette.background.ignoresSafeArea())
             } else if showsFirstRun {
                 firstRunContent
+                    .accessibilityHidden(app.playerPresented)
             } else {
                 platformContent
+                    .accessibilityHidden(app.playerPresented)
             }
             if app.playerPresented {
                 // No `ignoresSafeArea` here: the page fills the screen itself and
@@ -83,6 +85,10 @@ struct RootView: View {
         }
         .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
         .onChange(of: layoutIsHeld) { updateFirstRun() }
+        // A core that opens after a failure has not reported its sources.
+        .onChange(of: coreIsReady) {
+            if coreIsReady { Task { await app.sources.store.refresh() } }
+        }
         .task {
             connectSources()
             #if !os(macOS)
@@ -375,8 +381,13 @@ struct RootView: View {
         #endif
     }
 
+    private var coreIsReady: Bool {
+        if case .ready = CoreBootstrap.host?.state { true } else { false }
+    }
+
     private func connectSources() {
-        app.sources.onPlay = { sourcePlay = $0 }
+        // Without a core there is nothing to play, only a page that says what would.
+        app.sources.onPlay = { if !app.play($0) { sourcePlay = $0 } }
         app.sources.onShowMovie = { movie in
             selectedTab = .library
             libraryPath = [.movie(movie)]

@@ -25,6 +25,13 @@ var package = Package(
     defaultLocalization: "en",
     platforms: [.macOS(.v15), .iOS(.v18)],
     targets: [
+        // The parts of the player that need neither mpv nor the core.
+        .target(
+            name: "VeloxPlayerLogic",
+            path: "Sources/VeloxPlayer",
+            sources: ["Scrub.swift", "SourceOpenTracker.swift"],
+            swiftSettings: swiftSettings
+        ),
         .target(
             name: "Velox",
             dependencies: coreLibrary == nil ? [] : ["VeloxCoreBindings"],
@@ -40,13 +47,13 @@ var package = Package(
         ),
         .testTarget(
             name: "VeloxTests",
-            dependencies: ["Velox"],
+            dependencies: ["Velox", "VeloxPlayerLogic"],
             path: "VeloxTests",
-            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
-            sources: [
-                "ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift", "FormattingTests.swift",
-                "LibraryDataRuleTests.swift", "ModelLoadingTests.swift", "SettingsTests.swift",
-            ],
+            exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift",
+                      "SourcePlayAppleTests.swift", "LiveShareAppleTests.swift", "ViewRuleTests.swift"],
+            sources: ["ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift", "FormattingTests.swift",
+                      "LibraryDataRuleTests.swift", "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
+                      "ScrubTests.swift", "SettingsTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],

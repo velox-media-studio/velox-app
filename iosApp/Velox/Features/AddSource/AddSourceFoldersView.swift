@@ -131,7 +131,7 @@ struct AddSourceFoldersView: View {
                 HStack(spacing: 14) {
                     AddSourceCheckbox(checked: picked, locked: locked)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: folder.title)
+                        Text(verbatim: folder.title(strings))
                             .sourceFont(15, .medium)
                             .foregroundStyle(locked || covered ? style.noteText : style.palette.text)
                             .fixedSize(horizontal: false, vertical: true)
@@ -147,7 +147,7 @@ struct AddSourceFoldersView: View {
             .buttonStyle(AddSourceRowStyle())
             .disabled(locked || covered)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: folder.title))
+            .accessibilityLabel(Text(verbatim: folder.title(strings)))
             .accessibilityValue(Text(verbatim: caption))
             .accessibilityAddTraits(picked ? [.isButton, .isToggle, .isSelected] : [.isButton, .isToggle])
             .accessibilityIdentifier("addFolder-\(folder.path)")
