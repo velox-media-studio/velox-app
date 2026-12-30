@@ -13,7 +13,9 @@ struct FirstRunView: View {
     /// line under them in between. An iPad adds its own bottom inset.
     #if os(macOS)
     private let wideBottom: CGFloat = 68
+    private let wideTextGap: CGFloat = 36
     #else
+    private let wideTextGap: CGFloat = 34
     private let wideBottom: CGFloat = 48
     #endif
 
@@ -93,7 +95,7 @@ struct FirstRunView: View {
                 .lineSpacing(3)
                 .foregroundStyle(palette.secondaryText)
                 .padding(.top, wide ? 14 : 8)
-                .padding(.bottom, wide ? 34 : 24)
+                .padding(.bottom, wide ? wideTextGap : 24)
             let layout = wide ? AnyLayout(HStackLayout(spacing: 14)) : AnyLayout(VStackLayout(spacing: 10))
             layout {
                 if app.sources.canChooseFolder {
