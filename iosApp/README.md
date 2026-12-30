@@ -35,20 +35,22 @@ xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Release \
   -jobs 4 CODE_SIGNING_ALLOWED=NO build
 ```
 
-## Unit tests
+## Tests
 
-Run on an already-booted iOS simulator that was created for this purpose (see `scripts/screenshots.sh` for creating throwaway `velox-ui-*` simulators):
+CI has no Mac runners, so run the app's checks on your own Mac before merging.
+From the repository root:
 
 ```sh
-xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=iOS Simulator,id=<UDID>' \
-  -derivedDataPath /private/tmp/velox-apple-build -jobs 4 \
-  CODE_SIGNING_ALLOWED=NO test
+scripts/check-apple.sh all          # or: build, test, ui
+scripts/check-apple.sh ui --ios 18.5
 ```
+
+It creates its own `velox-check-*` simulators, deletes them when it ends, and
+keeps logs and result bundles in `build/check-apple/`.
 
 ## Logic tests without Xcode
 
-`Package.swift` builds `Velox/Models` and `Velox/Support` with their tests, so anything placed in those folders must not need UIKit or SwiftUI. It needs Swift 6.2 or newer and also runs on Linux. From the repository root:
+`Package.swift` builds `Velox/Models` and `Velox/Support` with their tests, so anything placed in those folders must not need UIKit or SwiftUI. It needs Swift 6.2 or newer. CI runs it on Linux. Strings may be split over several `.xcstrings` catalogs under `Velox/`, each with its own file name. From the repository root:
 
 ```sh
 python3 iosApp/scripts/generate-strings.py

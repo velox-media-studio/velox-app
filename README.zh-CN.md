@@ -68,8 +68,8 @@ HTTP、WebDAV、SMB 来源  ->  127.0.0.1 上的 HTTP 代理  ->  libmpv
 
 ### Rust 核心
 
-需要较新的稳定版 Rust 工具链，带 `rustfmt` 和 `clippy`。CI 在 Linux 和 Windows
-上跑测试。
+需要较新的稳定版 Rust 工具链，带 `rustfmt` 和 `clippy`。CI 在 Linux ARM64
+上跑检查，不测 Windows 和 macOS。
 
 ```bash
 cargo test --workspace
@@ -102,16 +102,18 @@ SHA-256。
 
 ### Apple
 
-需要 Xcode 27.3 或更新版本。
+需要 Xcode 27.3 或更新版本。CI 没有 Mac，只在 Linux 上测不依赖苹果框架的那部分
+App 代码。改了 App，合并前在自己的 Mac 上编译和测试：
 
 ```bash
-cd iosApp
-xcodebuild -project Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath build \
-  CODE_SIGNING_ALLOWED=NO build
+./scripts/check-apple.sh build   # iOS 模拟器、真机和 macOS，Debug 和 Release
+./scripts/check-apple.sh test    # 单元测试，macOS 和模拟器
+./scripts/check-apple.sh ui      # 界面测试，iPhone 和 iPad 模拟器
+./scripts/check-apple.sh all     # 以上全部
 ```
 
-iOS 模拟器改用 `-destination 'generic/platform=iOS Simulator'`。
+加 `--ios 18.5` 用 iOS 18.5，默认是 27.0。脚本自己建模拟器，结束时删掉，产物写在
+`build/check-apple/`。
 
 `./scripts/build-apple.sh` 构建 Rust 的 XCFramework 和 Swift 绑定，需要 Rust 目标
 `aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。App

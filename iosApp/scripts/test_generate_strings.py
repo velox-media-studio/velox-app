@@ -33,7 +33,7 @@ class GenerateStringsTests(unittest.TestCase):
             source.write_text(catalog(GOOD), encoding="utf-8")
             output = Path(folder, "out")
             Path(output, "fr.lproj").mkdir(parents=True)
-            module.generate(source, output)
+            module.generate([source], output)
             self.assertEqual(sorted(p.name for p in output.iterdir()), ["en.lproj", "zh-Hans.lproj"])
             english = Path(output, "en.lproj", "Localizable.strings").read_text(encoding="utf-8")
             chinese = Path(output, "zh-Hans.lproj", "Localizable.strings").read_text(encoding="utf-8")
@@ -69,9 +69,46 @@ class GenerateStringsTests(unittest.TestCase):
     def test_duplicate_key(self):
         self.assert_rejected('{"version": "1.0", "version": "1.0"}', "duplicate key")
 
-    def test_app_catalog_is_complete(self):
-        values = module.parse(module.CATALOG.read_text(encoding="utf-8"))
-        self.assertEqual(sorted(values), ["en", "zh-Hans"])
+    def write(self, root, path, text):
+        target = Path(root, path)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(text, encoding="utf-8")
+
+    def test_catalogs_in_two_directories(self):
+        other = {"b": {"localizations": {"en": unit("B"), "zh-Hans": unit("乙")}}}
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder, "Velox/Localizable.xcstrings", catalog(GOOD))
+            self.write(folder, "Velox/Features/Sources/Sources.xcstrings", catalog(other))
+            output = Path(folder, "out")
+            module.generate(module.find_catalogs(Path(folder, "Velox")), output)
+            self.assertEqual(
+                sorted(p.relative_to(output).as_posix() for p in output.rglob("*.strings")),
+                [
+                    "en.lproj/Localizable.strings", "en.lproj/Sources.strings",
+                    "zh-Hans.lproj/Localizable.strings", "zh-Hans.lproj/Sources.strings",
+                ],
+            )
+            chinese = Path(output, "zh-Hans.lproj", "Sources.strings").read_text(encoding="utf-8")
+            self.assertEqual(chinese, '"b" = "乙";\n')
+
+    def test_same_table_name_twice(self):
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder, "A/Sources.xcstrings", catalog(GOOD))
+            self.write(folder, "B/Sources.xcstrings", catalog(GOOD))
+            with self.assertRaisesRegex(module.CatalogError, "two catalogs"):
+                module.load(module.find_catalogs(folder))
+
+    def test_catalog_missing_a_language(self):
+        english = {"b": {"localizations": {"en": unit("B")}}}
+        with tempfile.TemporaryDirectory() as folder:
+            self.write(folder, "Localizable.xcstrings", catalog(GOOD))
+            self.write(folder, "Sources.xcstrings", catalog(english))
+            with self.assertRaisesRegex(module.CatalogError, "Sources.xcstrings: no zh-Hans"):
+                module.load(module.find_catalogs(folder))
+
+    def test_app_catalogs_are_complete(self):
+        for values in module.load(module.find_catalogs(module.SOURCES)).values():
+            self.assertEqual(sorted(values), ["en", "zh-Hans"])
 
 
 if __name__ == "__main__":

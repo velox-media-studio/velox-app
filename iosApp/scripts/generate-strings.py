@@ -1,5 +1,7 @@
 #!/usr/bin/env python3
-"""Converts Localizable.xcstrings into per-language Localizable.strings files.
+"""Converts every string catalog under Velox/ into per-language .strings files.
+
+Each <table>.xcstrings becomes <language>.lproj/<table>.strings.
 
 SwiftPM on Linux cannot read string catalogs. Anything this script does not
 understand, including plural variations and missing translations, is an error.
@@ -11,7 +13,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-CATALOG = ROOT / "Velox" / "Localizable.xcstrings"
+SOURCES = ROOT / "Velox"
 OUTPUT = ROOT / "Generated" / "L10n"
 
 
@@ -81,21 +83,47 @@ def _quote(text):
     return f'"{text}"'
 
 
-def generate(catalog, output):
-    values = parse(Path(catalog).read_text(encoding="utf-8"))
+def find_catalogs(folder):
+    return sorted(Path(folder).rglob("*.xcstrings"))
+
+
+def load(catalogs):
+    """Returns {table: {language: {key: value}}}; a table is a catalog's file name."""
+    tables = {}
+    for catalog in map(Path, catalogs):
+        if catalog.stem in tables:
+            raise CatalogError(f"{catalog.name}: two catalogs have this name")
+        try:
+            tables[catalog.stem] = parse(catalog.read_text(encoding="utf-8"))
+        except (CatalogError, ValueError) as error:
+            raise CatalogError(f"{catalog.name}: {error}") from error
+    if not tables:
+        raise CatalogError("no string catalogs found")
+    languages = set().union(*tables.values())
+    for table, values in tables.items():
+        missing = sorted(languages - set(values))
+        if missing:
+            raise CatalogError(f"{table}.xcstrings: no {', '.join(missing)} translations")
+    return tables
+
+
+def generate(catalogs, output):
+    tables = load(catalogs)
     shutil.rmtree(output, ignore_errors=True)
-    for language, table in values.items():
-        folder = Path(output) / f"{language}.lproj"
-        folder.mkdir(parents=True)
-        lines = [f"{_quote(key)} = {_quote(value)};\n" for key, value in sorted(table.items())]
-        (folder / "Localizable.strings").write_text("".join(lines), encoding="utf-8")
-    return values
+    for table, values in tables.items():
+        for language, strings in values.items():
+            folder = Path(output) / f"{language}.lproj"
+            folder.mkdir(parents=True, exist_ok=True)
+            lines = [f"{_quote(key)} = {_quote(value)};\n" for key, value in sorted(strings.items())]
+            (folder / f"{table}.strings").write_text("".join(lines), encoding="utf-8")
+    return tables
 
 
 if __name__ == "__main__":
     try:
-        result = generate(CATALOG, OUTPUT)
-    except (CatalogError, OSError, ValueError) as error:
-        sys.exit(f"error: {CATALOG.name}: {error}")
-    for language, table in sorted(result.items()):
-        print(f"{language}: {len(table)} strings")
+        result = generate(find_catalogs(SOURCES), OUTPUT)
+    except (CatalogError, OSError) as error:
+        sys.exit(f"error: {error}")
+    for table, values in sorted(result.items()):
+        for language, strings in sorted(values.items()):
+            print(f"{table} {language}: {len(strings)} strings")
