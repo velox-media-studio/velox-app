@@ -17,7 +17,7 @@ use crate::library::{FfiLibraryFilter, FfiLibraryQuery, FfiSourceKind};
 mod webdav;
 
 #[allow(dead_code)]
-#[path = "../../../../velox-player/tests/support/real_mpv.rs"]
+#[path = "../../../../velox-session/tests/support/real_mpv.rs"]
 mod mpv;
 
 mod behaviour;

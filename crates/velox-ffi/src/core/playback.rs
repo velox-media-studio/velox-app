@@ -2,12 +2,13 @@
 
 use std::io::ErrorKind;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use velox_protocol::{path_segments, MediaSource};
+use tokio_util::sync::CancellationToken;
+use velox_protocol::{path_segments, MediaSource, ProtocolError};
 use velox_session::{
-    MediaHold, OpenRequest, PendingOpen, PlayerSession, PlayingMark, SessionError,
+    BoxFuture, MediaHold, MediaLocation, MediaResolver, PlayingMark, ResolvedMedia, SessionError,
 };
 use velox_sources::LocalFile;
 use velox_storage::VeloxDatabase;
@@ -67,13 +68,17 @@ impl FfiPlayerSession {
                 }
                 let (media, file_id) = prepared?;
                 let request = open_request(file_id, title, start_at, paused);
-                let images = worker.images.clone();
-                let mark: PlayingMark =
-                    Box::new(move || Box::new(images.playing_source(source_id)) as MediaHold);
+                let resolver = Arc::new(SourceFile {
+                    ready: Mutex::new(Some(media.resolved(&worker, source_id))),
+                    core: Arc::downgrade(&worker),
+                    source_id,
+                    path,
+                    file_id,
+                });
                 tokio::task::spawn_blocking(move || {
                     let session = session.upgrade().ok_or(FfiSourceError::Closed)?;
-                    media
-                        .load(&session, pending, mark, request)
+                    session
+                        .open_pending(pending, resolver, request)
                         .map_err(open_error)
                 })
                 .await
@@ -91,6 +96,62 @@ fn open_error(error: SessionError) -> FfiSourceError {
     }
 }
 
+/// Hands the session the file that is ready, and finds it again for a retry.
+struct SourceFile {
+    ready: Mutex<Option<ResolvedMedia>>,
+    core: Weak<CoreShared>,
+    source_id: u64,
+    path: String,
+    file_id: Option<u64>,
+}
+
+impl MediaResolver for SourceFile {
+    fn resolve<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        let ready = self
+            .ready
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .take();
+        Box::pin(async move {
+            if let Some(ready) = ready {
+                return Ok(ready);
+            }
+            let core = self.core.upgrade().ok_or(SessionError::Closed)?;
+            let worker = Arc::clone(&core);
+            let (source_id, file_id) = (self.source_id, self.file_id);
+            let path = self.path.clone();
+            let again = core.run(async move {
+                let (media, _) = prepare(&worker, source_id, &path, file_id).await?;
+                Ok(media.resolved(&worker, source_id))
+            });
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Err(SessionError::Cancelled),
+                media = again => media.map_err(resolve_error),
+            }
+        })
+    }
+}
+
+/// Keeps the reason, so the state a failed retry shows says what went wrong.
+fn resolve_error(error: FfiSourceError) -> SessionError {
+    let text = error.to_string();
+    let protocol = match error {
+        FfiSourceError::Closed => return SessionError::Closed,
+        FfiSourceError::Cancelled => return SessionError::Cancelled,
+        FfiSourceError::Offline => ProtocolError::Unreachable(text),
+        FfiSourceError::TemporarilyUnavailable => ProtocolError::Transient(text),
+        FfiSourceError::WrongPassword => ProtocolError::Unauthorized,
+        FfiSourceError::PermissionDenied { .. } => ProtocolError::PermissionDenied(text),
+        FfiSourceError::NotFound => ProtocolError::NotFound(text),
+        _ => return SessionError::Io(text),
+    };
+    SessionError::Protocol(protocol)
+}
+
 /// A file that is ready to be loaded.
 enum Media {
     Local(LocalFile),
@@ -101,20 +162,26 @@ enum Media {
 }
 
 impl Media {
-    fn load(
-        self,
-        session: &PlayerSession,
-        pending: PendingOpen,
-        mark: PlayingMark,
-        request: OpenRequest,
-    ) -> Result<u64, SessionError> {
+    fn resolved(self, core: &CoreShared, source_id: u64) -> ResolvedMedia {
         match self {
             Media::Local(file) => {
-                let hold = file.guard.map(|guard| Box::new(guard) as MediaHold);
-                session.open_pending_local(pending, file.path, hold, request)
+                let name = file.path.file_name().unwrap_or_default();
+                let name = name.to_string_lossy().into_owned();
+                let media = ResolvedMedia::new(MediaLocation::LocalPath(file.path), name);
+                match file.guard {
+                    Some(guard) => media.with_hold(Box::new(guard)),
+                    None => media,
+                }
             }
             Media::Stream { source, filename } => {
-                session.open_pending_source(pending, source, &filename, Some(mark), request)
+                let images = core.images.clone();
+                let mark: PlayingMark =
+                    Box::new(move || Box::new(images.playing_source(source_id)) as MediaHold);
+                let location = MediaLocation::Source {
+                    source,
+                    filename: filename.clone(),
+                };
+                ResolvedMedia::new(location, filename).with_playing_mark(mark)
             }
         }
     }

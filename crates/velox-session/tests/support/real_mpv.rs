@@ -6,11 +6,8 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
-use velox_player::{
-    EndFileReason, MpvBridge, PlaybackController, PlayerConfig, PlayerEvent, PlayerListener,
-    PlayerPlatform, PlayerState, PropertyFormat, PropertyValue,
-};
+use std::time::{SystemTime, UNIX_EPOCH};
+use velox_player::{EndFileReason, MpvBridge, PlayerEvent, PropertyFormat, PropertyValue};
 
 const MPV_EVENT_SHUTDOWN: c_int = 1;
 const MPV_EVENT_START_FILE: c_int = 6;
@@ -382,28 +379,10 @@ impl Drop for RealMpvBridge {
     }
 }
 
-pub struct NoopListener;
-
-impl PlayerListener for NoopListener {
-    fn on_state_changed(&self, _state: &PlayerState) {}
-
-    fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {}
-}
-
 /// Receives decoded mpv events from the shared event pump.
 pub trait EventSink: Send + Sync {
     fn on_event(&self, event: PlayerEvent);
     fn on_property_changed(&self, name: &str, value: PropertyValue);
-}
-
-impl EventSink for PlaybackController {
-    fn on_event(&self, event: PlayerEvent) {
-        let _ = PlaybackController::on_event(self, event);
-    }
-
-    fn on_property_changed(&self, name: &str, value: PropertyValue) {
-        let _ = PlaybackController::on_property_changed(self, name, value);
-    }
 }
 
 fn pump_events<S: EventSink + ?Sized>(fns: Fns, handle: usize, sink: Arc<S>) {
@@ -517,52 +496,6 @@ fn pump_events<S: EventSink + ?Sized>(fns: Fns, handle: usize, sink: Arc<S>) {
     }
 }
 
-pub struct RealPlayer {
-    bridge: Option<Arc<RealMpvBridge>>,
-    controller: Option<Arc<PlaybackController>>,
-    pump: Option<JoinHandle<()>>,
-}
-
-impl RealPlayer {
-    pub fn new(lib: &Path) -> Result<Self, String> {
-        let bridge = Arc::new(RealMpvBridge::new(lib)?);
-        let controller = Arc::new(
-            PlaybackController::new(
-                bridge.clone(),
-                PlayerConfig::for_platform(PlayerPlatform::Linux),
-                Arc::new(NoopListener),
-            )
-            .map_err(|e| e.to_string())?,
-        );
-        let pump_controller = controller.clone();
-        let pump = bridge.spawn_pump(pump_controller);
-        Ok(Self {
-            bridge: Some(bridge),
-            controller: Some(controller),
-            pump: Some(pump),
-        })
-    }
-
-    pub fn controller(&self) -> &Arc<PlaybackController> {
-        self.controller
-            .as_ref()
-            .expect("controller is available before shutdown")
-    }
-}
-
-impl Drop for RealPlayer {
-    fn drop(&mut self) {
-        if let Some(bridge) = self.bridge.clone() {
-            bridge.quit();
-        }
-        if let Some(pump) = self.pump.take() {
-            let _ = pump.join();
-        }
-        self.controller.take();
-        self.bridge.take();
-    }
-}
-
 pub struct TestDir {
     path: PathBuf,
 }
@@ -623,10 +556,6 @@ pub fn write_wav(path: &Path, duration_ms: u32) {
     std::fs::write(path, bytes).expect("write wav");
 }
 
-pub fn write_srt(path: &Path) {
-    std::fs::write(path, "1\n00:00:00,000 --> 00:00:01,500\nHello Velox\n\n").expect("write srt");
-}
-
 pub fn require_libmpv() -> Option<PathBuf> {
     match std::env::var_os("VELOX_LIBMPV") {
         Some(value) if !value.is_empty() => Some(PathBuf::from(value)),
@@ -640,30 +569,4 @@ pub fn require_libmpv() -> Option<PathBuf> {
             None
         }
     }
-}
-
-pub fn wait_for<F>(
-    controller: &PlaybackController,
-    description: &str,
-    timeout: Duration,
-    mut predicate: F,
-) -> PlayerState
-where
-    F: FnMut(&PlayerState) -> bool,
-{
-    let start = Instant::now();
-    loop {
-        let state = controller.state().expect("state snapshot");
-        if predicate(&state) {
-            return state;
-        }
-        if start.elapsed() > timeout {
-            panic!("timed out waiting for {description}; last state: {state:?}");
-        }
-        thread::sleep(Duration::from_millis(15));
-    }
-}
-
-pub fn approx(actual: u64, expected: u64, tolerance: u64) -> bool {
-    actual.abs_diff(expected) <= tolerance
 }
