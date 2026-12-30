@@ -563,6 +563,7 @@ private struct TransportControls: View {
 private struct ProgressScrubber: View {
     let model: PlayerModel
     let onInteraction: () -> Void
+    @State private var isDragging = false
 
     var body: some View {
         let duration = Double(model.durationMs ?? 0)
@@ -571,12 +572,17 @@ private struct ProgressScrubber: View {
             value: Binding(
                 get: { min(max(value, 0), max(duration, 1)) },
                 set: { newValue in
-                    model.seekDrag(to: UInt64(max(0, newValue)))
+                    let target = UInt64(max(0, newValue))
+                    // A value can still arrive after the drag has ended. Taken
+                    // as one more step of it, the scrubber would stay held and
+                    // the time would stop.
+                    if isDragging { model.seekDrag(to: target) } else { model.seekCommit(to: target) }
                     onInteraction()
                 }
             ),
             in: 0...max(duration, 1),
             onEditingChanged: { editing in
+                isDragging = editing
                 if editing {
                     onInteraction()
                 } else {
