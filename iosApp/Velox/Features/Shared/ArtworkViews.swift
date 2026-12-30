@@ -87,7 +87,7 @@ struct CoreArtwork<Content: View>: View {
             .task(id: request) { await follow() }
             #if DEBUG && os(iOS)
             .background {
-                if PictureStress.isRunning && shown == nil { BlankMark() }
+                if PictureStress.isRunning, case .loading = phase { BlankMark() }
             }
             #endif
     }

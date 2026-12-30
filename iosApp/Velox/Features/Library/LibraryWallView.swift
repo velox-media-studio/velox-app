@@ -38,6 +38,11 @@ struct LibraryWallView: View {
             .accessibilitySortPriority(Double(-slot))
         } else {
             PosterPlaceholder(palette: palette, width: layout.width)
+                #if DEBUG && os(iOS)
+                .background {
+                    if PictureStress.isRunning { BlankMark() }
+                }
+                #endif
         }
     }
 }

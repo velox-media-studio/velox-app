@@ -37,6 +37,8 @@ final class PictureStress: NSObject {
     private static var running: PictureStress?
 
     static var isRunning: Bool { running != nil }
+    /// Pictures the wall asked the source for.
+    static var asked = 0
 
     /// Frames of one stretch of the scroll, and those with an empty place in them.
     private struct Blanks {
@@ -81,6 +83,7 @@ final class PictureStress: NSObject {
     private var blankNearBack = Blanks()
     private var blankBack = Blanks()
     private var startResident = 0
+    private var askedDown = 0
     private var peakResident = 0
     private let watchdog = StallWatchdog()
 
@@ -94,6 +97,7 @@ final class PictureStress: NSObject {
         startResident = Self.resident()
         peakResident = startResident
         watchdog.start()
+        Self.asked = 0
         let link = CADisplayLink(target: self, selector: #selector(tick))
         link.add(to: .main, forMode: .common)
         self.link = link
@@ -128,7 +132,10 @@ final class PictureStress: NSObject {
             scroll.contentOffset.y = min(bottom, y + step)
             // The wall loads by pages, so the end can move.
             stillFor = y >= bottom - 1 ? stillFor + elapsed : 0
-            if stillFor > 1.5 { phase = .up }
+            if stillFor > 1.5 {
+                askedDown = Self.asked
+                phase = .up
+            }
         } else {
             scroll.contentOffset.y = max(top, y - step)
             travelled += step
@@ -158,6 +165,7 @@ final class PictureStress: NSObject {
         lines.append(String(format: "resident: start %.0f MB, peak %.0f MB, growth %.0f MB",
                             Double(startResident) / 1_048_576, Double(peakResident) / 1_048_576,
                             Double(peakResident - startResident) / 1_048_576))
+        lines.append("pictures asked for: \(askedDown) on the way down, \(Self.asked - askedDown) on the way back")
         lines.append("empty places on screen, down: \(blankDown.text)")
         lines.append("empty places on screen, first three screens back: \(blankNearBack.text)")
         lines.append("empty places on screen, whole way back: \(blankBack.text)")
@@ -228,7 +236,8 @@ private struct StressSource: ArtworkSource {
     let files: Task<[String], Never>
 
     func request(imageId: UInt64, minWidthPx: UInt32) -> any ArtworkFetch {
-        StressFetch(files: files, index: Int(imageId % UInt64(PictureStress.count)))
+        MainActor.assumeIsolated { PictureStress.asked += 1 }
+        return StressFetch(files: files, index: Int(imageId % UInt64(PictureStress.count)))
     }
 
     nonisolated static func writeFiles(count: Int) -> [String] {

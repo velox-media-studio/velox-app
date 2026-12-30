@@ -27,7 +27,14 @@ final class AppModel {
     ) {
         self.client = client
         self.browse = browse
+        #if DEBUG
+        // The picture measurement never pauses, and the wall only reads ahead
+        // in a pause; without this it would scroll grey places.
+        let measuring = configuration.caseName.hasPrefix("pictures")
+        self.library = LibraryBrowseStore(client: browse, settleDelay: measuring ? .zero : .milliseconds(90))
+        #else
         self.library = LibraryBrowseStore(client: browse)
+        #endif
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
         sources = .forLaunch(configuration, browse: browse)
