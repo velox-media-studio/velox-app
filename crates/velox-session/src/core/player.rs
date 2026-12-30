@@ -633,6 +633,7 @@ impl<R: Clone> SessionCore<R> {
             attempt.ready = true;
             self.restore_choices();
             self.sync_secondary_subtitle();
+            self.apply_held_seek();
         }
         let Some(attempt) = self.attempt.as_mut() else {
             return;
@@ -711,7 +712,54 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
+    /// The file is still on its way, so whether it can seek is not known yet.
+    pub(super) fn seek_unknown(&self) -> bool {
+        !self.can_seek()
+            && self.attempt.as_ref().is_some_and(|a| {
+                !a.ready
+                    && !a.unloaded
+                    && (!a.reload || a.held_seek.is_some())
+                    && matches!(
+                        a.phase,
+                        Phase::Resolving(_)
+                            | Phase::Preparing(_)
+                            | Phase::Loading(_)
+                            | Phase::Loaded
+                    )
+            })
+    }
+
+    /// Keeps a seek for later. Later steps build on the earlier target.
+    fn hold_seek(&mut self, target: SeekTarget, mode: velox_player::SeekMode) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let target = match (attempt.held_seek, target) {
+            (Some((SeekTarget::Absolute(ms), _)), SeekTarget::Relative(delta)) => {
+                SeekTarget::Absolute(ms.saturating_add_signed(delta))
+            }
+            (Some((SeekTarget::Relative(first), _)), SeekTarget::Relative(delta)) => {
+                SeekTarget::Relative(first.saturating_add(delta))
+            }
+            _ => target,
+        };
+        attempt.held_seek = Some((target, mode));
+    }
+
+    /// Sends the held seek, or drops it when the file cannot seek.
+    fn apply_held_seek(&mut self) {
+        let held = self.attempt.as_mut().and_then(|a| a.held_seek.take());
+        if let Some((target, mode)) = held {
+            if self.can_seek() {
+                self.seek(target, mode);
+            }
+        }
+    }
+
     pub(super) fn seek(&mut self, target: SeekTarget, mode: velox_player::SeekMode) {
+        if self.seek_unknown() {
+            return self.hold_seek(target, mode);
+        }
         let load = self.can_load_at();
         let Some(attempt) = self.attempt.as_mut() else {
             return;
@@ -734,6 +782,7 @@ impl<R: Clone> SessionCore<R> {
             return self.load_at(target_ms);
         }
         attempt.end_wait = None;
+        attempt.held_seek = None;
         // A failed seek goes back to where the first unfinished one began.
         let mut from_end = attempt.seek.as_ref().and_then(|seek| seek.from_end);
         if attempt.phase == Phase::Ended {

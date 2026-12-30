@@ -454,6 +454,80 @@ fn a_stream_that_cannot_seek_rejects_seeking() {
     ));
 }
 
+fn seeks_sent(rig: &Rig) -> Vec<SeekTarget> {
+    rig.sent
+        .iter()
+        .filter_map(|command| match command {
+            PlayerCommand::Seek { target, .. } => Some(*target),
+            _ => None,
+        })
+        .collect()
+}
+
+fn seek_by(delta_ms: i64) -> Command<u32> {
+    Command::SeekBy {
+        delta_ms,
+        mode: SeekMode::Exact,
+    }
+}
+
+/// Loads the file up to the point where the player has not yet said whether it
+/// can seek.
+fn open_until_properties(rig: &mut Rig) {
+    rig.open_until_load(StartAt::Beginning, false);
+    rig.answer();
+    let entry = rig.entry;
+    rig.event(PlayerEvent::StartFile { entry_id: entry });
+    rig.event(PlayerEvent::FileLoaded);
+}
+
+#[test]
+fn a_seek_while_loading_waits_for_the_file() {
+    let mut rig = Rig::new();
+    rig.open_until_load(StartAt::Beginning, false);
+    rig.must(seek_to(10_000));
+    assert_eq!(seeks_sent(&rig), []);
+    rig.position = 10_000;
+    rig.start_file();
+    assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(10_000)]);
+}
+
+#[test]
+fn seeks_before_the_properties_are_read_add_up() {
+    let mut rig = Rig::new();
+    open_until_properties(&mut rig);
+    rig.must(seek_to(10_000));
+    rig.must(seek_by(5_000));
+    assert_eq!(seeks_sent(&rig), []);
+    rig.settle();
+    assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(15_000)]);
+}
+
+#[test]
+fn a_held_seek_is_dropped_when_the_file_cannot_seek() {
+    let mut rig = Rig::new();
+    rig.seekable = false;
+    open_until_properties(&mut rig);
+    rig.must(seek_to(10_000));
+    rig.settle();
+    assert_eq!(seeks_sent(&rig), []);
+    assert!(matches!(
+        rig.core.command(rig.now, seek_to(10_000)),
+        Err(CommandError::InvalidState(_))
+    ));
+}
+
+#[test]
+fn a_seek_sent_directly_replaces_the_held_one() {
+    let mut rig = Rig::new();
+    open_until_properties(&mut rig);
+    rig.must(seek_to(10_000));
+    rig.prop(Prop::Seekable(true));
+    rig.must(seek_to(20_000));
+    rig.settle();
+    assert_eq!(seeks_sent(&rig), [SeekTarget::Absolute(20_000)]);
+}
+
 #[test]
 fn invalid_values_are_rejected_and_change_nothing() {
     let mut rig = Rig::new();

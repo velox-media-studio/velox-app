@@ -183,6 +183,8 @@ pub(super) struct Attempt<R> {
     /// The full query of the loaded file was answered.
     pub ready: bool,
     pub seek: Option<PendingSeek>,
+    /// A seek asked for before we knew whether the file can seek.
+    pub held_seek: Option<(SeekTarget, velox_player::SeekMode)>,
     /// Position notified since the last query was sent; newer than its answer.
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
@@ -220,6 +222,7 @@ impl<R> Attempt<R> {
             mirror: Mirror::default(),
             ready: false,
             seek: None,
+            held_seek: None,
             heard_position: None,
             position_known: false,
             end_check: None,
@@ -392,6 +395,7 @@ impl<R: Clone> SessionCore<R> {
         let id = AttemptId(self.next_id());
         let mut attempt = Attempt::new(id, old.origin, start, Phase::Resolving(JobId(0)));
         attempt.reload = true;
+        attempt.held_seek = old.held_seek;
         attempt.url = old.url;
         attempt.content = content;
         attempt.mirror = mirror;

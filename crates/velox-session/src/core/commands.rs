@@ -32,6 +32,7 @@ impl<R: Clone> SessionCore<R> {
                     "key is not in the queue",
                 )),
             },
+            Command::SeekTo { .. } | Command::SeekBy { .. } if self.seek_unknown() => Ok(()),
             Command::SeekTo { .. } | Command::SeekBy { .. } => self.check_seek(),
             Command::SeekToChapter(index) => {
                 self.check_seek()?;
