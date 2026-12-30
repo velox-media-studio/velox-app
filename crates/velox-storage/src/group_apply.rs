@@ -41,6 +41,8 @@ pub struct GroupApply<'a> {
     pub source_id: u64,
     pub touched_file_ids: &'a [u64],
     pub disconnect_auto_files: &'a [u64],
+    /// Files that shared a movie with files now written as another film.
+    pub separated_files: &'a [u64],
     pub write: Option<&'a GroupLinkWrite>,
     pub review: Option<&'a NewReviewGroup>,
     pub now: i64,
@@ -282,6 +284,8 @@ impl VeloxDatabase {
                     scrape,
                     needs_completion,
                 } => {
+                    changed |=
+                        crate::media::leave_other_movie(&tx, input.separated_files, scrape)? > 0;
                     let (outcome, wrote) = crate::media::write_movie_match_in_tx(
                         &tx,
                         files,

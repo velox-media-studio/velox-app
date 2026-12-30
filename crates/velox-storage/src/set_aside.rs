@@ -1,0 +1,157 @@
+//! Puts a development database with an outdated schema out of the way.
+
+use crate::{schema, StorageError};
+use rusqlite::{Connection, OpenFlags};
+use std::ffi::OsString;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+/// Marks the files this module renamed; only those are ever deleted.
+const MARK: &str = ".set-aside-";
+const KEPT: usize = 2;
+const SIDE_FILES: [&str; 3] = ["", "-wal", "-shm"];
+
+/// Renames the database at `path` when it has the current version number but
+/// was built from other statements. Does nothing once the app is released, or
+/// for any other version.
+pub(crate) fn set_aside_if_stale(path: &Path, unreleased: bool) -> Result<(), StorageError> {
+    if !unreleased || !path.is_file() || !is_stale(&connect(path)?)? {
+        return Ok(());
+    }
+    let target = move_away(path).map_err(|error| {
+        StorageError::InvalidState(format!(
+            "cannot set aside the outdated development database: {error}"
+        ))
+    })?;
+    if let Some(target) = target {
+        tracing::warn!(
+            kept = %target.display(),
+            "the database schema changed; the old database was renamed and a new one is created"
+        );
+        remove_older(path);
+    }
+    Ok(())
+}
+
+fn connect(path: &Path) -> Result<Connection, StorageError> {
+    let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
+    connection.busy_timeout(Duration::from_secs(1))?;
+    Ok(connection)
+}
+
+fn is_stale(connection: &Connection) -> Result<bool, StorageError> {
+    let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
+    let built: i32 = connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
+    Ok(version == schema::CURRENT_SCHEMA_VERSION && built != schema::fingerprint())
+}
+
+/// Returns the new name, or `None` if the database was replaced meanwhile.
+fn move_away(path: &Path) -> Result<Option<PathBuf>, String> {
+    let text = |error: rusqlite::Error| error.to_string();
+    let lock = connect(path).map_err(|error| error.to_string())?;
+    // In this mode the first access fails while anyone else has the file open.
+    lock.query_row("PRAGMA locking_mode = EXCLUSIVE", [], |_| Ok(()))
+        .map_err(text)?;
+    lock.execute_batch("BEGIN EXCLUSIVE; COMMIT;")
+        .map_err(text)?;
+    if !is_stale(&lock).map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    // Everything goes into the main file first, so that an interrupted rename
+    // cannot separate data from it.
+    lock.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
+        .map_err(text)?;
+    let stamp: String = lock
+        .query_row("SELECT strftime('%Y%m%d-%H%M%f', 'now')", [], |row| {
+            row.get(0)
+        })
+        .map_err(text)?;
+    let mut target = with_suffix(path, &format!("{MARK}{stamp}"));
+    let mut number = 1;
+    while target.exists() {
+        number += 1;
+        target = with_suffix(path, &format!("{MARK}{stamp}-{number}"));
+    }
+    rename_all(path, &target).map_err(|error| error.to_string())?;
+    Ok(Some(target))
+}
+
+fn with_suffix(path: &Path, suffix: &str) -> PathBuf {
+    let mut name = OsString::from(path);
+    name.push(suffix);
+    name.into()
+}
+
+/// Renames the database and its side files, or none of them.
+fn rename_all(from: &Path, to: &Path) -> std::io::Result<()> {
+    let mut moved = Vec::new();
+    for suffix in SIDE_FILES {
+        let source = with_suffix(from, suffix);
+        if !source.exists() {
+            continue;
+        }
+        let target = with_suffix(to, suffix);
+        if let Err(error) = fs::rename(&source, &target) {
+            for (source, target) in moved {
+                let _ = fs::rename(target, source);
+            }
+            return Err(error);
+        }
+        moved.push((source, target));
+    }
+    Ok(())
+}
+
+/// Whether `rest` is what follows [`MARK`] in a name given by [`move_away`].
+fn is_stamp(rest: &str) -> bool {
+    let shape = "00000000-000000.000";
+    rest.len() >= shape.len()
+        && rest.bytes().zip(shape.bytes()).all(|(byte, expected)| {
+            if expected == b'0' {
+                byte.is_ascii_digit()
+            } else {
+                byte == expected
+            }
+        })
+        && rest.get(shape.len()..).is_some_and(|number| {
+            number.is_empty()
+                || number
+                    .strip_prefix('-')
+                    .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+        })
+}
+
+/// Deletes all but the newest databases set aside earlier.
+fn remove_older(path: &Path) {
+    let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        return;
+    };
+    let parent = match path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent,
+        _ => Path::new("."),
+    };
+    let prefix = format!("{name}{MARK}");
+    let Ok(entries) = fs::read_dir(parent) else {
+        return;
+    };
+    let mut old: Vec<String> = entries
+        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
+        .filter(|entry| entry.strip_prefix(&prefix).is_some_and(is_stamp))
+        .collect();
+    old.sort();
+    old.reverse();
+    for entry in old.into_iter().skip(KEPT) {
+        for suffix in SIDE_FILES {
+            let file = with_suffix(&parent.join(&entry), suffix);
+            if let Err(error) = fs::remove_file(&file) {
+                if error.kind() != std::io::ErrorKind::NotFound {
+                    tracing::warn!(%error, "could not delete an old database");
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;
