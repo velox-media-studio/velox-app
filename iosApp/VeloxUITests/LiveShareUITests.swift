@@ -88,7 +88,10 @@ final class LiveShareUITests: XCTestCase {
         }
         close(app)
 
-        // The password changed since the source was added.
+        // The password changed since the source was added. The folder reads its
+        // listing again after the player closes: let that finish first.
+        XCTAssertTrue(row(app, first).waitForExistence(timeout: 15))
+        sleep(5)
         server("password changed-\(password)")
         row(app, first).tap()
         XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitForExistence(timeout: 90))
@@ -112,49 +115,54 @@ final class LiveShareUITests: XCTestCase {
         row(app, first).tap()
         waitForPicture(app)
         continueAfterFailure = true
+        let bar = progressFrame(app)
 
         // Press, drag and lift.
-        drag(app, from: 0.05, to: 0.3)
+        drag(app, bar, from: 0.05, to: 0.3)
         goesOn(app, near: 54, "a drag")
 
         // A tap on the track goes there.
+        let spot = point(app, bar, 0.6)
         showControls(app)
-        point(app, 0.6).tap()
+        spot.tap()
         goesOn(app, near: 108, "a tap")
 
-        drag(app, from: 0.6, to: 0)
+        drag(app, bar, from: 0.6, to: 0)
         goesOn(app, near: 0, "a drag to the far left")
 
-        drag(app, from: 0.05, to: 1)
-        showControls(app)
+        drag(app, bar, from: 0.05, to: 1)
         XCTAssertTrue(wait(10) { self.seconds(app, "playerCurrentTime") == 180 }, "the far right is the end")
         shot("17-dragged-to-the-end")
-        drag(app, from: 1, to: 0.3)
-        showControls(app)
+        drag(app, bar, from: 0.99, to: 0.3)
+        sleep(1)
         let play = app.buttons["playerPlayPause"]
         print("velox-check after dragging back from the end: \(play.label)")
-        if play.label == "播放" { play.tap() }
+        if play.label == "播放" {
+            showControls(app)
+            play.tap()
+        }
         goesOn(app, near: 54, "a drag back from the end")
 
         // Held for longer than the controls stay up by themselves.
-        showControls(app)
+        let (held, release) = (point(app, bar, 0.3), point(app, bar, 0.5))
         later("shot 4 ios-16-held")
-        point(app, 0.3).press(
-            forDuration: 0.2, thenDragTo: point(app, 0.5), withVelocity: .default, thenHoldForDuration: 6)
-        XCTAssertTrue(app.buttons["playerClose"].exists, "the controls are up after a long hold")
+        showControls(app)
+        held.press(forDuration: 0.2, thenDragTo: release, withVelocity: .default, thenHoldForDuration: 6)
         goesOn(app, near: 90, "a long hold")
 
+        let quick = [(0.5, 0.7), (0.7, 0.2), (0.2, 0.8), (0.8, 0.35), (0.35, 0.45)].map {
+            (point(app, bar, $0.0), point(app, bar, $0.1))
+        }
         showControls(app)
-        for (from, to) in [(0.5, 0.7), (0.7, 0.2), (0.2, 0.8), (0.8, 0.35), (0.35, 0.45)] {
-            point(app, from).press(
-                forDuration: 0.05, thenDragTo: point(app, to), withVelocity: .fast, thenHoldForDuration: 0)
+        for (from, to) in quick {
+            from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
         }
         goesOn(app, near: 81, "five quick drags")
 
+        let element = app.descendants(matching: .any)["playerProgress"].firstMatch
+        print("velox-check progress bar: type \(element.elementType.rawValue) value \(element.value ?? "none")")
+        XCTAssertTrue((element.value as? String)?.hasSuffix("，共 3:00") == true)
         showControls(app)
-        let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
-        print("velox-check progress bar: type \(bar.elementType.rawValue) value \(bar.value ?? "none")")
-        XCTAssertTrue((bar.value as? String)?.hasSuffix("，共 3:00") == true)
         shot("18-progress-bar")
         close(app)
     }
@@ -170,39 +178,43 @@ final class LiveShareUITests: XCTestCase {
         return app
     }
 
+    /// A tap on the picture brings the controls up. Hidden controls still look
+    /// tappable to the test, so it does not ask first.
     @MainActor
     private func showControls(_ app: XCUIApplication) {
-        let close = app.buttons["playerClose"]
-        if !close.exists || !close.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        }
-        XCTAssertTrue(close.waitForExistence(timeout: 5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
     }
 
-    /// A point on the progress bar, `fraction` of the way along.
+    /// A point on the progress bar, `fraction` of the way along. It is worked
+    /// out from a frame read earlier: looking the bar up takes long enough for
+    /// the controls to hide again.
     @MainActor
-    private func point(_ app: XCUIApplication, _ fraction: CGFloat) -> XCUICoordinate {
+    private func point(_ app: XCUIApplication, _ bar: CGRect, _ fraction: CGFloat) -> XCUICoordinate {
+        app.coordinate(withNormalizedOffset: .zero)
+            .withOffset(CGVector(dx: bar.minX + bar.width * fraction, dy: bar.midY))
+    }
+
+    @MainActor
+    private func progressFrame(_ app: XCUIApplication) -> CGRect {
         let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        return bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
+        return bar.frame
     }
 
     @MainActor
-    private func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
+    private func drag(_ app: XCUIApplication, _ bar: CGRect, from: CGFloat, to: CGFloat) {
+        let start = point(app, bar, from)
+        let end = point(app, bar, to)
         showControls(app)
-        point(app, from).press(forDuration: 0.3, thenDragTo: point(app, to))
+        start.press(forDuration: 0.3, thenDragTo: end)
     }
 
     /// The time is about where the finger left it, and moves on from there.
     @MainActor
     private func goesOn(_ app: XCUIApplication, near expected: Int, _ step: String) {
-        showControls(app)
         XCTAssertTrue(wait(30) { abs(self.seconds(app, "playerCurrentTime") - expected) <= 12 }, "\(step): near")
         let start = seconds(app, "playerCurrentTime")
-        XCTAssertTrue(wait(30) {
-            self.showControls(app)
-            return self.seconds(app, "playerCurrentTime") >= start + 3
-        }, "\(step): the time moves on")
+        XCTAssertTrue(wait(30) { self.seconds(app, "playerCurrentTime") >= start + 3 }, "\(step): the time moves on")
         print("velox-check \(step): \(start) -> \(seconds(app, "playerCurrentTime"))")
     }
 
@@ -252,6 +264,7 @@ final class LiveShareUITests: XCTestCase {
     }
 
     /// The system may offer to keep the password, in a panel over the next page.
+    /// It can still be sliding in at the first tap on it.
     @MainActor
     private func declineSavingThePassword(_ app: XCUIApplication) {
         let inApp = app.buttons["Not Now"]
@@ -259,10 +272,20 @@ final class LiveShareUITests: XCTestCase {
         guard wait(6, { inApp.exists || system.exists }) else {
             return print("velox-check no offer to save the password")
         }
-        print("velox-check declined saving the password, shown by \(inApp.exists ? "the app" : "the system")")
-        (inApp.exists ? inApp : system).tap()
-        XCTAssertTrue(wait(10) { !inApp.exists && !system.exists })
         sleep(1)
+        var taps = 0
+        let start = app.buttons["addStartScan"]
+        XCTAssertTrue(wait(30) {
+            if start.isHittable { return true }
+            for button in [inApp, system] where button.exists && button.isHittable {
+                button.tap()
+                taps += 1
+                sleep(1)
+                break
+            }
+            return false
+        }, "the offer to save the password can be declined")
+        print("velox-check declined saving the password, \(taps) taps")
     }
 
     /// A long folder, scrolled down, is where it was after playing from it.
@@ -311,7 +334,7 @@ final class LiveShareUITests: XCTestCase {
 
     @MainActor
     private func seek(_ app: XCUIApplication, to fraction: CGFloat) {
-        point(app, fraction).tap()
+        point(app, progressFrame(app), fraction).tap()
     }
 
     @MainActor

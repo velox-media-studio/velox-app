@@ -27,6 +27,8 @@ struct PlayerScreenView: View {
             Color.black.ignoresSafeArea()
             PlayerSurface(host: model.layerHost)
                 .ignoresSafeArea()
+            // The one video layer still holds the previous film's last frame.
+            if showsNothingYet { Color.black.ignoresSafeArea() }
             Color.clear
                 .contentShape(Rectangle())
                 .onTapGesture { showControls() }
@@ -40,7 +42,8 @@ struct PlayerScreenView: View {
                 } else {
                     errorOverlay
                 }
-            } else if model.status == .loading || model.status == .buffering {
+            } else if model.status == .loading || model.status == .buffering
+                || (model.isWaitingForData && model.connection != .ok) {
                 loadingOverlay
             }
 
@@ -66,6 +69,10 @@ struct PlayerScreenView: View {
             copiedErrorDetail = false
         }
         .task(id: brokeWhilePlaying) { await askSource() }
+    }
+
+    private var showsNothingYet: Bool {
+        model.durationMs == nil && (model.status == .loading || model.status == .error)
     }
 
     /// A file of a source that had loaded and then failed.

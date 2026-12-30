@@ -103,6 +103,64 @@ struct LiveShareAppleTests {
         host.shutdown()
     }
 
+    /// Runs when whoever serves the share limits its speed, so that a film is
+    /// not read in full, and carries out what is written to the control file.
+    @Test(.enabled(if: demo["VELOX_DEMO_CONTROL"] != nil))
+    func aJumpAfterTheServerIsGoneEndsInAnError() async throws {
+        let root = FileManager.default.temporaryDirectory
+            .appendingPathComponent("velox-lost-" + UUID().uuidString, isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let host = CoreHost(
+            settings: CoreSettings(
+                dataDirectory: root.appendingPathComponent("data", isDirectory: true),
+                cacheDirectory: root.appendingPathComponent("cache", isDirectory: true),
+                documentsDirectory: nil, language: "zh-CN"),
+            secrets: MemorySecretStore(), bookmarks: PathBookmarks())
+        host.start()
+        let services = try #require(await host.services())
+        let player = PlayerModel.shared
+        await withCheckedContinuation { continuation in player.shutdown { continuation.resume() } }
+        player.library = { host.library(waitingUpTo: $0) }
+        let draft = SourceDraft(
+            kind: .webdav, address: try #require(demo["VELOX_DEMO_ADDRESS"]),
+            username: demo["VELOX_DEMO_USER"], password: demo["VELOX_DEMO_PASSWORD"])
+        let connection = try await CoreSourceSetupClient(host: host).startConnect(draft).result()
+        let source = try await connection.save(name: "Demo share", checkOnOpen: false, selections: [])
+
+        player.openSourceFile(SourceFileRequest(
+            core: services.core, sourceId: source.id, path: "Movies/Mountain Railway 2160p.mp4",
+            fileId: nil, title: "Mountain Railway"))
+        _ = try await untilPicture()
+        try await server("stop")
+        player.seek(to: 127_000)
+        var last = ""
+        let start = ContinuousClock.now
+        while player.status != .error, ContinuousClock.now - start < .seconds(100) {
+            let now = "status \(player.status) seeking \(player.seeking) connection \(player.connection)"
+            if now != last { print("velox-lost \(ContinuousClock.now - start) \(now)") }
+            last = now
+            try await Task.sleep(for: .milliseconds(200))
+        }
+        print("velox-lost \(ContinuousClock.now - start) ended as \(player.status)")
+        #expect(player.status == .error)
+
+        try await server("start")
+        player.retry()
+        _ = try await untilPicture()
+        #expect(player.position.positionMs >= 126_000)
+
+        await withCheckedContinuation { continuation in player.shutdown { continuation.resume() } }
+        player.library = nil
+        host.shutdown()
+    }
+
+    private func server(_ command: String) async throws {
+        let path = try #require(demo["VELOX_DEMO_CONTROL"])
+        try command.write(toFile: path, atomically: true, encoding: .utf8)
+        while FileManager.default.fileExists(atPath: path) { try await Task.sleep(for: .milliseconds(100)) }
+        try await Task.sleep(for: .seconds(1))
+    }
+
     /// Milliseconds until the player is showing moving picture.
     private func untilPicture(since start: ContinuousClock.Instant = .now) async throws -> Int {
         let player = PlayerModel.shared
