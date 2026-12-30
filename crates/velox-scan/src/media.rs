@@ -1,5 +1,5 @@
 use velox_model::library::AttachmentKind;
-use velox_protocol::{DirEntry, ProtocolError};
+use velox_protocol::{DirEntry, EntryKind, ProtocolError};
 
 const VIDEO_EXTENSIONS: &[&str] = &[
     "mkv", "mk3d", "mp4", "m4v", "mov", "avi", "wmv", "asf", "flv", "f4v", "webm", "ts", "m2ts",
@@ -25,7 +25,7 @@ const SYSTEM_FOLDERS: &[&str] = &[
     "temporary items",
 ];
 
-pub(crate) fn extension_lower(name: &str) -> Option<String> {
+pub fn extension_lower(name: &str) -> Option<String> {
     let index = name.rfind('.')?;
     if index + 1 >= name.len() {
         return None;
@@ -33,15 +33,32 @@ pub(crate) fn extension_lower(name: &str) -> Option<String> {
     Some(name[index + 1..].to_ascii_lowercase())
 }
 
-pub(crate) fn is_video_name(name: &str) -> bool {
+pub fn is_video_name(name: &str) -> bool {
     extension_lower(name).is_some_and(|ext| VIDEO_EXTENSIONS.contains(&ext.as_str()))
 }
 
-pub(crate) fn is_iso_name(name: &str) -> bool {
+/// True when a directory entry can be shown/counted as a playable video.
+///
+/// Dot-prefixed entries (macOS resource forks such as `._movie.mkv`),
+/// symbolic links, and special/non-regular files are never treated as videos.
+pub fn is_video_entry(entry: &DirEntry) -> bool {
+    entry.kind == EntryKind::File
+        && !entry.symlink
+        && !entry.name.starts_with('.')
+        && is_video_name(&entry.name)
+}
+
+/// True when an entry is a regular, non-hidden-dot file that may be classified
+/// by its name (attachments such as posters and subtitles).
+pub fn is_regular_named_entry(entry: &DirEntry) -> bool {
+    entry.kind == EntryKind::File && !entry.symlink && !entry.name.starts_with('.')
+}
+
+pub fn is_iso_name(name: &str) -> bool {
     extension_lower(name).is_some_and(|ext| ext == "iso")
 }
 
-pub(crate) fn attachment_kind(name: &str) -> Option<AttachmentKind> {
+pub fn attachment_kind(name: &str) -> Option<AttachmentKind> {
     let ext = extension_lower(name)?;
     if SUBTITLE_EXTENSIONS.contains(&ext.as_str()) {
         Some(AttachmentKind::Subtitle)
@@ -54,7 +71,7 @@ pub(crate) fn attachment_kind(name: &str) -> Option<AttachmentKind> {
     }
 }
 
-pub(crate) fn is_hidden_or_system_folder(entry: &DirEntry) -> bool {
+pub fn is_hidden_or_system_folder(entry: &DirEntry) -> bool {
     if entry.name.starts_with('.') || entry.hidden == Some(true) {
         return true;
     }
@@ -98,7 +115,7 @@ pub(crate) fn is_incomplete_extension(name: &str) -> bool {
     })
 }
 
-pub(crate) fn sanitize_error(error: &ProtocolError) -> String {
+pub fn sanitize_error(error: &ProtocolError) -> String {
     match error {
         ProtocolError::Timeout(_) => "timed out".to_string(),
         ProtocolError::Interrupted(_) => "connection interrupted".to_string(),
@@ -117,15 +134,19 @@ pub(crate) fn sanitize_error(error: &ProtocolError) -> String {
         ProtocolError::TooLarge(_) => "response too large".to_string(),
         ProtocolError::Unsupported(_)
         | ProtocolError::NotSupportedServer(_)
+        | ProtocolError::ShareListingDenied
         | ProtocolError::RangeNotSupported => "unsupported server".to_string(),
         ProtocolError::SourceChanged => "source changed".to_string(),
         ProtocolError::InvalidRange => "invalid range".to_string(),
         ProtocolError::CertificateUntrusted(_) => "certificate is not trusted".to_string(),
         ProtocolError::InvalidUrl(_) => "invalid URL".to_string(),
+        ProtocolError::KeychainLocked | ProtocolError::KeychainUnavailable => {
+            "credential store unavailable".to_string()
+        }
     }
 }
 
-pub(crate) fn epoch_sec_from_modified(modified: Option<std::time::SystemTime>) -> Option<i64> {
+pub fn epoch_sec_from_modified(modified: Option<std::time::SystemTime>) -> Option<i64> {
     let modified = modified?;
     modified
         .duration_since(std::time::UNIX_EPOCH)

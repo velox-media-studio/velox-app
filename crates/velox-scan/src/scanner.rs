@@ -1,7 +1,7 @@
 use crate::media::{
     attachment_kind, epoch_sec_from_modified, extension_lower, is_aria2_name, is_bdmv_folder,
     is_bdmv_stream_folder, is_hidden_or_system_folder, is_incomplete_extension, is_iso_name,
-    is_video_name, is_video_ts_folder, sanitize_error,
+    is_video_entry, is_video_ts_folder, sanitize_error,
 };
 use crate::progress::{ProgressEmitter, ProgressSink};
 use crate::types::{
@@ -905,7 +905,7 @@ impl Scanner {
             self.skipped += 1;
             return Ok(Control::Continue);
         }
-        if is_video_name(&entry.name) {
+        if is_video_entry(entry) {
             let Some(size) = entry.size else {
                 self.skipped += 1;
                 return Ok(Control::Continue);

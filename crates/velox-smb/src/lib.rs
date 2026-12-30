@@ -14,7 +14,10 @@ mod source;
 pub use config::{
     SmbAuth, SmbConfig, DEFAULT_IDLE_TIMEOUT, DEFAULT_MAX_CONNECTIONS, DEFAULT_TIMEOUT,
 };
-pub use filesystem::{list_shares, SmbFileSystem, SmbShare};
+pub use filesystem::{
+    check_shares_with_gate, list_shares, list_shares_with_gate, SmbFileSystem, SmbShare,
+};
+pub use pool::SmbAuthGate;
 
 // Re-exported so downstream crates do not need to name the protocol crate for
 // the trait when passing a `SmbFileSystem` around.

@@ -4,12 +4,14 @@ on:
   pull_request:
     paths:
       - "crates/velox-smb/**"
+      - "crates/velox-sources/**"
       - "crates/velox-protocol/**"
       - ".github/workflows/smb.yml"
   push:
     branches: [main]
     paths:
       - "crates/velox-smb/**"
+      - "crates/velox-sources/**"
       - "crates/velox-protocol/**"
       - ".github/workflows/smb.yml"
   workflow_dispatch:
@@ -78,6 +80,12 @@ jobs:
           VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
           VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
         run: cargo test --locked -p velox-smb -- --test-threads=1
+      - name: Run source SMB integration tests
+        timeout-minutes: 5
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+          VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
+        run: cargo test --locked -p velox-sources --test smb_integration -- --test-threads=1
       - name: Stop test Samba servers
         if: always()
         env:

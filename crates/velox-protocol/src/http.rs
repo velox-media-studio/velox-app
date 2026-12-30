@@ -216,6 +216,18 @@ fn store_digest_challenge(state: &mut DigestState, challenge: DigestChallenge) {
     state.challenge = Some(challenge);
 }
 
+/// Result of a low-level probe request, including redirect target and
+/// authentication challenges.
+#[derive(Debug, Clone)]
+pub struct HttpProbe {
+    /// URL after following same/other redirects.
+    pub final_url: Url,
+    /// HTTP response status code.
+    pub status: u16,
+    /// All `WWW-Authenticate` header values returned by the server.
+    pub www_authenticate: Vec<String>,
+}
+
 /// Result of a request after redirects and authentication.
 pub(crate) struct HttpResponse {
     pub(crate) final_url: Url,
@@ -751,11 +763,13 @@ impl HttpClient {
     }
 
     fn client_for(&self, url: &Url) -> &reqwest::Client {
-        let use_pinned = self
-            .origin
-            .as_ref()
-            .is_some_and(|origin| exact_origin_match(origin, url))
-            && self.pinned_direct.is_some();
+        let pinned_origin = self.origin.as_ref().is_some_and(|origin| {
+            exact_origin_match(origin, url)
+                || (origin.scheme == "http"
+                    && url.scheme() == "https"
+                    && origin.host == url_host_key(url))
+        });
+        let use_pinned = pinned_origin && self.pinned_direct.is_some();
         let direct = is_local_host(url.host());
         if use_pinned {
             if direct {
@@ -993,8 +1007,37 @@ impl HttpClient {
         if err.is_body() || err.is_decode() {
             return ProtocolError::Interrupted("connection interrupted during request".to_string());
         }
-        let _ = err;
         ProtocolError::Unreachable("could not connect to server".to_string())
+    }
+
+    /// Sends a request without treating authentication challenges as errors
+    /// and returns status, redirect target, and challenge headers.
+    pub async fn probe(
+        &self,
+        method: &str,
+        url: &str,
+        headers: &[(String, String)],
+        body: Option<Bytes>,
+    ) -> Result<HttpProbe, ProtocolError> {
+        let url = Self::parse_url(url)?;
+        let method = Method::from_bytes(method.as_bytes())
+            .map_err(|_| ProtocolError::InvalidResponse("invalid HTTP method".into()))?;
+        let response = self
+            .send_chain(method, &url, headers, body.as_ref())
+            .await?;
+        let status = response.status().as_u16();
+        let www_authenticate = response
+            .headers()
+            .get_all(WWW_AUTHENTICATE)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .map(|value| value.to_string())
+            .collect();
+        Ok(HttpProbe {
+            final_url: response.final_url.clone(),
+            status,
+            www_authenticate,
+        })
     }
 
     /// Opens a media source for `url`.

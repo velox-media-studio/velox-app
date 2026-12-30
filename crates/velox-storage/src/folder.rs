@@ -4,7 +4,7 @@ use rusqlite::params;
 use velox_model::library::{FolderFile, PlayState};
 
 pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
-        SELECT id, locator, in_library
+        SELECT id, locator, in_library, duration_ms
         FROM present_files
         WHERE source_id = ?1 AND folder = ?2
     ),
@@ -25,7 +25,8 @@ pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
            CASE WHEN ff.in_library != 0 AND mf.movie_id IS NULL THEN fe.episode_id ELSE NULL END,
            CASE WHEN ff.in_library != 0 AND mf.movie_id IS NULL THEN fe.episode_title ELSE NULL END,
            ps.position_ms, ps.duration_ms, ps.watched,
-           ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
+           ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec,
+           ff.duration_ms
     FROM folder_files ff
     LEFT JOIN movie_files mf ON mf.file_id = ff.id
     LEFT JOIN movies m ON m.id = mf.movie_id
@@ -61,6 +62,8 @@ impl VeloxDatabase {
             let watched: Option<i64> = row.get(8)?;
             let last_played: Option<i64> = row.get(9)?;
             let updated: Option<i64> = row.get(10)?;
+            let file_duration: Option<i64> = row.get(11)?;
+            let duration_ms = duration.or(file_duration).map(|value| value.max(0) as u64);
             let progress = match (position, duration, watched, updated) {
                 (Some(position), Some(duration), Some(watched), Some(updated)) => Some(PlayState {
                     file_id: file_id as u64,
@@ -81,6 +84,7 @@ impl VeloxDatabase {
                 episode_title,
                 progress,
                 watched: false,
+                duration_ms,
             })
         })?;
         let mut results = Vec::new();
