@@ -53,16 +53,9 @@ nonisolated final class CoreLibraryClient: LibraryClient {
                         overview: season.season.overview),
                     episodes: season.episodes.map(Self.episode))
             }
-            let next = detail.nextUp.map { next in
-                NextUp(
-                    seasonId: next.seasonId, episodeId: next.episodeId,
-                    seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber,
-                    fileId: next.action.fileId, startMs: next.action.startMs,
-                    inProgress: next.action.kind == .resume, available: next.action.available)
-            }
             let show = ShowDetail(
                 show: Show(detail.show), seasons: seasons, people: detail.people.map(Credit.init),
-                nextUp: next, backdropImage: picture(detail.backdrop),
+                nextUp: detail.nextUp.map(NextUp.init), backdropImage: picture(detail.backdrop),
                 posterImage: picture(detail.poster), titleLogoImage: picture(detail.logo))
             Self.readFirst(show.filesLackingMediaInfo, services)
             return show

@@ -456,7 +456,7 @@ async fn open_creates_parent_directory_and_queries_return_library_data() {
     assert!(long.iter().any(|item| item.id == ids.archive_movie_id));
 
     let search = library
-        .search("Fixture".into(), None, 10)
+        .search(library.begin_search(), "Fixture".into(), None, 10)
         .await
         .expect("search");
     let titles: Vec<&str> = search
@@ -468,10 +468,11 @@ async fn open_creates_parent_directory_and_queries_return_library_data() {
     assert!(titles.contains(&"Fixture Film"));
     assert!(titles.contains(&"Fixture Show"));
 
-    // The earlier of two calls stops; the later one answers.
-    let (first, second) = tokio::join!(
-        library.search("Fixture".into(), None, 10),
-        library.search("Fixture".into(), None, 10),
+    // A later ticket wins, whichever call runs first.
+    let (earlier, later) = (library.begin_search(), library.begin_search());
+    let (second, first) = tokio::join!(
+        library.search(later, "Fixture".into(), None, 10),
+        library.search(earlier, "Fixture".into(), None, 10),
     );
     assert!(matches!(first, Err(FfiLibraryError::Superseded)));
     assert!(second.expect("latest").best.is_some());

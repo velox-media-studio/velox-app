@@ -230,26 +230,29 @@ impl FfiLibrary {
         .await
     }
 
+    /// Takes the next place in line for [`Self::search`]. Every search asked
+    /// for before is superseded from this moment. It does not suspend, so the
+    /// places follow the order of the calls.
+    pub fn begin_search(&self) -> Arc<FfiSearchTicket> {
+        Arc::new(FfiSearchTicket(self.db.begin_search()))
+    }
+
     /// Searches folders, movies, shows, episodes, video files and people.
-    ///
-    /// Each call replaces the ones before it: an earlier call that has not
-    /// finished stops and fails with `Superseded`. Cancelling the task does
-    /// not stop the query; asking the next one does.
+    /// Fails with [`FfiLibraryError::Superseded`] once a later ticket is taken.
     pub async fn search(
         &self,
+        ticket: Arc<FfiSearchTicket>,
         text: String,
         scope: Option<FfiSearchScope>,
         limit: u32,
     ) -> Result<FfiSearchResults, FfiLibraryError> {
-        // Taken here, in the order of the calls, not when a worker picks it up.
-        let ticket = self.db.begin_search();
         let query = velox_model::library::SearchQuery {
             text,
             scope: scope.map(Into::into),
             limit: limit as usize,
         };
         self.run(move |db| {
-            db.search(ticket, &query)
+            db.search(ticket.0, &query)
                 .map(Into::into)
                 .map_err(map_storage_error)
         })

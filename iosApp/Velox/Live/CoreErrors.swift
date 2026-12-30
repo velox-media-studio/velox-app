@@ -36,6 +36,7 @@ nonisolated extension SourceError {
         case .InvalidArgument: self = .other
         case .Busy: self = .temporarilyUnavailable
         case .Storage: self = .storage
+        case .Superseded: self = .cancelled
         }
     }
 

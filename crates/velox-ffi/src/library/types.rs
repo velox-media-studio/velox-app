@@ -1259,6 +1259,10 @@ impl From<model::LibraryFacets> for FfiLibraryFacets {
     }
 }
 
+/// The place of one search in the order they were asked for.
+#[derive(uniffi::Object)]
+pub struct FfiSearchTicket(pub(super) velox_storage::SearchTicket);
+
 /// The folder the user is looking at, so that matches inside it come first.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiSearchScope {

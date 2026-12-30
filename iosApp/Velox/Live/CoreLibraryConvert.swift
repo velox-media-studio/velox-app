@@ -8,6 +8,8 @@ nonisolated func libraryCall<T>(_ work: () async throws -> T) async throws -> T 
         return try await work()
     } catch let error as CancellationError {
         throw error
+    } catch FfiLibraryError.Superseded {
+        throw CancellationError()
     } catch FfiLibraryError.NotFound {
         throw LibraryError.notFound
     } catch {
@@ -199,6 +201,16 @@ nonisolated extension PlaybackProgress {
         self.init(
             positionMs: value.positionMs, durationMs: value.durationMs, watched: value.watched,
             fileId: value.fileId, updatedAtEpochSec: value.lastPlayedAtEpochSec)
+    }
+}
+
+nonisolated extension NextUp {
+    init(_ next: FfiNextUp) {
+        self.init(
+            seasonId: next.seasonId, episodeId: next.episodeId,
+            seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber,
+            fileId: next.action.fileId, startMs: next.action.startMs,
+            inProgress: next.action.kind == .resume, available: next.action.available)
     }
 }
 
