@@ -110,8 +110,11 @@ Some Show Movie 2020.mkv	kind=movie	title=Some Show Movie	year=2020
 旅行团 05月01日 下.mp4	kind=episode	title=旅行团	date=2024-05-01	part=2
 旅行团 5月2日.mp4	kind=episode	title=旅行团	date=2024-05-02
 @folder 综艺/篝火晚会
-篝火晚会 5月1日 上.mp4	kind=episode	title=篝火晚会	part=1	eptitle=5月1日	number=-	date=-	conf=low
-篝火晚会 05月01日 下.mp4	kind=episode	title=篝火晚会	part=2	eptitle=05月01日	number=-	date=-	conf=low
+篝火晚会 5月1日 上.mp4	kind=episode	title=篝火晚会	part=1	eptitle=5月1日	number=month day	date=-	conf=low
+篝火晚会 05月01日 下.mp4	kind=episode	title=篝火晚会	part=2	eptitle=05月01日	number=month day	date=-	conf=low
+@folder 综艺/厨房擂台
+厨房擂台 0207期.mp4	kind=episode	title=厨房擂台	number=month day
+厨房擂台 0214 期.mp4	kind=episode	title=厨房擂台	number=month day
 # Counterexamples: non-date text, invalid dates and full dates behave normally.
 @folder 电影/某片 五月一日
 某片 五月一日.mp4	kind=movie	title=某片 五月一日

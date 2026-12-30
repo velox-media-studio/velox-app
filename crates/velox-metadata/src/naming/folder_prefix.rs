@@ -147,6 +147,31 @@ impl FallbackPrefixIndex {
     }
 }
 
+/// A year right before the episode marker dates the release. Keeping it in
+/// the shared prefix would make it part of the title.
+fn without_release_year(prefix: &str) -> &str {
+    let Some(start) = prefix.len().checked_sub(4) else {
+        return prefix;
+    };
+    let is_year = prefix
+        .get(start..)
+        .filter(|tail| tail.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|tail| tail.parse::<u32>().ok())
+        .is_some_and(super::tokens::is_year_number);
+    if !is_year {
+        return prefix;
+    }
+    let head = &prefix[..start];
+    let name = head.trim_end_matches(|c: char| {
+        c.is_whitespace() || matches!(c, '.' | '_' | '-' | '．' | '－')
+    });
+    if name.is_empty() || name.len() == head.len() {
+        prefix
+    } else {
+        name
+    }
+}
+
 pub(crate) fn fallback_prefix_keys(file_names: &[&str]) -> FallbackPrefixIndex {
     if file_names.len() < 3 {
         return FallbackPrefixIndex::default();
@@ -175,7 +200,7 @@ pub(crate) fn fallback_prefix_keys(file_names: &[&str]) -> FallbackPrefixIndex {
         let prefix = work[..start].trim_end_matches(|c: char| {
             c.is_whitespace() || matches!(c, '.' | '_' | '-' | '．' | '－')
         });
-        let key = fold_key(prefix);
+        let key = fold_key(without_release_year(prefix));
         if key.is_empty() {
             continue;
         }

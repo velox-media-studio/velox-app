@@ -103,13 +103,6 @@ pub(super) async fn fetch_seasons_for(
     Ok(fetched)
 }
 
-#[derive(Debug)]
-pub(super) enum FileMapOutcome {
-    Mapped(Vec<(u32, u32)>),
-    NeedsConversion,
-    Unknown,
-}
-
 pub(super) fn reject_review(
     group: &MatchGroup,
     reason: ReviewReason,
@@ -252,59 +245,58 @@ pub(super) async fn handle_show_accept(
     group: &MatchGroup,
     tmdb_id: u64,
     session: &TmdbSession,
+    season_only: Option<u32>,
     now: i64,
 ) -> ResolvedGroup {
     let show = match session.library_show(tmdb_id).await {
         Ok(show) => show,
         Err(error) => return error_resolved(group, &error, now),
     };
-    let mapped = match map_show_episodes(group, &show, session).await {
-        Ok(MappedShow::Mapped(mapped)) => mapped,
-        Ok(MappedShow::NeedsConversion) => {
-            return ResolvedGroup {
-                write: None,
-                review: Some(make_review(
-                    group,
-                    ReviewReason::NeedsConversion,
-                    Vec::new(),
-                    Some(tmdb_id),
-                    Some(show.scrape.title.clone()),
-                    now,
-                    None,
-                )),
-                disconnect_auto_files: group.pending_ids(),
-            };
-        }
+    let (show, verdicts) = match map_show_episodes(group, show, tmdb_id, session, season_only).await
+    {
+        Ok(mapped) => mapped,
         Err(error) => return error_resolved(group, &error, now),
     };
     let conflicts = special_conflict_ids(group);
     let mut valid_files = Vec::new();
     let mut valid_mapped = Vec::new();
     let mut rejected = Vec::new();
-    for (file_id, pairs) in &mapped {
-        if pairs.is_empty() || conflicts.contains(file_id) {
-            rejected.push(*file_id);
+    let mut reason = ReviewReason::EpisodeUnknown;
+    for file_id in group.pending_ids() {
+        let pairs = match verdicts.get(&file_id) {
+            Some(Converted::Mapped(pairs)) if !conflicts.contains(&file_id) => pairs,
+            Some(Converted::NeedsConversion) => {
+                reason = ReviewReason::NeedsConversion;
+                rejected.push(file_id);
+                continue;
+            }
+            _ => {
+                rejected.push(file_id);
+                continue;
+            }
+        };
+        let Some(season) = pairs
+            .first()
+            .map(|(season, _)| *season)
+            .filter(|season| pairs.iter().all(|(other, _)| other == season))
+        else {
+            rejected.push(file_id);
             continue;
-        }
-        let season = pairs[0].0;
-        if pairs.iter().any(|(s, _)| *s != season) {
-            rejected.push(*file_id);
-            continue;
-        }
+        };
         let mut episodes: Vec<u32> = pairs.iter().map(|(_, ep)| *ep).collect();
         episodes.sort_unstable();
         episodes.dedup();
         valid_files.push(ShowFile {
-            file_id: *file_id,
+            file_id,
             season_number: season,
             episode_numbers: episodes,
         });
-        valid_mapped.push((*file_id, pairs.clone()));
+        valid_mapped.push((file_id, pairs.clone()));
     }
     if valid_files.is_empty() {
         let mut review = make_review(
             group,
-            ReviewReason::EpisodeUnknown,
+            reason,
             Vec::new(),
             Some(tmdb_id),
             Some(show.scrape.title.clone()),
@@ -332,7 +324,7 @@ pub(super) async fn handle_show_accept(
     } else {
         let mut review = make_review(
             group,
-            ReviewReason::EpisodeUnknown,
+            reason,
             Vec::new(),
             Some(tmdb_id),
             Some(scrape.title.clone()),
@@ -428,8 +420,32 @@ pub(super) fn candidate_fits_group(
         .filter(|(season, _)| *season > 0)
         .map(|(_, count)| *count)
         .sum();
+    // Numbers that convert cleanly fit even when they are not the season's
+    // own.
+    let mut regular: Vec<(u32, u32)> = seasons
+        .iter()
+        .filter(|(season, count)| *season > 0 && *count > 0)
+        .copied()
+        .collect();
+    regular.sort_unstable();
+    let numbered: Vec<NumberedFile> = group
+        .files
+        .iter()
+        .filter(|item| item.is_pending)
+        .map(|item| NumberedFile {
+            id: item.file.id,
+            numbering: item.parsed.numbering.clone(),
+            final_season: item.parsed.final_season,
+            linked: Vec::new(),
+        })
+        .collect();
+    let converted = convert_numbers(&regular, &numbered);
     let mut checked_any = false;
     for item in group.files.iter().filter(|item| item.is_pending) {
+        if matches!(converted.get(&item.file.id), Some(Converted::Mapped(_))) {
+            checked_any = true;
+            continue;
+        }
         match &item.parsed.numbering {
             Numbering::Season {
                 season, episodes, ..

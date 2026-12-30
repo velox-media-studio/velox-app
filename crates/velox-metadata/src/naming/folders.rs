@@ -6,8 +6,9 @@ use regex::Regex;
 use velox_model::library::FolderKind;
 
 use super::numbering::{
-    apply_folder_season, detect_full_date, detect_issue, detect_mmdd, detect_month_day,
-    detect_numbering_ctx, detect_short_date, FolderSeason, HitStrength, NumberingHit,
+    apply_folder_season, detect_full_date, detect_issue, detect_mmdd, detect_mmdd_marker,
+    detect_month_day, detect_numbering_ctx, detect_short_date, FolderSeason, HitStrength,
+    NumberingHit,
 };
 use super::release::{detect_release, find_release_start};
 use super::titles::{
@@ -673,13 +674,12 @@ pub(crate) fn parse_folder_impl(
                 } else {
                     date_title = Some(work[mstart..mend].to_owned());
                     force_low = true;
-                    hit = Some(NumberingHit {
-                        numbering: Numbering::None,
-                        start: mstart,
-                        end: mend,
-                        strength: HitStrength::Weak,
-                        extra_part: None,
-                    });
+                    hit = Some(month_day_hit(
+                        folder_season,
+                        (month, day, mstart, mend),
+                        parts[i],
+                        detect_issue(work),
+                    ));
                 }
             }
         }
@@ -750,6 +750,37 @@ pub(crate) fn parse_folder_impl(
                 &mut weak_sibling_cache,
                 file_names,
             );
+        }
+        if let Some(marker) = detect_mmdd_marker(work_num) {
+            let (month, day, mstart, mend) = marker;
+            let number = u32::from(month) * 100 + u32::from(day);
+            let replaceable = hit.as_ref().is_none_or(|h| {
+                matches!(&h.numbering, Numbering::Running { episodes } if episodes == &[number])
+            });
+            if replaceable {
+                let year_src = folder_year.or(path_year_dir);
+                let part = parts[i];
+                hit = Some(match year_src {
+                    Some(year) => NumberingHit {
+                        numbering: apply_folder_season(
+                            Numbering::Date {
+                                season: None,
+                                year,
+                                month,
+                                day,
+                                part,
+                                issue: detect_issue(work),
+                            },
+                            folder_season,
+                        ),
+                        start: mstart,
+                        end: mend,
+                        strength: HitStrength::Strong,
+                        extra_part: part,
+                    },
+                    None => month_day_hit(folder_season, marker, part, detect_issue(work)),
+                });
+            }
         }
         let extra_work = trim_trailing_noise_for_extra(work);
         let filename_extra = detect_filename_extra(extra_work, hit.as_ref());
@@ -1186,4 +1217,30 @@ pub(crate) fn parse_folder_impl(
             folder_title_keys: &folder_title_keys,
         },
     )
+}
+
+fn month_day_hit(
+    folder_season: Option<FolderSeason>,
+    (month, day, start, end): (u8, u8, usize, usize),
+    part: Option<u32>,
+    issue: Option<u32>,
+) -> NumberingHit {
+    let season = match folder_season {
+        Some(FolderSeason::Regular(season)) => Some(season),
+        Some(FolderSeason::Special) => Some(0),
+        None => None,
+    };
+    NumberingHit {
+        numbering: Numbering::MonthDay {
+            season,
+            month,
+            day,
+            part,
+            issue,
+        },
+        start,
+        end,
+        strength: HitStrength::Strong,
+        extra_part: part,
+    }
 }

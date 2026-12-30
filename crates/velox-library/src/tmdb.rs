@@ -1,7 +1,7 @@
 use crate::types::TmdbStatus;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
@@ -64,6 +64,13 @@ impl MatchDataSource for LibraryDataSource {
 
 type MatchCell = Arc<OnceCell<Result<MatchDecision, TmdbError>>>;
 type ShowCell = Arc<OnceCell<Result<LibraryShow, TmdbError>>>;
+type RecheckCell = Arc<OnceCell<Option<LibraryShow>>>;
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
 
 struct Inner {
     client: Option<TmdbClient>,
@@ -74,6 +81,11 @@ struct Inner {
     shows: tokio::sync::Mutex<HashMap<u64, ShowCell>>,
     consecutive_failures: AtomicU64,
     stop: CancellationToken,
+    /// Shows and seasons whose data came from TMDB during this run.
+    live_shows: Mutex<HashSet<u64>>,
+    live_seasons: Mutex<HashSet<(u64, u32)>>,
+    /// Shows that lacked something a file named, with their refetched data.
+    rechecked: tokio::sync::Mutex<HashMap<u64, RecheckCell>>,
 }
 
 #[derive(Clone)]
@@ -102,6 +114,9 @@ impl TmdbSession {
                 shows: tokio::sync::Mutex::new(HashMap::new()),
                 consecutive_failures: AtomicU64::new(0),
                 stop: CancellationToken::new(),
+                live_shows: Mutex::new(HashSet::new()),
+                live_seasons: Mutex::new(HashSet::new()),
+                rechecked: tokio::sync::Mutex::new(HashMap::new()),
             }),
         }
     }
@@ -240,6 +255,14 @@ impl TmdbSession {
 
     /// Fetches or reads one show's metadata at most once per run.
     pub(crate) async fn library_show(&self, tmdb_id: u64) -> Result<LibraryShow, TmdbError> {
+        let refreshed = {
+            let map = self.inner.rechecked.lock().await;
+            map.get(&tmdb_id)
+                .and_then(|cell| cell.get().cloned().flatten())
+        };
+        if let Some(show) = refreshed {
+            return Ok(show);
+        }
         let cell = {
             let mut map = self.inner.shows.lock().await;
             map.entry(tmdb_id)
@@ -268,20 +291,7 @@ impl TmdbSession {
                 match result {
                     Ok(show) => {
                         self.record_success();
-                        if let Ok(payload) = serde_json::to_string(&show) {
-                            let now = now_epoch_sec();
-                            let language_for_write = language.clone();
-                            let _ = self
-                                .db_call(move |db| {
-                                    db.set_tmdb_show_cache(
-                                        tmdb_id,
-                                        &language_for_write,
-                                        now,
-                                        &payload,
-                                    )
-                                })
-                                .await;
-                        }
+                        self.store_show(tmdb_id, &show).await;
                         Ok(show)
                     }
                     Err(error) => {
@@ -292,6 +302,43 @@ impl TmdbSession {
             })
             .await;
         result.clone()
+    }
+
+    async fn store_show(&self, tmdb_id: u64, show: &LibraryShow) {
+        lock(&self.inner.live_shows).insert(tmdb_id);
+        if let Ok(payload) = serde_json::to_string(show) {
+            let now = now_epoch_sec();
+            let language = self.inner.language.clone();
+            let _ = self
+                .db_call(move |db| db.set_tmdb_show_cache(tmdb_id, &language, now, &payload))
+                .await;
+        }
+    }
+
+    /// Called when a file names a season, episode or day that the show data
+    /// lacks. Refetches a show read from the cache, once per run, and lets its
+    /// cached seasons be fetched again. Failures here never take TMDB offline.
+    pub(crate) async fn refresh_show(&self, tmdb_id: u64) -> Option<LibraryShow> {
+        let cell = {
+            let mut map = self.inner.rechecked.lock().await;
+            map.entry(tmdb_id)
+                .or_insert_with(|| Arc::new(OnceCell::new()))
+                .clone()
+        };
+        cell.get_or_init(|| async {
+            if lock(&self.inner.live_shows).contains(&tmdb_id) {
+                return None;
+            }
+            let client = self.client().ok()?;
+            let show = tokio::select! {
+                _ = self.inner.stop.cancelled() => return None,
+                result = client.library_show(tmdb_id) => result.ok()?,
+            };
+            self.store_show(tmdb_id, &show).await;
+            Some(show)
+        })
+        .await
+        .clone()
     }
 
     /// Reads a cached show regardless of age. Used as a fallback when TMDB
@@ -323,33 +370,42 @@ impl TmdbSession {
         let cached = self
             .db_call(move |db| db.get_tmdb_season_cache(tmdb_id, season_number, &language_for_read))
             .await?;
-        if let Some((fetched_at, payload)) = &cached {
-            if let Ok(parsed) = serde_json::from_str::<LibrarySeason>(payload) {
-                let fresh = now_epoch_sec() - fetched_at < SEASON_RECHECK_SECS;
-                if fresh {
-                    return Ok(parsed);
-                }
-                let complete = required_episodes.iter().all(|required| {
-                    parsed.episodes.iter().any(|item| {
-                        item.episode_number == *required
-                            && item
-                                .scrape
-                                .overview
-                                .as_deref()
-                                .is_some_and(|text| !text.trim().is_empty())
-                            && !item.scrape.images.is_empty()
-                    })
-                });
-                if !required_episodes.is_empty() && complete {
-                    return Ok(parsed);
-                }
+        let cached = cached.and_then(|(fetched_at, payload)| {
+            serde_json::from_str::<LibrarySeason>(&payload)
+                .ok()
+                .map(|season| (fetched_at, season))
+        });
+        let key = (tmdb_id, season_number);
+        let recheck = self.inner.rechecked.lock().await.contains_key(&tmdb_id)
+            && !lock(&self.inner.live_seasons).contains(&key);
+        if let Some((fetched_at, parsed)) = cached.as_ref().filter(|_| !recheck) {
+            if now_epoch_sec() - fetched_at < SEASON_RECHECK_SECS {
+                return Ok(parsed.clone());
+            }
+            let complete = required_episodes.iter().all(|required| {
+                parsed.episodes.iter().any(|item| {
+                    item.episode_number == *required
+                        && item
+                            .scrape
+                            .overview
+                            .as_deref()
+                            .is_some_and(|text| !text.trim().is_empty())
+                        && !item.scrape.images.is_empty()
+                })
+            });
+            if !required_episodes.is_empty() && complete {
+                return Ok(parsed.clone());
             }
         }
-        let client = self.client()?;
-        let result = tokio::select! {
-            _ = self.inner.stop.cancelled() => Err(self.status_error().unwrap_or(TmdbError::Offline)),
-            result = client.library_season(tmdb_id, season_number) => result,
+        let client = self.client();
+        let result = match client {
+            Ok(client) => tokio::select! {
+                _ = self.inner.stop.cancelled() => Err(self.status_error().unwrap_or(TmdbError::Offline)),
+                result = client.library_season(tmdb_id, season_number) => result,
+            },
+            Err(error) => Err(error),
         };
+        lock(&self.inner.live_seasons).insert(key);
         match result {
             Ok(season) => {
                 self.record_success();
@@ -370,10 +426,15 @@ impl TmdbSession {
                 }
                 Ok(season)
             }
-            Err(error) => {
-                self.handle_error(&error);
-                Err(error)
-            }
+            Err(error) => match cached.filter(|_| recheck) {
+                Some((_, parsed)) => Ok(parsed),
+                None => {
+                    if !recheck {
+                        self.handle_error(&error);
+                    }
+                    Err(error)
+                }
+            },
         }
     }
 

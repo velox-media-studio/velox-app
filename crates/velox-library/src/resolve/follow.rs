@@ -127,7 +127,10 @@ pub(super) async fn try_follow_existing(
         for item in &existing {
             if matches!(
                 item.parsed.numbering,
-                Numbering::Special { .. } | Numbering::Date { .. } | Numbering::None
+                Numbering::Special { .. }
+                    | Numbering::Date { .. }
+                    | Numbering::MonthDay { .. }
+                    | Numbering::None
             ) {
                 continue;
             }
@@ -263,71 +266,14 @@ pub(super) async fn try_follow_existing(
             now,
         )));
     };
+    let season_only = linked_title_season(group, &show, &existing);
+    let (show, verdicts) =
+        match map_show_episodes(group, show, show_tmdb, session, season_only).await {
+            Ok(mapped) => mapped,
+            Err(error) => return Some(Err(error)),
+        };
 
-    // Reference deltas from existing regular files only.
-    let mut deltas: Vec<i64> = Vec::new();
-    let mut confirmed_cross = false;
-    let mut inconsistent = false;
-    for item in &existing {
-        let Some(link) = item.links.as_ref() else {
-            continue;
-        };
-        let nfos: &[NfoMetadata] = group
-            .episode_nfos
-            .get(&item.file.id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let numbering = resolve_numbering(item, nfos);
-        let Some(numbering) = numbering else {
-            continue;
-        };
-        let Some(numbers) = regular_positions_for_numbering(&show, &numbering) else {
-            continue;
-        };
-        if numbers.len() != link.episodes.len() {
-            continue;
-        }
-        let mut file_deltas = Vec::new();
-        let mut valid = true;
-        for (number, episode) in numbers.iter().zip(link.episodes.iter()) {
-            if episode.season_number == 0 {
-                valid = false;
-                break;
-            }
-            match show_position(&show, episode.season_number, episode.episode_number) {
-                Some(position) => file_deltas.push(position - number),
-                None => {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if !valid {
-            continue;
-        }
-        if let Some(expected) = filename_expected_season(&show, &numbering) {
-            if file_deltas.len() == numbers.len()
-                && link
-                    .episodes
-                    .iter()
-                    .any(|episode| episode.season_number != expected)
-            {
-                confirmed_cross = true;
-            }
-        }
-        for delta in file_deltas {
-            deltas.push(delta);
-        }
-    }
-    if !deltas.is_empty() && deltas.iter().any(|d| *d != deltas[0]) {
-        inconsistent = true;
-    }
-    let delta_opt = if deltas.is_empty() || inconsistent {
-        None
-    } else {
-        Some(deltas[0])
-    };
-    let mut date_cache: HashMap<u32, LibrarySeason> = HashMap::new();
+    let convention = existing_convention(group, &show, &existing, &verdicts);
     let mut mapped_pairs: Vec<(u64, Vec<(u32, u32)>)> = Vec::new();
     let mut entries: Vec<(u64, u32, Vec<u32>)> = Vec::new();
     let mut unknown_ids = Vec::new();
@@ -338,139 +284,42 @@ pub(super) async fn try_follow_existing(
             .get(&item.file.id)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let numbering = resolve_numbering(item, nfos);
-        let outcome = match numbering {
-            Some(Numbering::Special {
-                number: Some(number),
-                ..
-            }) => FileMapOutcome::Mapped(vec![(0, number)]),
-            Some(Numbering::Special { number: None, .. }) | None | Some(Numbering::None) => {
-                FileMapOutcome::Unknown
-            }
-            Some(Numbering::Date { .. }) => {
-                let numbering = numbering.clone().unwrap();
-                match map_date_numbering(
-                    &show,
-                    show_tmdb,
-                    session,
-                    &numbering,
-                    item.parsed.part,
-                    &mut date_cache,
-                )
-                .await
-                {
-                    Ok(Some(pairs)) => FileMapOutcome::Mapped(pairs),
-                    Ok(None) => FileMapOutcome::Unknown,
-                    Err(error) => return Some(Err(error)),
-                }
-            }
+        let by_rules = verdicts
+            .get(&item.file.id)
+            .cloned()
+            .unwrap_or(Converted::Unknown);
+        let outcome = match resolve_numbering(item, nfos) {
             Some(numbering @ (Numbering::Season { .. } | Numbering::Running { .. }))
-                if inconsistent =>
+                if !matches!(numbering, Numbering::Season { season: 0, .. }) =>
             {
-                let _ = numbering;
-                FileMapOutcome::Unknown
-            }
-            Some(numbering @ Numbering::Season { season: 0, .. }) => {
-                match map_single_numbering(&show, &numbering, item.parsed.final_season) {
-                    SingleMap::Mapped(pairs) => FileMapOutcome::Mapped(pairs),
-                    _ => FileMapOutcome::Unknown,
+                match convention {
+                    Convention::Rules { confirmed_shift } => match confirmed_shift {
+                        Some(delta) if by_rules == Converted::NeedsConversion => shifted_episodes(
+                            &show,
+                            &numbering,
+                            item.parsed.final_season,
+                            delta,
+                            true,
+                        ),
+                        _ => by_rules,
+                    },
+                    Convention::Shift {
+                        delta,
+                        confirmed_cross,
+                    } => shifted_episodes(
+                        &show,
+                        &numbering,
+                        item.parsed.final_season,
+                        delta,
+                        confirmed_cross,
+                    ),
+                    Convention::Unclear => Converted::Unknown,
                 }
             }
-            Some(numbering @ (Numbering::Season { .. } | Numbering::Running { .. })) => {
-                let expected = filename_expected_season(&show, &numbering);
-                if let Some(delta) = delta_opt {
-                    if let Some(numbers) = regular_positions_for_numbering(&show, &numbering) {
-                        let explicit_final_season = match &numbering {
-                            Numbering::Season { season, .. } => {
-                                item.parsed.final_season
-                                    && delta == 0
-                                    && regular_seasons(&show)
-                                        .last()
-                                        .is_some_and(|(last, _)| last == season)
-                            }
-                            _ => false,
-                        };
-                        let mut pairs = Vec::new();
-                        let mut ok = true;
-                        if explicit_final_season {
-                            if let Numbering::Season {
-                                season, episodes, ..
-                            } = &numbering
-                            {
-                                pairs = episodes.iter().map(|ep| (*season, *ep)).collect();
-                            }
-                        } else {
-                            for number in numbers {
-                                match position_to_episode(&show, number + delta) {
-                                    Some(pair) => pairs.push(pair),
-                                    None => {
-                                        ok = false;
-                                        break;
-                                    }
-                                }
-                            }
-                        }
-                        if !ok || pairs.is_empty() {
-                            FileMapOutcome::Unknown
-                        } else if expected
-                            .is_some_and(|season| pairs.iter().any(|(mapped, _)| *mapped != season))
-                            && !confirmed_cross
-                        {
-                            FileMapOutcome::NeedsConversion
-                        } else {
-                            FileMapOutcome::Mapped(pairs)
-                        }
-                    } else {
-                        FileMapOutcome::Unknown
-                    }
-                } else {
-                    match map_single_numbering(&show, &numbering, item.parsed.final_season) {
-                        SingleMap::Mapped(pairs) => {
-                            if let Some(expected) = expected {
-                                if pairs.iter().any(|(season, _)| *season != expected)
-                                    && !confirmed_cross
-                                {
-                                    FileMapOutcome::NeedsConversion
-                                } else {
-                                    FileMapOutcome::Mapped(pairs)
-                                }
-                            } else {
-                                FileMapOutcome::Mapped(pairs)
-                            }
-                        }
-                        SingleMap::NeedsConversion => {
-                            if confirmed_cross {
-                                // With confirmation fall back to mapping the
-                                // running numbers across seasons.
-                                let numbers = regular_positions_for_numbering(&show, &numbering)
-                                    .unwrap_or_default();
-                                let mut pairs = Vec::new();
-                                let mut ok = true;
-                                for number in numbers {
-                                    match position_to_episode(&show, number) {
-                                        Some(pair) => pairs.push(pair),
-                                        None => {
-                                            ok = false;
-                                            break;
-                                        }
-                                    }
-                                }
-                                if ok && !pairs.is_empty() {
-                                    FileMapOutcome::Mapped(pairs)
-                                } else {
-                                    FileMapOutcome::NeedsConversion
-                                }
-                            } else {
-                                FileMapOutcome::NeedsConversion
-                            }
-                        }
-                        SingleMap::Unknown => FileMapOutcome::Unknown,
-                    }
-                }
-            }
+            _ => by_rules,
         };
         match outcome {
-            FileMapOutcome::Mapped(pairs) if !pairs.is_empty() => {
+            Converted::Mapped(pairs) if !pairs.is_empty() => {
                 let season = pairs[0].0;
                 if pairs.iter().any(|(s, _)| *s != season) {
                     unknown_ids.push(item.file.id);
@@ -482,7 +331,7 @@ pub(super) async fn try_follow_existing(
                 entries.push((item.file.id, season, episodes));
                 mapped_pairs.push((item.file.id, pairs));
             }
-            FileMapOutcome::NeedsConversion => conversion_ids.push(item.file.id),
+            Converted::NeedsConversion => conversion_ids.push(item.file.id),
             _ => unknown_ids.push(item.file.id),
         }
     }
@@ -644,66 +493,352 @@ pub(super) fn special_conflict_ids(group: &MatchGroup) -> HashSet<u64> {
     conflicts
 }
 
-pub(super) enum MappedShow {
-    Mapped(Vec<(u64, Vec<(u32, u32)>)>),
-    NeedsConversion,
+/// How the existing links number this show.
+#[derive(Debug, Clone, Copy)]
+enum Convention {
+    /// The conversion rules describe them. A conversion across seasons that
+    /// is among the links settles what the rules leave open.
+    Rules { confirmed_shift: Option<i64> },
+    /// They sit a fixed number of episodes away from the file names.
+    Shift { delta: i64, confirmed_cross: bool },
+    /// Neither, so new files need the user.
+    Unclear,
 }
 
-pub(super) async fn map_show_episodes(
+/// Four fifths of a group of links settle a question; a few links that were
+/// corrected by hand do not change it.
+fn most(part: usize, whole: usize) -> bool {
+    part * 5 >= whole * 4
+}
+
+fn existing_convention(
     group: &MatchGroup,
     show: &LibraryShow,
-    session: &TmdbSession,
-) -> Result<MappedShow, TmdbError> {
-    let show_tmdb = show.scrape.tmdb_id.unwrap_or(0);
-    let mut mapped_files: Vec<(u64, Vec<(u32, u32)>)> = Vec::new();
-    let mut needs_conversion = false;
-    let mut date_seasons_cache: HashMap<u32, LibrarySeason> = HashMap::new();
-    for item in group.files.iter().filter(|item| item.is_pending) {
+    existing: &[&GroupFile],
+    verdicts: &HashMap<u64, Converted>,
+) -> Convention {
+    let mut compared = 0;
+    let mut agreeing = 0;
+    // One entry per file: its shift if it has a single one, and whether it
+    // left the season its name says.
+    let mut shifts: Vec<(Option<i64>, bool)> = Vec::new();
+    for item in existing {
+        let Some(link) = item.links.as_ref() else {
+            continue;
+        };
         let nfos: &[NfoMetadata] = group
             .episode_nfos
             .get(&item.file.id)
             .map(Vec::as_slice)
             .unwrap_or(&[]);
-        let numbering = resolve_numbering(item, nfos);
-        let result: Option<Vec<(u32, u32)>> = match numbering {
+        let Some(numbering) = resolve_numbering(item, nfos) else {
+            continue;
+        };
+        let linked: Vec<(u32, u32)> = link
+            .episodes
+            .iter()
+            .map(|episode| (episode.season_number, episode.episode_number))
+            .collect();
+        if let Some(written) = written_episodes(show, &numbering) {
+            // Without a verdict of its own, a link must match the file name.
+            let by_rules = match verdicts.get(&item.file.id) {
+                Some(Converted::Mapped(pairs)) => pairs,
+                _ => &written,
+            };
+            compared += 1;
+            agreeing += usize::from(*by_rules == linked);
+        }
+        let Some(numbers) = regular_positions_for_numbering(show, &numbering) else {
+            continue;
+        };
+        if numbers.len() != linked.len() {
+            continue;
+        }
+        let deltas: Option<Vec<i64>> = numbers
+            .iter()
+            .zip(&linked)
+            .map(|(number, (season, episode))| {
+                (*season > 0)
+                    .then(|| show_position(show, *season, *episode))
+                    .flatten()
+                    .map(|position| position - number)
+            })
+            .collect();
+        let Some(deltas) = deltas else {
+            continue;
+        };
+        let Some(&first) = deltas.first() else {
+            continue;
+        };
+        let delta = deltas.iter().all(|other| *other == first).then_some(first);
+        let crosses = filename_expected_season(show, &numbering)
+            .is_some_and(|expected| linked.iter().any(|(season, _)| *season != expected));
+        shifts.push((delta, crosses));
+    }
+    let shared = shifts.iter().filter_map(|(delta, _)| *delta).find(|delta| {
+        let count = shifts
+            .iter()
+            .filter(|(other, _)| *other == Some(*delta))
+            .count();
+        most(count, shifts.len())
+    });
+    let crossed = |delta: i64| {
+        shifts
+            .iter()
+            .any(|(other, crosses)| *other == Some(delta) && *crosses)
+    };
+    if most(agreeing, compared) || shifts.is_empty() {
+        return Convention::Rules {
+            confirmed_shift: shared.filter(|delta| crossed(*delta)),
+        };
+    }
+    match shared {
+        Some(delta) => Convention::Shift {
+            delta,
+            confirmed_cross: crossed(delta),
+        },
+        None => Convention::Unclear,
+    }
+}
+
+/// What a file name says before any conversion.
+fn written_episodes(show: &LibraryShow, numbering: &Numbering) -> Option<Vec<(u32, u32)>> {
+    match numbering {
+        Numbering::Season {
+            season, episodes, ..
+        } if *season > 0 => Some(episodes.iter().map(|ep| (*season, *ep)).collect()),
+        Numbering::Running { episodes } => {
+            let (first, _) = *regular_seasons(show).first()?;
+            Some(episodes.iter().map(|ep| (first, *ep)).collect())
+        }
+        _ => None,
+    }
+}
+
+/// An existing conversion carried over to another file.
+fn shifted_episodes(
+    show: &LibraryShow,
+    numbering: &Numbering,
+    final_season: bool,
+    delta: i64,
+    confirmed_cross: bool,
+) -> Converted {
+    let Some(numbers) = regular_positions_for_numbering(show, numbering) else {
+        return Converted::Unknown;
+    };
+    let pairs: Option<Vec<(u32, u32)>> = match numbering {
+        Numbering::Season {
+            season, episodes, ..
+        } if final_season
+            && delta == 0
+            && regular_seasons(show)
+                .last()
+                .is_some_and(|(last, _)| last == season) =>
+        {
+            Some(episodes.iter().map(|ep| (*season, *ep)).collect())
+        }
+        _ => numbers
+            .iter()
+            .map(|number| position_to_episode(show, number + delta))
+            .collect(),
+    };
+    match pairs {
+        Some(pairs) if !pairs.is_empty() => {
+            let crosses = filename_expected_season(show, numbering)
+                .is_some_and(|season| pairs.iter().any(|(mapped, _)| *mapped != season));
+            if crosses && !confirmed_cross {
+                Converted::NeedsConversion
+            } else {
+                Converted::Mapped(pairs)
+            }
+        }
+        _ => Converted::Unknown,
+    }
+}
+
+/// The season that most running numbers were linked to one for one, as when
+/// the season is part of the title.
+fn linked_title_season(
+    group: &MatchGroup,
+    show: &LibraryShow,
+    existing: &[&GroupFile],
+) -> Option<u32> {
+    let first = regular_seasons(show).first()?.0;
+    let mut running = 0;
+    let mut one_for_one: HashMap<u32, usize> = HashMap::new();
+    for item in existing {
+        let nfos: &[NfoMetadata] = group
+            .episode_nfos
+            .get(&item.file.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let Some(Numbering::Running { episodes }) = resolve_numbering(item, nfos) else {
+            continue;
+        };
+        let Some(link) = item.links.as_ref() else {
+            continue;
+        };
+        running += 1;
+        let Some(season) = link.episodes.first().map(|linked| linked.season_number) else {
+            continue;
+        };
+        let same = link.episodes.len() == episodes.len()
+            && link.episodes.iter().zip(&episodes).all(|(linked, number)| {
+                linked.season_number == season && linked.episode_number == *number
+            });
+        if same && season > first {
+            *one_for_one.entry(season).or_default() += 1;
+        }
+    }
+    one_for_one
+        .into_iter()
+        .find(|(_, count)| most(*count, running))
+        .map(|(season, _)| season)
+}
+
+fn linked_to_show(item: &GroupFile, show_tmdb: u64) -> bool {
+    !item.is_pending
+        && item.links.as_ref().is_some_and(|link| {
+            link.episodes
+                .iter()
+                .any(|episode| episode.show_tmdb_id == Some(show_tmdb))
+        })
+}
+
+/// A verdict for every pending file of the group, plus one for each numbered
+/// file already linked to this show. `season_only` is the season named by the
+/// title, which running numbers then belong to.
+async fn read_group_episodes(
+    group: &MatchGroup,
+    show: &LibraryShow,
+    show_tmdb: u64,
+    session: &TmdbSession,
+    season_only: Option<u32>,
+) -> Result<HashMap<u64, Converted>, TmdbError> {
+    let mut date_seasons: HashMap<u32, LibrarySeason> = HashMap::new();
+    let mut numbered = Vec::new();
+    let mut verdicts = HashMap::new();
+    for item in group
+        .files
+        .iter()
+        .filter(|item| item.is_pending || linked_to_show(item, show_tmdb))
+    {
+        let nfos: &[NfoMetadata] = group
+            .episode_nfos
+            .get(&item.file.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let dated = match resolve_numbering(item, nfos) {
             Some(Numbering::Special {
                 number: Some(number),
                 ..
             }) => Some(vec![(0, number)]),
-            Some(Numbering::Date { .. }) => {
-                let numbering = numbering.clone().unwrap();
+            Some(numbering @ Numbering::Date { .. }) => {
                 map_date_numbering(
                     show,
                     show_tmdb,
                     session,
                     &numbering,
                     item.parsed.part,
-                    &mut date_seasons_cache,
+                    &mut date_seasons,
                 )
                 .await?
             }
-            Some(Numbering::Special { number: None, .. }) | Some(Numbering::None) => None,
-            Some(numbering) => {
-                match map_single_numbering(show, &numbering, item.parsed.final_season) {
-                    SingleMap::Mapped(pairs) => Some(pairs),
-                    SingleMap::NeedsConversion => {
-                        needs_conversion = true;
-                        None
-                    }
-                    SingleMap::Unknown => None,
-                }
+            Some(numbering @ Numbering::MonthDay { .. }) => {
+                map_month_day(
+                    show,
+                    show_tmdb,
+                    session,
+                    &numbering,
+                    item.parsed.part,
+                    &folder_years(group, &item.file.folder),
+                    &mut date_seasons,
+                )
+                .await?
             }
-            None => None,
+            Some(mut numbering @ (Numbering::Season { .. } | Numbering::Running { .. })) => {
+                if let (Some(season), Numbering::Running { episodes }) = (season_only, &numbering) {
+                    numbering = Numbering::Season {
+                        season,
+                        episodes: episodes.clone(),
+                        explicit_season: true,
+                    };
+                }
+                let linked = item
+                    .links
+                    .iter()
+                    .filter(|_| !item.is_pending)
+                    .flat_map(|link| &link.episodes)
+                    .map(|episode| (episode.season_number, episode.episode_number))
+                    .collect();
+                numbered.push(NumberedFile {
+                    id: item.file.id,
+                    numbering,
+                    final_season: item.parsed.final_season,
+                    linked,
+                });
+                continue;
+            }
+            _ => None,
         };
-        match result {
-            Some(pairs) if !pairs.is_empty() => mapped_files.push((item.file.id, pairs)),
-            _ => mapped_files.push((item.file.id, Vec::new())),
-        }
+        let verdict = match dated {
+            Some(pairs) if !pairs.is_empty() => Converted::Mapped(pairs),
+            _ => Converted::Unknown,
+        };
+        verdicts.insert(item.file.id, verdict);
     }
-    if needs_conversion {
-        return Ok(MappedShow::NeedsConversion);
+    verdicts.extend(convert_numbers(&regular_seasons(show), &numbered));
+    Ok(verdicts)
+}
+
+/// Whether a pending file names a season, episode or day that the show data
+/// does not have.
+fn names_something_missing(
+    group: &MatchGroup,
+    show: &LibraryShow,
+    verdicts: &HashMap<u64, Converted>,
+) -> bool {
+    let total: u32 = regular_seasons(show).iter().map(|(_, count)| *count).sum();
+    group
+        .files
+        .iter()
+        .filter(|item| item.is_pending)
+        .any(|item| {
+            let nfos: &[NfoMetadata] = group
+                .episode_nfos
+                .get(&item.file.id)
+                .map(Vec::as_slice)
+                .unwrap_or(&[]);
+            match resolve_numbering(item, nfos) {
+                Some(Numbering::Season {
+                    season, episodes, ..
+                }) => season_count(show, season)
+                    .is_none_or(|count| episodes.iter().any(|ep| *ep > count)),
+                Some(Numbering::Running { episodes }) => episodes.iter().any(|ep| *ep > total),
+                Some(Numbering::Date { .. } | Numbering::MonthDay { .. }) => {
+                    verdicts.get(&item.file.id) == Some(&Converted::Unknown)
+                }
+                _ => false,
+            }
+        })
+}
+
+/// Maps the group's files onto the show. Cached show data that lacks what a
+/// file names is fetched again before giving up.
+pub(super) async fn map_show_episodes(
+    group: &MatchGroup,
+    show: LibraryShow,
+    show_tmdb: u64,
+    session: &TmdbSession,
+    season_only: Option<u32>,
+) -> Result<(LibraryShow, HashMap<u64, Converted>), TmdbError> {
+    let verdicts = read_group_episodes(group, &show, show_tmdb, session, season_only).await?;
+    if !names_something_missing(group, &show, &verdicts) {
+        return Ok((show, verdicts));
     }
-    Ok(MappedShow::Mapped(mapped_files))
+    let show = session.refresh_show(show_tmdb).await.unwrap_or(show);
+    let verdicts = read_group_episodes(group, &show, show_tmdb, session, season_only).await?;
+    Ok((show, verdicts))
 }
 
 #[allow(clippy::type_complexity)]
