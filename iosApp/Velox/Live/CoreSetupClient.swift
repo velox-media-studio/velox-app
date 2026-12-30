@@ -4,9 +4,11 @@ import Foundation
 
 nonisolated final class CoreSourceSetupClient: SourceSetupClient {
     private let host: CoreHost
+    private let willRemove: @Sendable (UInt64) async -> Void
 
-    init(host: CoreHost) {
+    init(host: CoreHost, willRemove: @escaping @Sendable (UInt64) async -> Void = { _ in }) {
         self.host = host
+        self.willRemove = willRemove
     }
 
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt {
@@ -67,6 +69,7 @@ nonisolated final class CoreSourceSetupClient: SourceSetupClient {
     func remove(source: UInt64) async throws {
         let services = try await host.openServices()
         let folders = host.folders
+        await willRemove(source)
         try await coreCall {
             let saved = try await services.sources.list().first { $0.id == source }
             try await services.sources.remove(sourceId: source)

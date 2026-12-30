@@ -129,11 +129,13 @@ struct AddSourceSheet: View {
         }
     }
 
-    private var pinnedBackground: AnyShapeStyle {
-        style.compact ? AnyShapeStyle(.ultraThinMaterial) : AnyShapeStyle(style.palette.sheet)
-    }
-
     private var horizontal: CGFloat { style.compact ? 20 : 26 }
+
+    /// The phone's sheet is painted by the system, so the strip behind the
+    /// button takes the system's background too.
+    private var pinnedBackground: AnyShapeStyle {
+        style.compact ? AnyShapeStyle(.background) : AnyShapeStyle(style.palette.sheet)
+    }
 
     private var titleSize: CGFloat {
         #if os(macOS)

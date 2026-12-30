@@ -2609,6 +2609,7 @@ dependencies = [
  "tokio-util",
  "tracing",
  "url",
+ "velox-model",
  "velox-player",
  "velox-protocol",
 ]

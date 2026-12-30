@@ -1,11 +1,24 @@
 // Builds the session of the Sources tab for this launch, and the few things
 // the rest of the app needs from it.
 import SwiftUI
+import VeloxPlayer
 
 extension SourcesSession {
+    /// - Parameter core: the app's core; nil for sample screens and unit test
+    ///   hosts, which show made-up sources in debug builds.
     static func forLaunch(
-        _ configuration: LaunchConfiguration, browse: any LibraryBrowseClient
+        _ configuration: LaunchConfiguration, browse: any LibraryBrowseClient, core: CoreHost?
     ) -> SourcesSession {
+        if let core {
+            let session = SourcesSession(
+                client: CoreSourcesClient(host: core), preferences: SourcePreferences(defaults: .standard),
+                locale: configuration.locale
+            )
+            session.setupClient = CoreSourceSetupClient(host: core, willRemove: { [weak session] source in
+                await session?.willRemoveSource(source)
+            })
+            return session
+        }
         #if DEBUG
         let library = browse as? SampleLibraryBrowseClient
         let sample = SampleSourcesClient(caseName: configuration.caseName, locale: configuration.locale)

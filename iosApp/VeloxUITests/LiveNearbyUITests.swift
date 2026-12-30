@@ -55,9 +55,6 @@ final class LiveNearbyUITests: XCTestCase {
         sleep(3)
         shoot("live-playing")
         XCTAssertFalse(app.staticTexts["playerErrorTitle"].exists)
-        if !close.isHittable {
-            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        }
         close.tap()
 
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -124,7 +121,8 @@ final class LiveNearbyUITests: XCTestCase {
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
-            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets",
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
+            "-veloxKeepControls",
         ] + arguments
         app.launch()
         return app
