@@ -69,7 +69,8 @@ struct AddSourceChooseView: View {
         return layout {
             if let chooseLocalFolder {
                 tile(
-                    icon: "folder", title: strings("local"), text: strings("local.text"),
+                    icon: "folder", title: strings("local", DeviceName.name(strings.locale)),
+                    text: strings("local.text", DeviceName.inSentence(strings.locale)),
                     identifier: "addLocal", action: chooseLocalFolder)
             }
             tile(

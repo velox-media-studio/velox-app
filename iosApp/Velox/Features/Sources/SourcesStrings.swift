@@ -1,8 +1,5 @@
 // Text of the file source screens, from `Sources.xcstrings`.
 import SwiftUI
-#if os(iOS)
-import UIKit
-#endif
 
 struct SourcesStrings {
     let locale: Locale
@@ -23,13 +20,7 @@ struct SourcesStrings {
         parts.filter { !$0.isEmpty }.reduce("") { $0.isEmpty ? $1 : self("list.separator", $0, $1) }
     }
 
-    var deviceName: String {
-        #if os(macOS)
-        return self("device.mac")
-        #else
-        return self(UIDevice.current.userInterfaceIdiom == .pad ? "device.ipad" : "device.iphone")
-        #endif
-    }
+    var deviceName: String { DeviceName.name(locale) }
 
     func sourceName(_ source: SourceItem) -> String {
         source.displayAddress == appFolderAddress ? self("appFolder") : source.name

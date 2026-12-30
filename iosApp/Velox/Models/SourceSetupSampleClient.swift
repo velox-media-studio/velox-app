@@ -105,25 +105,48 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
         }
     }
 
-    // MARK: Settings (no page yet)
+    // MARK: Settings
 
-    func rename(source: UInt64, name: String) async throws { throw SourceError.unsupported }
-
-    func updateConnection(source: UInt64, update: ConnectionUpdate) -> any SetupOperation<Void> {
-        SampleOperation<Void>(delay: .zero) { throw SourceError.unsupported }
+    func rename(source: UInt64, name: String) async throws {
+        await sources.change(source) { $0.name = name }
     }
 
-    func trustCertificate(source: UInt64, sha256: String) async throws { throw SourceError.unsupported }
-    func setCheckOnOpen(source: UInt64, checkOnOpen: Bool) async throws { throw SourceError.unsupported }
-    func remove(source: UInt64) async throws { throw SourceError.unsupported }
-    func libraryFolders(source: UInt64) async throws -> [LibraryFolderRule] { throw SourceError.unsupported }
+    func updateConnection(source: UInt64, update: ConnectionUpdate) -> any SetupOperation<Void> {
+        SampleOperation<Void>(delay: .milliseconds(700)) {
+            let item = try await self.sources.sources().first { $0.id == source }
+            guard let item else { throw SourceError.sourceRemoved }
+            let draft = SourceDraft(
+                kind: item.kind, address: update.address ?? item.displayAddress,
+                username: update.username ?? item.username,
+                password: update.password ?? (item.state == .wrongPassword ? nil : "velox"),
+                trustedCertificate: update.trustedCertificate)
+            _ = try self.connect(draft)
+            await self.sources.change(source) {
+                $0.displayAddress = draft.address
+                $0.username = draft.username.flatMap { $0.isEmpty ? nil : $0 }
+                $0.state = .online
+            }
+        }
+    }
+
+    func trustCertificate(source: UInt64, sha256: String) async throws {
+        await sources.change(source) { $0.state = .online }
+    }
+
+    func setCheckOnOpen(source: UInt64, checkOnOpen: Bool) async throws {
+        await sources.change(source) { $0.checkOnOpen = checkOnOpen }
+    }
+
+    func remove(source: UInt64) async throws { sources.removeSource(source) }
+
+    func libraryFolders(source: UInt64) async throws -> [LibraryFolderRule] { sources.rules(source) }
 
     func setLibraryFolders(source: UInt64, rules: [LibraryFolderRule]) async throws {
-        throw SourceError.unsupported
+        try await sources.setRules(rules, source: source)
     }
 
     func suggestFolders(source: UInt64) -> any SetupOperation<FolderSuggestions> {
-        SampleOperation(delay: .zero) { Self.suggestions }
+        SampleOperation(delay: .milliseconds(300)) { Self.suggestions }
     }
 
     private func locked<T>(_ body: () -> T) -> T {
@@ -136,10 +159,10 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
 private nonisolated final class SampleOperation<Value: Sendable>: SetupOperation {
     private let task: Task<Value, any Error>
 
-    init(delay: Duration, _ work: @escaping @Sendable () throws -> Value) {
+    init(delay: Duration, _ work: @escaping @Sendable () async throws -> Value) {
         task = Task {
             try await Task.sleep(for: delay)
-            return try work()
+            return try await work()
         }
     }
 

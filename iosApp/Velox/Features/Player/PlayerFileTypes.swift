@@ -28,5 +28,6 @@ enum PlayerFileTypes {
 }
 
 extension Notification.Name {
+    static let veloxOpenSettings = Notification.Name("io.github.veloxmediastudio.velox.openSettings")
     static let veloxOpenFile = Notification.Name("io.github.veloxmediastudio.velox.openFile")
 }
