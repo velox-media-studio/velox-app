@@ -738,6 +738,14 @@ impl LibraryPipeline {
                 self.completion_pass(&job, &session, source_id).await?;
             }
         }
+        // Only reads what the scan stored, so it also follows a cancelled run.
+        {
+            let db = Arc::clone(&self.db);
+            tokio::task::spawn_blocking(move || crate::sync_local_artwork(&db, source_id))
+                .await
+                .map_err(|error| LibraryError::TaskFailed(error.to_string()))?
+                .map_err(LibraryError::Storage)?;
+        }
         let files_in_review = {
             let db = Arc::clone(&self.db);
             tokio::task::spawn_blocking(move || db.count_review_files(Some(source_id)))

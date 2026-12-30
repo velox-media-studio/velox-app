@@ -204,6 +204,19 @@ pub fn parse_folder(folder: &str, file_names: &[&str], kind: FolderKind) -> Vec<
         .collect()
 }
 
+/// For a folder name that stands for a season, what else the name says: empty
+/// for a bare `Season 1`, the show's title for `Some Show S01`. `None` when the
+/// name names no season.
+pub fn season_folder_title(name: &str) -> Option<String> {
+    let (season, rest) = numbering::strip_folder_season(name);
+    season?;
+    let words: Vec<&str> = rest
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty() && !titles::is_pure_release_or_season(word))
+        .collect();
+    Some(words.join(" "))
+}
+
 #[cfg(test)]
 mod tests {
     use super::tokens::with_test_current_year;

@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use velox_protocol::{path_segments, MediaSource};
-use velox_session::{MediaHold, OpenRequest, PendingOpen, PlayerSession, SessionError};
+use velox_session::{
+    MediaHold, OpenRequest, PendingOpen, PlayerSession, PlayingMark, SessionError,
+};
 use velox_sources::LocalFile;
 use velox_storage::VeloxDatabase;
 
@@ -22,6 +24,10 @@ impl FfiPlayerSession {
     /// with its companion subtitles; anything else streams through the local
     /// proxy. Without `file_id` the file is looked up, and recorded outside
     /// the library if it is new, so that progress is kept.
+    ///
+    /// While a file that streams is loaded, pictures are read from its source
+    /// one at a time, so that they do not compete with it. That ends on its
+    /// own when playback stops, fails or ends, or other media takes over.
     ///
     /// Connecting happens on the core's threads. Any later open, `stop` or
     /// `shutdown` on the session makes this fail with `Cancelled` or `Closed`
@@ -61,9 +67,14 @@ impl FfiPlayerSession {
                 }
                 let (media, file_id) = prepared?;
                 let request = open_request(file_id, title, start_at, paused);
+                let images = worker.images.clone();
+                let mark: PlayingMark =
+                    Box::new(move || Box::new(images.playing_source(source_id)) as MediaHold);
                 tokio::task::spawn_blocking(move || {
                     let session = session.upgrade().ok_or(FfiSourceError::Closed)?;
-                    media.load(&session, pending, request).map_err(open_error)
+                    media
+                        .load(&session, pending, mark, request)
+                        .map_err(open_error)
                 })
                 .await
                 .map_err(|_| FfiSourceError::Other)?
@@ -94,6 +105,7 @@ impl Media {
         self,
         session: &PlayerSession,
         pending: PendingOpen,
+        mark: PlayingMark,
         request: OpenRequest,
     ) -> Result<u64, SessionError> {
         match self {
@@ -102,7 +114,7 @@ impl Media {
                 session.open_pending_local(pending, file.path, hold, request)
             }
             Media::Stream { source, filename } => {
-                session.open_pending_source(pending, source, &filename, request)
+                session.open_pending_source(pending, source, &filename, Some(mark), request)
             }
         }
     }
