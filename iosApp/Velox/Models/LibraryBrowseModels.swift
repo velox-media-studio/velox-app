@@ -231,6 +231,10 @@ nonisolated struct LibraryOverview: Hashable, Sendable {
     /// Set when there are sources and files but no recognized title.
     var unrecognized: UnrecognizedSummary?
 
+    /// Sources, but nothing to show and nothing on the way: a first scan that
+    /// failed, or folders without a video.
+    var isBare: Bool { hasSources && allCount == 0 && scan == nil && unrecognized == nil }
+
     func count(_ category: WallCategory) -> Int {
         switch category {
         case .all: allCount

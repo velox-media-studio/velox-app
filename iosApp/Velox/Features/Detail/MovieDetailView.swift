@@ -7,6 +7,7 @@ struct MovieDetailScreen: View {
     let moreActions: LibraryMoreActions
     let onPlay: (PlayerContext) -> Void
     let client: any LibraryClient
+    let browse: any LibraryBrowseClient
     @State private var model: MovieDetailModel
     @State private var showQuality = false
     @State private var selectedVersionFileId: UInt64?
@@ -23,6 +24,7 @@ struct MovieDetailScreen: View {
     init(
         movieId: UInt64,
         client: any LibraryClient,
+        browse: any LibraryBrowseClient,
         initiallyShowQuality: Bool,
         zoomNamespace: Namespace.ID,
         moreActions: LibraryMoreActions = [],
@@ -30,6 +32,7 @@ struct MovieDetailScreen: View {
     ) {
         self.movieId = movieId
         self.client = client
+        self.browse = browse
         self.initiallyShowQuality = initiallyShowQuality
         self.zoomNamespace = zoomNamespace
         self.moreActions = moreActions
@@ -122,6 +125,9 @@ struct MovieDetailScreen: View {
                     configureSelection(for: detail)
                 }
             }
+            .task {
+                await model.follow(browse.updates())
+            }
             .onChange(of: loadedDetail) { _, detail in
                 if let detail {
                     configureSelection(for: detail)
@@ -129,7 +135,9 @@ struct MovieDetailScreen: View {
             }
             .sheet(isPresented: $showFileInfo) {
                 if case .loaded(let detail) = model.state, let version = selectedVersion(in: detail) {
-                    FileInfoSheet(
+                    LibraryFileInfoSheet(
+                        client: client,
+                        fileId: version.file.id,
                         fileName: Self.fileName(version.file.locator),
                         folder: Self.parentPath(version.file.locator),
                         sourceName: version.sourceName,
@@ -199,6 +207,8 @@ struct MovieDetailScreen: View {
             FailureStateView(palette: schemePalette) {
                 Task { await model.retry() }
             }
+        case .removed:
+            RemovedStateView(palette: isCompact ? schemePalette : .dark) { dismiss() }
         case .loaded(let detail):
             MovieDetailLoadedView(
                 detail: detail,
@@ -211,6 +221,7 @@ struct MovieDetailScreen: View {
                 isCompact: isCompact,
                 onPlay: onPlay,
                 onSetWatched: { watched in setWatched(watched) },
+                onReconnect: { Task { await browse.retryOffline() } },
                 onOpenFileInfo: { showFileInfo = true }
             )
         }
@@ -271,14 +282,12 @@ struct MovieDetailScreen: View {
                 optimistic.versions[index].resumePositionMs = 0
             }
         }
-        model.setLoaded(optimistic)
         Task {
             do {
-                let updated = try await client.setMovieWatched(id: movieId, watched: watched)
-                model.setLoaded(updated)
-                configureSelection(for: updated)
+                try await model.write(optimistic) { [client, movieId] in
+                    try await client.setMovieWatched(id: movieId, watched: watched)
+                }
             } catch {
-                model.setLoaded(old)
                 showError = true
             }
         }
@@ -305,6 +314,7 @@ struct MovieDetailLoadedView: View {
     let isCompact: Bool
     let onPlay: (PlayerContext) -> Void
     let onSetWatched: (Bool) -> Void
+    let onReconnect: () -> Void
     let onOpenFileInfo: () -> Void
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.veloxAppearance) private var appearanceOverride
@@ -768,9 +778,10 @@ struct MovieDetailLoadedView: View {
                     Rectangle().fill(VeloxPalette.dark.hairline).frame(height: 0.5).padding(.leading, 14)
                 }
             }
-            PanelHeader(textKey: "detail.audioSubtitles")
-            TrackRow(labelKey: "detail.audio", value: audioSummary, palette: .dark)
-            TrackRow(labelKey: "detail.subtitles", value: subtitleSummary, palette: .dark)
+            if hasTracks {
+                PanelHeader(textKey: "detail.audioSubtitles")
+                trackRows(.dark, divided: false)
+            }
             PanelHeader(textKey: "detail.file")
             PanelFileRow(version: selectedVersion, palette: .dark)
         }
@@ -906,15 +917,11 @@ struct MovieDetailLoadedView: View {
             }
             if allVersionsOffline {
                 toastMessage = L10n.string("detail.reconnecting", locale: locale)
+                onReconnect()
                 return
             }
             guard isPlayable, let version = selectedVersion else { return }
-            onPlay(PlayerContext(
-                title: detail.movie.title,
-                startMs: startMs,
-                qualityLabelKey: selectedQuality.labelKey ?? "detail.original",
-                fileId: version.file.id
-            ))
+            play(version, startMs: startMs)
         } label: {
             HStack(spacing: 8) {
                 Image(systemName: allVersionsOffline ? "arrow.triangle.2.circlepath" : (isPlayable ? "play.fill" : "wifi.slash"))
@@ -984,12 +991,7 @@ struct MovieDetailLoadedView: View {
                 minWidth: isCompact ? nil : 52
             ) {
                 guard isPlayable, let version = selectedVersion else { return }
-                onPlay(PlayerContext(
-                    title: detail.movie.title,
-                    startMs: 0,
-                    qualityLabelKey: selectedQuality.labelKey ?? "detail.original",
-                    fileId: version.file.id
-                ))
+                play(version, startMs: 0, fromStart: true)
             }
             .frame(maxWidth: isCompact ? .infinity : nil)
         }
@@ -1092,6 +1094,13 @@ struct MovieDetailLoadedView: View {
         }
     }
 
+    private func play(_ version: MovieVersion, startMs: UInt64, fromStart: Bool = false) {
+        onPlay(.movie(
+            detail, fileId: version.file.id, startMs: startMs, fromStart: fromStart,
+            qualityLabelKey: selectedQuality.labelKey ?? "detail.original"
+        ))
+    }
+
     private func select(_ version: MovieVersion) {
         guard version.available else { return }
         selectedVersionFileId = version.file.id
@@ -1131,25 +1140,42 @@ struct MovieDetailLoadedView: View {
         }
     }
 
+    @ViewBuilder
     private func trackSection(showHeader: Bool) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            if showHeader {
-                Text("detail.audioSubtitles")
-                    .veloxFont(.sectionTitle)
-                    .foregroundStyle(palette.text)
+        if hasTracks {
+            VStack(alignment: .leading, spacing: 10) {
+                if showHeader {
+                    Text("detail.audioSubtitles")
+                        .veloxFont(.sectionTitle)
+                        .foregroundStyle(palette.text)
+                }
+                VStack(spacing: 0) {
+                    trackRows(palette, divided: true)
+                }
+                .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
             }
-            VStack(spacing: 0) {
-                TrackRow(labelKey: "detail.audio", value: audioSummary, palette: palette)
-                Rectangle()
-                    .fill(palette.hairline)
-                    .frame(height: 0.5)
-                    .padding(.leading, 16)
-                TrackRow(labelKey: "detail.subtitles", value: subtitleSummary, palette: palette)
-            }
-            .background(palette.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
     }
+
+    /// Rows for what is known; a file not read yet has neither.
+    @ViewBuilder
+    private func trackRows(_ palette: VeloxPalette, divided: Bool) -> some View {
+        if let audioSummary {
+            TrackRow(labelKey: "detail.audio", value: audioSummary, palette: palette)
+        }
+        if divided, audioSummary != nil, subtitleSummary != nil {
+            Rectangle()
+                .fill(palette.hairline)
+                .frame(height: 0.5)
+                .padding(.leading, 16)
+        }
+        if let subtitleSummary {
+            TrackRow(labelKey: "detail.subtitles", value: subtitleSummary, palette: palette)
+        }
+    }
+
+    private var hasTracks: Bool { audioSummary != nil || subtitleSummary != nil }
 
     private var actors: [Credit] {
         CastCuration.actors(from: detail.people, limit: 20)
@@ -1184,14 +1210,16 @@ struct MovieDetailLoadedView: View {
         }
     }
 
-    private var audioSummary: String {
-        guard let key = detail.audioSummaryKey else { return "—" }
-        return L10n.string(key, locale: locale)
+    private var audioSummary: String? {
+        if let key = detail.audioSummaryKey { return L10n.string(key, locale: locale) }
+        guard let version = selectedVersion else { return nil }
+        return TrackSummary.audio(version.tracks, fileHasAtmos: version.hasAtmos, locale: locale)
     }
 
-    private var subtitleSummary: String {
-        guard let key = detail.subtitleSummaryKey else { return "—" }
-        return L10n.string(key, locale: locale)
+    private var subtitleSummary: String? {
+        if let key = detail.subtitleSummaryKey { return L10n.string(key, locale: locale) }
+        guard let version = selectedVersion else { return nil }
+        return TrackSummary.subtitles(version.tracks, locale: locale)
     }
 }
 

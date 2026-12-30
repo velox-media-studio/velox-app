@@ -313,6 +313,18 @@ public final class PlayerModel {
         }
     }
 
+    /// Puts the player page up under `title` while the file is still being
+    /// looked for.
+    public func prepare(title: String) {
+        close()
+        prepareLoadingState(title: title)
+    }
+
+    /// The file given to `prepare(title:)` cannot be played.
+    public func failPreparing() {
+        status = .error
+    }
+
     private func prepareLoadingState(title: String?) {
         status = .loading
         connection = .ok

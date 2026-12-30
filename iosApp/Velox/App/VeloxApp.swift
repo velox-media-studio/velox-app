@@ -4,6 +4,40 @@ import VeloxPlayer
 import UIKit
 #endif
 
+/// The data the app starts on: the library itself when the core is open,
+/// otherwise sample screens, which a release build has none of.
+private struct LaunchClients {
+    let client: any LibraryClient
+    let browse: any LibraryBrowseClient
+    let initialPath: [LibraryRoute]
+
+    init(configuration: LaunchConfiguration) {
+        if let host = CoreBootstrap.host {
+            client = CoreLibraryClient(host: host)
+            browse = CoreLibraryBrowseClient(host: host)
+            initialPath = []
+            return
+        }
+        #if DEBUG
+        let behavior: SampleBehavior
+        switch configuration.caseName {
+        case "loading": behavior = .loading
+        case "failure": behavior = .failOnce
+        default: behavior = .normal
+        }
+        client = SampleLibraryClient(
+            scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
+        )
+        browse = SampleLibraryBrowseClient(caseName: configuration.caseName)
+        initialPath = SampleData.initialPath(for: configuration)
+        #else
+        client = EmptyLibraryClient()
+        browse = EmptyLibraryBrowseClient()
+        initialPath = []
+        #endif
+    }
+}
+
 #if os(macOS)
 import AppKit
 
@@ -16,28 +50,13 @@ struct VeloxApp: App {
     init() {
         CoreBootstrap.start()
         let configuration = LaunchConfiguration()
-        #if DEBUG
-        let behavior: SampleBehavior
-        switch configuration.caseName {
-        case "loading": behavior = .loading
-        case "failure": behavior = .failOnce
-        default: behavior = .normal
-        }
-        let client: any LibraryClient = SampleLibraryClient(
-            scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
-        )
-        let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
-        let initialPath = SampleData.initialPath(for: configuration)
-        #else
-        let client: any LibraryClient = EmptyLibraryClient()
-        let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
-        let initialPath: [LibraryRoute] = []
-        #endif
+        let launch = LaunchClients(configuration: configuration)
+        let initialPath = launch.initialPath
         let model = AppModel(
-            client: client,
+            client: launch.client,
             configuration: configuration,
             initialLibraryPath: initialPath,
-            browse: browse
+            browse: launch.browse
         )
         _appModel = State(initialValue: model)
         _initialTab = State(initialValue: RootView.AppTab(page: configuration.page))
@@ -241,29 +260,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         guard let windowScene = scene as? UIWindowScene else { return }
         CoreBootstrap.start()
         let configuration = LaunchConfiguration()
+        let launch = LaunchClients(configuration: configuration)
+        let initialPath = launch.initialPath
         #if DEBUG
-        let behavior: SampleBehavior
-        switch configuration.caseName {
-        case "loading": behavior = .loading
-        case "failure": behavior = .failOnce
-        default: behavior = .normal
-        }
-        let client: any LibraryClient = SampleLibraryClient(
-            scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
-        )
-        let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
-        let initialPath = SampleData.initialPath(for: configuration)
-        PictureStress.start(caseName: configuration.caseName)
-        #else
-        let client: any LibraryClient = EmptyLibraryClient()
-        let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
-        let initialPath: [LibraryRoute] = []
+        if CoreBootstrap.host == nil { PictureStress.start(caseName: configuration.caseName) }
         #endif
         let model = AppModel(
-            client: client,
+            client: launch.client,
             configuration: configuration,
             initialLibraryPath: initialPath,
-            browse: browse
+            browse: launch.browse
         )
         let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
             .environment(model)

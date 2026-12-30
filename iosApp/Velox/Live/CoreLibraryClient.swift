@@ -27,7 +27,7 @@ nonisolated final class CoreLibraryClient: LibraryClient {
     }
 
     func fetchMovieDetail(id: UInt64) async throws -> MovieDetail {
-        try await libraryCall {
+        let found = try await libraryCall {
             let services = try await host.openServices()
             let detail = try await services.library.getMovieDetail(movieId: id)
             let movie = MovieDetail(
@@ -39,10 +39,13 @@ nonisolated final class CoreLibraryClient: LibraryClient {
             Self.readFirst(movie.filesLackingMediaInfo, services)
             return movie
         }
+        // A title taken out of the library is still known, but has no file.
+        guard !found.versions.isEmpty else { throw LibraryError.notFound }
+        return found
     }
 
     func fetchShowDetail(id: UInt64) async throws -> ShowDetail {
-        try await libraryCall {
+        let found = try await libraryCall {
             let services = try await host.openServices()
             let detail = try await services.library.getShowDetail(showId: id)
             let seasons = detail.seasons.map { season in
@@ -53,20 +56,17 @@ nonisolated final class CoreLibraryClient: LibraryClient {
                         overview: season.season.overview),
                     episodes: season.episodes.map(Self.episode))
             }
-            let next = detail.nextUp.map { next in
-                NextUp(
-                    seasonId: next.seasonId, episodeId: next.episodeId,
-                    seasonNumber: next.seasonNumber, episodeNumber: next.episodeNumber,
-                    fileId: next.action.fileId, startMs: next.action.startMs,
-                    inProgress: next.action.kind == .resume, available: next.action.available)
-            }
             let show = ShowDetail(
                 show: Show(detail.show), seasons: seasons, people: detail.people.map(Credit.init),
-                nextUp: next, backdropImage: picture(detail.backdrop),
+                nextUp: detail.nextUp.map(NextUp.init), backdropImage: picture(detail.backdrop),
                 posterImage: picture(detail.poster), titleLogoImage: picture(detail.logo))
             Self.readFirst(show.filesLackingMediaInfo, services)
             return show
         }
+        guard found.seasons.contains(where: { $0.episodes.contains { $0.fileId != nil } }) else {
+            throw LibraryError.notFound
+        }
+        return found
     }
 
     func setMovieWatched(id: UInt64, watched: Bool) async throws -> MovieDetail {
@@ -105,6 +105,10 @@ nonisolated final class CoreLibraryClient: LibraryClient {
             let detail = try await services.library.getFileDetail(fileId: fileId)
             return (LibraryFile(detail.file), detail.tracks.map(MediaTrack.init))
         }
+    }
+
+    func fileMetadata(fileId: UInt64) async throws -> FileMetadata? {
+        try await fileDetail(fileId: fileId).file.metadata
     }
 
     /// Returns at once; what is read arrives as a library change.

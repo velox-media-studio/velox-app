@@ -56,6 +56,14 @@ pub(crate) async fn remove_source(
     run_blocking(db, move |db| db.remove_source(source_id)).await
 }
 
+/// Drops what browsing remembered of a source for search.
+pub(crate) async fn forget_browsed(
+    db: Arc<VeloxDatabase>,
+    source_id: u64,
+) -> Result<(), SourceError> {
+    run_blocking(db, move |db| db.forget_browsed(source_id, "")).await
+}
+
 pub(crate) async fn set_source_available(
     db: Arc<VeloxDatabase>,
     source_id: u64,

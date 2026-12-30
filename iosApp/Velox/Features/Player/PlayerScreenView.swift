@@ -37,7 +37,10 @@ struct PlayerScreenView: View {
             if model.isDownloading {
                 downloadingOverlay
             } else if showsError {
-                if let file = model.sourceFile, let problem = sourceProblem {
+                if let playback = app?.playback, let problem = playback.problem {
+                    // The file was never found, so there is no source to name.
+                    sourceErrorOverlay(problem, source: "", name: model.title ?? "") { playback.retry() }
+                } else if let file = model.sourceFile, let problem = sourceProblem {
                     sourceErrorOverlay(problem, file: file)
                 } else {
                     errorOverlay
@@ -99,9 +102,15 @@ struct PlayerScreenView: View {
     private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
 
     private func sourceErrorOverlay(_ problem: PlaybackProblem, file: SourceFileRequest) -> some View {
-        let strings = sourceStrings
-        let source = app?.sources.store.state.source(file.sourceId).map(strings.sourceName) ?? ""
+        let source = app?.sources.store.state.source(file.sourceId).map(sourceStrings.sourceName) ?? ""
         let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
+        return sourceErrorOverlay(problem, source: source, name: name) { model.retry() }
+    }
+
+    private func sourceErrorOverlay(
+        _ problem: PlaybackProblem, source: String, name: String, retry: @escaping () -> Void
+    ) -> some View {
+        let strings = sourceStrings
         func line(_ line: PlaybackProblem.Line) -> String {
             switch line.argument {
             case .none: strings(line.key)
@@ -136,7 +145,7 @@ struct PlayerScreenView: View {
                 .buttonStyle(.bordered)
                 .tint(.white)
                 .accessibilityIdentifier("playerErrorClose")
-                if problem.canRetry { retryButton }
+                if problem.canRetry { retryButton(retry) }
             }
         }
         .padding(24)
@@ -146,9 +155,9 @@ struct PlayerScreenView: View {
         .accessibilityIdentifier("playerError")
     }
 
-    private var retryButton: some View {
+    private func retryButton(_ retry: @escaping () -> Void) -> some View {
         Button {
-            model.retry()
+            retry()
             showControls()
         } label: {
             Text(L10n.string("common.retry", locale: locale))
@@ -338,7 +347,7 @@ struct PlayerScreenView: View {
                     .accessibilityIdentifier("playerErrorDetails")
                 }
             }
-            retryButton
+            retryButton { model.retry() }
         }
         .padding(24)
         .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

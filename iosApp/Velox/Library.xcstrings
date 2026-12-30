@@ -1072,6 +1072,23 @@
         }
       }
     },
+    "lib.unk.nokey": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This build can't look titles up online, so videos without an info file beside them stay unrecognized for now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这个版本不能联网查影片资料，旁边没有资料文件的影片暂时认不出来。"
+          }
+        }
+      }
+    },
     "lib.unk.open": {
       "extractionState": "manual",
       "localizations": {
@@ -1119,6 +1136,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "去添加"
+          }
+        }
+      }
+    },
+    "lib.bare.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No titles yet"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没有片子"
+          }
+        }
+      }
+    },
+    "lib.bare.message": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The scan didn't finish, or there are no videos in the chosen folders."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描没有完成，或者选的文件夹里没有视频。"
           }
         }
       }

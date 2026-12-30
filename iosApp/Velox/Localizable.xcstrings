@@ -1489,6 +1489,23 @@
         }
       }
     },
+    "detail.removed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This title is no longer in your library"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "这部片子已经不在媒体库里了"
+          }
+        }
+      }
+    },
     "detail.offlineNote": {
       "extractionState": "manual",
       "localizations": {

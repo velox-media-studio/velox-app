@@ -7,6 +7,8 @@ struct LibraryMessageView: View {
     var message: String?
     var actionTitle: String?
     var identifier: String
+    /// A smaller line under the button.
+    var footnote: String?
     let palette: VeloxPalette
     var action: () -> Void = {}
 
@@ -49,6 +51,16 @@ struct LibraryMessageView: View {
                 .buttonStyle(.plain)
                 .padding(.top, 12)
                 .accessibilityIdentifier("\(identifier)-action")
+            }
+            if let footnote {
+                Text(verbatim: footnote)
+                    .font(.system(size: bodySize * 0.86))
+                    .foregroundStyle(palette.dimText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: bodySize * 19)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 14)
+                    .accessibilityIdentifier("\(identifier)-footnote")
             }
         }
         .padding(.horizontal, 30)

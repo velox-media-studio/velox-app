@@ -1725,23 +1725,18 @@ fn build_show_state_fixture(shows: usize, episodes_per_show: usize) -> VeloxData
     db
 }
 
-fn time_show_state(db: &VeloxDatabase) -> f64 {
+/// SQLite virtual machine steps of the query: the work done, whatever else the
+/// machine is busy with.
+fn show_state_steps(db: &VeloxDatabase) -> i32 {
     let sql = format!(
         "WITH {} SELECT COUNT(*) FROM show_state",
         crate::visibility::show_state_cte(None)
     );
     let conn = db.read_conn().expect("read");
-    let mut best = f64::MAX;
-    for _ in 0..3 {
-        let start = std::time::Instant::now();
-        let count: i64 = conn.query_row(&sql, [], |row| row.get(0)).expect("count");
-        let elapsed = start.elapsed().as_secs_f64() * 1000.0;
-        std::hint::black_box(count);
-        if elapsed < best {
-            best = elapsed;
-        }
-    }
-    best
+    let mut stmt = conn.prepare(&sql).expect("prepare");
+    let count: i64 = stmt.query_row([], |row| row.get(0)).expect("count");
+    std::hint::black_box(count);
+    stmt.get_status(rusqlite::StatementStatus::VmStep)
 }
 
 #[test]
@@ -1749,11 +1744,11 @@ fn show_state_query_scales_linearly_when_data_doubles() {
     let _serial = serial_test_guard();
     let small = build_show_state_fixture(60, 12);
     let large = build_show_state_fixture(120, 12);
-    let small_ms = time_show_state(&small);
-    let large_ms = time_show_state(&large);
+    let small_steps = show_state_steps(&small);
+    let large_steps = show_state_steps(&large);
     assert!(
-        large_ms <= small_ms * 3.0 + 1.0,
-        "show_state query doubled data: {small_ms:.2}ms -> {large_ms:.2}ms"
+        large_steps <= small_steps * 3,
+        "show_state query doubled data: {small_steps} -> {large_steps} steps"
     );
 }
 

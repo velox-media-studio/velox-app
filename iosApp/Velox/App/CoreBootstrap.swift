@@ -43,9 +43,21 @@ enum CoreBootstrap {
             appFolder = folder
             Task { await folder.start() }
         }
-        network = NetworkWatcher {
-            Task { @MainActor in
-                created.networkChanged()
+        network = NetworkWatcher(
+            onMetered: { metered in
+                Task { @MainActor in created.setNetworkMetered(metered) }
+            },
+            onChange: {
+                Task { @MainActor in
+                    created.networkChanged()
+                    Artwork.pipeline.retryFailed()
+                }
+            }
+        )
+        // Pictures that could not be had from a source may be there now.
+        let sources = created.events.sourceChanges()
+        Task { @MainActor in
+            for await status in sources where status.state == .online {
                 Artwork.pipeline.retryFailed()
             }
         }
