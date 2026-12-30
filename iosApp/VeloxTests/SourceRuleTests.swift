@@ -193,3 +193,14 @@ struct SampleClientTests {
         #expect(client.activity.counting == 0)
     }
 }
+
+@Suite("Names shown in full")
+struct WrappableNameTests {
+    private let gap = "\u{200B}"
+
+    @Test func theExtensionStaysWithTheWordBeforeIt() {
+        #expect(FileNameParts.wrappable("Film.7.1.mkv") == "Film.\(gap)7.1.mkv")
+        #expect(FileNameParts.wrappable("Film.2025.2160p.mkv") == "Film.\(gap)2025.\(gap)2160p.mkv")
+        #expect(FileNameParts.wrappable("a_b") == "a_\(gap)b")
+    }
+}

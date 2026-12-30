@@ -1945,13 +1945,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scanning, %lld of %lld files done"
+            "value": "Scanning, %1$lld of %2$lld files"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "正在扫描，已看完 %lld 个文件，共 %lld 个"
+            "value": "正在扫描，%1$lld / %2$lld 个文件"
           }
         }
       }
@@ -2268,13 +2268,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Offline, last connected %@"
+            "value": "Offline, last seen %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "离线，上次连上是 %@"
+            "value": "离线，上次 %@"
           }
         }
       }

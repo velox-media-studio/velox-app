@@ -61,7 +61,47 @@ private struct VeloxGlassModifier: ViewModifier {
     }
 }
 
+/// Glass in a pill or a circle, with a thin rim that catches the light at two
+/// corners.
+private struct VeloxGlassPill: ViewModifier {
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        rimmed(backed(content))
+    }
+
+    @ViewBuilder
+    private func backed(_ content: Content) -> some View {
+        if ProcessInfo.processInfo.arguments.contains("-snapshot") {
+            content.background(.white.opacity(0.12), in: .veloxCapsule)
+        } else if #available(iOS 26.0, macOS 26.0, *) {
+            content.glassEffect(.regular.interactive(), in: .veloxCapsule)
+        } else {
+            content.background(.ultraThinMaterial, in: .veloxCapsule)
+        }
+    }
+
+    private func rimmed(_ content: some View) -> some View {
+        content.overlay {
+            Capsule.veloxCapsule
+                .strokeBorder(LinearGradient(
+                    stops: [
+                        .init(color: .white.opacity(0.45), location: 0),
+                        .init(color: .white.opacity(0.10), location: 0.3),
+                        .init(color: .white.opacity(0.10), location: 0.68),
+                        .init(color: .white.opacity(0.35), location: 1),
+                    ],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                ), lineWidth: 1)
+                .allowsHitTesting(false)
+        }
+    }
+}
+
 extension View {
+    func veloxGlassPill() -> some View {
+        modifier(VeloxGlassPill())
+    }
+
     func veloxGlass(cornerRadius: CGFloat, level: GlassLevel = .control) -> some View {
         modifier(VeloxGlassModifier(cornerRadius: cornerRadius, level: level))
     }

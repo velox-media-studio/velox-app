@@ -56,24 +56,57 @@ struct FileNameText: View {
                 .fixedSize(horizontal: false, vertical: true)
         } else {
             let parts = FileNameParts(name)
-            HStack(spacing: 0) {
-                if !parts.head.isEmpty {
-                    Text(verbatim: parts.head).lineLimit(1).truncationMode(.tail)
-                        .frame(minWidth: parts.key.isEmpty ? 0 : 30, alignment: .leading)
-                        .layoutPriority(1)
-                }
-                if !parts.key.isEmpty {
-                    Text(verbatim: parts.key).lineLimit(1).fixedSize().layoutPriority(2)
-                }
-                if !parts.tail.isEmpty {
-                    Text(verbatim: parts.tail).lineLimit(1).truncationMode(.tail)
-                        .frame(minWidth: 18, alignment: .leading)
-                }
-                if !parts.ext.isEmpty {
-                    Text(verbatim: parts.ext).lineLimit(1).fixedSize().layoutPriority(2)
+            FileNameLayout(headMinimum: parts.key.isEmpty ? 0 : 30) {
+                ForEach(Array([parts.head, parts.key, parts.tail, parts.ext].enumerated()), id: \.offset) { _, part in
+                    Text(verbatim: part).lineLimit(1).truncationMode(.tail)
                 }
             }
         }
+    }
+}
+
+/// Head, episode number, tail and extension on one line. The number and the
+/// extension keep their width; the tail gives way first, then the head. A
+/// shortened part is followed by a small gap, so its dots do not run into what
+/// comes next.
+struct FileNameLayout: Layout {
+    var headMinimum: CGFloat
+    private static let tailMinimum: CGFloat = 18
+    private static let gap: CGFloat = 1.5
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let widths = widths(in: proposal.width, subviews: subviews)
+        return CGSize(
+            width: widths.reduce(0) { $0 + $1.used + $1.gap },
+            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
+        )
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX
+        for (subview, width) in zip(subviews, widths(in: bounds.width, subviews: subviews)) {
+            subview.place(
+                at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width.used, height: nil)
+            )
+            x += width.used + width.gap
+        }
+    }
+
+    private func widths(in available: CGFloat?, subviews: Subviews) -> [(used: CGFloat, gap: CGFloat)] {
+        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
+        var result = ideal.map { (used: $0, gap: CGFloat(0)) }
+        // Half a point of slack: the width handed back may be rounded.
+        guard ideal.count == 4, let available, ideal.reduce(0, +) > available + 0.5 else { return result }
+        func shorten(_ index: Int, to width: CGFloat) {
+            guard width < ideal[index] else { return }
+            let used = subviews[index].sizeThatFits(ProposedViewSize(width: max(0, width), height: nil)).width
+            result[index] = (used, Self.gap)
+        }
+        let room = available - ideal[1] - ideal[3]
+        let tail = min(ideal[2], Self.tailMinimum)
+        shorten(0, to: max(min(headMinimum, ideal[0]), room - tail - 2 * Self.gap))
+        shorten(2, to: room - result[0].used - result[0].gap - Self.gap)
+        return result
     }
 }
 
@@ -221,7 +254,7 @@ struct PhoneRow: View {
     var body: some View {
         let entry = info.entry
         HStack(spacing: 12) {
-            FolderThumb(entry: entry, palette: palette, dimmed: info.stale && !entry.isFolder)
+            FolderThumb(entry: entry, palette: palette, dimmed: info.stale)
                 .frame(width: FolderLayout.phone.thumbWidth)
             VStack(alignment: .leading, spacing: 0) {
                 FileNameText(name: entry.name, wraps: typeSize.isAccessibilitySize && fixedHeight == nil)
@@ -264,15 +297,17 @@ struct PhoneRow: View {
 
     private var detailLine: some View {
         FlowLayout(spacing: 5) {
-            HStack(spacing: 0) {
+            // One text, so that the comma between them keeps its full width.
+            if info.entry.resumeMs != nil {
+                let size = Text(verbatim: info.strings("list.separator", info.videoDetail, ""))
+                let resume = Text(verbatim: info.strings.resume(info.entry)).foregroundStyle(palette.lampText)
+                Text("\(size)\(resume)")
+                    .sourceFont(12, style: .caption)
+                    .foregroundStyle(palette.dimText)
+                    .lineLimit(1)
+                    .frame(minHeight: 17.4)
+            } else {
                 line(info.videoDetail)
-                if info.entry.resumeMs != nil {
-                    line(info.strings("list.separator", "", ""))
-                    Text(verbatim: info.strings.resume(info.entry))
-                        .sourceFont(12, style: .caption)
-                        .foregroundStyle(palette.lampText)
-                        .lineLimit(1)
-                }
             }
             BadgeRow(badges: info.badges, palette: palette)
         }
@@ -294,7 +329,7 @@ struct TableRow: View {
         let large = typeSize.isAccessibilitySize
         HStack(spacing: columns.spacing) {
             FolderThumb(
-                entry: entry, palette: palette, radius: layout == .mac ? 5 : 8, dimmed: info.stale && !entry.isFolder
+                entry: entry, palette: palette, radius: layout == .mac ? 5 : 8, dimmed: info.stale
             )
             .frame(width: layout.thumbWidth)
             VStack(alignment: .leading, spacing: 0) {
@@ -398,7 +433,7 @@ struct FolderCard: View {
     var body: some View {
         let entry = info.entry
         VStack(alignment: .leading, spacing: 0) {
-            FolderThumb(entry: entry, palette: palette, radius: 12, dimmed: info.stale && !entry.isFolder)
+            FolderThumb(entry: entry, palette: palette, radius: 12, dimmed: info.stale)
                 .overlay {
                     if selected {
                         RoundedRectangle(cornerRadius: 12, style: .continuous)

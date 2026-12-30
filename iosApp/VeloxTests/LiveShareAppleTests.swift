@@ -42,7 +42,7 @@ struct LiveShareAppleTests {
         let app = AppModel(
             client: EmptyLibraryClient(),
             configuration: LaunchConfiguration(arguments: ["-uiLang", "zh-Hans", "-uiAppearance", "dark"]),
-            continueWatching: nil, core: host)
+            core: host)
         let size = NSSize(width: 1100, height: 700)
         let view = NSHostingView(
             rootView: RootView(initialTab: .sources)
