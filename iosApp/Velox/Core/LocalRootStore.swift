@@ -1,0 +1,193 @@
+import Foundation
+@preconcurrency import VeloxCoreBindings
+
+/// The folders local sources point at. A source's address is `app-documents`
+/// or `bookmark:<number>`, never a path: paths change between app updates.
+/// Safe to call from any thread.
+nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
+    static let documentsAddress = "app-documents"
+    private static let prefix = "bookmark:"
+
+    private struct Folder: Codable {
+        var id: UInt64
+        var name: String
+        var path: String
+        var bookmark: Data
+    }
+
+    private struct Saved: Codable {
+        var version = 1
+        var folders: [Folder]
+    }
+
+    private let file: URL
+    private let documents: URL?
+    private let bookmarks: any FolderBookmarks
+    private let lock = NSLock()
+    private var loaded: [Folder]?
+    /// Token to the folder whose access it holds, when there is one to stop.
+    private var grants: [String: URL?] = [:]
+
+    init(file: URL, documents: URL?, bookmarks: any FolderBookmarks) {
+        self.file = file
+        self.documents = documents
+        self.bookmarks = bookmarks
+    }
+
+    var activeGrantCount: Int { lock.withLock { grants.count } }
+
+    /// Remembers a folder the user picked and returns the address for it.
+    /// Picking a remembered folder again returns its address.
+    func add(_ url: URL) throws -> String {
+        let started = bookmarks.startAccess(to: url)
+        defer { if started { bookmarks.stopAccess(to: url) } }
+        try Self.probe(url)
+        let bookmark = try bookmarks.makeBookmark(for: url)
+        let path = url.standardizedFileURL.path
+        return try lock.withLock {
+            var folders = try load()
+            let index = folders.firstIndex { folder in
+                folder.path == path
+                    && (try? bookmarks.resolve(folder.bookmark).url.standardizedFileURL.path) == path
+            }
+            let id: UInt64
+            if let index {
+                folders[index].name = url.lastPathComponent
+                folders[index].bookmark = bookmark
+                id = folders[index].id
+            } else {
+                // Random, so that a lost list can never hand an old source's
+                // address to a different folder.
+                var candidate: UInt64
+                repeat {
+                    candidate = UInt64.random(in: 1...(1 << 52))
+                } while folders.contains { $0.id == candidate }
+                id = candidate
+                folders.append(Folder(id: id, name: url.lastPathComponent, path: path, bookmark: bookmark))
+            }
+            try save(folders)
+            return Self.prefix + String(id)
+        }
+    }
+
+    func remove(_ address: String) throws {
+        try lock.withLock {
+            var folders = try load()
+            guard let id = Self.id(of: address), folders.contains(where: { $0.id == id }) else { return }
+            folders.removeAll { $0.id == id }
+            try save(folders)
+        }
+    }
+
+    /// The folder's name; nil for the app's own folder and unknown addresses.
+    func name(for address: String) -> String? {
+        lock.withLock { folder(at: address)?.name }
+    }
+
+    func resolve(address: String) throws -> FfiLocalRoot {
+        let url: URL
+        var scoped = false
+        if address == Self.documentsAddress {
+            guard let documents else { throw FfiLocalRootError.NotFound }
+            url = documents
+            try Self.probe(url)
+        } else {
+            guard Self.id(of: address) != nil else { throw FfiLocalRootError.NotFound }
+            // A list that could not be read leaves `loaded` unset.
+            let (saved, readable) = lock.withLock { (folder(at: address), loaded != nil) }
+            guard let saved else {
+                throw readable ? FfiLocalRootError.NotFound : FfiLocalRootError.Failed
+            }
+            let resolved = try bookmarks.resolve(saved.bookmark)
+            url = resolved.url
+            scoped = bookmarks.startAccess(to: url)
+            do {
+                try Self.probe(url)
+            } catch {
+                if scoped { bookmarks.stopAccess(to: url) }
+                throw error
+            }
+            if resolved.isStale {
+                refresh(id: saved.id, url: url)
+            }
+        }
+        let token = UUID().uuidString
+        let held: URL? = scoped ? url : nil
+        lock.withLock { _ = grants.updateValue(held, forKey: token) }
+        return FfiLocalRoot(token: token, path: url.path)
+    }
+
+    func release(token: String) {
+        let grant = lock.withLock { grants.removeValue(forKey: token) }
+        if case .some(.some(let url)) = grant {
+            bookmarks.stopAccess(to: url)
+        }
+    }
+
+    /// Replaces a bookmark the system reports as out of date. A failure leaves
+    /// the old one, which still resolved this time.
+    private func refresh(id: UInt64, url: URL) {
+        guard let bookmark = try? bookmarks.makeBookmark(for: url) else { return }
+        lock.withLock {
+            guard var folders = try? load(), let index = folders.firstIndex(where: { $0.id == id }) else { return }
+            folders[index].bookmark = bookmark
+            folders[index].path = url.standardizedFileURL.path
+            folders[index].name = url.lastPathComponent
+            try? save(folders)
+        }
+    }
+
+    private func folder(at address: String) -> Folder? {
+        guard let id = Self.id(of: address) else { return nil }
+        return (try? load())?.first { $0.id == id }
+    }
+
+    private static func id(of address: String) -> UInt64? {
+        address.hasPrefix(prefix) ? UInt64(address.dropFirst(prefix.count)) : nil
+    }
+
+    /// Call with the lock held. A damaged file is set aside and the list starts
+    /// empty; a file that cannot be read at all is left alone and tried again.
+    private func load() throws -> [Folder] {
+        if let loaded { return loaded }
+        var folders: [Folder] = []
+        if FileManager.default.fileExists(atPath: file.path) {
+            let data = try Data(contentsOf: file)
+            if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
+                folders = saved.folders
+            } else {
+                let aside = file.appendingPathExtension("damaged")
+                try? FileManager.default.removeItem(at: aside)
+                try? FileManager.default.moveItem(at: file, to: aside)
+            }
+        }
+        loaded = folders
+        return folders
+    }
+
+    /// Call with the lock held.
+    private func save(_ folders: [Folder]) throws {
+        try FileManager.default.createDirectory(
+            at: file.deletingLastPathComponent(), withIntermediateDirectories: true
+        )
+        let data = try JSONEncoder().encode(Saved(folders: folders))
+        #if os(iOS)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: file, options: .atomic)
+        #endif
+        loaded = folders
+    }
+
+    /// Opens the folder to tell a missing one from a forbidden one.
+    private static func probe(_ url: URL) throws {
+        guard let directory = opendir(url.path) else {
+            switch errno {
+            case ENOENT, ENOTDIR: throw FfiLocalRootError.NotFound
+            case EACCES, EPERM: throw FfiLocalRootError.PermissionDenied
+            default: throw FfiLocalRootError.Failed
+            }
+        }
+        closedir(directory)
+    }
+}

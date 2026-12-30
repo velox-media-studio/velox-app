@@ -81,7 +81,34 @@ python3 iosApp/scripts/generate-strings.py
 swift test --package-path iosApp
 ```
 
+## Core layer tests
+
+`Velox/Core` connects the app to the Rust core: opening it, the keychain,
+granted folders, change streams and network changes. Its tests in
+`VeloxCoreTests/` run against the real core, on Linux or a Mac, and in CI on
+Linux ARM. From the repository root:
+
+```sh
+scripts/test-swift-core.sh
+```
+
+It builds `velox-ffi` as a debug dynamic library, generates Swift bindings into
+`iosApp/.core-test/` and runs `swift test` there. The leak test opens and closes
+the core 5 times, counts this process's threads and open files (`/proc/self` on
+Linux, the Mach thread list and `/dev/fd` on a Mac), does it 50 more times and
+allows at most 8 more of each.
+
+The keychain, system bookmarks and the network monitor exist only on Apple
+systems; `VeloxTests/CoreAppleTests.swift` covers them with
+`scripts/check-apple.sh test`. An unsigned build may not use the data
+protection keychain, and that test then reports itself as cancelled.
+
 ## Debug launch arguments
+
+A normal launch opens the core and keeps source passwords in the keychain.
+Launches with `-ui…`, `-velox…`, `-snapshot` or `-playFile` arguments, and unit
+test hosts, show sample data and open no core. A Debug build started with
+`-memorySecrets` opens the core but keeps passwords in memory.
 
 The Debug build supports direct navigation for screenshots:
 

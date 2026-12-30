@@ -96,6 +96,8 @@ public final class PlayerModel {
 
     private let filePrepareQueue = SerialWorkQueue(label: "velox-file-prepare")
     private var engine: PlayerEngine?
+    /// Set at launch, before the first file is opened.
+    @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
     private var pendingFastSeekMs: UInt64?
     private var fastSeekWorkItem: DispatchWorkItem?
@@ -105,12 +107,16 @@ public final class PlayerModel {
     private var activeScopedURL: URL?
     private var activeScopeStarted = false
     private var didDispatchOpen = false
+    private var currentFileId: UInt64?
 
     private init() {}
 
     // MARK: - Opening and closing files
 
-    public func open(url: URL, title: String? = nil, startAtMs: UInt64? = nil, paused: Bool = false) {
+    /// `fileId` is the library's id for the file; progress is saved only with it.
+    public func open(
+        url: URL, title: String? = nil, startAtMs: UInt64? = nil, paused: Bool = false, fileId: UInt64? = nil
+    ) {
         guard url.isFileURL else {
             failOpen("Only local files are supported.")
             return
@@ -126,6 +132,7 @@ public final class PlayerModel {
             displayTitle = url.lastPathComponent
         }
         currentURL = url
+        currentFileId = fileId
         didDispatchOpen = false
         pendingSeekTargetMs = nil
         cancelPendingFastSeek()
@@ -202,9 +209,11 @@ public final class PlayerModel {
         if let startAtMs {
             startAt = .position(positionMs: startAtMs)
         } else {
-            startAt = .beginning
+            startAt = currentFileId == nil ? .beginning : .resume
         }
-        engine.open(path: url.path, title: displayTitle, startAt: startAt, paused: paused) { [weak self] openId, error in
+        engine.open(
+            path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId
+        ) { [weak self] openId, error in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     guard let self, self.generation == generation else { return }
@@ -298,6 +307,7 @@ public final class PlayerModel {
         let created = PlayerEngine(
             layerPointer: layerHost.layerPointer,
             cacheDirectory: cacheDirectory,
+            library: library,
             onState: { [weak self] snapshot in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
@@ -609,7 +619,7 @@ public final class PlayerModel {
             }
         } else if let url = currentURL {
             let title = displayTitle
-            open(url: url, title: title)
+            open(url: url, title: title, fileId: currentFileId)
         }
     }
 
