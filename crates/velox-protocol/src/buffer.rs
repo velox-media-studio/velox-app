@@ -768,7 +768,7 @@ impl BufferInner {
                 biased;
                 _ = flight.cancel.cancelled() => AttemptOutcome::Cancelled,
                 changed = retry_rx.changed() => {
-                    let _ = changed;
+                    drop(changed);
                     AttemptOutcome::RetryNow
                 }
                 _ = &mut timeout_sleep => AttemptOutcome::TimedOut,
@@ -851,7 +851,7 @@ impl BufferInner {
                         return;
                     }
                     changed = retry_rx.changed() => {
-                        let _ = changed;
+                        drop(changed);
                         true
                     }
                     _ = &mut sleep => false,
@@ -920,7 +920,7 @@ impl BufferInner {
                 biased;
                 _ = self.closed.cancelled() => AttemptOutcome::Cancelled,
                 changed = retry_rx.changed() => {
-                    let _ = changed;
+                    drop(changed);
                     AttemptOutcome::RetryNow
                 }
                 _ = &mut timeout_sleep => AttemptOutcome::TimedOut,
@@ -980,7 +980,7 @@ impl BufferInner {
                         return Err(ProtocolError::Interrupted("source closed".to_string()));
                     }
                     changed = retry_rx.changed() => {
-                        let _ = changed;
+                        drop(changed);
                         true
                     }
                     _ = &mut sleep => false,

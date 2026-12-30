@@ -206,8 +206,7 @@ mod tests {
         assert!(!auth_debug.contains(secret));
         assert!(auth_debug.contains("<redacted>"));
 
-        let config = SmbConfig::new("nas.local", "media", auth); // moved auth copy separately
-        let _ = config;
+        let _ = SmbConfig::new("nas.local", "media", auth);
         let config = SmbConfig::new(
             "nas.local",
             "media",

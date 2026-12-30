@@ -115,3 +115,9 @@ pub(crate) fn index_letter(sort_key: &str) -> String {
         _ => "#".to_string(),
     }
 }
+
+/// Natural sort key shared by folder browsing: case-insensitive, numeric runs
+/// compare by value, and Chinese characters sort by pinyin.
+pub fn natural_sort_key(input: &str) -> String {
+    sort_fields(input).sort_key
+}

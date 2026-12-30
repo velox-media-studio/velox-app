@@ -52,10 +52,9 @@ impl ProgressSink {
                             };
                         }
                     };
-                    let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                         callback(progress);
                     }));
-                    let _ = result;
                     let mut guard = match lock.lock() {
                         Ok(guard) => guard,
                         Err(poisoned) => poisoned.into_inner(),

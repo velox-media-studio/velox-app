@@ -13,7 +13,7 @@ pub use error::{CertificateInfo, ErrorCategory, ProtocolError};
 pub use fs::{
     path_segments, DirEntries, DirEntry, EntryKind, FileSystem, LocalFileSystem, DEFAULT_LIST_BATCH,
 };
-pub use http::{Auth, HttpClient, HttpConfig, HttpMediaSource};
+pub use http::{Auth, HttpClient, HttpConfig, HttpMediaSource, HttpProbe};
 pub use proxy::{LocalRangeProxy, ProxyAddrStatus, ProxyError};
 pub use source::{guess_mime, LocalFileSource, MediaSource};
 pub use webdav::WebDavFileSystem;

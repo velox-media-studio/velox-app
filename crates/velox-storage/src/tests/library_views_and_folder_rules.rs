@@ -2198,6 +2198,79 @@ fn library_folder_rules_update_membership_and_preserve_data() {
 }
 
 #[test]
+fn new_source_without_rules_includes_whole_source() {
+    let _serial = serial_test_guard();
+    let t = TestDb::new();
+    let db = t.inner();
+    let source = db
+        .create_source_with_library_folders(
+            &source_input("default-included", SourceKind::Local),
+            &[],
+        )
+        .expect("create source");
+    assert!(db
+        .list_library_folders(source.id)
+        .expect("rules")
+        .is_empty());
+    let batch = scan_files(
+        db,
+        source.id,
+        &[
+            scanned("root.mkv", file_meta(100)),
+            scanned("nested/in.mkv", file_meta(200)),
+        ],
+    );
+    assert_eq!(batch.new_file_ids.len(), 2);
+    assert!(in_library(db, "root.mkv"));
+    assert!(in_library(db, "nested/in.mkv"));
+    let rule = db.effective_folder_rule(source.id, "nested").expect("rule");
+    assert!(rule.included);
+    assert_eq!(rule.kind, FolderKind::Auto);
+}
+
+#[test]
+fn remove_and_readd_source_without_rules_preserves_folder_rules() {
+    let _serial = serial_test_guard();
+    let t = TestDb::new();
+    let db = t.inner();
+    let source = create_source(db, "rules-keep");
+    let rules = vec![
+        LibraryFolderRule {
+            path: String::new(),
+            included: false,
+            kind: FolderKind::Auto,
+        },
+        LibraryFolderRule {
+            path: "电影".to_string(),
+            included: true,
+            kind: FolderKind::Movie,
+        },
+    ];
+    db.set_library_folders(source.id, &rules)
+        .expect("set rules");
+    scan_files(
+        db,
+        source.id,
+        &[
+            scanned("root.mkv", file_meta(100)),
+            scanned("电影/in.mkv", file_meta(200)),
+        ],
+    );
+    assert!(!in_library(db, "root.mkv"));
+    assert!(in_library(db, "电影/in.mkv"));
+
+    let removed = db.remove_source(source.id).expect("remove");
+    assert!(removed.is_some());
+    let restored = db
+        .create_source(&source_input("rules-keep", SourceKind::Local))
+        .expect("restore");
+    assert_eq!(restored.id, source.id);
+    assert_eq!(db.list_library_folders(source.id).unwrap(), rules);
+    assert!(!in_library(db, "root.mkv"));
+    assert!(in_library(db, "电影/in.mkv"));
+}
+
+#[test]
 fn pinned_folders_follow_active_sources() {
     let _serial = serial_test_guard();
     let t = TestDb::new();

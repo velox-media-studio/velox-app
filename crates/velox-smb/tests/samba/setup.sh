@@ -48,6 +48,7 @@ write_config() {
   private dir = $dir/private
   ncalrpc dir = $dir/run/ncalrpc
   log file = $dir/log/smbd.log
+  log level = 2
   load printers = no
   printing = bsd
   printcap name = /dev/null

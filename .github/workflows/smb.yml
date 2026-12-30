@@ -4,13 +4,17 @@ on:
   pull_request:
     paths:
       - "crates/velox-smb/**"
+      - "crates/velox-sources/**"
       - "crates/velox-protocol/**"
+      - "crates/velox-sources/**"
       - ".github/workflows/smb.yml"
   push:
     branches: [main]
     paths:
       - "crates/velox-smb/**"
+      - "crates/velox-sources/**"
       - "crates/velox-protocol/**"
+      - "crates/velox-sources/**"
       - ".github/workflows/smb.yml"
   workflow_dispatch:
 
@@ -28,7 +32,7 @@ jobs:
   smb:
     name: SMB integration (ubuntu-24.04)
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     env:
       VELOX_SMB_TEST_REQUIRED: "1"
       VELOX_SMB_TEST_HOST: 127.0.0.1
@@ -78,6 +82,18 @@ jobs:
           VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
           VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
         run: cargo test --locked -p velox-smb -- --test-threads=1
+      - name: Run source SMB tests
+        timeout-minutes: 8
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+          VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
+        run: cargo test --locked -p velox-sources --test smb_integration -- --test-threads=1
+      - name: Run source SMB integration tests
+        timeout-minutes: 5
+        env:
+          VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
+          VELOX_SMB_TEST_SAMBA_CTL: ${{ github.workspace }}/crates/velox-smb/tests/samba/smb_ctl.sh
+        run: cargo test --locked -p velox-sources --test smb_integration -- --test-threads=1
       - name: Stop test Samba servers
         if: always()
         env:

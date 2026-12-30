@@ -139,7 +139,7 @@ pub(crate) fn load_file(
         .map_err(StorageError::from)
 }
 
-fn is_sensitive_option_key(key: &str) -> bool {
+pub fn is_sensitive_option_key(key: &str) -> bool {
     let lower = key.to_ascii_lowercase();
     if [
         "password",
@@ -271,12 +271,13 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         last_scan_at_epoch_sec: row.get(9)?,
         last_scan_message: row.get(10)?,
         created_at_epoch_sec: row.get(11)?,
+        last_connected_at_epoch_sec: row.get(12)?,
     })
 }
 
 const SOURCE_COLUMNS: &str = "id, kind, name, address, options, credential_ref, \
     sort_order, available, last_scan_status, last_scan_at_epoch_sec, last_scan_message, \
-    created_at_epoch_sec";
+    created_at_epoch_sec, last_connected_at_epoch_sec";
 
 fn load_source(conn: &Connection, id: u64) -> Result<Option<Source>, StorageError> {
     let sql = format!(
@@ -288,7 +289,141 @@ fn load_source(conn: &Connection, id: u64) -> Result<Option<Source>, StorageErro
         .map_err(StorageError::from)
 }
 
+fn insert_source_tx(
+    tx: &Connection,
+    input: &SourceInput,
+    rules: Option<&[velox_model::library::LibraryFolderRule]>,
+) -> Result<Source, StorageError> {
+    validate_source_input(input)?;
+    let normalized_rules = match rules {
+        Some(rules) => {
+            let mut normalized = Vec::new();
+            for rule in rules {
+                let path = normalize_folder_path(&rule.path)?;
+                let item = velox_model::library::LibraryFolderRule {
+                    path,
+                    included: rule.included,
+                    kind: rule.kind,
+                };
+                if let Some(existing) = normalized
+                    .iter_mut()
+                    .find(|r: &&mut velox_model::library::LibraryFolderRule| r.path == item.path)
+                {
+                    *existing = item;
+                } else {
+                    normalized.push(item);
+                }
+            }
+            normalized.sort_by(
+                |a: &velox_model::library::LibraryFolderRule,
+                 b: &velox_model::library::LibraryFolderRule| a.path.cmp(&b.path),
+            );
+            Some(normalized)
+        }
+        None => None,
+    };
+    let active_duplicate: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM sources
+             WHERE kind = ?1 AND address = ?2 AND removed_at_epoch_sec IS NULL
+             ORDER BY id ASC LIMIT 1",
+            params![source_kind_str(input.kind), input.address],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if let Some(id) = active_duplicate {
+        return Err(StorageError::DuplicateSource { id: id as u64 });
+    }
+    let now = now_epoch_sec();
+    let max_order: i64 = tx.query_row(
+        "SELECT COALESCE(MAX(sort_order), -1) FROM sources
+         WHERE removed_at_epoch_sec IS NULL",
+        [],
+        |row| row.get(0),
+    )?;
+    let removed: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM sources
+             WHERE kind = ?1 AND address = ?2 AND removed_at_epoch_sec IS NOT NULL
+             ORDER BY id DESC LIMIT 1",
+            params![source_kind_str(input.kind), input.address],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let id = if let Some(id) = removed {
+        tx.execute(
+            "UPDATE sources SET
+                name = ?1, options = ?2, credential_ref = ?3,
+                removed_at_epoch_sec = NULL, available = 1, sort_order = ?4,
+                last_connected_at_epoch_sec = NULL
+             WHERE id = ?5",
+            params![
+                input.name,
+                input.options,
+                input.credential_ref,
+                max_order + 1,
+                id
+            ],
+        )?;
+        id as u64
+    } else {
+        tx.execute(
+            "INSERT INTO sources (
+                kind, name, address, options, credential_ref, sort_order,
+                available, created_at_epoch_sec
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
+            params![
+                source_kind_str(input.kind),
+                input.name,
+                input.address,
+                input.options,
+                input.credential_ref,
+                max_order + 1,
+                now,
+            ],
+        )?;
+        tx.last_insert_rowid() as u64
+    };
+    if let Some(rules) = normalized_rules {
+        tx.execute(
+            "DELETE FROM library_folders WHERE source_id = ?1",
+            params![id as i64],
+        )?;
+        let mut stmt = tx.prepare(
+            "INSERT INTO library_folders (source_id, path, included, kind)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for rule in &rules {
+            stmt.execute(params![
+                id as i64,
+                rule.path,
+                rule.included as i64,
+                rule.kind.as_str(),
+            ])?;
+        }
+    }
+    let source = load_source(tx, id)?
+        .ok_or_else(|| StorageError::InvalidState("created source disappeared".into()))?;
+    bump_revision(tx)?;
+    Ok(source)
+}
+
 impl VeloxDatabase {
+    /// Creates a media source and its folder rules in one transaction.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn create_source_with_library_folders(
+        &self,
+        input: &SourceInput,
+        rules: &[velox_model::library::LibraryFolderRule],
+    ) -> Result<Source, StorageError> {
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let source = insert_source_tx(&tx, input, Some(rules))?;
+        tx.commit()?;
+        Ok(source)
+    }
+
     /// Creates a media source and returns it.
     ///
     /// A previously removed source with the same kind and address is restored
@@ -297,73 +432,9 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn create_source(&self, input: &SourceInput) -> Result<Source, StorageError> {
-        validate_source_input(input)?;
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
-        let active_duplicate: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM sources
-                 WHERE kind = ?1 AND address = ?2 AND removed_at_epoch_sec IS NULL
-                 ORDER BY id ASC LIMIT 1",
-                params![source_kind_str(input.kind), input.address],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if let Some(id) = active_duplicate {
-            return Err(StorageError::DuplicateSource { id: id as u64 });
-        }
-        let now = now_epoch_sec();
-        let max_order: i64 = tx.query_row(
-            "SELECT COALESCE(MAX(sort_order), -1) FROM sources
-             WHERE removed_at_epoch_sec IS NULL",
-            [],
-            |row| row.get(0),
-        )?;
-        let removed: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM sources
-                 WHERE kind = ?1 AND address = ?2 AND removed_at_epoch_sec IS NOT NULL
-                 ORDER BY id DESC LIMIT 1",
-                params![source_kind_str(input.kind), input.address],
-                |row| row.get(0),
-            )
-            .optional()?;
-        let id = if let Some(id) = removed {
-            tx.execute(
-                "UPDATE sources SET
-                    name = ?1, options = ?2, credential_ref = ?3,
-                    removed_at_epoch_sec = NULL, available = 1, sort_order = ?4
-                 WHERE id = ?5",
-                params![
-                    input.name,
-                    input.options,
-                    input.credential_ref,
-                    max_order + 1,
-                    id
-                ],
-            )?;
-            id as u64
-        } else {
-            tx.execute(
-                "INSERT INTO sources (
-                    kind, name, address, options, credential_ref, sort_order,
-                    available, created_at_epoch_sec
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)",
-                params![
-                    source_kind_str(input.kind),
-                    input.name,
-                    input.address,
-                    input.options,
-                    input.credential_ref,
-                    max_order + 1,
-                    now,
-                ],
-            )?;
-            tx.last_insert_rowid() as u64
-        };
-        let source = load_source(&tx, id)?
-            .ok_or_else(|| StorageError::InvalidState("created source disappeared".into()))?;
-        bump_revision(&tx)?;
+        let source = insert_source_tx(&tx, input, None)?;
         tx.commit()?;
         Ok(source)
     }
@@ -602,6 +673,63 @@ impl VeloxDatabase {
         bump_revision(&tx)?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Updates the persisted last-connected timestamp for an active source.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn set_source_last_connected_at(
+        &self,
+        source_id: u64,
+        epoch_sec: i64,
+    ) -> Result<(), StorageError> {
+        let conn = self.write_conn()?;
+        conn.execute(
+            "UPDATE sources SET last_connected_at_epoch_sec = ?1
+             WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
+            params![epoch_sec, source_id as i64],
+        )?;
+        Ok(())
+    }
+
+    /// Lists credential references still referenced by active sources.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn list_active_credential_refs(&self) -> Result<Vec<String>, StorageError> {
+        let conn = self.read_conn()?;
+        let mut stmt = conn.prepare(
+            "SELECT credential_ref FROM sources
+             WHERE removed_at_epoch_sec IS NULL AND credential_ref IS NOT NULL",
+        )?;
+        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
+        let mut refs = Vec::new();
+        for row in rows {
+            refs.push(row?);
+        }
+        Ok(refs)
+    }
+
+    /// Finds an active source by kind and canonical address.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn find_active_source_by_address(
+        &self,
+        kind: SourceKind,
+        address: &str,
+    ) -> Result<Option<Source>, StorageError> {
+        let conn = self.read_conn()?;
+        let sql = format!(
+            "SELECT {SOURCE_COLUMNS} FROM sources
+             WHERE kind = ?1 AND address = ?2 AND removed_at_epoch_sec IS NULL
+             ORDER BY id ASC LIMIT 1"
+        );
+        conn.query_row(
+            &sql,
+            params![source_kind_str(kind), address],
+            source_from_row,
+        )
+        .optional()
+        .map_err(StorageError::from)
     }
 
     /// Lists active sources ordered by explicit sort order, then id.

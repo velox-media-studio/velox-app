@@ -2618,6 +2618,36 @@ dependencies = [
 ]
 
 [[package]]
+name = "velox-sources"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "bytes",
+ "futures-util",
+ "md-5",
+ "percent-encoding",
+ "rcgen",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.27",
+ "tokio",
+ "tokio-rustls",
+ "tokio-util",
+ "tracing",
+ "url",
+ "uuid",
+ "velox-metadata",
+ "velox-model",
+ "velox-protocol",
+ "velox-scan",
+ "velox-smb",
+ "velox-storage",
+]
+
+[[package]]
 name = "velox-storage"
 version = "0.1.0"
 dependencies = [

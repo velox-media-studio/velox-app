@@ -19,6 +19,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 - 把文件夹扫描进 SQLite 媒体库，支持搜索、继续观看、已看标记
 - 扫描入库流程：扫描来源，识别文件名、读取 NFO 和媒体信息，把电影和剧集匹配到 TMDB 条目后写入媒体库；拿不准的留给用户确认。App 界面还没接上
 - 读取本地文件夹、HTTP、WebDAV、SMB 2/3（SMB 对着 Samba 测过）
+- 来源管理（本地文件夹、WebDAV、SMB）：连接、保存、改密码、信任指定的服务器证书、离线状态、按文件夹浏览。密码还没有存进系统钥匙串，App 界面还没接上
 - Jellyfin 和 Emby 客户端（Emby 没有连过真实服务器）
 - 播放会话：轨道、跳转、倍速、延迟、章节，以及 UTF-8、GBK、Big5 等编码的外挂字幕
 - 本机 HTTP 代理，带预读和断线重连
@@ -43,6 +44,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | `crates/velox-protocol` | 按位置读字节的来源、列目录接口、HTTP 和 WebDAV、预读、本机代理 |
 | `crates/velox-smb` | SMB 2 和 3，基于 `smb2` crate |
 | `crates/velox-mediaserver` | Jellyfin 和 Emby 客户端 |
+| `crates/velox-sources` | 连接和管理来源：地址、密码、状态、按文件夹浏览 |
 | `crates/velox-scan` | 列出来源里的文件，记录视频和附属文件 |
 | `crates/velox-storage` | SQLite 媒体库数据库 |
 | `crates/velox-metadata` | 文件名识别、NFO、TMDB、图片、匹配 |

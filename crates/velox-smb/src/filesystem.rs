@@ -14,7 +14,9 @@ use velox_protocol::{
 use crate::config::{SmbAuth, SmbConfig, DEFAULT_TIMEOUT};
 use crate::error::{map_smb_error, ErrorPhase};
 use crate::path::PathMapper;
-use crate::pool::{probe_smb1, should_probe_smb1, Acquired, LiveHandle, Pool, PoolKind};
+use crate::pool::{
+    probe_smb1, should_probe_smb1, Acquired, LiveHandle, Pool, PoolKind, SmbAuthGate,
+};
 use crate::source::{read_all_with_reader, ReadFailure, SmbMediaSource};
 
 /// One share advertised by an SMB server.
@@ -32,6 +34,46 @@ pub struct SmbShare {
 /// Lists all disk shares on `server` (host or host:port) including hidden
 /// administrative shares, which are marked with [`SmbShare::hidden`].
 pub async fn list_shares(server: &str, auth: &SmbAuth) -> Result<Vec<SmbShare>, ProtocolError> {
+    let gate = SmbAuthGate::new();
+    list_shares_with_gate(server, auth, &gate).await
+}
+
+/// Lists shares while sharing rejected-credential state through `gate`.
+pub async fn list_shares_with_gate(
+    server: &str,
+    auth: &SmbAuth,
+    gate: &SmbAuthGate,
+) -> Result<Vec<SmbShare>, ProtocolError> {
+    list_shares_inner(server, auth, gate, false).await
+}
+
+/// Performs a real share-listing login even when `gate` remembers rejected
+/// credentials. Only an explicit reconnect check uses this path.
+pub async fn check_shares_with_gate(
+    server: &str,
+    auth: &SmbAuth,
+    gate: &SmbAuthGate,
+) -> Result<Vec<SmbShare>, ProtocolError> {
+    list_shares_inner(server, auth, gate, true).await
+}
+
+async fn list_shares_inner(
+    server: &str,
+    auth: &SmbAuth,
+    gate: &SmbAuthGate,
+    force_login: bool,
+) -> Result<Vec<SmbShare>, ProtocolError> {
+    if !force_login {
+        if let Some(error) = gate.blocked().await {
+            return Err(error);
+        }
+    }
+    let _guard = gate.serialization_guard().await;
+    if _guard.is_some() && !force_login {
+        if let Some(error) = gate.blocked().await {
+            return Err(error);
+        }
+    }
     let config = crate::config::build_client_config(server_addr(server), auth, DEFAULT_TIMEOUT);
     let work = async {
         let mut client = smb2::SmbClient::connect(config).await?;
@@ -41,21 +83,32 @@ pub async fn list_shares(server: &str, auth: &SmbAuth) -> Result<Vec<SmbShare>, 
     };
     match timeout(DEFAULT_TIMEOUT, work).await {
         Err(_) => Err(ProtocolError::Unreachable("connection timed out".into())),
-        Ok(Ok(shares)) => Ok(shares
-            .into_iter()
-            .map(|share| SmbShare {
-                hidden: share.name.ends_with('$') || (share.share_type & 0x8000_0000) != 0,
-                name: share.name,
-                comment: share.comment,
-            })
-            .collect()),
+        Ok(Ok(shares)) => {
+            gate.record_success().await;
+            Ok(shares
+                .into_iter()
+                .map(|share| SmbShare {
+                    hidden: share.name.ends_with('$') || (share.share_type & 0x8000_0000) != 0,
+                    name: share.name,
+                    comment: share.comment,
+                })
+                .collect())
+        }
         Ok(Err(err)) => {
-            if should_probe_smb1(&err) && probe_host_smb1(server, DEFAULT_TIMEOUT).await {
-                return Err(ProtocolError::NotSupportedServer(
-                    "server only supports SMB1".into(),
-                ));
-            }
-            Err(map_smb_error(err, ErrorPhase::Connect, DEFAULT_TIMEOUT))
+            let mapped =
+                if should_probe_smb1(&err) && probe_host_smb1(server, DEFAULT_TIMEOUT).await {
+                    ProtocolError::NotSupportedServer("server only supports SMB1".into())
+                } else {
+                    let mapped = map_smb_error(err, ErrorPhase::Connect, DEFAULT_TIMEOUT);
+                    match mapped {
+                        ProtocolError::PermissionDenied(_) | ProtocolError::Unsupported(_) => {
+                            ProtocolError::ShareListingDenied
+                        }
+                        other => other,
+                    }
+                };
+            gate.record_failure(&mapped).await;
+            Err(mapped)
         }
     }
 }
@@ -113,6 +166,7 @@ struct FsInner {
     config: Arc<SmbConfig>,
     mapper: PathMapper,
     pool: Pool,
+    auth_gate: SmbAuthGate,
 }
 
 /// Read-only SMB2/3 [`FileSystem`] backend.
@@ -140,6 +194,15 @@ impl std::fmt::Debug for SmbFileSystem {
 impl SmbFileSystem {
     /// Creates a filesystem bound to an SMB share.
     pub fn new(config: SmbConfig) -> Result<Self, ProtocolError> {
+        Self::with_auth_gate(config, SmbAuthGate::new())
+    }
+
+    /// Creates a filesystem that shares rejected-credential state with other
+    /// filesystems (for example every share of a whole-server source).
+    pub fn with_auth_gate(
+        config: SmbConfig,
+        auth_gate: SmbAuthGate,
+    ) -> Result<Self, ProtocolError> {
         if config.host.trim().is_empty()
             || config.port == 0
             || config.share.is_empty()
@@ -160,12 +223,13 @@ impl SmbFileSystem {
         }
         let mapper = PathMapper::new(&config.root)?;
         let config = Arc::new(config);
-        let pool = Pool::new(Arc::clone(&config));
+        let pool = Pool::new(Arc::clone(&config), auth_gate.clone());
         Ok(Self {
             inner: Arc::new(FsInner {
                 config,
                 mapper,
                 pool,
+                auth_gate,
             }),
         })
     }
@@ -173,6 +237,16 @@ impl SmbFileSystem {
     /// Underlying configuration.
     pub fn config(&self) -> &SmbConfig {
         &self.inner.config
+    }
+
+    /// Opens (or reuses) a normal metadata connection without forcing a new
+    /// login. Returns `Unauthorized` without touching the network while the
+    /// shared auth gate remembers rejected credentials.
+    pub async fn connect_normal(&self) -> Result<(), ProtocolError> {
+        let Acquired { live, lease } = self.inner.pool.acquire(PoolKind::Metadata).await?;
+        drop(lease);
+        drop(live);
+        Ok(())
     }
 
     fn resolve(&self, path: &str) -> Result<String, ProtocolError> {
@@ -524,12 +598,84 @@ impl SmbFileSystem {
         } else {
             format!("{}:{}", self.inner.config.host, self.inner.config.port)
         };
-        list_shares(&server, &self.inner.config.auth).await
+        list_shares_with_gate(&server, &self.inner.config.auth, &self.inner.auth_gate).await
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    #[tokio::test]
+    async fn blocked_share_listing_returns_unauthorized_but_forced_check_dials() {
+        let gate = SmbAuthGate::new();
+        gate.record_failure(&ProtocolError::Unauthorized).await;
+        let auth = SmbAuth::Guest;
+        let listed = list_shares_with_gate("127.0.0.1:1", &auth, &gate).await;
+        assert!(matches!(listed, Err(ProtocolError::Unauthorized)));
+        let checked = check_shares_with_gate("127.0.0.1:1", &auth, &gate).await;
+        assert!(
+            !matches!(checked, Err(ProtocolError::Unauthorized)),
+            "forced check was blocked instead of dialing: {checked:?}"
+        );
+    }
+
+    #[tokio::test]
+    async fn unverified_share_listings_run_serially() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        let active = Arc::new(AtomicUsize::new(0));
+        let max_active = Arc::new(AtomicUsize::new(0));
+        let active_loop = Arc::clone(&active);
+        let max_loop = Arc::clone(&max_active);
+        let server = tokio::spawn(async move {
+            loop {
+                let Ok((stream, _)) = listener.accept().await else {
+                    break;
+                };
+                let active = Arc::clone(&active_loop);
+                let max = Arc::clone(&max_loop);
+                tokio::spawn(async move {
+                    let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                    max.fetch_max(now, Ordering::SeqCst);
+                    tokio::time::sleep(Duration::from_millis(80)).await;
+                    drop(stream);
+                    active.fetch_sub(1, Ordering::SeqCst);
+                });
+            }
+        });
+        let gate = SmbAuthGate::new();
+        let auth = SmbAuth::Guest;
+        let server_name = addr.to_string();
+        let first = {
+            let gate = gate.clone();
+            let auth = auth.clone();
+            let server_name = server_name.clone();
+            tokio::spawn(async move {
+                let _ = list_shares_with_gate(&server_name, &auth, &gate).await;
+            })
+        };
+        let second = {
+            let gate = gate.clone();
+            let auth = auth.clone();
+            let server_name = server_name.clone();
+            tokio::spawn(async move {
+                let _ = list_shares_with_gate(&server_name, &auth, &gate).await;
+            })
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(3), async {
+            let _ = first.await;
+            let _ = second.await;
+        })
+        .await;
+        server.abort();
+        assert_eq!(
+            max_active.load(Ordering::SeqCst),
+            1,
+            "unverified share listings connected concurrently"
+        );
+    }
+
     use super::*;
     use smb2::pack::FileTime;
     use smb2::{DirectoryEntry, FileAttributes, ReparseTag};

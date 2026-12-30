@@ -87,6 +87,11 @@ impl WebDavFileSystem {
         &self.client
     }
 
+    /// Canonical base URL used for WebDAV requests.
+    pub fn base_url(&self) -> &Url {
+        &self.base_url
+    }
+
     fn path_url(&self, path: &str, trailing_slash: bool) -> Result<Url, ProtocolError> {
         let segments = path_segments(path)?;
         let mut relative = String::new();
