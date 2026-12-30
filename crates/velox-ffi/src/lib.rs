@@ -1394,10 +1394,10 @@ impl FfiPlayerSession {
         self.inner.on_network_changed();
     }
 
-    /// Stops playback, clears the queue, and saves progress. Call `flush` to wait
-    /// for the write.
+    /// Stops playback, clears the queue, and saves progress. Returns once the
+    /// progress has been written.
     ///
-    /// Thread-safe; does not block.
+    /// Thread-safe.
     pub fn stop(&self) -> Result<(), VeloxFfiError> {
         self.inner.stop().map_err(session_error)?;
         // So the progress is there to read as soon as this returns. Bounded by
