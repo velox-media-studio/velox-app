@@ -684,8 +684,11 @@ async fn results_are_written_in_batches() {
     rig.sources.meter.lock().unwrap().open_time = Duration::ZERO;
     let revisions = Arc::new(Mutex::new(0));
     let seen = Arc::clone(&revisions);
-    rig.db
-        .set_revision_listener(Some(Arc::new(move |_| *seen.lock().unwrap() += 1)));
+    rig.db.set_revision_listener(Some(Arc::new(move |_| {
+        // Slow writes must not change how the files are split into batches.
+        std::thread::sleep(Duration::from_millis(30));
+        *seen.lock().unwrap() += 1;
+    })));
     rig.reader.set_online(source, true);
     settle().await;
     assert_eq!(rig.read_count(source), 200);

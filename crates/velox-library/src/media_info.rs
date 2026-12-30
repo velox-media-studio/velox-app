@@ -81,19 +81,37 @@ enum Message {
 /// Results that have been read and not yet saved.
 struct Outbox {
     db: Arc<VeloxDatabase>,
-    results: Mutex<Vec<MediaInfoResult>>,
+    /// The batch being gathered.
+    gathering: Mutex<Vec<MediaInfoResult>>,
+    /// Batches closed and waiting to be written, oldest first.
+    batches: Mutex<VecDeque<Vec<MediaInfoResult>>>,
     /// Held across a write, so that `flush` returns after a write in progress.
     writing: Mutex<()>,
 }
 
 impl Outbox {
-    /// Saves what has gathered. Blocks.
-    fn flush(&self) -> (Vec<u64>, bool) {
-        let _writing = lock(&self.writing);
-        let results = std::mem::take(&mut *lock(&self.results));
-        if results.is_empty() {
-            return (Vec::new(), false);
+    /// Adds to the batch being gathered and returns its size.
+    fn add(&self, result: MediaInfoResult) -> usize {
+        let mut gathering = lock(&self.gathering);
+        gathering.push(result);
+        gathering.len()
+    }
+
+    /// Closes the batch being gathered. What is read from now on goes into the
+    /// next one, however long the writes take. False if there was nothing.
+    fn seal(&self) -> bool {
+        let mut gathering = lock(&self.gathering);
+        if gathering.is_empty() {
+            return false;
         }
+        lock(&self.batches).push_back(std::mem::take(&mut *gathering));
+        true
+    }
+
+    /// Writes the oldest closed batch. Blocks. `None` when there is none.
+    fn write_next(&self) -> Option<(Vec<u64>, bool)> {
+        let _writing = lock(&self.writing);
+        let results = lock(&self.batches).pop_front()?;
         let files = results.iter().map(|result| result.file_id).collect();
         let stale = match self.db.write_media_info(&results) {
             Ok(stale) => !stale.is_empty(),
@@ -102,7 +120,13 @@ impl Outbox {
                 false
             }
         };
-        (files, stale)
+        Some((files, stale))
+    }
+
+    /// Saves everything that has been read. Blocks.
+    fn flush(&self) {
+        self.seal();
+        while self.write_next().is_some() {}
     }
 }
 
@@ -125,7 +149,8 @@ impl MediaInfoReader {
         let (messages, inbox) = unbounded_channel();
         let outbox = Arc::new(Outbox {
             db: Arc::clone(&db),
-            results: Mutex::default(),
+            gathering: Mutex::default(),
+            batches: Mutex::default(),
             writing: Mutex::default(),
         });
         let changes = messages.clone();
@@ -665,16 +690,12 @@ impl Scheduler {
         };
         source.errors = 0;
         self.unwritten.insert(job.target.file_id);
-        let gathered = {
-            let mut results = lock(&self.outbox.results);
-            results.push(MediaInfoResult {
-                file_id: job.target.file_id,
-                size_bytes: job.target.size_bytes,
-                modified_at_epoch_sec: job.target.modified_at_epoch_sec,
-                probe,
-            });
-            results.len()
-        };
+        let gathered = self.outbox.add(MediaInfoResult {
+            file_id: job.target.file_id,
+            size_bytes: job.target.size_bytes,
+            modified_at_epoch_sec: job.target.modified_at_epoch_sec,
+            probe,
+        });
         if job.requested || gathered >= BATCH_FILES {
             self.flush();
         } else {
@@ -685,11 +706,15 @@ impl Scheduler {
 
     fn flush(&mut self) {
         self.flush_at = None;
+        if !self.outbox.seal() {
+            return;
+        }
         let outbox = Arc::clone(&self.outbox);
         let messages = self.messages.clone();
         tokio::task::spawn_blocking(move || {
-            let (files, stale) = outbox.flush();
-            let _ = messages.send(Message::Written { files, stale });
+            if let Some((files, stale)) = outbox.write_next() {
+                let _ = messages.send(Message::Written { files, stale });
+            }
         });
     }
 
