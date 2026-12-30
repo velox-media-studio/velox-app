@@ -46,8 +46,10 @@ extension CoreSuite {
 
             for _ in 0..<50 { try await cycle() }
             var after = processUsage()
+            // Closing finishes on the core's own threads, so give it time to
+            // settle before judging; the limits below allow for what stays.
             let deadline = Date().addingTimeInterval(30)
-            while after.threads > before.threads + 8 || after.files > before.files + 8, Date() < deadline {
+            while after.threads > before.threads || after.files > before.files, Date() < deadline {
                 try await Task.sleep(for: .milliseconds(200))
                 after = processUsage()
             }
