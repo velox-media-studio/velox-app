@@ -9,6 +9,7 @@ mod random_model;
 mod scan_rules;
 mod selection_and_playback;
 mod show_merge_and_tmdb_cache;
+mod watched_paths;
 
 use crate::util::{normalize_search, title_search_text};
 use crate::{StorageError, VeloxDatabase};

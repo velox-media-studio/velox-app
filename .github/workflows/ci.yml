@@ -126,5 +126,12 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-
-      - name: Test the Swift core layer against the Rust core
+      - name: Install Samba and Apache
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq samba samba-common-bin apache2
+      - name: Start the test servers
+        run: scripts/start-live-servers.sh "$RUNNER_TEMP/velox-live"
+      - name: Test the Swift core layer against the Rust core and real servers
+        timeout-minutes: 20
         run: scripts/test-swift-core.sh

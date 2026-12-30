@@ -22,6 +22,7 @@ mod tracks;
 mod util;
 mod visibility;
 mod wall_filter;
+mod watched_paths;
 
 pub use group_apply::{GroupApply, GroupLinkWrite};
 pub use image_cache::{CacheTarget, CachedFile};
