@@ -138,7 +138,7 @@ async fn webdav_source_from_connect_to_remove() {
         std::fs::read_dir(app.dir.join("cache")).is_ok_and(|mut dir| dir.next().is_some())
     })
     .await;
-    drop(server);
+    server.server.stop().await;
     let offline = last_snapshot(&open("Movies")).await;
     assert!(offline.stale);
     assert_eq!(offline.refresh_problem, Some(FfiRefreshProblem::Offline));

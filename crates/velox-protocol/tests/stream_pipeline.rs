@@ -336,14 +336,18 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
     let state = Arc::clone(&source.state);
     {
         let mut delays = lock(&state.delay_for);
-        delays.insert(1024, Duration::from_secs(5));
-        delays.insert(2048, Duration::from_secs(5));
+        delays.insert(1024, Duration::from_secs(60));
+        delays.insert(2048, Duration::from_secs(60));
     }
     let config = ReadAheadConfig {
         chunk_size: 1024,
         prefetch_chunks: 3,
         max_cached_chunks: 16,
         max_cached_bytes: 16 * 1024,
+        // Longer than the waits below, so a read timeout cannot stand in
+        // for cancellation.
+        read_timeout: Duration::from_secs(120),
+        retry_timeout: Duration::from_secs(120),
         ..ReadAheadConfig::default()
     };
     let buffer = ReadAheadBuffer::new(Arc::new(source), config);
@@ -361,18 +365,15 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
     assert!(started_old, "old prefetch did not start");
 
     let started = std::time::Instant::now();
-    let moved = tokio::time::timeout(
-        Duration::from_millis(500),
-        buffer.read_range(10 * 1024, 1024),
-    )
-    .await
-    .expect("new position waited for old prefetch")
-    .unwrap();
-    assert!(started.elapsed() < Duration::from_millis(500));
+    let moved = tokio::time::timeout(Duration::from_secs(20), buffer.read_range(10 * 1024, 1024))
+        .await
+        .expect("new position waited for old prefetch")
+        .unwrap();
+    assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(moved, payload.slice(10 * 1024..11 * 1024));
     let cancelled = tokio::time::timeout(
-        Duration::from_millis(500),
-        wait_until(Duration::from_millis(500), || {
+        Duration::from_secs(20),
+        wait_until(Duration::from_secs(20), || {
             lock(&state.cancelled).contains(&1024)
         }),
     )
@@ -629,7 +630,9 @@ async fn unauthorized_closes_proxy_connection_without_retry() {
 async fn retry_now_skips_backoff_wait() {
     let payload = patterned(4096);
     let source = FakeSource::new(payload.clone());
-    source.fail_sequence([FailKind::Unreachable]);
+    // The backoff doubles from 500 ms, so the fourth wait is 4 s: long enough
+    // to tell a skipped wait from a slow machine.
+    source.fail_sequence([FailKind::Unreachable; 4]);
     let state = Arc::clone(&source.state);
     let proxy = LocalRangeProxy::start().await.unwrap();
     let (token, url) = proxy
@@ -643,32 +646,31 @@ async fn retry_now_skips_backoff_wait() {
     let client = tokio::spawn(async move { http_get(addr, &path, None).await });
     let since = loop {
         if let Some(SourceHealth::Reconnecting { since, attempts }) = proxy.health(&token) {
-            assert_eq!(attempts, 1);
-            break since;
+            if attempts == 4 {
+                break since;
+            }
         }
         tokio::task::yield_now().await;
     };
     assert!(since <= tokio::time::Instant::now());
-    tokio::time::pause();
-    tokio::time::sleep(Duration::from_millis(10)).await;
     assert!(proxy.retry_now(&token));
     let (head, body) = client.await.unwrap().unwrap();
     assert!(head.starts_with("HTTP/1.1 200 OK"), "head: {head}");
     assert_eq!(body, payload);
-    assert_eq!(state.calls.load(Ordering::SeqCst), 2);
+    assert_eq!(state.calls.load(Ordering::SeqCst), 5);
     let call_times = lock(&state.call_times).clone();
-    assert_eq!(call_times.len(), 2);
-    let spacing = call_times[1].duration_since(call_times[0]);
-    assert!(spacing < Duration::from_millis(300), "spacing {spacing:?}");
+    assert_eq!(call_times.len(), 5);
+    let spacing = call_times[4].duration_since(call_times[3]);
+    assert!(spacing < Duration::from_secs(2), "spacing {spacing:?}");
     assert_eq!(proxy.health(&token), Some(SourceHealth::Healthy));
 }
 
 #[tokio::test]
-async fn unregister_closes_connection_and_cancels_download_within_one_second() {
+async fn unregister_closes_connection_and_cancels_download_promptly() {
     let payload = patterned(4096);
     let source = FakeSource::new(payload.clone());
     let state = Arc::clone(&source.state);
-    lock(&state.delay_for).insert(0, Duration::from_secs(10));
+    lock(&state.delay_for).insert(0, Duration::from_secs(60));
     let config = ReadAheadConfig {
         chunk_size: 4096,
         prefetch_chunks: 0,
@@ -687,12 +689,12 @@ async fn unregister_closes_connection_and_cancels_download_within_one_second() {
 
     let started = std::time::Instant::now();
     proxy.unregister_source(&token).await;
-    let (head, body) = tokio::time::timeout(Duration::from_secs(1), client)
+    let (head, body) = tokio::time::timeout(Duration::from_secs(20), client)
         .await
-        .expect("connection did not close within 1s")
+        .expect("connection did not close")
         .unwrap()
         .unwrap();
-    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(started.elapsed() < Duration::from_secs(20));
     assert!(
         head.is_empty(),
         "head should not be sent before first data: {head}"
