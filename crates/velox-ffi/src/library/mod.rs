@@ -3,10 +3,12 @@
 //! All queries and writes run on `spawn_blocking`; callers never block the UI
 //! thread. Revision notifications are coalesced on a dedicated thread.
 
+mod browse;
 mod notify;
 mod progress;
 mod types;
 
+pub use browse::*;
 pub use types::*;
 
 use std::path::Path;

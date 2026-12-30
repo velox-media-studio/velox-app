@@ -177,7 +177,8 @@ CREATE TABLE IF NOT EXISTS movies (
     title_pinyin TEXT NOT NULL DEFAULT '',
     title_initials TEXT NOT NULL DEFAULT '',
     original_pinyin TEXT NOT NULL DEFAULT '',
-    original_initials TEXT NOT NULL DEFAULT ''
+    original_initials TEXT NOT NULL DEFAULT '',
+    is_animation INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_movies_tmdb ON movies(tmdb_id);
 CREATE INDEX IF NOT EXISTS idx_movies_title_year_match ON movies(title_search, year);
@@ -222,7 +223,8 @@ CREATE TABLE IF NOT EXISTS shows (
     title_pinyin TEXT NOT NULL DEFAULT '',
     title_initials TEXT NOT NULL DEFAULT '',
     original_pinyin TEXT NOT NULL DEFAULT '',
-    original_initials TEXT NOT NULL DEFAULT ''
+    original_initials TEXT NOT NULL DEFAULT '',
+    is_animation INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_shows_tmdb ON shows(tmdb_id);
 CREATE INDEX IF NOT EXISTS idx_shows_title_year_match ON shows(title_search, year);
