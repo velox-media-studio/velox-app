@@ -69,6 +69,8 @@ nonisolated struct WallLayout: Hashable, Sendable {
     static let posterRatio: CGFloat = 1.5
     /// The narrowest poster a window of free size is filled with.
     static let minimumFreeWidth: CGFloat = 112
+    /// A Mac window keeps posters between this and about 150.
+    static let minimumMacWidth: CGFloat = 118
 
     static func columns(device: WallDevice, contentWidth: CGFloat, landscape: Bool) -> Int {
         let gap = spacing(device: device).x
@@ -76,6 +78,7 @@ nonisolated struct WallLayout: Hashable, Sendable {
         // A phone turned sideways or a narrow iPad window is filled by width.
         case .phone where contentWidth < 560: return 3
         case .pad where contentWidth >= 620: return landscape ? 6 : 5
+        case .mac: return max(3, Int((contentWidth + gap) / (minimumMacWidth + gap)))
         default: return max(3, Int((contentWidth + gap) / (minimumFreeWidth + gap)))
         }
     }

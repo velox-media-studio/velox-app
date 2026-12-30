@@ -246,10 +246,10 @@ struct LibraryShapeTests {
         #expect(columns(.pad, 862) == 6)
         #expect(columns(.pad, 754, landscape: false) == 5)
         // A 1180 point Mac window less the sidebar and margins.
-        #expect(columns(.mac, 1180 - 220 - 32 - 40) == 7)
+        #expect(columns(.mac, 1180 - 220 - 32 - 40) == 6)
         for width in stride(from: CGFloat(600), through: 2400, by: 37) {
             let layout = WallLayout(device: .mac, contentWidth: width, landscape: true)
-            #expect(layout.width >= 112 && layout.width < 112 + 128 / CGFloat(layout.columns))
+            #expect(layout.width >= 118 && layout.width < 150)
         }
     }
 
@@ -261,3 +261,87 @@ struct LibraryShapeTests {
     }
 }
 #endif
+
+@Suite("Library page: words")
+@MainActor
+struct LibraryWordsTests {
+    private let chinese = LibraryText(locale: Locale(identifier: "zh-Hans"), calendar: utc)
+    private let english = LibraryText(locale: Locale(identifier: "en"), calendar: utc)
+    private let now = date(30, 12)
+
+    private func show(episode: UInt32, season: UInt32 = 2, position: UInt64 = 0,
+                      previous: UInt32? = nil, stopped: Date? = nil) -> ContinueItem {
+        var item = ContinueItem(
+            fileId: 1, available: true, positionMs: position, durationMs: 2_880_000,
+            lastActivityAtEpochSec: Int64((stopped ?? date(29, 21)).timeIntervalSince1970),
+            action: PlayAction(kind: position == 0 ? .play : .resume, fileId: 1, startMs: position, available: true)
+        )
+        item.show = Show(id: 5, title: "第七个信号", originalTitle: "THE SEVENTH SIGNAL", year: 2026,
+                         overview: nil, rating: 8, genres: [])
+        item.episode = Episode(id: 6, showId: 5, seasonId: 2, seasonNumber: season, episodeNumber: episode,
+                               title: "", originalTitle: nil, overview: nil, runtimeMs: 2_880_000, rating: nil)
+        item.previousEpisodeNumber = previous
+        return item
+    }
+
+    @Test func yearsNeverGetAThousandsSeparator() {
+        #expect(chinese.sectionLabel(.month(year: 2023, month: 7)) == "2023 年 7 月")
+        #expect(english.sectionLabel(.month(year: 2023, month: 7)) == "7/2023")
+        #expect(chinese.sectionLabel(.year(2023)) == "2023 年")
+        #expect(english.sectionLabel(.year(2023)) == "2023")
+        var query = WallQuery()
+        query.year = 2023
+        #expect(chinese.activeFilters(query).contains("2023 年"))
+        #expect(english.activeFilters(query).contains("2023"))
+        var item = ScriptedClient.item(1)
+        item.year = 2023
+        #expect(chinese.posterSentence(item).contains("2023 年"))
+        #expect(english.posterSentence(item).contains("2023"))
+        #expect(chinese.caption(item, sort: .addedAt) == "2023")
+    }
+
+    @Test func theNextEpisodeIsNotAStoppedOne() {
+        let item = show(episode: 6, previous: 5)
+        #expect(item.isNextEpisode)
+        #expect(chinese.eyebrow(item, now: now) == "昨晚看完第 5 集")
+        #expect(chinese.heroDetail(item) == "第 2 季 第 6 集 · 48 分钟")
+        #expect(chinese.playTitle(item) == "播放第 6 集")
+        #expect(chinese.continueDetail(item) == "第 6 集 · 48 分钟")
+        #expect(chinese.eyebrow(show(episode: 6), now: now) == "接着看下一集")
+        #expect(english.playTitle(item) == "Play episode 6")
+    }
+
+    @Test func aStartedEpisodeKeepsItsWords() {
+        let item = show(episode: 4, position: 1_620_000, previous: 3)
+        #expect(!item.isNextEpisode)
+        #expect(chinese.eyebrow(item, now: now) == "昨晚停在 27:00")
+        #expect(chinese.playTitle(item) == "接着放")
+        #expect(chinese.heroDetail(item) == chinese.remaining(item))
+    }
+
+    @Test func onlyLongerShowsSayHowManySeasons() {
+        var item = ScriptedClient.item(1)
+        item.mediaType = .show
+        item.year = 2026
+        item.seasonCount = 1
+        #expect(chinese.caption(item, sort: .addedAt) == "2026")
+        item.seasonCount = 2
+        #expect(chinese.caption(item, sort: .addedAt) == "2026 · 2 季")
+    }
+
+    @Test func theBarOffersWhatThePictureShows() async throws {
+        for (name, expected) in [("default", "雾港"), ("next", "第七个信号")] {
+            let store = LibraryBrowseStore(client: SampleLibraryBrowseClient(caseName: name), defaults: nil,
+                                           calendar: utc)
+            await store.start()
+            #expect(store.resumeItem?.title == expected)
+            #expect(store.resumeItem == store.split.hero)
+        }
+        for name in ["none", "scan", "unk", "nosource"] {
+            let store = LibraryBrowseStore(client: SampleLibraryBrowseClient(caseName: name), defaults: nil,
+                                           calendar: utc)
+            await store.start()
+            #expect(store.resumeItem == nil, "\(name)")
+        }
+    }
+}

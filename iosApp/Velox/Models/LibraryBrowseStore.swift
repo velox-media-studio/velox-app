@@ -94,6 +94,16 @@ final class LibraryBrowseStore {
 
     var isScanning: Bool { overview?.scan != nil }
 
+    /// What the bar above the tabs offers to carry on with: the same item the
+    /// big picture shows. Nothing without a source, while the first scan runs
+    /// or when nothing was recognized.
+    var resumeItem: ContinueItem? {
+        guard let overview, overview.hasSources, overview.scan == nil,
+              !(overview.unrecognized != nil && overview.allCount == 0)
+        else { return nil }
+        return continueItems.first
+    }
+
     func sectionLabel(at slot: Int) -> WallSectionLabel? {
         WallSectioning.label(at: slot + shift, in: sections)
     }

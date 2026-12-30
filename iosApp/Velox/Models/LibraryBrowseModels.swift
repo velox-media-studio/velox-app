@@ -161,6 +161,12 @@ nonisolated struct ContinueItem: Hashable, Sendable {
     /// The frame playback stopped on.
     var pauseFrame: ImageRef?
     var action: PlayAction
+    /// The episode that was finished before this one, when it is known. The
+    /// core's record does not carry it yet.
+    var previousEpisodeNumber: UInt32?
+
+    /// An episode that is next in line and has not been started.
+    var isNextEpisode: Bool { episode != nil && positionMs == 0 }
 
     var key: WallItemKey {
         if let movie { return WallItemKey(mediaType: .movie, id: movie.id) }

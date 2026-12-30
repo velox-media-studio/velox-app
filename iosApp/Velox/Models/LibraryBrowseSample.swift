@@ -355,6 +355,17 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
             continueItem("route", position: 2_694_000, duration: 6_414_000, at: stamp - 400),
         ]
         items[0].pauseFrame = .asset("art_fog")
+        if caseName == "next" {
+            // Two shows whose last episode was finished; only the first says
+            // which one that was.
+            var first = continueItem("signal", position: 0, duration: 2_880_000, at: stamp,
+                                     fileId: 1002, episode: 6)
+            first.episode?.seasonNumber = 2
+            first.previousEpisodeNumber = 5
+            items[1] = continueItem("lantern", position: 0, duration: 2_880_000, at: stamp - 100, episode: 6)
+            items[0] = first
+            items.remove(at: 2)
+        }
         return Array(items.prefix(limit))
     }
 
