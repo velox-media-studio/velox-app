@@ -132,8 +132,7 @@ async fn cache_stores_raw_entries_and_rerenders_query_and_db_metadata() {
         )
         .await
         .unwrap();
-    let stale = cursor.next().await.unwrap().unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     let names: Vec<&str> = stale.entries.iter().map(|e| e.name.as_str()).collect();
     assert_eq!(names, vec!["b.mkv", "a.mkv", "poster.jpg"]);
     let a = stale.entries.iter().find(|e| e.name == "a.mkv").unwrap();
@@ -263,12 +262,7 @@ async fn stale_snapshot_is_not_replaced_by_partial_listing() {
         .unwrap();
     sleeping(&clock2, Duration::from_millis(300)).await;
     clock2.advance(Duration::from_millis(300));
-    let stale = tokio::time::timeout(WAIT, cursor.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     assert_eq!(stale.entries[0].name, "old.mkv");
 
     tx.send(Ok(vec![make_file("new1.mkv", "new1.mkv", 1, None)]))
@@ -474,11 +468,7 @@ async fn folder_reader_truncates_at_fifty_thousand_visible_and_two_hundred_thous
         .open_folder(id, "many", FolderQuery::default())
         .await
         .unwrap();
-    let snapshot = tokio::time::timeout(Duration::from_secs(20), cursor.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let snapshot = cursor.next().await.unwrap().unwrap();
     assert_eq!(snapshot.entries.len(), 50_000);
     assert!(snapshot.truncated);
     drop(cursor);
@@ -549,11 +539,7 @@ async fn folder_reader_truncates_at_fifty_thousand_visible_and_two_hundred_thous
         .open_folder(id2, "", FolderQuery::default())
         .await
         .unwrap();
-    let snapshot = tokio::time::timeout(Duration::from_secs(20), cursor.next())
-        .await
-        .unwrap()
-        .unwrap()
-        .unwrap();
+    let snapshot = cursor.next().await.unwrap().unwrap();
     assert!(snapshot.truncated);
     assert!(snapshot.entries.is_empty());
     assert!(snapshot.hidden_other_count >= 200_000);

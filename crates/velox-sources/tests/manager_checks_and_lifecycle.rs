@@ -362,12 +362,7 @@ async fn open_folder_returns_cursor_immediately_and_serves_cache_after_300ms() {
             .unwrap();
     sleeping(&clock2, Duration::from_millis(300)).await;
     clock2.advance(Duration::from_millis(300));
-    let stale = tokio::time::timeout(WAIT, cursor.next())
-        .await
-        .expect("stale snapshot not delivered")
-        .unwrap()
-        .unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     assert_eq!(stale.entries[0].name, "old.mkv");
     drop(cursor);
 

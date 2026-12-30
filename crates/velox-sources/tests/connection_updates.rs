@@ -175,10 +175,12 @@ async fn cancelled_update_commit_still_rotates_secret() {
     let deadline = Instant::now() + WAIT;
     loop {
         let current = db.get_source(source.id).unwrap().unwrap();
-        if current.credential_ref.as_deref() != Some(old_ref.as_str()) {
+        // The old secret is deleted after the row switches to the new one.
+        if current.credential_ref.as_deref() != Some(old_ref.as_str())
+            && store.inner.get(&old_ref).is_none()
+        {
             let new_ref = current.credential_ref.clone().unwrap();
             assert_eq!(store.inner.get(&new_ref).as_deref(), Some("new"));
-            assert!(store.inner.get(&old_ref).is_none());
             assert_eq!(store.inner.len(), 1);
             break;
         }

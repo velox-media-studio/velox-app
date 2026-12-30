@@ -1,6 +1,6 @@
 use std::time::{Duration, Instant};
 
-use velox_sources::FakeClock;
+use velox_sources::{FakeClock, FolderCursor, FolderSnapshot};
 
 /// Real-time cap for waiting on something that is expected to happen.
 pub const WAIT: Duration = Duration::from_secs(30);
@@ -12,7 +12,7 @@ pub async fn wait_until(what: &str, mut cond: impl FnMut() -> bool) {
     while !cond() {
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
         spins = spins.wrapping_add(1);
-        if spins % 50 == 0 {
+        if spins.is_multiple_of(50) {
             tokio::time::sleep(Duration::from_millis(1)).await;
         } else {
             tokio::task::yield_now().await;
@@ -48,4 +48,24 @@ pub async fn settle() {
         tokio::task::yield_now().await;
     }
     tokio::time::sleep(Duration::from_millis(20)).await;
+}
+
+/// Returns the first stale (cached) snapshot. If the cache has not been read
+/// when the 300 ms mark passes, an empty incomplete snapshot comes first; which
+/// of the two happens depends on the machine. Anything else fails.
+pub async fn next_stale(cursor: &mut FolderCursor) -> FolderSnapshot {
+    loop {
+        let snapshot = tokio::time::timeout(WAIT, cursor.next())
+            .await
+            .expect("stale snapshot not delivered")
+            .expect("cursor ended before the stale snapshot")
+            .expect("listing failed before the stale snapshot");
+        if snapshot.stale {
+            return snapshot;
+        }
+        assert!(
+            !snapshot.complete && snapshot.entries.is_empty(),
+            "only an empty placeholder may precede the stale snapshot"
+        );
+    }
 }

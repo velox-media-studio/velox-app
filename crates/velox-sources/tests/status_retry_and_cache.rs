@@ -629,8 +629,7 @@ async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
-    let stale = cursor.next().await.unwrap().unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     assert_eq!(stale.read_at_epoch_sec, 1_700_000_000);
 
     // Slow failure after stale content: a second stale snapshot explains why.
@@ -649,8 +648,7 @@ async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
     sleeping(&clock, Duration::from_millis(300)).await;
     sleeping(&clock, Duration::from_secs(2)).await;
     clock.advance(Duration::from_millis(300));
-    let first = cursor.next().await.unwrap().unwrap();
-    assert!(first.stale);
+    let _ = next_stale(&mut cursor).await;
     clock.advance(Duration::from_secs(2));
     let second = cursor
         .next()
@@ -708,8 +706,7 @@ async fn refresh_failure_reason_distinguishes_wrong_password_certificate_and_tra
         sleeping(&clock, Duration::from_millis(300)).await;
         sleeping(&clock, Duration::from_secs(2)).await;
         clock.advance(Duration::from_millis(300));
-        let first = cursor.next().await.unwrap().unwrap();
-        assert!(first.stale);
+        let _ = next_stale(&mut cursor).await;
         clock.advance(Duration::from_secs(2));
         let second = cursor.next().await.unwrap().unwrap();
         let value = serde_json::to_value(&second).unwrap();

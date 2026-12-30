@@ -316,8 +316,7 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    let stale = cursor.next().await.unwrap().unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     assert_eq!(stale.read_at_epoch_sec, fresh.read_at_epoch_sec);
     assert_eq!(stale.entries[0].name, "old.mkv");
 
@@ -329,6 +328,7 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
         .unwrap();
     let err = cursor.next().await.unwrap().unwrap_err();
     assert!(matches!(err, SourceError::PermissionDenied { .. }));
+    assert!(cursor.next().await.is_none());
 
     // Network slower than 300ms: old content first marked stale, then new.
     fs.clear_list_error("");
@@ -343,8 +343,7 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
     sleeping(&clock, Duration::from_secs(2)).await;
     assert!(fs.list_count() > list_before);
     clock.advance(Duration::from_millis(400));
-    let first = cursor.next().await.unwrap().unwrap();
-    assert!(first.stale);
+    let first = next_stale(&mut cursor).await;
     assert_eq!(first.entries[0].name, "old.mkv");
     clock.advance(Duration::from_secs(2));
     let final_snapshot = loop {
@@ -357,21 +356,15 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
     fs.set_list_delay("", Duration::ZERO);
 
     // Wait for the detached cache write triggered by the previous result.
-    for _ in 0..100 {
-        let digest = Sha256::digest(b"");
-        let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
-        let cache_file = cache_dir.path.join(source_id.to_string()).join(hash);
-        if let Ok(bytes) = std::fs::read(&cache_file) {
-            if String::from_utf8_lossy(&bytes).contains("new.mkv") {
-                break;
-            }
-        }
-        tokio::time::sleep(Duration::from_millis(10)).await;
-    }
-    // Cache directory corruption behaves as a miss.
     let digest = Sha256::digest(b"");
     let hash: String = digest.iter().map(|b| format!("{b:02x}")).collect();
     let cache_file = cache_dir.path.join(source_id.to_string()).join(hash);
+    wait_until("the new listing in the cache file", || {
+        std::fs::read(&cache_file)
+            .is_ok_and(|bytes| String::from_utf8_lossy(&bytes).contains("new.mkv"))
+    })
+    .await;
+    // Cache directory corruption behaves as a miss.
     std::fs::write(&cache_file, b"not-json").unwrap();
     fs.set_list_error("", FakeError::Unreachable);
     let mut cursor = manager
@@ -409,6 +402,7 @@ async fn offline_cache_serves_stale_without_for_permission_or_wrong_password_and
         .unwrap();
     let err = cursor.next().await.unwrap().unwrap_err();
     assert_eq!(err, SourceError::WrongPassword);
+    assert!(cursor.next().await.is_none());
     // Cache directory pointing at a file: browsing still succeeds.
     let blocker = cache_dir.path.join("blocked");
     std::fs::write(&blocker, b"x").unwrap();
@@ -765,8 +759,7 @@ async fn offline_cached_snapshot_updates_source_status_offline() {
         .open_folder(source_id, "", FolderQuery::default())
         .await
         .unwrap();
-    let stale = cursor.next().await.unwrap().unwrap();
-    assert!(stale.stale);
+    next_stale(&mut cursor).await;
     assert_eq!(
         manager
             .source_status(source_id)
