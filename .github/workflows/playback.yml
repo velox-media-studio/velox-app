@@ -1,7 +1,7 @@
 name: Playback
 
-# Everything that plays through a real libmpv: local folders, WebDAV and a real
-# Samba, from connecting to watching.
+# Everything that plays through a real libmpv: the playback session on its own,
+# and local folders, WebDAV and a real Samba, from connecting to watching.
 
 on:
   pull_request:
@@ -26,6 +26,14 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 
+env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: line-tables-only
+  CARGO_HOME: /__w/cargo-home
+  # A test that cannot run fails instead of skipping.
+  VELOX_PLAYBACK_REQUIRED: "1"
+  VELOX_LIBMPV: /usr/lib/aarch64-linux-gnu/libmpv.so.2
+
 jobs:
   playback:
     name: Real playback (ubuntu-24.04-arm)
@@ -35,12 +43,6 @@ jobs:
     container:
       image: public.ecr.aws/docker/library/rust@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
     env:
-      CARGO_INCREMENTAL: "0"
-      CARGO_PROFILE_DEV_DEBUG: line-tables-only
-      CARGO_HOME: /__w/cargo-home
-      # A test that cannot run fails instead of skipping.
-      VELOX_PLAYBACK_REQUIRED: "1"
-      VELOX_LIBMPV: /usr/lib/aarch64-linux-gnu/libmpv.so.2
       VELOX_SMB_TEST_SAMBA_DIR: /tmp/velox-smb
       VELOX_SMB_TEST_HOST: 127.0.0.1
       VELOX_SMB_TEST_USER: alice
@@ -87,20 +89,12 @@ jobs:
         shell: runuser -u velox -- bash -eo pipefail {0}
         env:
           HOME: /home/velox
-        run: cargo test --locked -p velox-player -p velox-session -p velox-ffi --no-run
+        run: cargo test --locked -p velox-ffi --no-run
       - name: Start test Samba servers
         shell: runuser -u velox -- bash -eo pipefail {0}
         env:
           HOME: /home/velox
         run: bash crates/velox-smb/tests/samba/setup.sh "$VELOX_SMB_TEST_SAMBA_DIR"
-      - name: Player and session tests
-        timeout-minutes: 3
-        shell: runuser -u velox -- bash -eo pipefail {0}
-        env:
-          HOME: /home/velox
-        run: |
-          cargo test --locked -p velox-player --test real_mpv -- --test-threads=1
-          cargo test --locked -p velox-session --test real_mpv -- --test-threads=1
       - name: From connecting to watching
         timeout-minutes: 7
         shell: runuser -u velox -- bash -eo pipefail {0}
@@ -111,3 +105,53 @@ jobs:
           cargo test --locked -p velox-ffi --lib core::tests::real_playback
           cargo test --locked -p velox-ffi --lib core::tests::journey \
             -- --test-threads=6 --nocapture
+
+  session:
+    name: Playback session (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 12
+    container:
+      image: public.ecr.aws/docker/library/rust@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
+    steps:
+      - name: Install libmpv and FFmpeg
+        run: |
+          apt-get update -qq
+          apt-get install -y -qq --no-install-recommends libmpv2 ffmpeg zstd
+          dpkg-query -W libmpv2 ffmpeg
+          rustc --version
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Cache cargo
+        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        with:
+          path: |
+            /__w/cargo-home/registry/index
+            /__w/cargo-home/registry/cache
+            target
+          key: session-arm64-cargo-${{ hashFiles('**/Cargo.lock') }}
+          restore-keys: |
+            session-arm64-cargo-
+            playback-arm64-cargo-
+      # The tests run as a normal user: root ignores file permissions.
+      - name: Add a test user
+        run: |
+          useradd --create-home velox
+          mkdir -p "$CARGO_HOME" target
+          chown -R velox:velox "$CARGO_HOME" target
+      - name: Build the tests
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: cargo test --locked -p velox-session --test real_mpv --test real_fence --no-run
+      # Includes the ignored tests: idle wake-ups, repeated open and stop, and
+      # random operations against the real player.
+      - name: Session tests with a real player
+        timeout-minutes: 7
+        shell: runuser -u velox -- bash -eo pipefail {0}
+        env:
+          HOME: /home/velox
+        run: |
+          cargo test --locked -p velox-session --test real_fence -- --test-threads=1
+          cargo test --locked -p velox-session --test real_mpv \
+            -- --include-ignored --test-threads=1
