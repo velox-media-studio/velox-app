@@ -647,6 +647,52 @@ pub struct ImageRecord {
     pub last_used_at_epoch_sec: i64,
     pub user_generated: bool,
     pub created_at_epoch_sec: i64,
+    /// Set for an image found beside the media files of a source.
+    pub sidecar: Option<SidecarFile>,
+    /// Largest requested width the cached file is good for; `u32::MAX` when
+    /// nothing bigger can be had.
+    pub covers_width: Option<u32>,
+}
+
+/// An image file in a source, identified well enough to notice a replacement.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SidecarFile {
+    pub source_id: u64,
+    /// Path inside the source, with `/` separators.
+    pub path: String,
+    pub size_bytes: u64,
+    pub modified_at_epoch_sec: Option<i64>,
+    pub etag: Option<String>,
+}
+
+/// A local image that belongs to a library item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SidecarImage {
+    pub owner: MediaRef,
+    pub kind: ImageKind,
+    pub path: String,
+    pub size_bytes: u64,
+    pub modified_at_epoch_sec: Option<i64>,
+    pub etag: Option<String>,
+    /// Order among the local images of one owner and kind, best first.
+    pub rank: u32,
+}
+
+/// A library video of a source, as local artwork discovery needs it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ArtworkVideo {
+    pub folder: String,
+    pub name: String,
+    pub movie_id: Option<u64>,
+    pub episodes: Vec<ArtworkEpisode>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ArtworkEpisode {
+    pub episode_id: u64,
+    pub season_id: u64,
+    pub season_number: u32,
+    pub show_id: u64,
 }
 
 /// Result of an LRU image cache eviction.

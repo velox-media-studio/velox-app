@@ -217,6 +217,11 @@ pub enum SessionError {
     Cancelled,
 }
 
+/// Whether media in this state still has something to read.
+fn can_play(status: PlaybackStatus) -> bool {
+    !matches!(status, PlaybackStatus::Ended | PlaybackStatus::Error)
+}
+
 enum CurrentMedia {
     /// The hold, if any, lives exactly as long as this media is current.
     LocalPath(PathBuf, #[allow(dead_code)] Option<MediaHold>),
@@ -224,13 +229,14 @@ enum CurrentMedia {
     Fd(std::os::unix::io::OwnedFd),
     Proxy {
         token: String,
+        playing: Option<Playing>,
     },
 }
 
 impl CurrentMedia {
     fn token(&self) -> Option<&str> {
         match self {
-            CurrentMedia::Proxy { token } => Some(token),
+            CurrentMedia::Proxy { token, .. } => Some(token),
             _ => None,
         }
     }
@@ -325,7 +331,8 @@ struct Inner {
 }
 
 mod pending;
-pub use pending::{MediaHold, PendingOpen};
+use pending::Playing;
+pub use pending::{MediaHold, PendingOpen, PlayingMark};
 
 /// Complete playback session.
 ///
@@ -568,6 +575,7 @@ impl PlayerSession {
         let (token, url) = self.register_proxy_source(source, &filename)?;
         let media = CurrentMedia::Proxy {
             token: token.to_string(),
+            playing: None,
         };
         self.open_internal(media, url, request, None)
     }
@@ -614,7 +622,10 @@ impl PlayerSession {
         self.check_open()?;
         let source: Arc<dyn MediaSource> = Arc::new(source);
         let (token, proxy_url) = self.register_proxy_source(source, &filename)?;
-        let media = CurrentMedia::Proxy { token };
+        let media = CurrentMedia::Proxy {
+            token,
+            playing: None,
+        };
         self.open_internal(media, proxy_url, request, None)
     }
 
@@ -1457,8 +1468,9 @@ impl PlayerSession {
                 Some(CurrentMedia::LocalPath(path, _)) => {
                     Some(CurrentMedia::LocalPath(path.clone(), None))
                 }
-                Some(CurrentMedia::Proxy { token }) => Some(CurrentMedia::Proxy {
+                Some(CurrentMedia::Proxy { token, .. }) => Some(CurrentMedia::Proxy {
                     token: token.clone(),
+                    playing: None,
                 }),
                 #[cfg(unix)]
                 Some(CurrentMedia::Fd(owned)) => {
@@ -1478,7 +1490,7 @@ impl PlayerSession {
         let (restore, remembered) = self.build_reload_restore();
         let url = match &current {
             CurrentMedia::LocalPath(path, _) => path.to_string_lossy().into_owned(),
-            CurrentMedia::Proxy { token } => self
+            CurrentMedia::Proxy { token, .. } => self
                 .proxy_url_for(token)
                 .ok_or_else(|| SessionError::InvalidState("proxy registration missing".into()))?,
             #[cfg(unix)]
@@ -1557,6 +1569,7 @@ impl PlayerSession {
             &options,
             open_id,
         );
+        self.set_playing(generation, result.is_ok());
         match result {
             Ok(()) => {
                 if let Some(token) = token {
@@ -1581,6 +1594,29 @@ impl PlayerSession {
                 Err(SessionError::Player(error))
             }
         }
+    }
+
+    /// Takes or gives up the current media's playing mark, unless other media
+    /// has been loaded since `generation`.
+    fn set_playing(&self, generation: u64, playing: bool) {
+        let released = {
+            let mut state = self
+                .inner
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if state.load_generation != generation {
+                return;
+            }
+            match &mut state.current {
+                Some(CurrentMedia::Proxy {
+                    playing: Some(mark),
+                    ..
+                }) => mark.set(playing),
+                _ => None,
+            }
+        };
+        drop(released);
     }
 
     fn proxy_url_for(&self, token: &str) -> Option<String> {
@@ -1950,9 +1986,13 @@ impl PlayerSession {
         name: &str,
         value: PropertyValue,
     ) -> Result<(), SessionError> {
+        let generation = self.inner.load_generation();
         let before = self.inner.controller.snapshot()?;
         self.inner.controller.on_property_changed(name, value)?;
         let after = self.inner.controller.snapshot()?;
+        if before.status != after.status {
+            self.set_playing(generation, can_play(after.status));
+        }
         match name {
             "time-pos" => {
                 self.refresh_reconnecting_buffered();
@@ -2027,6 +2067,9 @@ impl PlayerSession {
         let event_kind = classify_event(&event);
         self.inner.controller.on_event(event.clone())?;
         let after = self.state();
+        if before.status != after.status {
+            self.set_playing(generation_before, can_play(after.status));
+        }
         match event_kind {
             EventKind::FileLoaded => {
                 let loaded_open_id = self.inner.controller.snapshot()?.open_id;

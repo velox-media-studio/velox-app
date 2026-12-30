@@ -22,9 +22,11 @@ mod mpv;
 
 mod behaviour;
 mod flow;
+mod images;
 #[cfg(unix)]
 mod journey;
 mod playback;
+mod playing;
 mod real_playback;
 mod wall;
 
