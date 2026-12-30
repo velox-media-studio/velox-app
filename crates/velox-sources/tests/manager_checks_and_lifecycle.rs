@@ -131,13 +131,9 @@ async fn file_system_gate_blocks_wrong_password_coalesces_and_feeds_read_at() {
     clock.advance_secs(3);
     let err = media_bad.read_at(0, 7).await.unwrap_err();
     assert!(matches!(err, velox_protocol::ProtocolError::Unreachable(_)));
-    // read_at returns before the background status check finishes.
-    for _ in 0..500 {
-        if manager2.source_status(id2).await.unwrap().unwrap().state == SourceState::Offline {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
+    // read_at returns before the background status check finishes; wait for
+    // that check to complete before the assertions below.
+    assert!(manager2.check(id2, false).await.is_err());
     assert_eq!(
         manager2.source_status(id2).await.unwrap().unwrap().state,
         SourceState::Offline

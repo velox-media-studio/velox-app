@@ -2104,6 +2104,54 @@ fn explain_query_plans_use_indexes() {
         .iter()
         .any(|line| line.contains("idx_shows_year")));
 }
+/// CPU time used by the calling thread, so that a busy machine which leaves the
+/// thread waiting for a core does not count against the query.
+#[cfg(unix)]
+fn thread_cpu_time() -> std::time::Duration {
+    let mut time = libc::timespec {
+        tv_sec: 0,
+        tv_nsec: 0,
+    };
+    // SAFETY: `time` is a valid, writable timespec for the duration of the call.
+    let rc = unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
+    assert_eq!(rc, 0, "clock_gettime failed");
+    std::time::Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
+}
+
+#[cfg(windows)]
+fn thread_cpu_time() -> std::time::Duration {
+    use std::ffi::c_void;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetCurrentThread() -> *mut c_void;
+        fn GetThreadTimes(
+            thread: *mut c_void,
+            creation: *mut [u32; 2],
+            exit: *mut [u32; 2],
+            kernel: *mut [u32; 2],
+            user: *mut [u32; 2],
+        ) -> i32;
+    }
+
+    let [mut creation, mut exit, mut kernel, mut user] = [[0u32; 2]; 4];
+    // SAFETY: the pseudo handle is always valid for the current thread, and the
+    // four pointers each refer to a writable FILETIME (two 32-bit words).
+    let ok = unsafe {
+        GetThreadTimes(
+            GetCurrentThread(),
+            &mut creation,
+            &mut exit,
+            &mut kernel,
+            &mut user,
+        )
+    };
+    assert_ne!(ok, 0, "GetThreadTimes failed");
+    // FILETIME counts 100 ns units, low word first.
+    let ticks = |[low, high]: [u32; 2]| u64::from(high) << 32 | u64::from(low);
+    std::time::Duration::from_nanos((ticks(kernel) + ticks(user)) * 100)
+}
+
 #[test]
 fn scale_home_library_and_search_under_50ms_in_debug() {
     let _serial = serial_test_guard();
@@ -2658,9 +2706,9 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
     };
     let mut timings: Vec<(String, f64, f64)> = Vec::new();
     let mut timed = |name: &str, limit: f64, f: &mut dyn FnMut()| {
-        let start = Instant::now();
+        let start = thread_cpu_time();
         f();
-        let ms = start.elapsed().as_secs_f64() * 1_000.0;
+        let ms = (thread_cpu_time() - start).as_secs_f64() * 1_000.0;
         timings.push((name.to_string(), ms, limit * limit_multiplier));
     };
 

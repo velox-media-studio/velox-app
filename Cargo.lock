@@ -2659,6 +2659,7 @@ dependencies = [
 name = "velox-storage"
 version = "0.1.0"
 dependencies = [
+ "libc",
  "pinyin",
  "rusqlite",
  "serde_json",
