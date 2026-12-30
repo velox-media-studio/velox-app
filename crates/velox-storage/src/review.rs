@@ -1029,6 +1029,18 @@ impl VeloxDatabase {
         )?;
         Ok(found != 0)
     }
+
+    /// When the last whole-source scan completed, if one ever did.
+    pub fn last_completed_full_scan_at(&self, source_id: u64) -> Result<Option<i64>, StorageError> {
+        let conn = self.read_conn()?;
+        let finished: Option<i64> = conn.query_row(
+            "SELECT MAX(finished_at_epoch_sec) FROM scans
+             WHERE source_id = ?1 AND scope = '' AND status = 'completed'",
+            params![source_id as i64],
+            |row| row.get(0),
+        )?;
+        Ok(finished)
+    }
 }
 
 impl VeloxDatabase {

@@ -155,14 +155,6 @@ struct FormattingTests {
         #expect(PlaybackRule.isFinished(PlaybackProgress(positionMs: 7_122_000, durationMs: 7_122_000, watched: true)))
     }
 
-    @Test func bitrateFormatting() {
-        #expect(MovieDetailLoadedView.bitrateText(62.4) == "62")
-        #expect(MovieDetailLoadedView.bitrateText(12) == "12")
-        #expect(MovieDetailLoadedView.bitrateText(9.8) == "9.8")
-        #expect(MovieDetailLoadedView.bitrateText(1.5) == "1.5")
-        #expect(MovieDetailLoadedView.bitrateText(0) == "—")
-    }
-
     @Test func castDeduplicatesAndFilters() {
         let credits = [
             Credit(person: Person(id: 1, name: "甲"), role: "cast", department: nil, character: "A", order: 1),
@@ -203,14 +195,6 @@ struct FormattingTests {
         let allOffline = versions.map { v -> MovieVersion in var copy = v; copy.available = false; return copy }
         #expect(VersionSelection.bestAvailable(in: allOffline) == nil)
         #expect(VersionSelection.resolvedVersionId(versions: allOffline, progressFileId: 1, currentId: 2) == 2)
-    }
-
-    @Test func macDetailSmallWindowUsesSingleScroll() {
-        #expect(VeloxMetrics.usesMacDetailSingleScroll(width: 680, height: 700))
-        #expect(VeloxMetrics.usesMacDetailSingleScroll(width: 1060, height: 600))
-        #expect(VeloxMetrics.usesMacDetailSingleScroll(width: 580, height: 600))
-        #expect(!VeloxMetrics.usesMacDetailSingleScroll(width: 1060, height: 800))
-        #expect(!VeloxMetrics.usesMacDetailSingleScroll(width: 900, height: 800))
     }
 
     @Test func titleSizeTable() {

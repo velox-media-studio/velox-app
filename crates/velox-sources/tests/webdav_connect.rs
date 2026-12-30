@@ -2,7 +2,6 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::webdav::*;
 use common::*;
@@ -34,6 +33,7 @@ fn webdav_manager(
 
 #[tokio::test]
 async fn basic_auth_probe_success_and_wrong_password_counts_one_login() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let schemes = Arc::new(Mutex::new(Vec::new()));
@@ -77,6 +77,7 @@ async fn basic_auth_probe_success_and_wrong_password_counts_one_login() {
 
 #[tokio::test]
 async fn digest_preferred_over_basic_and_wrong_password_login_count_is_one() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let schemes = Arc::new(Mutex::new(Vec::new()));
@@ -112,6 +113,7 @@ async fn digest_preferred_over_basic_and_wrong_password_login_count_is_one() {
 
 #[tokio::test]
 async fn anonymous_webdav_and_credentials_in_address_are_used_when_fields_empty() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let schemes = Arc::new(Mutex::new(Vec::new()));
@@ -174,6 +176,7 @@ async fn anonymous_webdav_and_credentials_in_address_are_used_when_fields_empty(
 
 #[tokio::test]
 async fn implicit_scheme_tries_https_then_http_and_saves_actual_address() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let schemes = Arc::new(Mutex::new(Vec::new()));
@@ -202,6 +205,7 @@ async fn implicit_scheme_tries_https_then_http_and_saves_actual_address() {
 
 #[tokio::test]
 async fn same_host_redirect_uses_final_address() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let server = start_plain(make_webdav_handler(
@@ -224,6 +228,7 @@ async fn same_host_redirect_uses_final_address() {
 
 #[tokio::test]
 async fn untrusted_certificate_then_trust_then_certificate_changed() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let (cert1, key1, fp1) = self_signed(vec!["localhost".into()]);
     let (cert2, key2, fp2) = self_signed(vec!["localhost".into()]);
@@ -293,6 +298,7 @@ async fn untrusted_certificate_then_trust_then_certificate_changed() {
 
 #[tokio::test]
 async fn connect_has_total_deadline_and_cancels_promptly() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let server = start_plain(make_webdav_handler(
@@ -322,7 +328,7 @@ async fn connect_has_total_deadline_and_cancels_promptly() {
     })
     .await;
     cancel.cancel();
-    let result = tokio::time::timeout(Duration::from_secs(1), handle)
+    let result = tokio::time::timeout(WAIT, handle)
         .await
         .expect("connect did not stop within 1s of cancel")
         .unwrap();
@@ -352,7 +358,7 @@ async fn connect_has_total_deadline_and_cancels_promptly() {
     })
     .await;
     clock_clone.advance_secs(25);
-    let result = tokio::time::timeout(Duration::from_secs(1), handle)
+    let result = tokio::time::timeout(WAIT, handle)
         .await
         .expect("connect did not honor deadline")
         .unwrap();
@@ -361,6 +367,7 @@ async fn connect_has_total_deadline_and_cancels_promptly() {
 
 #[tokio::test]
 async fn draft_save_is_atomic_with_root_excluded_and_selected_rules() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let dir = TempDir::new("local-draft");
     std::fs::create_dir_all(dir.path.join("电影")).unwrap();

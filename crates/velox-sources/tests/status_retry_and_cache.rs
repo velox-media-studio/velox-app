@@ -12,19 +12,8 @@ use velox_protocol::{FileSystem, ProtocolError};
 use velox_sources::*;
 use velox_storage::VeloxDatabase;
 
-async fn yield_until(mut cond: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if cond() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "condition not reached");
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-}
-
 async fn wait_cache_file(dir: &std::path::Path) {
-    let deadline = Instant::now() + Duration::from_secs(5);
+    let deadline = Instant::now() + WAIT;
     loop {
         let found = std::fs::read_dir(dir)
             .map(|rd| {
@@ -83,6 +72,7 @@ fn add_webdav(db: &VeloxDatabase, name: &str, options: &str) -> u64 {
 
 #[tokio::test]
 async fn plain_success_never_clears_rejected_password_and_smb_reads_finish_while_blocked() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 4, None)]);
@@ -149,6 +139,7 @@ async fn plain_success_never_clears_rejected_password_and_smb_reads_finish_while
 
 #[tokio::test]
 async fn operation_timeout_with_healthy_root_stays_online_and_failure_check_is_fresh() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -198,6 +189,7 @@ async fn operation_timeout_with_healthy_root_stays_online_and_failure_check_is_f
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn check_flights_are_bound_to_connection_generation_and_stale_waiters_retry() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs1 = FakeFs::new(Some(Arc::new(clock.clone())));
     fs1.set_dir("", vec![make_file("old.mkv", "old.mkv", 1, None)]);
@@ -221,7 +213,7 @@ async fn check_flights_are_bound_to_connection_generation_and_stale_waiters_retr
         let manager = Arc::clone(&manager);
         async move { manager.check(id, false).await }
     });
-    yield_until(|| fs1.check_started() == 1).await;
+    wait_until("fs1.check_started() == 1", || fs1.check_started() == 1).await;
 
     factory.set(address, fs2.clone());
     manager
@@ -232,21 +224,22 @@ async fn check_flights_are_bound_to_connection_generation_and_stale_waiters_retr
         let manager = Arc::clone(&manager);
         async move { manager.check(id, false).await }
     });
-    let second = tokio::time::timeout(Duration::from_millis(500), second)
+    let second = tokio::time::timeout(WAIT, second)
         .await
         .expect("new generation joined old check")
         .unwrap();
     assert!(second.is_ok(), "{second:?}");
-    let first = tokio::time::timeout(Duration::from_millis(500), first)
+    let first = tokio::time::timeout(WAIT, first)
         .await
         .expect("stale waiter did not retry")
         .unwrap();
     assert!(first.is_ok(), "{first:?}");
-    assert_eq!(fs2.check_count(), 1);
+    // The stale waiter either joins the second check or, if that one already
+    // finished, runs its own on the new connection.
+    assert!((1..=2).contains(&fs2.check_count()));
     clock.advance_secs(10);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    // Checks that the abandoned check changes nothing.
+    settle().await;
     assert_eq!(
         manager.source_status(id).await.unwrap().unwrap().state,
         SourceState::Online
@@ -284,6 +277,7 @@ impl BackendFactory for PauseFactory {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn check_source_retries_when_generation_changes_during_build() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -318,7 +312,7 @@ async fn check_source_retries_when_generation_changes_during_build() {
         .await
         .unwrap();
     let _ = release_tx.send(());
-    let result = tokio::time::timeout(Duration::from_secs(2), check)
+    let result = tokio::time::timeout(WAIT, check)
         .await
         .expect("check stuck")
         .unwrap();
@@ -332,6 +326,7 @@ async fn check_source_retries_when_generation_changes_during_build() {
 
 #[tokio::test]
 async fn background_network_change_and_long_background_return_trigger_checks() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs1 = FakeFs::new(Some(Arc::new(clock.clone())));
     fs1.set_dir("", vec![make_file("old.mkv", "old.mkv", 1, None)]);
@@ -356,13 +351,13 @@ async fn background_network_change_and_long_background_return_trigger_checks() {
     manager.set_foreground(false);
     manager.on_network_changed();
     clock.advance_secs(2);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    nothing_sleeping(&clock).await;
+    settle().await;
     assert_eq!(fs2.check_count(), 0);
     manager.set_foreground(true);
+    sleeping(&clock, Duration::from_secs(1)).await;
     clock.advance_secs(1);
-    yield_until(|| fs2.check_count() >= 1).await;
+    wait_until("fs2.check_count() >= 1", || fs2.check_count() >= 1).await;
     assert_eq!(
         manager.source_status(id).await.unwrap().unwrap().state,
         SourceState::Online
@@ -388,17 +383,26 @@ async fn background_network_change_and_long_background_return_trigger_checks() {
     manager2.set_foreground(false);
     clock2.advance_secs(301);
     manager2.set_foreground(true);
-    yield_until(|| fs.check_started() >= started_before + 4).await;
+    wait_until("fs.check_started() >= started_before + 4", || {
+        fs.check_started() >= started_before + 4
+    })
+    .await;
     assert_eq!(fs.max_check_active(), 4);
+    sleeping_n(&clock2, Duration::from_secs(10), 4).await;
     clock2.advance_secs(10);
-    yield_until(|| fs.check_started() >= started_before + 6).await;
+    wait_until("fs.check_started() >= started_before + 6", || {
+        fs.check_started() >= started_before + 6
+    })
+    .await;
     assert!(fs.max_check_active() <= 4);
+    sleeping_n(&clock2, Duration::from_secs(10), 2).await;
     clock2.advance_secs(10);
-    yield_until(|| fs.check_count() >= 6).await;
+    wait_until("fs.check_count() >= 6", || fs.check_count() >= 6).await;
 }
 
 #[tokio::test]
 async fn keychain_unavailable_source_is_retried_on_foreground() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![]);
@@ -437,7 +441,7 @@ async fn keychain_unavailable_source_is_retried_on_foreground() {
     store.set_fail_load(None);
     manager.set_foreground(false);
     manager.set_foreground(true);
-    yield_until(|| fs.check_count() >= 1).await;
+    wait_until("fs.check_count() >= 1", || fs.check_count() >= 1).await;
     assert_eq!(
         manager.source_status(id).await.unwrap().unwrap().state,
         SourceState::Online
@@ -446,6 +450,7 @@ async fn keychain_unavailable_source_is_retried_on_foreground() {
 
 #[tokio::test]
 async fn protocol_errors_are_preserved_and_read_failure_returns_immediately() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("movie.mkv", "movie.mkv", 4, None)]);
@@ -497,20 +502,19 @@ async fn protocol_errors_are_preserved_and_read_failure_returns_immediately() {
     fs.set_media_read_error("movie.mkv", Some(FakeError::Timeout));
     let media = manager.open_media(id, "movie.mkv").await.unwrap();
     fs.set_check_delay(Some(Duration::from_secs(10)));
-    let started = Instant::now();
-    let result = tokio::time::timeout(Duration::from_millis(200), media.read_at(0, 4))
+    // The status check sleeps on the frozen fake clock, so read_at returning
+    // proves that it does not wait for the check.
+    let result = tokio::time::timeout(WAIT, media.read_at(0, 4))
         .await
         .expect("read_at waited for status check");
     assert!(
         matches!(result, Err(ProtocolError::Timeout(_))),
         "{result:?}"
     );
-    assert!(started.elapsed() < Duration::from_millis(200));
-    yield_until(|| fs.check_started() >= 2).await;
+    wait_until("fs.check_started() >= 2", || fs.check_started() >= 2).await;
+    sleeping(&clock, Duration::from_secs(10)).await;
     clock.advance_secs(10);
-    for _ in 0..100 {
-        tokio::task::yield_now().await;
-    }
+    nothing_sleeping(&clock).await;
     assert_eq!(
         manager.source_status(id).await.unwrap().unwrap().state,
         SourceState::Online
@@ -532,6 +536,7 @@ async fn protocol_errors_are_preserved_and_read_failure_returns_immediately() {
 
 #[tokio::test]
 async fn removed_source_is_interrupted_not_not_found_and_offline_operations_fail_fast() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -558,14 +563,14 @@ async fn removed_source_is_interrupted_not_not_found_and_offline_operations_fail
     );
     let checks = fs.check_count();
     fs.set_list_delay("", Duration::from_secs(20));
-    let started = Instant::now();
-    let err = tokio::time::timeout(Duration::from_millis(200), managed.list(""))
+    // The 20 s list delay is on the frozen fake clock, so returning at all
+    // proves that the offline source was not listed.
+    let err = tokio::time::timeout(WAIT, managed.list(""))
         .await
         .expect("offline operation waited for list timeout")
         .err()
         .unwrap();
     assert!(matches!(err, ProtocolError::Unreachable(_)), "{err:?}");
-    assert!(started.elapsed() < Duration::from_millis(200));
     assert_eq!(fs.check_count(), checks, "failure check not coalesced");
 
     manager.remove_source(id).await.unwrap();
@@ -578,6 +583,7 @@ async fn removed_source_is_interrupted_not_not_found_and_offline_operations_fail
 
 #[tokio::test]
 async fn cache_write_guards_are_independent_and_browse_does_not_wait_forever_for_cache() {
+    let _limit = time_limit();
     let dir = TempDir::new("guard-cache");
     let cache = DirectoryCache::new(&dir.path);
     let guard1 = cache.begin_write(1, "");
@@ -598,6 +604,7 @@ async fn cache_write_guards_are_independent_and_browse_does_not_wait_forever_for
 
 #[tokio::test]
 async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("stale-time");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -624,8 +631,7 @@ async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
-    let stale = cursor.next().await.unwrap().unwrap();
-    assert!(stale.stale);
+    let stale = next_stale(&mut cursor).await;
     assert_eq!(stale.read_at_epoch_sec, 1_700_000_000);
 
     // Slow failure after stale content: a second stale snapshot explains why.
@@ -637,10 +643,14 @@ async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
-    yield_until(|| fs.list_count() > lists_before).await;
+    wait_until("fs.list_count() > lists_before", || {
+        fs.list_count() > lists_before
+    })
+    .await;
+    sleeping(&clock, Duration::from_millis(300)).await;
+    sleeping(&clock, Duration::from_secs(2)).await;
     clock.advance(Duration::from_millis(300));
-    let first = cursor.next().await.unwrap().unwrap();
-    assert!(first.stale);
+    let _ = next_stale(&mut cursor).await;
     clock.advance(Duration::from_secs(2));
     let second = cursor
         .next()
@@ -655,6 +665,7 @@ async fn stale_cache_keeps_read_time_and_tracks_refresh_failure_reason() {
 
 #[tokio::test]
 async fn refresh_failure_reason_distinguishes_wrong_password_certificate_and_transient() {
+    let _limit = time_limit();
     let cases = [
         (FakeError::Unauthorized, "wrong_password", ""),
         (
@@ -690,10 +701,14 @@ async fn refresh_failure_reason_distinguishes_wrong_password_certificate_and_tra
             .open_folder(id, "", FolderQuery::default())
             .await
             .unwrap();
-        yield_until(|| fs.list_count() > lists_before).await;
+        wait_until("fs.list_count() > lists_before", || {
+            fs.list_count() > lists_before
+        })
+        .await;
+        sleeping(&clock, Duration::from_millis(300)).await;
+        sleeping(&clock, Duration::from_secs(2)).await;
         clock.advance(Duration::from_millis(300));
-        let first = cursor.next().await.unwrap().unwrap();
-        assert!(first.stale);
+        let _ = next_stale(&mut cursor).await;
         clock.advance(Duration::from_secs(2));
         let second = cursor.next().await.unwrap().unwrap();
         let value = serde_json::to_value(&second).unwrap();
@@ -703,6 +718,7 @@ async fn refresh_failure_reason_distinguishes_wrong_password_certificate_and_tra
 
 #[tokio::test]
 async fn root_library_suggestions_follow_root_rules() {
+    let _limit = time_limit();
     // Root name recognized as a library category: one selected root row.
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -818,6 +834,7 @@ async fn root_library_suggestions_follow_root_rules() {
 
 #[tokio::test]
 async fn root_library_selection_saves_only_one_root_rule() {
+    let _limit = time_limit();
     let dir = TempDir::new("root-save");
     let clock = FakeClock::new(1_700_000_000);
     let db = memory_db();
@@ -858,6 +875,7 @@ async fn root_library_selection_saves_only_one_root_rule() {
 
 #[tokio::test]
 async fn summarizer_marks_one_timed_out_folder_unreadable_and_draft_stops_after_two() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![]);
@@ -952,6 +970,7 @@ impl SecretStore for BlockingLoadStore {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn connection_update_validates_outside_modify_lock() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -1008,11 +1027,7 @@ async fn connection_update_validates_outside_modify_lock() {
     tokio::task::spawn_blocking(move || started_rx.recv().unwrap())
         .await
         .unwrap();
-    let renamed = tokio::time::timeout(
-        Duration::from_millis(500),
-        manager.rename_source(source.id, "Renamed"),
-    )
-    .await;
+    let renamed = tokio::time::timeout(WAIT, manager.rename_source(source.id, "Renamed")).await;
     release_tx.send(()).unwrap();
     let renamed = renamed
         .expect("rename waited for connection validation")
@@ -1076,6 +1091,7 @@ impl SecretStore for FailingDeleteStore {
 
 #[tokio::test]
 async fn orphan_cleanup_continues_past_one_failed_delete() {
+    let _limit = time_limit();
     let store = Arc::new(FailingDeleteStore {
         entries: Mutex::new(HashMap::new()),
         fail_ref: "velox.source.a-fail".into(),

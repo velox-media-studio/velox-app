@@ -69,8 +69,8 @@ HTTP、WebDAV、SMB 来源  ->  127.0.0.1 上的 HTTP 代理  ->  libmpv
 
 ### Rust 核心
 
-需要较新的稳定版 Rust 工具链，带 `rustfmt` 和 `clippy`。CI 在 Linux 和 Windows
-上跑测试。
+需要较新的稳定版 Rust 工具链，带 `rustfmt` 和 `clippy`。CI 在 Linux ARM64
+上跑检查，不测 Windows 和 macOS。
 
 ```bash
 cargo test --workspace
@@ -103,21 +103,13 @@ SHA-256。
 
 ### Apple
 
-需要 Xcode 27.3 或更新版本。
-
-App 链接了 Rust 核心和 libmpv，要先下载 libmpv、构建核心：
+需要 Xcode 27.3 或更新版本，以及 Rust 目标 `aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。GitHub 上的 CI 只用 Linux ARM，不编译苹果端的 App，所以改了 App，合并前在自己的 Mac 上编译和测试，只需一条命令：
 
 ```bash
-./scripts/fetch-mpv.sh apple
-./scripts/build-apple.sh --slice all --profile debug
-xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug \
-  -destination 'platform=macOS' -derivedDataPath iosApp/build/DerivedData \
-  CODE_SIGNING_ALLOWED=NO build
+./scripts/check-apple.sh all
 ```
 
-iOS 模拟器改用 `-destination 'generic/platform=iOS Simulator'`。
-
-需要 Rust 目标 `aarch64-apple-ios`、`aarch64-apple-ios-sim`、`aarch64-apple-darwin`。
+第一次运行会下载 libmpv，并构建 Rust 核心和 Swift 绑定；已经完成的步骤会跳过。只跑一部分时，用 `build`、`test` 或 `ui` 代替 `all`。加 `--ios 18.5` 用 iOS 18.5，默认是 27.0。脚本自己建模拟器，结束时删掉，产物写在 `build/check-apple/`。
 
 ## 会连哪些网络
 

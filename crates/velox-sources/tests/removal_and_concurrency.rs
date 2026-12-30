@@ -14,17 +14,6 @@ use velox_protocol::{DirEntries, DirEntry, FileSystem, MediaSource, ProtocolErro
 use velox_sources::*;
 use velox_storage::VeloxDatabase;
 
-async fn yield_until(mut cond: impl FnMut() -> bool) {
-    let deadline = Instant::now() + Duration::from_secs(5);
-    loop {
-        if cond() {
-            return;
-        }
-        assert!(Instant::now() < deadline, "condition not reached");
-        tokio::time::sleep(Duration::from_millis(1)).await;
-    }
-}
-
 fn manager_with(
     fs: Arc<FakeFs>,
     clock: &FakeClock,
@@ -60,6 +49,7 @@ fn add_smb(db: &VeloxDatabase, name: &str) -> u64 {
 
 #[tokio::test]
 async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_foreground() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 4, None)]);
@@ -124,18 +114,15 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
     // Before ten minutes only network changes and foreground transitions happen.
     for _ in 0..5 {
         manager.on_network_changed();
+        sleeping(&clock, Duration::from_secs(1)).await;
         clock.advance_secs(1);
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
         check_blocked().await;
     }
     manager.set_foreground(false);
     clock.advance_secs(60);
     manager.set_foreground(true);
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
+    settle().await;
     assert_eq!(fs.check_count(), baseline_checks);
 
     // Ten minute retry: exactly one real login attempt.
@@ -143,10 +130,11 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
         clock.advance_secs(1);
         tokio::task::yield_now().await;
     }
-    yield_until(|| fs.check_count() == baseline_checks + 1).await;
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
+    wait_until("fs.check_count() == baseline_checks + 1", || {
+        fs.check_count() == baseline_checks + 1
+    })
+    .await;
+    settle().await;
     assert_eq!(fs.check_count(), baseline_checks + 1);
 
     // More operations, network changes, and foreground transitions; no login.
@@ -156,9 +144,7 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
         clock.advance_secs(1);
         manager.set_foreground(false);
         manager.set_foreground(true);
-        for _ in 0..20 {
-            tokio::task::yield_now().await;
-        }
+        settle().await;
     }
     assert_eq!(fs.check_count(), baseline_checks + 1);
 
@@ -167,7 +153,10 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
         clock.advance_secs(1);
         tokio::task::yield_now().await;
     }
-    yield_until(|| fs.check_count() == baseline_checks + 2).await;
+    wait_until("fs.check_count() == baseline_checks + 2", || {
+        fs.check_count() == baseline_checks + 2
+    })
+    .await;
 
     // Rest of the 24 hours: no further login attempts.
     let start = clock.now_epoch_sec();
@@ -182,6 +171,7 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
         manager.set_foreground(true);
         let target = start + (hour + 1) * 3600;
         while clock.now_epoch_sec() < target {
+            // Absence check: no login is expected in this hour.
             clock.advance_secs(1);
             tokio::task::yield_now().await;
         }
@@ -203,6 +193,7 @@ async fn blocked_source_never_logs_in_again_across_24h_operations_network_and_fo
 
 #[tokio::test]
 async fn root_named_as_library_category_recognizes_season_subfolders_within_list_budget() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     let season_names = ["Season 1", "第一季", "S01", "特别篇", "Specials", "S1"];
@@ -265,6 +256,7 @@ async fn root_named_as_library_category_recognizes_season_subfolders_within_list
 
 #[tokio::test]
 async fn second_remove_keeps_removed_and_interrupts_old_operations() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -299,6 +291,7 @@ impl SourceStatusListener for RecordingListener {
 
 #[tokio::test]
 async fn readded_source_is_online_notified_and_has_connection_time() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let dir = TempDir::new("readd-local");
     let db = memory_db();
@@ -342,7 +335,7 @@ async fn readded_source_is_online_notified_and_has_connection_time() {
     let status = manager.source_status(id).await.unwrap().unwrap();
     assert_eq!(status.state, SourceState::Online);
     assert!(status.last_connected_at_epoch_sec.is_some());
-    let deadline = Instant::now() + Duration::from_secs(2);
+    let deadline = Instant::now() + WAIT;
     loop {
         if listener
             .events
@@ -363,6 +356,7 @@ async fn readded_source_is_online_notified_and_has_connection_time() {
 
 #[tokio::test]
 async fn network_change_cancelled_by_background_is_replayed_on_foreground() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs1 = FakeFs::new(Some(Arc::new(clock.clone())));
     fs1.set_dir("", vec![make_file("old.mkv", "old.mkv", 1, None)]);
@@ -384,20 +378,20 @@ async fn network_change_cancelled_by_background_is_replayed_on_foreground() {
     let _ = manager.file_system(id).list("").await.unwrap();
     factory.set(address, fs2.clone());
     manager.on_network_changed();
+    sleeping(&clock, Duration::from_secs(1)).await;
     clock.advance(Duration::from_millis(500));
     manager.set_foreground(false);
-    for _ in 0..20 {
-        tokio::task::yield_now().await;
-    }
+    settle().await;
     clock.advance_secs(2);
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
+    // The delayed network change runs and is put off while in background.
+    nothing_sleeping(&clock).await;
+    settle().await;
     assert_eq!(fs2.check_count(), 0);
     manager.set_foreground(true);
+    sleeping(&clock, Duration::from_secs(1)).await;
     clock.advance_secs(1);
-    yield_until(|| fs2.check_count() >= 1).await;
-    let deadline = Instant::now() + Duration::from_secs(2);
+    wait_until("fs2.check_count() >= 1", || fs2.check_count() >= 1).await;
+    let deadline = Instant::now() + WAIT;
     loop {
         if manager
             .source_status(id)
@@ -461,6 +455,7 @@ impl BackendFactory for FixedFsFactory {
 
 #[tokio::test]
 async fn browse_reports_producer_channel_close_as_error_without_cache_write() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("producer-close-cache");
     let db = memory_db();
@@ -486,14 +481,13 @@ async fn browse_reports_producer_channel_close_as_error_without_cache_write() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
-    let item = tokio::time::timeout(Duration::from_secs(1), cursor.next())
+    let item = tokio::time::timeout(WAIT, cursor.next())
         .await
         .expect("cursor hung")
         .expect("cursor ended without error");
     assert!(item.is_err(), "expected error, got {item:?}");
-    for _ in 0..50 {
-        tokio::task::yield_now().await;
-    }
+    // Checks that no cache file appears for the failed listing.
+    settle().await;
     let leftovers: usize = std::fs::read_dir(&cache_dir.path)
         .map(|rd| {
             rd.flatten()
@@ -514,6 +508,7 @@ async fn browse_reports_producer_channel_close_as_error_without_cache_write() {
 
 #[tokio::test]
 async fn pending_cache_write_is_dropped_after_source_removal() {
+    let _limit = time_limit();
     let root = TempDir::new("stale-cache-write");
     let cache = DirectoryCache::new(&root.path);
     let entries = vec![make_file("old.mkv", "old.mkv", 1, None)];
@@ -543,6 +538,7 @@ async fn pending_cache_write_is_dropped_after_source_removal() {
 
 #[tokio::test]
 async fn browse_in_flight_after_source_removal_does_not_write_cache() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let cache_dir = TempDir::new("remove-inflight-cache");
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
@@ -568,10 +564,10 @@ async fn browse_in_flight_after_source_removal_does_not_write_cache() {
         .open_folder(id, "", FolderQuery::default())
         .await
         .unwrap();
-    yield_until(|| fs.list_count() >= 1).await;
+    wait_until("fs.list_count() >= 1", || fs.list_count() >= 1).await;
     manager.remove_source(id).await.unwrap();
     clock.advance_secs(2);
-    let drain_deadline = Instant::now() + Duration::from_secs(1);
+    let drain_deadline = Instant::now() + WAIT;
     loop {
         let next = tokio::time::timeout(Duration::from_millis(200), cursor.next()).await;
         match next {
@@ -587,7 +583,7 @@ async fn browse_in_flight_after_source_removal_does_not_write_cache() {
         }
     }
     drop(cursor);
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = Instant::now() + WAIT;
     loop {
         let leftovers: usize = std::fs::read_dir(&cache_dir.path)
             .map(|rd| {
@@ -781,6 +777,7 @@ async fn run_concurrent_update_case(
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn concurrent_connection_updates_revalidate_before_commit() {
+    let _limit = time_limit();
     let (result, current, saw_bob_new, store) = run_concurrent_update_case(true).await;
     let current = current.unwrap();
     assert!(result.is_ok(), "{result:?}");

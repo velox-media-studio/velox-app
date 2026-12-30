@@ -1,3 +1,6 @@
+mod browse;
+mod browse_random;
+mod browse_scale;
 mod filters_search_and_scan_state;
 mod library_views_and_folder_rules;
 mod media_lifecycle;
@@ -2658,9 +2661,10 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
     };
     let mut timings: Vec<(String, f64, f64)> = Vec::new();
     let mut timed = |name: &str, limit: f64, f: &mut dyn FnMut()| {
-        let start = Instant::now();
+        // The queries run on this thread; CPU time ignores a busy machine.
+        let start = velox_test_support::thread_cpu_time();
         f();
-        let ms = start.elapsed().as_secs_f64() * 1_000.0;
+        let ms = (velox_test_support::thread_cpu_time() - start).as_secs_f64() * 1_000.0;
         timings.push((name.to_string(), ms, limit * limit_multiplier));
     };
 
@@ -2863,7 +2867,7 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
     for (name, ms, limit) in &timings {
         assert!(
             *ms < *limit,
-            "{name} took {ms:.2} ms, expected under {limit:.0} ms"
+            "{name} used {ms:.2} ms of CPU, expected under {limit:.0} ms"
         );
     }
 }

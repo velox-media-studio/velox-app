@@ -38,6 +38,7 @@ async fn scan(
 
 #[tokio::test]
 async fn manager_and_scan_coordinator_agree_on_source_status() {
+    let _limit = time_limit();
     let dir = TempDir::new("status-scan");
     let folder = dir.path.join("电影");
     std::fs::create_dir_all(&folder).unwrap();
@@ -128,6 +129,7 @@ async fn manager_and_scan_coordinator_agree_on_source_status() {
 
 #[tokio::test]
 async fn removed_source_readds_with_saved_rules_and_files() {
+    let _limit = time_limit();
     let dir = TempDir::new("readd-rules");
     std::fs::create_dir_all(dir.path.join("电影")).unwrap();
     std::fs::write(dir.path.join("电影").join("a.mkv"), vec![0_u8; 1024]).unwrap();

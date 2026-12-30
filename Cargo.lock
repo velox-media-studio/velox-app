@@ -2445,17 +2445,30 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 name = "velox-ffi"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "libc",
+ "libloading",
+ "md-5",
+ "rcgen",
  "rusqlite",
+ "rustls",
+ "sha2",
  "thiserror 2.0.27",
  "tokio",
+ "tokio-rustls",
+ "tokio-util",
  "tracing",
  "uniffi",
+ "velox-library",
  "velox-metadata",
  "velox-model",
  "velox-player",
  "velox-protocol",
+ "velox-scan",
  "velox-session",
+ "velox-sources",
  "velox-storage",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2659,6 +2672,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "velox-model",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2666,6 +2680,7 @@ name = "velox-test-support"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "libc",
  "serde_json",
  "tokio",
  "tokio-util",
