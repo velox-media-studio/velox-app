@@ -8,6 +8,7 @@ mod random;
 mod random_model;
 mod scan_rules;
 mod selection_and_playback;
+mod show_detail_scale;
 mod show_merge_and_tmdb_cache;
 mod watched_paths;
 
