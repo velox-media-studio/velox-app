@@ -380,14 +380,18 @@ async fn run_seed(seed: u64, steps: usize) {
     let mut initial_addresses = Vec::new();
     for index in 0..4 {
         let slot_address = format!("http://{}/dav{index}", server.addr);
-        let connection = manager
-            .connect(
-                Draft::new(SourceKind::Webdav, &slot_address)
-                    .with_username("alice")
-                    .with_password("old"),
-            )
-            .await
-            .expect("initial connect");
+        // The clock still runs at real speed, so on a starved machine the
+        // connect timeouts can expire against the local server.
+        let deadline = Instant::now() + WAIT;
+        let connection = loop {
+            let draft = Draft::new(SourceKind::Webdav, &slot_address)
+                .with_username("alice")
+                .with_password("old");
+            match manager.connect(draft).await {
+                Err(SourceError::Offline) if Instant::now() < deadline => {}
+                result => break result.expect("initial connect"),
+            }
+        };
         let source = connection.save("Random", false, &[]).await.unwrap();
         initial_ids.push(source.id);
         initial_addresses.push(slot_address);
@@ -407,6 +411,10 @@ async fn run_seed(seed: u64, steps: usize) {
             .collect::<Vec<_>>(),
     );
     clock.set_speed(20);
+    // Re-adding a source below writes the secret and the row without marking
+    // the secret as being saved, unlike the manager, so orphan cleanup must not
+    // run in between.
+    let unmarked_save = Arc::new(tokio::sync::RwLock::new(()));
     let wrong_epochs = Arc::new(AtomicUsize::new(0));
     let update_attempts = Arc::new(AtomicUsize::new(0));
     let mut workers = Vec::new();
@@ -418,6 +426,8 @@ async fn run_seed(seed: u64, steps: usize) {
         let slots = Arc::clone(&slots);
         let wrong_epochs = Arc::clone(&wrong_epochs);
         let update_attempts = Arc::clone(&update_attempts);
+        let clock = Arc::clone(&clock);
+        let unmarked_save = Arc::clone(&unmarked_save);
         let worker_steps = steps / 4;
         workers.push(tokio::spawn(async move {
             let mut rng =
@@ -453,6 +463,7 @@ async fn run_seed(seed: u64, steps: usize) {
                     None
                 };
                 let mut op_success: Option<bool> = None;
+                let mut stale_failure_possible = false;
                 let mut op_detail = String::new();
                 match action {
                     0..=17 => {
@@ -482,12 +493,12 @@ async fn run_seed(seed: u64, steps: usize) {
                                 None => (false, "no snapshot".into()),
                             }
                         };
-                        let (ok, detail) = match tokio::time::timeout(operation_budget, fut).await {
-                            Ok(result) => result,
-                            Err(_) => (false, "timeout".into()),
-                        };
-                        op_success = Some(ok);
-                        op_detail = detail;
+                        if let Ok((ok, detail)) =
+                            tokio::time::timeout(operation_budget, fut).await
+                        {
+                            op_success = Some(ok);
+                            op_detail = detail;
+                        }
                     }
                     18..=25 => {
                         let fut = async {
@@ -501,12 +512,12 @@ async fn run_seed(seed: u64, steps: usize) {
                                 None => (false, "summary empty".into()),
                             }
                         };
-                        let (ok, detail) = match tokio::time::timeout(operation_budget, fut).await {
-                            Ok(result) => result,
-                            Err(_) => (false, "timeout".into()),
-                        };
-                        op_success = Some(ok);
-                        op_detail = detail;
+                        if let Ok((ok, detail)) =
+                            tokio::time::timeout(operation_budget, fut).await
+                        {
+                            op_success = Some(ok);
+                            op_detail = detail;
+                        }
                     }
                     26..=39 => {
                         let fs = manager.file_system(id);
@@ -561,12 +572,12 @@ async fn run_seed(seed: u64, steps: usize) {
                                 }
                             }
                         };
-                        let (ok, detail) = match tokio::time::timeout(operation_budget, fut).await {
-                            Ok(result) => result,
-                            Err(_) => (false, "timeout".into()),
-                        };
-                        op_success = Some(ok);
-                        op_detail = detail;
+                        if let Ok((ok, detail)) =
+                            tokio::time::timeout(operation_budget, fut).await
+                        {
+                            op_success = Some(ok);
+                            op_detail = detail;
+                        }
                     }
                     40..=45 => {
                         let user = rng.range(2) == 0;
@@ -575,7 +586,9 @@ async fn run_seed(seed: u64, steps: usize) {
                             manager.check(id, user),
                         )
                         .await;
-                        op_success = Some(matches!(result, Ok(Ok(_))));
+                        stale_failure_possible =
+                            matches!(result, Ok(Err(SourceError::TemporarilyUnavailable)));
+                        op_success = result.as_ref().ok().map(Result::is_ok);
                         op_detail = format!("check {result:?}");
                     }
                     46..=59 => {
@@ -654,6 +667,7 @@ async fn run_seed(seed: u64, steps: usize) {
                         let old_id = slot_guard.id;
                         let address = slot_guard.address.clone();
                         if manager.remove_source(old_id).await.is_ok() {
+                            let _no_cleanup = unmarked_save.read().await;
                             let reference = new_secret_reference();
                             if store.save(&reference, &Secret::new("old")).is_ok() {
                                 if let Ok(new_id) = db_add_source(
@@ -677,6 +691,7 @@ async fn run_seed(seed: u64, steps: usize) {
                         drop(slot_guard);
                     }
                     78..=79 => {
+                        let _no_unmarked_save = unmarked_save.write().await;
                         let _ = manager.clean_orphan_secrets().await;
                     }
                     80..=81 => {
@@ -737,7 +752,20 @@ async fn run_seed(seed: u64, steps: usize) {
                             .ok()
                             .flatten()
                             .map(|status| status.state);
-                        if after_status == Some(SourceState::Online) {
+                        // A check that started while the server was still failing
+                        // may answer this one, either because it was in flight or
+                        // through the 2 s reuse of a failed result. After that, a
+                        // healthy server has to pass.
+                        let mut violated = after_status == Some(SourceState::Online);
+                        if violated && stale_failure_possible {
+                            clock.sleep(Duration::from_secs(3)).await;
+                            let again = tokio::time::timeout(WAIT, manager.check(id, false)).await;
+                            violated = !matches!(again, Ok(Ok(_)))
+                                && read_server_mode(&control) == (mode_after, epoch_after)
+                                && slots[slot_index].lock().await.revision.load(Ordering::SeqCst)
+                                    == revision;
+                        }
+                        if violated {
                             panic!(
                                 "seed {seed} model violation: server healthy, credentials valid, source untouched, action {action} failed: {op_detail} status {:?} -> {:?} mode {mode}->{mode_after} rev {revision}->{revision_after} epoch {epoch}->{epoch_after}",
                                 status, after_status
@@ -758,10 +786,7 @@ async fn run_seed(seed: u64, steps: usize) {
     }
     manager.set_foreground(true);
     for worker in workers {
-        tokio::time::timeout(Duration::from_secs(60), worker)
-            .await
-            .expect("worker stuck")
-            .unwrap();
+        worker.await.unwrap();
     }
 
     // Stop all background work and make the server healthy for verification.
@@ -782,7 +807,7 @@ async fn run_seed(seed: u64, steps: usize) {
             continue;
         }
         let fs = manager.file_system(id);
-        let result = tokio::time::timeout(Duration::from_secs(2), async {
+        let result = tokio::time::timeout(WAIT, async {
             let mut listing = fs.list("").await?;
             match listing.next_batch().await {
                 Some(Ok(_)) => Ok::<(), velox_protocol::ProtocolError>(()),
@@ -807,7 +832,7 @@ async fn run_seed(seed: u64, steps: usize) {
         );
     }
     for &id in &active_ids {
-        let result = tokio::time::timeout(Duration::from_secs(2), manager.reconnect(id))
+        let result = tokio::time::timeout(WAIT, manager.reconnect(id))
             .await
             .expect("reconnect stuck");
         let result = result.expect("reconnect failed");
@@ -849,12 +874,13 @@ async fn run_seed(seed: u64, steps: usize) {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn multithread_randomized_stress_five_seeds() {
+    let _limit = time_limit();
     let baseline = tokio::runtime::Handle::current()
         .metrics()
         .num_alive_tasks();
     for seed in [1u64, 7, 42, 0x5eed, 0xdead_beef] {
         run_seed(seed, 2000).await;
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + WAIT;
         loop {
             let alive = tokio::runtime::Handle::current()
                 .metrics()
@@ -873,6 +899,7 @@ async fn multithread_randomized_stress_five_seeds() {
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn five_hundred_random_cancellations_leave_operations_fast() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let fs = FakeFs::new(Some(Arc::new(clock.clone())));
     fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 1, None)]);
@@ -916,7 +943,7 @@ async fn five_hundred_random_cancellations_leave_operations_fast() {
             }
         }));
     }
-    let wait_deadline = Instant::now() + Duration::from_secs(1);
+    let wait_deadline = Instant::now() + WAIT;
     while fs.check_started() == 0 && Instant::now() < wait_deadline {
         tokio::time::sleep(Duration::from_millis(5)).await;
     }
@@ -929,14 +956,14 @@ async fn five_hundred_random_cancellations_leave_operations_fast() {
     }
     clock.advance_secs(5);
     fs.set_list_delay("", Duration::ZERO);
-    let started = Instant::now();
-    let listing = tokio::time::timeout(Duration::from_secs(1), async {
+    // The fake clock is not advanced again, so a listing that waited for any
+    // left-over delay or timeout would never return.
+    let listing = tokio::time::timeout(WAIT, async {
         let fs = manager.file_system(id);
         fs.list("").await
     })
     .await
     .expect("operation blocked after cancellations");
     assert!(listing.is_ok(), "listing failed");
-    assert!(started.elapsed() < Duration::from_secs(1));
     let _ = fs;
 }

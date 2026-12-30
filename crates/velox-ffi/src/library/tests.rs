@@ -1388,20 +1388,26 @@ async fn library_page_with_8000_movies_is_fast_through_binding() {
     } else {
         1.0
     };
-    let started = Instant::now();
-    let page = library
-        .get_library_page(FfiLibraryQuery {
-            limit: 50,
-            ..Default::default()
-        })
-        .await
-        .expect("scale page");
-    let elapsed_ms = started.elapsed().as_secs_f64() * 1_000.0;
+    let query = || FfiLibraryQuery {
+        limit: 50,
+        ..Default::default()
+    };
+    // The async call runs the query on a blocking thread, so the cost is
+    // measured by running the same query and conversion on this thread.
+    let started = velox_test_support::thread_cpu_time();
+    let direct: FfiLibraryPage = library
+        .db
+        .get_library_page(&query().into())
+        .expect("scale page query")
+        .into();
+    let elapsed_ms = (velox_test_support::thread_cpu_time() - started).as_secs_f64() * 1_000.0;
+    assert_eq!(direct.items.len(), 50);
+    let page = library.get_library_page(query()).await.expect("scale page");
     assert_eq!(page.items.len(), 50);
     assert_eq!(page.total, 8_000);
     assert!(
         elapsed_ms <= 80.0 * multiplier,
-        "binding library page took {elapsed_ms:.2} ms"
+        "binding library page used {elapsed_ms:.2} ms of CPU"
     );
     println!("binding library page 8000 movies: {elapsed_ms:.2} ms");
 }

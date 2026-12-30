@@ -2,7 +2,6 @@ mod common;
 
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use common::webdav::*;
 use common::*;
@@ -33,6 +32,7 @@ fn manager_with_webdav(
 
 #[tokio::test]
 async fn password_rotation_and_keychain_failures_never_leave_dangling_refs() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -193,6 +193,7 @@ async fn password_rotation_and_keychain_failures_never_leave_dangling_refs() {
 
 #[tokio::test]
 async fn save_faults_leave_no_source_or_orphan_secret() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -277,6 +278,7 @@ async fn save_faults_leave_no_source_or_orphan_secret() {
 
 #[tokio::test]
 async fn update_connection_validates_before_saving() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::Basic {
@@ -346,6 +348,7 @@ async fn update_connection_validates_before_saving() {
 
 #[tokio::test]
 async fn concurrent_password_change_browse_and_remove_200_random_interleavings() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let server = start_plain(make_webdav_handler(
         ServerAuth::AnyBasic {
@@ -442,7 +445,7 @@ async fn concurrent_password_change_browse_and_remove_200_random_interleavings()
                 let _ = handle.await;
             }
         };
-        tokio::time::timeout(Duration::from_secs(10), join_all)
+        tokio::time::timeout(WAIT, join_all)
             .await
             .expect("concurrent round did not deadlock");
         assert!(db.get_source(source_id).unwrap().is_none());
@@ -464,6 +467,7 @@ async fn concurrent_password_change_browse_and_remove_200_random_interleavings()
 
 #[tokio::test]
 async fn webdav_50_concurrent_wrong_password_operations_send_one_login() {
+    let _limit = time_limit();
     let clock = FakeClock::new(1_700_000_000);
     let attempts = Arc::new(AtomicUsize::new(0));
     let server = start_plain(make_webdav_handler(

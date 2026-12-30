@@ -29,6 +29,7 @@ velox-scan = { path = "../velox-scan" }
 velox-sources = { path = "../velox-sources" }
 
 [dev-dependencies]
+velox-test-support = { path = "../velox-test-support" }
 rusqlite.workspace = true
 base64 = "0.22"
 libc = "0.2"

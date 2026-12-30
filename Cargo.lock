@@ -2467,6 +2467,7 @@ dependencies = [
  "velox-session",
  "velox-sources",
  "velox-storage",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2670,6 +2671,7 @@ dependencies = [
  "unicode-normalization",
  "url",
  "velox-model",
+ "velox-test-support",
 ]
 
 [[package]]
@@ -2677,6 +2679,7 @@ name = "velox-test-support"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "libc",
  "serde_json",
  "tokio",
  "tokio-util",

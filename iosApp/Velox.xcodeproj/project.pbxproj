@@ -342,9 +342,10 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				DEVELOPMENT_ASSET_PATHS = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = "";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.veloxmediastudio.velox.tests;
 				PRODUCT_NAME = VeloxTests;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Velox.app/Velox";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Velox.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Velox";
 				TEST_TARGET_NAME = Velox;
 			};
 			name = Debug;
@@ -355,9 +356,10 @@
 				BUNDLE_LOADER = "$(TEST_HOST)";
 				DEVELOPMENT_ASSET_PATHS = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = "";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.veloxmediastudio.velox.tests;
 				PRODUCT_NAME = VeloxTests;
-				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Velox.app/Velox";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/Velox.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/Velox";
 				TEST_TARGET_NAME = Velox;
 			};
 			name = Release;
@@ -367,6 +369,7 @@
 			buildSettings = {
 				DEVELOPMENT_ASSET_PATHS = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = "";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.veloxmediastudio.velox.uitests;
 				PRODUCT_NAME = VeloxUITests;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;
@@ -379,6 +382,7 @@
 			buildSettings = {
 				DEVELOPMENT_ASSET_PATHS = "";
 				GENERATE_INFOPLIST_FILE = YES;
+				"INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*]" = "";
 				PRODUCT_BUNDLE_IDENTIFIER = io.github.veloxmediastudio.velox.uitests;
 				PRODUCT_NAME = VeloxUITests;
 				SWIFT_DEFAULT_ACTOR_ISOLATION = nonisolated;

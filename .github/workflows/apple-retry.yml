@@ -1,0 +1,63 @@
+name: Apple retry
+
+# GitHub often has no Mac runner free and gives up on a job after 15 minutes.
+# This re-runs only jobs that never ran a single step, at most 4 times per run.
+# A job that started and then failed is left alone.
+
+on:
+  workflow_run:
+    workflows: [Apple, Apple UI]
+    types: [completed]
+
+permissions:
+  actions: write
+
+concurrency:
+  group: apple-retry-${{ github.event.workflow_run.id }}
+  cancel-in-progress: false
+
+jobs:
+  retry:
+    name: Re-run jobs that never got a runner
+    if: github.event.workflow_run.conclusion != 'success' && github.event.workflow_run.run_attempt < 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Re-run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_NUMBER: ${{ github.event.workflow_run.run_number }}
+          ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+          BRANCH: ${{ github.event.workflow_run.head_branch }}
+          HEAD_REPO: ${{ github.event.workflow_run.head_repository.full_name }}
+        run: |
+          # A run replaced by a newer one must stay cancelled: re-running it would cancel the newer run.
+          newer="$(gh api -X GET "repos/$REPO/actions/workflows/$WORKFLOW_ID/runs" -f branch="$BRANCH" -f per_page=30 \
+            --jq "[.workflow_runs[] | select(.run_number > $RUN_NUMBER and .head_repository.full_name == env.HEAD_REPO)] | length")"
+          if [ "$newer" != 0 ]; then
+            echo "A newer run exists for this branch; nothing to do."
+            exit 0
+          fi
+
+          # A missing runner shows as no steps. A cancellation also has to be at
+          # least 14 minutes old, so cancelling a queued job by hand stays cancelled.
+          gh api "repos/$REPO/actions/runs/$RUN_ID/attempts/$ATTEMPT/jobs?per_page=100" > jobs.json
+          unsuccessful='[.jobs[] | select(.conclusion == "failure" or .conclusion == "cancelled")]'
+          never_ran="$unsuccessful"' | map(select((.steps | length) == 0 and (.conclusion == "failure"
+            or (.completed_at | fromdate) - (.created_at | fromdate) >= 840)))'
+          total="$(jq "$unsuccessful | length" jobs.json)"
+          missed="$(jq "$never_ran | length" jobs.json)"
+          echo "Attempt $ATTEMPT: $total unsuccessful job(s), $missed never got a runner."
+          if [ "$missed" = 0 ]; then
+            exit 0
+          elif [ "$missed" = "$total" ]; then
+            gh api -X POST "repos/$REPO/actions/runs/$RUN_ID/rerun-failed-jobs"
+          else
+            # Only one job can be re-run per request. Any other missed job is
+            # picked up when this new attempt finishes.
+            job="$(jq "$never_ran | .[0].id" jobs.json)"
+            gh api -X POST "repos/$REPO/actions/jobs/$job/rerun"
+          fi

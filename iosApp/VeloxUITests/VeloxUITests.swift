@@ -1,3 +1,4 @@
+#if os(iOS) // UIKit and device rotation; the Mac build leaves these out.
 import XCTest
 import UIKit
 
@@ -91,7 +92,12 @@ final class VeloxUITests: XCTestCase {
         XCTAssertTrue(app.buttons["navSeasonMenu"].waitForExistence(timeout: 3), "Season menu should appear in navigation bar after scrolling past picker")
         app.buttons["navSeasonMenu"].tap()
         app.buttons["第 2 季"].firstMatch.tap()
-        XCTAssertTrue(app.buttons["navSeasonMenu"].label.contains("第 2 季"))
+        // The label follows the menu closing, which takes a moment on a busy machine.
+        let switched = XCTNSPredicateExpectation(
+            predicate: NSPredicate(format: "label CONTAINS %@", "第 2 季"),
+            object: app.buttons["navSeasonMenu"]
+        )
+        wait(for: [switched], timeout: 5)
     }
 
     @MainActor
@@ -203,3 +209,4 @@ extension VeloxUITests {
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 3), "Episode rows should remain responsive after fast scrolling")
     }
 }
+#endif

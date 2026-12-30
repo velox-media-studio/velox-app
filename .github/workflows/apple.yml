@@ -1,0 +1,120 @@
+name: Apple
+
+on:
+  pull_request:
+    paths:
+      - "iosApp/**"
+      - ".github/workflows/apple.yml"
+      - ".github/scripts/simulator-udid.py"
+  push:
+    branches: [main]
+    paths:
+      - "iosApp/**"
+      - ".github/workflows/apple.yml"
+      - ".github/scripts/simulator-udid.py"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  mac:
+    name: Mac build, unit tests and device build
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+      - name: Build the Mac app and unit tests
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/dd"
+          -only-testing:VeloxTests -showBuildTimingSummary build-for-testing
+      - name: Run unit tests on macOS
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination 'platform=macOS,arch=arm64' -derivedDataPath "$RUNNER_TEMP/dd"
+          -only-testing:VeloxTests -resultBundlePath "$RUNNER_TEMP/results/mac-unit.xcresult"
+          test-without-building
+      - name: Build Release for a real iOS device (unsigned)
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Release
+          -destination 'generic/platform=iOS' -derivedDataPath "$RUNNER_TEMP/dd-device"
+          CODE_SIGNING_ALLOWED=NO -showBuildTimingSummary build
+      - name: Upload test results and screenshots
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apple-mac-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # UI tests are slow here, so they run after merging (apple-ui.yml).
+  # The build runs before the simulator boots, so booting does not compete
+  # with the compiler for CPU.
+  simulator:
+    name: iOS 27.0 simulator tests
+    runs-on: xcode-27
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Show toolchain
+        run: |
+          sw_vers
+          xcode-select -p
+          xcodebuild -version
+      - name: Build the app and tests
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination 'generic/platform=iOS Simulator' -derivedDataPath "$RUNNER_TEMP/dd"
+          ARCHS=arm64 ONLY_ACTIVE_ARCH=YES CODE_SIGNING_ALLOWED=NO
+          -showBuildTimingSummary build-for-testing
+      - name: Boot an iPhone simulator
+        id: boot
+        run: |
+          UDID="$(.github/scripts/simulator-udid.py 'iPhone 17')"
+          echo "UDID=$UDID" >> "$GITHUB_ENV"
+          xcrun simctl bootstatus "$UDID" -b
+      - name: Run logic tests
+        timeout-minutes: 10
+        if: ${{ !cancelled() && steps.boot.outcome == 'success' }}
+        run: >
+          xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Debug
+          -destination "platform=iOS Simulator,id=$UDID" -derivedDataPath "$RUNNER_TEMP/dd"
+          -parallel-testing-enabled NO -test-timeouts-enabled YES -maximum-test-execution-time-allowance 600
+          -only-testing:VeloxTests
+          -resultBundlePath "$RUNNER_TEMP/results/logic.xcresult"
+          test-without-building
+      - name: Collect screenshots
+        if: failure() || cancelled()
+        run: |
+          mkdir -p "$RUNNER_TEMP/results/screenshots"
+          if [ -n "${UDID:-}" ]; then
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/results/screenshots/at-failure.png" || true
+          fi
+          for bundle in "$RUNNER_TEMP"/results/*.xcresult; do
+            [ -d "$bundle" ] || continue
+            xcrun xcresulttool export attachments --path "$bundle" \
+              --output-path "$RUNNER_TEMP/results/screenshots/$(basename "$bundle" .xcresult)" || true
+          done
+      - name: Upload test results and screenshots
+        if: failure() || cancelled()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: apple-simulator-results
+          path: ${{ runner.temp }}/results
+          if-no-files-found: ignore
+          retention-days: 7
