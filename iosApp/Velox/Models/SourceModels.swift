@@ -345,12 +345,19 @@ nonisolated protocol SourcesClient: Sendable {
     func setPinned(_ pinned: Bool, folder: FolderRef) async throws
     func setInLibrary(_ included: Bool, folder: FolderRef) async throws
     func startScan(_ folder: FolderRef) async throws
+    /// Stops the scan of a source; nothing happens when none is running.
+    func cancelScan(source: UInt64) async throws
     func setWatched(_ watched: Bool, entries: [FolderEntry], in folder: FolderRef) async throws
 }
 
 /// A client that can keep a folder the user picked in the system's file panel.
 nonisolated protocol LocalFolderAdding: Sendable {
     func addLocalFolder(_ url: URL) async throws
+}
+
+/// A client that can point a local source at a folder picked again.
+nonisolated protocol LocalFolderRelocating: Sendable {
+    func relocateLocalFolder(source: UInt64, url: URL) async throws
 }
 
 // MARK: - Empty client
@@ -377,6 +384,7 @@ nonisolated struct EmptySourcesClient: SourcesClient {
     func setPinned(_ pinned: Bool, folder: FolderRef) async throws { throw SourceError.unsupported }
     func setInLibrary(_ included: Bool, folder: FolderRef) async throws { throw SourceError.unsupported }
     func startScan(_ folder: FolderRef) async throws { throw SourceError.unsupported }
+    func cancelScan(source: UInt64) async throws { throw SourceError.unsupported }
     func setWatched(_ watched: Bool, entries: [FolderEntry], in folder: FolderRef) async throws {
         throw SourceError.unsupported
     }

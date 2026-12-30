@@ -721,13 +721,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Can't reach %@. Check the address, and that it is on the same network as this device."
+            "value": "Can't reach %1$@. Check the address, and that it is on the same network as %2$@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连不上 %@。检查地址，和这台设备是不是在同一个网络。"
+            "value": "连不上 %1$@。检查地址，和%2$@ 是不是在同一个网络。"
           }
         }
       }
@@ -1078,7 +1078,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "On This Device"
+            "value": "On %@"
           }
         },
         "zh-Hans": {
@@ -1095,13 +1095,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choose a folder on this device"
+            "value": "Choose a folder on %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "从这台设备里选文件夹"
+            "value": "从%@ 里选文件夹"
           }
         }
       }

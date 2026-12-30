@@ -50,6 +50,7 @@ final class AddSourceUITests: XCTestCase {
         connect(app)
         let start = app.buttons["addStartScan"]
         XCTAssertTrue(start.waitForExistence(timeout: 10))
+        declineSavePassword(app, then: start)
         // A folder row is a toggle to accessibility, so match it by name only.
         let rows = app.descendants(matching: .any)
         XCTAssertTrue(rows["addFolder-影音/电影"].firstMatch.waitForExistence(timeout: 5))
@@ -65,6 +66,7 @@ final class AddSourceUITests: XCTestCase {
 
         let row = app.buttons["source-201"]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
+        declineSavePassword(app, then: row)
         XCTAssertTrue(row.label.contains("Living-NAS"), row.label)
         XCTAssertTrue(row.label.contains("正在"), row.label)
         XCTAssertFalse(app.buttons["addClose"].exists)

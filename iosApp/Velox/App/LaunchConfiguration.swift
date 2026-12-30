@@ -9,6 +9,7 @@ enum LaunchPage: String, Sendable {
     case sources
     case search
     case player
+    case settings
 }
 
 enum AppearanceOption: String, Sendable {
@@ -93,7 +94,7 @@ extension SampleData {
             return [.show(showID(forCase: configuration.caseName))]
         case .player:
             return [.player(PlayerContext(title: "雾港", startMs: 4_360_000, qualityLabelKey: "detail.original", fileId: 1001))]
-        case .library, .sources, .search:
+        case .library, .sources, .search, .settings:
             return []
         }
     }

@@ -7,6 +7,9 @@ struct AddSourceSheet: View {
     let session: SourcesSession
     /// Closes the sheet and opens the file panel.
     let openFile: () -> Void
+    /// Set when something other than the Sources tab shows the sheet.
+    var onFinish: ((SetupOutcome) -> Void)? = nil
+    var onLocalFolder: ((URL) -> Void)? = nil
 
     @FocusState private var focus: SetupField?
     @State private var picksFolder = false
@@ -16,6 +19,7 @@ struct AddSourceSheet: View {
     @Environment(\.colorScheme) private var colorScheme
 
     private var strings: SourceSetupStrings { SourceSetupStrings(locale: session.locale) }
+    private var settings: SettingsStrings { SettingsStrings(locale: session.locale) }
     private var style: AddSourceStyle {
         AddSourceStyle(palette: .palette(for: colorScheme), compact: session.usesStack)
     }
@@ -34,6 +38,8 @@ struct AddSourceSheet: View {
         guard contentHeight > 0 else { return 480 }
         return (headerHeight + contentHeight + pinnedHeight).rounded(.up)
     }
+
+    @Environment(AppModel.self) private var app
 
     var body: some View {
         VStack(spacing: 0) {
@@ -78,6 +84,8 @@ struct AddSourceSheet: View {
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { pinnedHeight = $0 }
             }
         }
+        .onAppear { app.openSourceSheets += 1 }
+        .onDisappear { app.openSourceSheets -= 1 }
         #if os(macOS)
         .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
         #else
@@ -100,10 +108,12 @@ struct AddSourceSheet: View {
             Button(strings("discard.drop"), role: .destructive) { model.confirmClose() }
         }
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
-            if case .success(let url) = result { session.addLocalSource(url) }
+            guard case .success(let url) = result else { return }
+            if let onLocalFolder { onLocalFolder(url) } else { session.addLocalSource(url) }
         }
         .onChange(of: model.outcome) { _, outcome in
-            if let outcome { session.finishAdding(outcome) }
+            guard let outcome else { return }
+            if let onFinish { onFinish(outcome) } else { session.finishAdding(outcome) }
         }
         .onChange(of: model.page) { focus = nil }
         .task(id: model.page) {
@@ -131,7 +141,7 @@ struct AddSourceSheet: View {
 
     private var header: some View {
         HStack(spacing: 4) {
-            if model.page != .choose {
+            if model.page != .choose, model.canGoBack {
                 iconButton("chevron.left", label: strings("back"), identifier: "addBack") { model.back() }
                     .padding(.leading, -12)
             }
@@ -173,7 +183,7 @@ struct AddSourceSheet: View {
     private var title: String {
         switch model.page {
         case .choose: strings("title")
-        case .form: strings("share")
+        case .form: model.editing == nil ? strings("share") : settings("connection.title")
         case .folders: strings("folders.title")
         case .browse: strings("folders.other")
         }
@@ -197,34 +207,58 @@ struct AddSourceSheet: View {
     @ViewBuilder
     private var certificate: some View {
         if let prompt = model.certificatePrompt {
-            AddSourceDialog {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text(verbatim: strings("cert.title"))
-                        .sourceFont(17, .semibold, style: .headline)
-                        .foregroundStyle(style.palette.text)
-                        .accessibilityAddTraits(.isHeader)
-                        .accessibilityIdentifier("addCertificate")
-                    fact(strings("cert.server"), prompt.address)
-                    fact(
-                        strings("cert.valid"),
-                        strings("cert.range", prompt.certificate.notBefore, prompt.certificate.notAfter))
-                    fact(
-                        strings("cert.fingerprint"),
-                        SourceSetupRules.grouped(fingerprint: prompt.certificate.sha256), monospaced: true)
-                    Text(verbatim: strings("cert.text"))
-                        .sourceFont(14)
-                        .foregroundStyle(style.palette.secondaryText)
-                    Button(strings("cert.trust")) { model.trustCertificate() }
-                        .buttonStyle(AddSourceButtonStyle())
-                        .accessibilityIdentifier("addTrust")
-                    Button(strings("cancel")) { model.dismissCertificate() }
-                        .buttonStyle(AddSourceButtonStyle(kind: .quiet))
-                        .accessibilityIdentifier("addDistrust")
-                }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
+            CertificateDialog(
+                prompt: prompt, locale: session.locale, trust: { model.trustCertificate() },
+                cancel: { model.dismissCertificate() })
             .environment(\.addSourceCompact, style.compact)
+        }
+    }
+}
+
+/// The server's certificate, for the user to compare before trusting it.
+struct CertificateDialog: View {
+    let prompt: CertificatePrompt
+    let locale: Locale
+    let trust: () -> Void
+    let cancel: () -> Void
+    @SheetStyle private var style
+
+    private var strings: SourceSetupStrings { SourceSetupStrings(locale: locale) }
+    private var settings: SettingsStrings { SettingsStrings(locale: locale) }
+
+    var body: some View {
+        AddSourceDialog {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(verbatim: prompt.changed ? settings("certificate.changed.title") : strings("cert.title"))
+                    .sourceFont(17, .semibold, style: .headline)
+                    .foregroundStyle(style.palette.text)
+                    .accessibilityAddTraits(.isHeader)
+                    .accessibilityIdentifier("addCertificate")
+                if prompt.changed {
+                    Text(verbatim: settings("certificate.changed.risk"))
+                        .sourceFont(14)
+                        .foregroundStyle(style.danger)
+                        .accessibilityIdentifier("certificateRisk")
+                }
+                fact(strings("cert.server"), prompt.address)
+                fact(
+                    strings("cert.valid"),
+                    strings("cert.range", prompt.certificate.notBefore, prompt.certificate.notAfter))
+                fact(
+                    strings("cert.fingerprint"),
+                    SourceSetupRules.grouped(fingerprint: prompt.certificate.sha256), monospaced: true)
+                Text(verbatim: strings("cert.text"))
+                    .sourceFont(14)
+                    .foregroundStyle(style.palette.secondaryText)
+                Button(strings("cert.trust"), action: trust)
+                    .buttonStyle(AddSourceButtonStyle())
+                    .accessibilityIdentifier("addTrust")
+                Button(strings("cancel"), action: cancel)
+                    .buttonStyle(AddSourceButtonStyle(kind: .quiet))
+                    .accessibilityIdentifier("addDistrust")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

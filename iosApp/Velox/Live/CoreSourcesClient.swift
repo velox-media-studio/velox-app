@@ -2,7 +2,9 @@
 import Foundation
 @preconcurrency import VeloxCoreBindings
 
-nonisolated final class CoreSourcesClient: SourcesClient, LocalFolderAdding, @unchecked Sendable {
+nonisolated final class CoreSourcesClient: SourcesClient, LocalFolderAdding, LocalFolderRelocating,
+    @unchecked Sendable
+{
     /// The files of the last "mark watched" and what they were before.
     private struct Mark {
         var sourceId: UInt64
@@ -121,6 +123,29 @@ nonisolated final class CoreSourcesClient: SourcesClient, LocalFolderAdding, @un
             try services.core.startScan(
                 sourceId: folder.sourceId, path: folder.isRoot ? nil : folder.path)
         }
+    }
+
+    func cancelScan(source: UInt64) async throws {
+        let services = try await host.openServices()
+        services.core.cancelScan(sourceId: source)
+    }
+
+    /// Moves a local source to a folder picked again, then looks at it and scans it.
+    func relocateLocalFolder(source: UInt64, url: URL) async throws {
+        let services = try await host.openServices()
+        let saved = try await coreCall { try await services.sources.list().first { $0.id == source } }
+        guard let saved, saved.kind == .local else { throw SourceError.sourceRemoved }
+        do {
+            try host.folders.replace(saved.displayAddress, with: url)
+        } catch LocalRootReplaceError.inUse {
+            throw SourceError.alreadyExists(sourceId: source)
+        } catch LocalRootReplaceError.fixed {
+            throw SourceError.unsupported
+        }
+        services.core.cancelScan(sourceId: source)
+        let status = try await coreCall { try await services.sources.check(sourceId: source, cancel: nil) }
+        if let error = SourceError(state: SourceStatus(status).state) { throw error }
+        try await coreCall { try services.core.startScan(sourceId: source, path: nil) }
     }
 
     /// Marking the same files unwatched right after marking them watched is the
