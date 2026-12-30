@@ -11,8 +11,9 @@ use velox_test_support::{fdir, ffile, FakeFolder, FakeFs};
 
 #[tokio::test]
 async fn show_group_accepts_valid_episode_and_reviews_unknown_episode() {
+    // Three listed episodes: one file per season does not add up to them.
     let catalog =
-        Catalog::default().show(FixtureShow::new(2100, "Quiet Signal", 2020).season(1, 2));
+        Catalog::default().show(FixtureShow::new(2100, "Quiet Signal", 2020).season(1, 3));
     let server = start_tmdb(catalog).await;
     let db = memory_db();
     let source = create_source(&db);

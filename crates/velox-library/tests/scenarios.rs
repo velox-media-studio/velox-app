@@ -539,7 +539,7 @@ fn scenarios() -> Vec<Scenario> {
         },
     );
     add(
-        "show_running_needs_conversion_group",
+        "show_running_covering_second_season",
         folder_setup(
             "Quiet Signal",
             vec![("Quiet Signal 03.mkv", 100), ("Quiet Signal 04.mkv", 101)],
@@ -552,11 +552,8 @@ fn scenarios() -> Vec<Scenario> {
                     .season(2, 2),
             )
         }),
-        Expected::Review {
-            reason: ReviewReason::NeedsConversion,
-            file_count: 2,
-            candidates: Vec::new(),
-            known_show: Some(2001),
+        Expected::Shows {
+            episodes: vec![(2001, 2, 1), (2001, 2, 2)],
         },
     );
     add(

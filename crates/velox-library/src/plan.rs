@@ -325,6 +325,10 @@ fn nfo_episode_numbering(nfos: &[NfoMetadata], filename: &Numbering) -> Option<N
             Numbering::Date {
                 season: Some(season),
                 ..
+            }
+            | Numbering::MonthDay {
+                season: Some(season),
+                ..
             } => Some(*season),
             _ => None,
         });
@@ -1299,7 +1303,7 @@ fn finalize_group_metadata(group: &mut MatchGroup, source_address: &str) {
                     max_running = Some(max_running.unwrap_or(0).max(*ep));
                 }
             }
-            Numbering::Date { season, .. } => {
+            Numbering::Date { season, .. } | Numbering::MonthDay { season, .. } => {
                 if let Some(season) = season {
                     if !seasons.contains(season) {
                         seasons.push(*season);

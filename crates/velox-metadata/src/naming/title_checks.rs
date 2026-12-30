@@ -115,7 +115,7 @@ pub(crate) fn has_episode_number(numbering: &Numbering) -> bool {
         Numbering::Season { episodes, .. } | Numbering::Running { episodes } => {
             !episodes.is_empty()
         }
-        Numbering::Date { issue, .. } => issue.is_some(),
+        Numbering::Date { issue, .. } | Numbering::MonthDay { issue, .. } => issue.is_some(),
         _ => false,
     }
 }

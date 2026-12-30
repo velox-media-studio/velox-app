@@ -120,7 +120,7 @@ fn episodes_list(value: &str) -> Result<Vec<u32>, String> {
 fn actual_season(media: &ParsedMedia) -> Option<u32> {
     match &media.numbering {
         Numbering::Season { season, .. } => Some(*season),
-        Numbering::Date { season, .. } => *season,
+        Numbering::Date { season, .. } | Numbering::MonthDay { season, .. } => *season,
         _ => None,
     }
 }
@@ -366,6 +366,7 @@ fn compare_file(
                             .join(",")
                     }
                     Numbering::Date { .. } => "date".to_owned(),
+                    Numbering::MonthDay { .. } => "month day".to_owned(),
                     Numbering::Special { .. } => "special".to_owned(),
                 };
                 if actual != *value {
