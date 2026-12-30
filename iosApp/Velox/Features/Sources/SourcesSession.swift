@@ -189,6 +189,38 @@ final class SourcesSession {
         }
     }
 
+    /// The folder a found file or folder is in.
+    static func parent(of file: SearchFile) -> FolderRef {
+        FolderRef(sourceId: file.sourceId, path: file.path.split(separator: "/").dropLast().joined(separator: "/"))
+    }
+
+    /// Plays a video found by search as a tap in its folder would. Returns
+    /// what to say when it cannot.
+    func playFound(_ file: SearchFile) async -> String? {
+        guard file.available else { return strings("toast.offline") }
+        let folder = Self.parent(of: file)
+        let listing = client.openFolder(folder, order: order, showAll: false)
+        defer { listing.cancel() }
+        do {
+            while let snapshot = try await listing.next() {
+                guard let entry = snapshot.entries.first(where: { $0.path == file.path }) else { continue }
+                guard entry.isPlayable else { return strings("toast.cannotPlay") }
+                let others = snapshot.entries.filter { $0.isPlayable && $0.path != entry.path }
+                onPlay(SourcePlayRequest(folder: folder, file: entry, others: others, resume: true))
+                return nil
+            }
+        } catch {
+            return strings("toast.failed")
+        }
+        return strings("toast.failed")
+    }
+
+    /// Opens the folder of a found file with the file selected.
+    func show(_ file: SearchFile) {
+        open(Self.parent(of: file))
+        cameFrom = file.path
+    }
+
     private func read(_ folder: FolderRef) async -> FolderSnapshot? {
         let listing = client.openFolder(folder, order: FolderOrder(), showAll: false)
         defer { listing.cancel() }

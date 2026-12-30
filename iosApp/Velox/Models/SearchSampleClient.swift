@@ -22,13 +22,40 @@ nonisolated struct SampleSearchClient: SearchClient {
             results.episodes.items[0].available = false
             results.files.items[0].available = false
         }
-        if caseName == "search-more" {
+        if caseName == "search-more" || caseName == "search-group" {
             results.episodes.hasMore = true
             if query.limit > SearchModel.groupLimit {
                 results.episodes.items = (1...SearchModel.moreLimit).map { Self.episode(UInt32($0)) }
             }
         }
         return results
+    }
+
+    /// Puts the page in the state a screenshot or preview names.
+    @MainActor static func stage(_ model: SearchModel, caseName: String) {
+        switch caseName {
+        case "search-recent":
+            for word in ["末班渡轮", "wugang", "雾港"] {
+                model.text = word
+                model.record()
+            }
+            model.text = ""
+        case "search-results", "search-offline", "search-more", "search-failed":
+            model.text = "雾"
+        case "search-here":
+            model.enter(scope: SearchScope(sourceId: SampleSourcesClient.nasID, folder: "影音/电影"), name: "电影")
+            model.text = "雾"
+        case "search-nores":
+            model.text = "量子面条"
+        case "search-person":
+            model.text = "雾"
+            model.path = [.person(person)]
+        case "search-group":
+            model.text = "雾"
+            model.path = [.group(.episodes)]
+        default:
+            break
+        }
     }
 
     func personWorks(id: UInt64) async throws -> [SearchMedia] {

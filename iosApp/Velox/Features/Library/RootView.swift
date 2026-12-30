@@ -21,6 +21,8 @@ struct RootView: View {
     /// Whether the iPad is showing the tabs as a sidebar, as the page on screen
     /// reports it.
     @State private var sidebarShown = false
+    /// The tab Escape goes back to from an empty search field.
+    @State private var tabBeforeSearch: AppTab = .library
     #if os(macOS)
     @State private var showMacFilePicker = false
     #else
@@ -38,6 +40,9 @@ struct RootView: View {
         case settings
         /// A source picked in the iPad sidebar.
         case source(UInt64)
+        /// A library category picked in the iPad sidebar. The selected tab
+        /// stays `library`; this is only what the sidebar highlights.
+        case category(WallCategory)
 
         init(page: LaunchPage) {
             switch page {
@@ -51,7 +56,7 @@ struct RootView: View {
         var isSources: Bool {
             switch self {
             case .sources, .source: true
-            case .library, .search, .settings: false
+            case .library, .search, .settings, .category: false
             }
         }
     }
@@ -85,6 +90,17 @@ struct RootView: View {
         }
         .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
         .onChange(of: layoutIsHeld) { updateFirstRun() }
+        .onChange(of: selectedTab) { old, new in
+            if new == .search, old != .search { enterSearch(from: old) }
+        }
+        .background {
+            // Command-F, on the Mac and with a keyboard attached to an iPad.
+            Button(SearchText(locale: app.locale)("title")) { showSearch() }
+                .keyboardShortcut("f", modifiers: .command)
+                .disabled(app.playerPresented || showsFirstRun)
+                .opacity(0)
+                .accessibilityHidden(true)
+        }
         // A core that opens after a failure has not reported its sources.
         .onChange(of: coreIsReady) {
             if coreIsReady { Task { await app.sources.store.refresh() } }
@@ -212,15 +228,17 @@ struct RootView: View {
     private var platformContent: some View {
         #if os(macOS)
         HStack(spacing: 0) {
-            MacSidebar(selectedTab: $selectedTab, sources: app.sources)
+            MacSidebar(
+                selectedTab: $selectedTab, sources: app.sources, library: app.library,
+                showCategory: showCategory)
             Group {
                 switch selectedTab {
-                case .library:
+                case .library, .category:
                     libraryNavigation
                 case .sources, .source:
                     sourcesScreen
                 case .search:
-                    SearchPlaceholderView()
+                    searchScreen
                 case .settings:
                     SettingsScreen()
                 }
@@ -229,6 +247,8 @@ struct RootView: View {
         }
         .background(VeloxPalette.palette(for: colorScheme).background)
         .preferredColorScheme(app.preferredColorScheme)
+        // The sidebar counts the library whichever page is first.
+        .task { await app.library.start() }
         #else
         tabView
             .preferredColorScheme(pagePreferredColorScheme)
@@ -262,14 +282,32 @@ struct RootView: View {
     private var tabView: some View {
         TabView(selection: tabSelection) {
             Tab("tab.library", systemImage: "square.grid.2x2", value: AppTab.library) {
-                libraryNavigation.modifier(pageTint)
+                libraryPage(.library).modifier(pageTint)
             }
+            .badge(isPad && sidebarShown ? app.library.overview?.allCount ?? 0 : 0)
             Tab("tab.sources", systemImage: "externaldrive", value: AppTab.sources) {
                 sourcesScreen.modifier(pageTint)
             }
             Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: searchRole) {
-                SearchPlaceholderView().modifier(pageTint)
+                searchScreen.modifier(pageTint)
             }
+            TabSection {
+                ForEach(padCategories, id: \.self) { category in
+                    Tab(value: AppTab.category(category)) {
+                        libraryPage(.category(category)).modifier(pageTint)
+                    } label: {
+                        Label {
+                            Text(verbatim: LibraryText(locale: app.locale).category(category))
+                        } icon: {
+                            Image(systemName: category.icon)
+                        }
+                    }
+                    .badge(app.library.overview?.count(category) ?? 0)
+                }
+            } header: {
+                Text(verbatim: SearchText(locale: app.locale)("categories"))
+            }
+            .tabPlacement(.sidebarOnly)
             TabSection {
                 ForEach(padSources) { source in
                     Tab(value: AppTab.source(source.id)) {
@@ -318,6 +356,7 @@ struct RootView: View {
         .defaultAdaptableTabBarPlacement(.sidebar)
         .tint(barTint)
         .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
+        .modifier(SearchTabActivation())
     }
     #endif
 
@@ -361,7 +400,10 @@ struct RootView: View {
     /// Picking a source in the sidebar opens it; going back to the tab itself
     /// shows all sources again.
     private var tabSelection: Binding<AppTab> {
-        Binding(get: { selectedTab }, set: { tab in
+        Binding(get: { shownTab }, set: { tab in
+            if case .category(let category) = tab { return showCategory(category) }
+            // The library row of the sidebar stands for everything.
+            if tab == .library, case .category = shownTab { return showCategory(.all) }
             if case .source(let id) = tab {
                 app.sources.openSidebar(id)
             } else if tab == .sources, case .source = selectedTab {
@@ -370,7 +412,97 @@ struct RootView: View {
             selectedTab = tab
         })
     }
+    private var padCategories: [WallCategory] {
+        isPad ? app.library.overview?.sidebarCategories ?? [] : []
+    }
+
+    /// The tab the bar or sidebar highlights.
+    private var shownTab: AppTab {
+        let category = app.library.query.category
+        guard selectedTab == .library, sidebarShown, padCategories.contains(category) else { return selectedTab }
+        return .category(category)
+    }
+
+    /// The wall exists only under the row that is selected: two of them would
+    /// each tell the store what is on screen.
+    @ViewBuilder
+    private func libraryPage(_ tab: AppTab) -> some View {
+        let isCategory = if case .category = shownTab { true } else { false }
+        if tab == shownTab || (tab == .library && !isCategory) {
+            libraryNavigation
+        } else {
+            Color.clear
+        }
+    }
     #endif
+
+    // MARK: Search and categories
+
+    private func showCategory(_ category: WallCategory) {
+        selectedTab = .library
+        libraryPath = []
+        var query = app.library.query
+        query.category = category
+        Task { await app.library.setQuery(query) }
+    }
+
+    private func showSearch() {
+        app.search.path = []
+        selectedTab = .search
+        app.search.focusField()
+    }
+
+    /// Coming from a folder of the sources, matches inside it come first.
+    private func enterSearch(from tab: AppTab) {
+        tabBeforeSearch = tab
+        if tab.isSources, case .folder(let folder) = app.sources.current {
+            app.search.enter(
+                scope: SearchScope(sourceId: folder.sourceId, folder: folder.path),
+                name: app.sources.title(of: app.sources.current))
+        } else {
+            app.search.enter(scope: nil, name: nil)
+        }
+    }
+
+    private var searchScreen: some View {
+        let store = app.sources.store
+        var hasSources = !store.loaded || !store.state.sources.isEmpty
+        #if DEBUG
+        if app.configuration.caseName == "search-nosource" { hasSources = false }
+        #endif
+        let actions = SearchActions(
+            openFolder: { folder in
+                app.sources.open(folder)
+                selectedTab = .sources
+            },
+            play: { await app.sources.playFound($0) },
+            showInSources: { file in
+                app.sources.show(file)
+                selectedTab = .sources
+            },
+            addSource: { selectedTab = .sources },
+            leave: { selectedTab = tabBeforeSearch })
+        return SearchScreen(
+            model: app.search, hasSources: hasSources, updates: { app.browse.updates() },
+            actions: actions, detail: searchDestination)
+    }
+
+    @ViewBuilder
+    private func searchDestination(_ route: SearchRoute) -> some View {
+        let play: (PlayerContext) -> Void = { context in
+            if !app.playLibrary(context) { app.search.path.append(.player(context)) }
+        }
+        switch route {
+        case .movie(let id):
+            destination(for: .movie(id), onPlay: play)
+        case .show(let id, let episode):
+            destination(for: .show(id), episode: episode, onPlay: play)
+        case .player(let context):
+            PlayerPlaceholderView(context: context)
+        case .person, .group:
+            EmptyView()
+        }
+    }
 
     private var sourcesScreen: some View {
         #if os(macOS)
@@ -454,7 +586,10 @@ struct RootView: View {
     }
 
     @ViewBuilder
-    private func destination(for route: LibraryRoute) -> some View {
+    private func destination(
+        for route: LibraryRoute, episode: UInt64? = nil, onPlay: ((PlayerContext) -> Void)? = nil
+    ) -> some View {
+        let onPlay = onPlay ?? play
         switch route {
         case .movie(let id):
             MovieDetailScreen(
@@ -464,16 +599,17 @@ struct RootView: View {
                 initiallyShowQuality: app.configuration.page == .quality,
                 zoomNamespace: zoomNamespace,
                 moreActions: [],
-                onPlay: play
+                onPlay: onPlay
             )
         case .show(let id):
             SeriesDetailScreen(
                 showId: id,
+                focusEpisode: episode,
                 client: app.client,
                 browse: app.browse,
                 zoomNamespace: zoomNamespace,
                 moreActions: [],
-                onPlay: play
+                onPlay: onPlay
             )
         case .player(let context):
             PlayerPlaceholderView(context: context)
@@ -519,6 +655,8 @@ private struct PageTint: ViewModifier {
 struct MacSidebar: View {
     @Binding var selectedTab: RootView.AppTab
     let sources: SourcesSession
+    let library: LibraryBrowseStore
+    let showCategory: (WallCategory) -> Void
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
 
@@ -526,7 +664,11 @@ struct MacSidebar: View {
         let palette = VeloxPalette.palette(for: colorScheme)
         let sidebarBackground = colorScheme == .dark ? Color(hex: 0x131316) : Color(hex: 0xEBE8E2)
         VStack(alignment: .leading, spacing: 2) {
-            row(.library, icon: "square.grid.2x2", titleKey: "tab.library", palette: palette)
+            row(.library, icon: "square.grid.2x2", titleKey: "tab.library", palette: palette,
+                count: library.overview?.allCount)
+            ForEach(library.overview?.sidebarCategories ?? [], id: \.self) { category in
+                categoryRow(category, palette: palette)
+            }
             row(.sources, icon: "externaldrive", titleKey: "tab.sources", palette: palette)
             ForEach(sources.sidebarSources) { source in
                 sourceRow(source, palette: palette)
@@ -546,9 +688,13 @@ struct MacSidebar: View {
         }
     }
 
-    private func row(_ tab: RootView.AppTab, icon: String, titleKey: String, palette: VeloxPalette) -> some View {
+    private func row(
+        _ tab: RootView.AppTab, icon: String, titleKey: String, palette: VeloxPalette, count: Int? = nil
+    ) -> some View {
         let selected = selectedTab == tab && (tab != .sources || sources.currentSidebarID == nil)
+            && (tab != .library || !(library.overview?.sidebarCategories.contains(library.query.category) ?? false))
         return Button {
+            if tab == .library { return showCategory(.all) }
             if tab == .sources, selectedTab == .sources { sources.open(.home) }
             selectedTab = tab
         } label: {
@@ -560,6 +706,7 @@ struct MacSidebar: View {
                 Text(LocalizedStringKey(titleKey))
                     .font(.system(size: 14, weight: selected ? .semibold : .regular))
                 Spacer(minLength: 0)
+                if let count, count > 0 { countText(count, palette: palette) }
             }
             .foregroundStyle(selected ? palette.text : palette.secondaryText)
             .padding(.horizontal, 10)
@@ -572,6 +719,40 @@ struct MacSidebar: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("macSidebar-\(tab)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    private func countText(_ count: Int, palette: VeloxPalette) -> some View {
+        Text(verbatim: count.formatted(.number.locale(locale)))
+            .font(.system(size: 12).monospacedDigit())
+            .foregroundStyle(palette.dimText)
+    }
+
+    private func categoryRow(_ category: WallCategory, palette: VeloxPalette) -> some View {
+        let selected = selectedTab == .library && library.query.category == category
+        return Button {
+            showCategory(category)
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: LibraryText(locale: locale).category(category))
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                countText(library.overview?.count(category) ?? 0, palette: palette)
+            }
+            .foregroundStyle(selected ? palette.text : palette.secondaryText)
+            .padding(.leading, 42)
+            .padding(.trailing, 10)
+            .frame(minHeight: 30)
+            .background(
+                selected ? palette.onFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityElement(children: .combine)
+        .accessibilityIdentifier("macSidebar-category-\(category.rawValue)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
@@ -604,6 +785,30 @@ struct MacSidebar: View {
         ])))
         .accessibilityIdentifier("macSidebar-source-\(source.id)")
         .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+#endif
+
+private extension WallCategory {
+    var icon: String {
+        switch self {
+        case .all: "square.grid.2x2"
+        case .movie: "film"
+        case .show: "tv"
+        case .animation: "sparkles"
+        }
+    }
+}
+
+#if !os(macOS)
+/// From iOS 26 picking the search tab can put the cursor in its field at once.
+private struct SearchTabActivation: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            content.tabViewSearchActivation(.searchTabSelection)
+        } else {
+            content
+        }
     }
 }
 #endif

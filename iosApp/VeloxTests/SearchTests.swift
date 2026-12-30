@@ -33,19 +33,19 @@ private final class TestClock {
     }
 
     func advance(by duration: Duration) async {
-        await settle()
+        await runReadyTasks()
         now += duration
         for (id, sleeper) in sleepers where sleeper.deadline <= now {
             sleepers[id] = nil
             sleeper.continuation.resume()
         }
-        await settle()
+        await runReadyTasks()
     }
 }
 
 /// Lets the tasks that are ready run.
 @MainActor
-private func settle() async {
+private func runReadyTasks() async {
     for _ in 0..<100 { await Task.yield() }
 }
 
@@ -146,7 +146,7 @@ struct SearchTests {
         await clock.advance(by: .milliseconds(120))
         #expect(model.results?.best?.title == "new")
         client.release("a")
-        await settle()
+        await runReadyTasks()
         #expect(model.results?.best?.title == "new")
         #expect(model.answeredText == "ab")
     }
@@ -165,7 +165,7 @@ struct SearchTests {
         await clock.advance(by: .milliseconds(1))
         #expect(model.isSlow)
         client.release("ab")
-        await settle()
+        await runReadyTasks()
         #expect(!model.isSlow)
         #expect(model.results?.best?.title == "second")
         model.text = ""
@@ -182,7 +182,7 @@ struct SearchTests {
         #expect(model.failed && model.results == nil)
         client.failing = false
         model.retry()
-        await settle()
+        await runReadyTasks()
         #expect(!model.failed)
         #expect(model.results?.best?.title == "x")
     }
@@ -267,7 +267,7 @@ struct SearchTests {
         #expect(model.answeredScopeName == "Movies")
         // Coming from elsewhere asks again without it.
         model.enter(scope: nil, name: nil)
-        await settle()
+        await runReadyTasks()
         #expect(client.queries.last?.scope == nil)
         #expect(model.answeredScopeName == nil)
     }
