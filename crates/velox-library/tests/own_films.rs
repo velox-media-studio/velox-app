@@ -143,7 +143,11 @@ fn expect(movies: &[(&str, &[&str])]) -> BTreeMap<String, Vec<String>> {
         .collect()
 }
 
-const THREE: [&str; 3] = ["Blue Harbor 1.mkv", "Blue Harbor 2.mkv", "Blue Harbor 3.mkv"];
+const THREE: [&str; 3] = [
+    "Blue Harbor 1.mkv",
+    "Blue Harbor 2.mkv",
+    "Blue Harbor 3.mkv",
+];
 
 fn three_nfos() -> Vec<(&'static str, String)> {
     vec![
@@ -301,8 +305,16 @@ async fn episodes_stay_a_show_when_films_leave_the_folder() {
             expect(&[("Night Run", &["Night Run.mkv"])]),
             "{kind:?}"
         );
-        assert_eq!(library.episodes_of("Harbor Watch S01E01.mkv"), 1, "{kind:?}");
-        assert_eq!(library.episodes_of("Harbor Watch S01E02.mkv"), 1, "{kind:?}");
+        assert_eq!(
+            library.episodes_of("Harbor Watch S01E01.mkv"),
+            1,
+            "{kind:?}"
+        );
+        assert_eq!(
+            library.episodes_of("Harbor Watch S01E02.mkv"),
+            1,
+            "{kind:?}"
+        );
     }
 }
 
@@ -331,12 +343,17 @@ async fn folder_nfo_still_describes_its_folder() {
 }
 
 fn harbor_catalog() -> Catalog {
-    ["Blue Harbor", "Blue Harbor 1", "Blue Harbor 2", "Blue Harbor 3"]
-        .iter()
-        .enumerate()
-        .fold(Catalog::default(), |catalog, (index, title)| {
-            catalog.movie(FixtureMovie::new(700 + index as u64, title, 2001))
-        })
+    [
+        "Blue Harbor",
+        "Blue Harbor 1",
+        "Blue Harbor 2",
+        "Blue Harbor 3",
+    ]
+    .iter()
+    .enumerate()
+    .fold(Catalog::default(), |catalog, (index, title)| {
+        catalog.movie(FixtureMovie::new(700 + index as u64, title, 2001))
+    })
 }
 
 fn waiting_for(titles: &[(&str, usize)]) -> Vec<(String, usize)> {
@@ -374,7 +391,10 @@ async fn numbered_names_in_a_film_folder_are_separate_films() {
 async fn parts_and_the_films_own_folder_keep_numbered_files_together() {
     for (folder, files) in [
         ("Films", ["Blue Harbor cd1.mkv", "Blue Harbor cd2.mkv"]),
-        ("Films", ["Blue Harbor part 1.mkv", "Blue Harbor part 2.mkv"]),
+        (
+            "Films",
+            ["Blue Harbor part 1.mkv", "Blue Harbor part 2.mkv"],
+        ),
         ("Blue Harbor", ["Blue Harbor 1.mkv", "Blue Harbor 2.mkv"]),
         (
             "Blue Harbor (2001)",
@@ -409,7 +429,11 @@ async fn a_film_added_later_leaves_the_others_alone() {
 /// position stays with the file that was watched.
 async fn split_after_nfo(online: bool, ids: bool) {
     let mut catalog = harbor_catalog();
-    for (id, title) in [(801, "First Tide"), (802, "Second Tide"), (803, "Third Tide")] {
+    for (id, title) in [
+        (801, "First Tide"),
+        (802, "Second Tide"),
+        (803, "Third Tide"),
+    ] {
         catalog = catalog.movie(FixtureMovie::new(id, title, 2001));
     }
     let (library, _server) = Library::online(FolderKind::Movie, catalog).await;
@@ -426,9 +450,18 @@ async fn split_after_nfo(online: bool, ids: bool) {
     }
     let nfos: Vec<(&str, String)> = if ids {
         vec![
-            ("Blue Harbor 1.nfo", movie_nfo("First Tide", "<tmdbid>801</tmdbid>")),
-            ("Blue Harbor 2.nfo", movie_nfo("Second Tide", "<tmdbid>802</tmdbid>")),
-            ("Blue Harbor 3.nfo", movie_nfo("Third Tide", "<tmdbid>803</tmdbid>")),
+            (
+                "Blue Harbor 1.nfo",
+                movie_nfo("First Tide", "<tmdbid>801</tmdbid>"),
+            ),
+            (
+                "Blue Harbor 2.nfo",
+                movie_nfo("Second Tide", "<tmdbid>802</tmdbid>"),
+            ),
+            (
+                "Blue Harbor 3.nfo",
+                movie_nfo("Third Tide", "<tmdbid>803</tmdbid>"),
+            ),
         ]
     } else {
         three_nfos()
@@ -461,7 +494,10 @@ async fn a_manual_choice_is_not_changed() {
         &[("Blue Harbor 3.nfo", movie_nfo("Chosen Film", ""))],
     );
     library.scan().await;
-    let chosen = library.db.list_file_links(&[library.id_of("Blue Harbor 3.mkv")]).unwrap()[0]
+    let chosen = library
+        .db
+        .list_file_links(&[library.id_of("Blue Harbor 3.mkv")])
+        .unwrap()[0]
         .movie_id
         .unwrap();
     library

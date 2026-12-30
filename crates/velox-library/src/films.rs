@@ -36,7 +36,10 @@ impl Film {
         }
         let pairs = [
             self.tmdb.zip(ids.tmdb).map(|(a, b)| a == b),
-            self.imdb.as_ref().zip(ids.imdb.as_ref()).map(|(a, b)| a == b),
+            self.imdb
+                .as_ref()
+                .zip(ids.imdb.as_ref())
+                .map(|(a, b)| a == b),
             self.tvdb.zip(ids.tvdb).map(|(a, b)| a == b),
         ];
         Some(pairs.contains(&Some(true)) && !pairs.contains(&Some(false)))

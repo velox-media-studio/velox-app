@@ -4,6 +4,14 @@ use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
 
 pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
 
+/// True until the first release. While it is true, version 1 is edited in place
+/// and a database built from different statements is set aside and replaced.
+///
+/// Set it to `false` with the first release and never back: from then on a
+/// database holds a user's library, and every schema change needs a new version
+/// and an upgrade step.
+pub(crate) const UNRELEASED: bool = true;
+
 const MIGRATION_V1_TEMPLATE: &str = r#"
 DROP TABLE IF EXISTS playback_progress;
 
@@ -653,6 +661,15 @@ fn migration_v1() -> String {
         )
 }
 
+/// Identifies the statements a database was built from (32-bit FNV-1a), kept
+/// in `PRAGMA application_id`.
+pub(crate) fn fingerprint() -> i32 {
+    let hash = migration_v1().bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+        (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+    });
+    hash as i32
+}
+
 /// Applies the schema. Before the first release there are no published databases
 /// to upgrade, so schema changes are made directly in version 1.
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
@@ -667,6 +684,7 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
         let tx = conn.transaction()?;
         tx.execute_batch(&migration_v1())?;
         tx.pragma_update(None, "user_version", 1)?;
+        tx.pragma_update(None, "application_id", fingerprint())?;
         tx.commit()?;
     }
     Ok(())

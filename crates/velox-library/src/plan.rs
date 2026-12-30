@@ -1,11 +1,11 @@
+use crate::films::split_own_films;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
-use crate::films::split_own_films;
 use velox_metadata::naming::ExternalIds;
 use velox_metadata::{
-    base_file_stem, normalize_title, parse_folder, parse_nfo_documents, Confidence, NfoMetadata, NfoRootKind,
-    Numbering, ParsedKind, ParsedMedia, TitleOrigin,
+    base_file_stem, normalize_title, parse_folder, parse_nfo_documents, Confidence, NfoMetadata,
+    NfoRootKind, Numbering, ParsedKind, ParsedMedia, TitleOrigin,
 };
 use velox_model::library::{
     AttachmentKind, FileLinkInfo, FileMatchState, FolderKind, LibraryFile, LibraryFolderRule,
