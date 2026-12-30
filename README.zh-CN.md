@@ -17,6 +17,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 - NFO 读取、TMDB 客户端、图片缓存
 - 只读文件头获取媒体信息，不解码
 - 把文件夹扫描进 SQLite 媒体库，支持搜索、继续观看、已看标记
+- 扫描入库流程：扫描来源，识别文件名、读取 NFO 和媒体信息，把电影和剧集匹配到 TMDB 条目后写入媒体库；拿不准的留给用户确认。App 界面还没接上
 - 读取本地文件夹、HTTP、WebDAV、SMB 2/3（SMB 对着 Samba 测过）
 - Jellyfin 和 Emby 客户端（Emby 没有连过真实服务器）
 - 播放会话：轨道、跳转、倍速、延迟、章节，以及 UTF-8、GBK、Big5 等编码的外挂字幕
@@ -25,7 +26,6 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 **做了一部分：**
 
 - 电影详情和剧集页面，只有示例数据
-- 把文件匹配到 TMDB 条目：算法有了，扫描还没用上
 - Swift 和 Kotlin 绑定：只有播放、媒体库数据库和文件名识别
 - HDR、杜比视界和音频直通：能生成参数，没有在设备上验证
 
@@ -47,6 +47,8 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | `crates/velox-storage` | SQLite 媒体库数据库 |
 | `crates/velox-metadata` | 文件名识别、NFO、TMDB、图片、匹配 |
 | `crates/velox-probe` | 从文件头读取媒体信息 |
+| `crates/velox-library` | 串起扫描、文件名识别、NFO、TMDB 匹配和入库 |
+| `crates/velox-test-support` | 测试用的假文件系统、假 HTTP 和 TMDB 服务 |
 | `crates/velox-ffi` | 给 Swift 和 Kotlin 用的 UniFFI 绑定 |
 | [`androidApp/`](androidApp/README.md) | Android 手机和平板的 Jetpack Compose App |
 | [`iosApp/`](iosApp/README.md) | iPhone、iPad、Mac 的 SwiftUI App |

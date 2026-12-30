@@ -1038,6 +1038,7 @@ fn verify_all(db: &VeloxDatabase, model: &Model) {
                 FileMatchState::Pending => Some(FileMatchState::Pending),
                 FileMatchState::Auto => Some(FileMatchState::Auto),
                 FileMatchState::Manual => Some(FileMatchState::Manual),
+                FileMatchState::Ignored => Some(FileMatchState::Ignored),
             };
             assert_eq!(row.4, expected_state, "file match state {id}");
         }

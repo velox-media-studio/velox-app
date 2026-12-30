@@ -1,8 +1,8 @@
 use crate::media::load_movie;
-use crate::util::{match_status_str, now_epoch_sec};
+use crate::util::{bump_revision, match_status_str, now_epoch_sec};
 use crate::{StorageError, VeloxDatabase};
 use rusqlite::{params, Connection, OptionalExtension};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use velox_model::library::{
     FileTarget, LibraryFile, MatchOrigin, MatchOutcome, MatchStatus, Movie,
 };
@@ -926,13 +926,13 @@ pub(crate) fn reset_auto_match_in_folder(
         if folder.is_empty() {
             conn.execute(
                 "UPDATE files SET match_state = 'pending'
-                 WHERE source_id = ?1 AND match_state = 'auto'",
+                 WHERE source_id = ?1 AND match_state IN ('auto', 'ignored')",
                 params![source_id as i64],
             )?
         } else {
             conn.execute(
                 "UPDATE files SET match_state = 'pending'
-                 WHERE source_id = ?1 AND match_state = 'auto'
+                 WHERE source_id = ?1 AND match_state IN ('auto', 'ignored')
                    AND (folder = ?2
                         OR substr(folder, 1, length(?2) + 1) = ?2 || '/')",
                 params![source_id as i64, folder],
@@ -941,7 +941,7 @@ pub(crate) fn reset_auto_match_in_folder(
     } else {
         conn.execute(
             "UPDATE files SET match_state = 'pending'
-             WHERE source_id = ?1 AND match_state = 'auto' AND folder = ?2",
+             WHERE source_id = ?1 AND match_state IN ('auto', 'ignored') AND folder = ?2",
             params![source_id as i64, folder],
         )?
     };
@@ -955,7 +955,7 @@ pub(crate) fn reset_auto_match_for_moved_file(
 ) -> Result<(), StorageError> {
     conn.execute(
         "UPDATE files SET match_state = 'pending'
-         WHERE id = ?1 AND match_state = 'auto'",
+         WHERE id = ?1 AND match_state IN ('auto', 'ignored')",
         params![file_id as i64],
     )?;
     Ok(())
@@ -981,6 +981,27 @@ pub(crate) fn ensure_episode_placeholders(
         params![show_id as i64, season_number as i64],
         |row| row.get(0),
     )?;
+    ensure_episode_placeholders_in_season(
+        conn,
+        show_id,
+        season_number,
+        season_id,
+        episode_numbers,
+        now,
+    )
+}
+
+pub(crate) fn ensure_episode_placeholders_in_season(
+    conn: &Connection,
+    show_id: u64,
+    season_number: u32,
+    season_id: i64,
+    episode_numbers: &[u32],
+    now: i64,
+) -> Result<Vec<u64>, StorageError> {
+    if episode_numbers.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut ids = Vec::new();
     for number in episode_numbers {
         let existing: Option<i64> = conn
@@ -1018,4 +1039,376 @@ pub(crate) fn ensure_episode_placeholders(
         }
     }
     Ok(ids)
+}
+
+/// Resets an automatic or ignored file match to pending after its folder
+/// kind changed.
+pub(crate) fn reset_auto_match_for_file(
+    conn: &Connection,
+    file_id: u64,
+) -> Result<bool, StorageError> {
+    Ok(conn.execute(
+        "UPDATE files SET match_state = 'pending'
+         WHERE id = ?1 AND match_state IN ('auto', 'ignored')",
+        params![file_id as i64],
+    )? > 0)
+}
+
+/// Updates one movie file's disc/part number inside a transaction.
+pub(crate) fn set_movie_part_in_tx(
+    conn: &Connection,
+    file_id: u64,
+    part: Option<u32>,
+) -> Result<(), StorageError> {
+    conn.execute(
+        "UPDATE movie_files SET part = ?1 WHERE file_id = ?2",
+        params![part.map(|v| v as i64), file_id as i64],
+    )?;
+    Ok(())
+}
+
+impl VeloxDatabase {
+    /// Marks pending files as ignored extras.
+    pub fn mark_files_ignored(&self, file_ids: &[u64]) -> Result<u64, StorageError> {
+        if file_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let mut changed = 0_u64;
+        for file_id in file_ids {
+            changed += tx.execute(
+                "UPDATE files SET match_state = 'ignored'
+                 WHERE id = ?1 AND match_state = 'pending'",
+                params![*file_id as i64],
+            )? as u64;
+        }
+        if changed > 0 {
+            bump_revision(&tx)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    /// Disconnects automatic links from files and returns them to pending.
+    /// Manual links are never changed.
+    pub fn disconnect_auto_links(&self, file_ids: &[u64]) -> Result<usize, StorageError> {
+        if file_ids.is_empty() {
+            return Ok(0);
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let changed = disconnect_auto_links_in_tx(&tx, file_ids)?;
+        if changed > 0 {
+            bump_revision(&tx)?;
+        }
+        tx.commit()?;
+        Ok(changed)
+    }
+
+    /// Sets or clears the disc/part number of one movie file.
+    pub fn set_movie_file_part(
+        &self,
+        file_id: u64,
+        movie_id: u64,
+        part: u32,
+    ) -> Result<(), StorageError> {
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let changed = tx.execute(
+            "UPDATE movie_files SET part = ?1
+             WHERE file_id = ?2 AND movie_id = ?3 AND part IS NOT ?1",
+            params![part as i64, file_id as i64, movie_id as i64],
+        )?;
+        if changed > 0 {
+            bump_revision(&tx)?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Links files to episodes of an existing show, creating placeholders.
+    pub fn link_show_files_by_id(
+        &self,
+        show_id: u64,
+        entries: &[(u64, u32, Vec<u32>)],
+        origin: MatchOrigin,
+    ) -> Result<Vec<u64>, StorageError> {
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let now = crate::util::now_epoch_sec();
+        let mut changes = Vec::new();
+        for (file_id, season, episodes) in entries {
+            let ids = ensure_episode_placeholders(&tx, show_id, *season, episodes, now)?;
+            changes.push((*file_id, FileTarget::Episodes(ids)));
+        }
+        let outcome = apply_links_batch_in_tx(&tx, &changes, origin)?;
+        bump_revision(&tx)?;
+        tx.commit()?;
+        let mut linked = Vec::new();
+        for id in outcome.linked {
+            if !linked.contains(&id) {
+                linked.push(id);
+            }
+        }
+        Ok(linked)
+    }
+}
+
+pub(crate) fn disconnect_auto_links_in_tx(
+    conn: &rusqlite::Connection,
+    file_ids: &[u64],
+) -> Result<usize, StorageError> {
+    let mut auto_ids = Vec::new();
+    for file_id in file_ids {
+        let state: Option<String> = conn
+            .query_row(
+                "SELECT match_state FROM files WHERE id = ?1",
+                params![*file_id as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if matches!(state.as_deref(), Some("auto") | Some("pending")) {
+            auto_ids.push(*file_id);
+        }
+    }
+    if auto_ids.is_empty() {
+        return Ok(0);
+    }
+    let changes: Vec<(u64, FileTarget)> = auto_ids
+        .iter()
+        .map(|file_id| (*file_id, FileTarget::None))
+        .collect();
+    apply_links_batch_in_tx(conn, &changes, MatchOrigin::Auto)?;
+    for file_id in &auto_ids {
+        conn.execute(
+            "UPDATE files SET match_state = 'pending'
+             WHERE id = ?1 AND match_state IN ('auto', 'pending')",
+            params![*file_id as i64],
+        )?;
+    }
+    Ok(auto_ids.len())
+}
+
+impl VeloxDatabase {
+    /// Returns the stored disc/part number for one movie file, if any.
+    pub fn get_movie_file_part(&self, file_id: u64) -> Result<Option<u32>, StorageError> {
+        let conn = self.read_conn()?;
+        let part: Option<Option<i64>> = conn
+            .query_row(
+                "SELECT part FROM movie_files WHERE file_id = ?1 ORDER BY movie_id ASC LIMIT 1",
+                params![file_id as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        Ok(part.flatten().map(|value| value.max(0) as u32))
+    }
+}
+
+impl VeloxDatabase {
+    /// Moves all files of one movie to another movie, preserving manual state,
+    /// and deletes the empty source movie.
+    pub fn merge_movie_duplicate(
+        &self,
+        from_movie_id: u64,
+        into_movie_id: u64,
+    ) -> Result<(), StorageError> {
+        if from_movie_id == into_movie_id {
+            return Ok(());
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM movies WHERE id = ?1",
+                params![into_movie_id as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(StorageError::NotFound {
+                entity: "movie",
+                id: into_movie_id,
+            });
+        }
+        let files: Vec<(u64, Option<i64>)> = {
+            let mut stmt =
+                tx.prepare("SELECT file_id, part FROM movie_files WHERE movie_id = ?1")?;
+            let rows = stmt.query_map(params![from_movie_id as i64], |row| {
+                Ok((row.get::<_, i64>(0)? as u64, row.get::<_, Option<i64>>(1)?))
+            })?;
+            let mut list = Vec::new();
+            for row in rows {
+                list.push(row?);
+            }
+            list
+        };
+        for (file_id, _part) in files {
+            tx.execute(
+                "UPDATE movie_files SET movie_id = ?1 WHERE file_id = ?2",
+                params![into_movie_id as i64, file_id as i64],
+            )?;
+        }
+        recompute_movie_added(&tx, into_movie_id)?;
+        transfer_track_preference(
+            &tx,
+            &format!("movie:{from_movie_id}"),
+            Some(&format!("movie:{into_movie_id}")),
+        )?;
+        tx.execute(
+            "DELETE FROM movies WHERE id = ?1 AND NOT EXISTS (
+                SELECT 1 FROM movie_files WHERE movie_id = ?1
+             )",
+            params![from_movie_id as i64],
+        )?;
+        bump_revision(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+impl VeloxDatabase {
+    /// Merges one duplicate show into another, re-pointing seasons, episodes
+    /// and file links, then removes the empty source show.
+    pub fn merge_show_duplicate(
+        &self,
+        from_show_id: u64,
+        into_show_id: u64,
+    ) -> Result<(), StorageError> {
+        if from_show_id == into_show_id {
+            return Ok(());
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let exists: Option<i64> = tx
+            .query_row(
+                "SELECT id FROM shows WHERE id = ?1",
+                params![into_show_id as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if exists.is_none() {
+            return Err(StorageError::NotFound {
+                entity: "show",
+                id: into_show_id,
+            });
+        }
+        let from_seasons: Vec<(u32, Option<String>, Option<String>, i64)> = {
+            let mut stmt = tx.prepare(
+                "SELECT season_number, title, overview, id FROM seasons WHERE show_id = ?1",
+            )?;
+            let rows = stmt.query_map(params![from_show_id as i64], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?.max(0) as u32,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                ))
+            })?;
+            let mut list = Vec::new();
+            for row in rows {
+                list.push(row?);
+            }
+            list
+        };
+        let mut season_map: HashMap<u32, i64> = HashMap::new();
+        for (season_number, title, overview, _old_season_id) in &from_seasons {
+            tx.execute(
+                "INSERT OR IGNORE INTO seasons (show_id, season_number, title, overview)
+                 VALUES (?1, ?2, ?3, ?4)",
+                params![into_show_id as i64, *season_number as i64, title, overview],
+            )?;
+            let target_id: i64 = tx.query_row(
+                "SELECT id FROM seasons WHERE show_id = ?1 AND season_number = ?2",
+                params![into_show_id as i64, *season_number as i64],
+                |row| row.get(0),
+            )?;
+            season_map.insert(*season_number, target_id);
+        }
+        let from_episodes: Vec<(u64, u32, u32)> = {
+            let mut stmt = tx.prepare(
+                "SELECT id, season_number, episode_number FROM episodes WHERE show_id = ?1",
+            )?;
+            let rows = stmt.query_map(params![from_show_id as i64], |row| {
+                Ok((
+                    row.get::<_, i64>(0)?.max(0) as u64,
+                    row.get::<_, i64>(1)?.max(0) as u32,
+                    row.get::<_, i64>(2)?.max(0) as u32,
+                ))
+            })?;
+            let mut list = Vec::new();
+            for row in rows {
+                list.push(row?);
+            }
+            list
+        };
+        for (old_episode_id, season_number, episode_number) in from_episodes {
+            let target_episode: Option<i64> = tx
+                .query_row(
+                    "SELECT id FROM episodes
+                     WHERE show_id = ?1 AND season_number = ?2 AND episode_number = ?3",
+                    params![
+                        into_show_id as i64,
+                        season_number as i64,
+                        episode_number as i64
+                    ],
+                    |row| row.get(0),
+                )
+                .optional()?;
+            if let Some(target_episode_id) = target_episode {
+                let files: Vec<i64> = {
+                    let mut stmt =
+                        tx.prepare("SELECT file_id FROM episode_files WHERE episode_id = ?1")?;
+                    let rows = stmt.query_map(params![old_episode_id as i64], |row| row.get(0))?;
+                    let mut list = Vec::new();
+                    for row in rows {
+                        list.push(row?);
+                    }
+                    list
+                };
+                for file_id in files {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO episode_files (file_id, episode_id) VALUES (?1, ?2)",
+                        params![file_id, target_episode_id],
+                    )?;
+                }
+                tx.execute(
+                    "DELETE FROM episodes WHERE id = ?1",
+                    params![old_episode_id as i64],
+                )?;
+                recompute_episode_added(&tx, target_episode_id as u64)?;
+            } else {
+                let target_season = *season_map.get(&season_number).unwrap_or(&0);
+                tx.execute(
+                    "UPDATE episodes SET show_id = ?1, season_id = ?2 WHERE id = ?3",
+                    params![into_show_id as i64, target_season, old_episode_id as i64],
+                )?;
+                recompute_episode_added(&tx, old_episode_id)?;
+            }
+        }
+        transfer_track_preference(
+            &tx,
+            &format!("show:{from_show_id}"),
+            Some(&format!("show:{into_show_id}")),
+        )?;
+        recompute_show_added(&tx, into_show_id)?;
+        tx.execute(
+            "DELETE FROM seasons WHERE show_id = ?1 AND NOT EXISTS (
+                SELECT 1 FROM episodes e WHERE e.season_id = seasons.id
+             )",
+            params![from_show_id as i64],
+        )?;
+        tx.execute(
+            "DELETE FROM shows WHERE id = ?1 AND NOT EXISTS (
+                SELECT 1 FROM episodes WHERE show_id = ?1
+             )",
+            params![from_show_id as i64],
+        )?;
+        bump_revision(&tx)?;
+        tx.commit()?;
+        Ok(())
+    }
 }

@@ -9,6 +9,8 @@ members = [
     "crates/velox-protocol",
     "crates/velox-scan",
     "crates/velox-smb",
+    "crates/velox-library",
+    "crates/velox-test-support",
     "crates/velox-storage",
     "crates/velox-ffi",
     "crates/velox-mediaserver",

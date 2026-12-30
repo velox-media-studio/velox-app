@@ -31,10 +31,49 @@ pub async fn scan_source(
     fs: Arc<dyn FileSystem>,
     db: Arc<VeloxDatabase>,
     source_id: u64,
-    scope: &str,
+    scope: impl Into<String>,
     options: ScanOptions,
     cancel: CancellationToken,
     progress: impl FnMut(ScanProgress) + Send + 'static,
 ) -> Result<ScanReport, ScanError> {
-    scanner::scan_source_impl(fs, db, source_id, scope, options, cancel, progress).await
+    scanner::scan_source_impl(
+        fs,
+        db,
+        source_id,
+        scope.into(),
+        options,
+        cancel,
+        progress,
+        None,
+    )
+    .await
+}
+
+/// Scans one source and also invokes `on_folder_ready` after every folder's
+/// files and attachments have been written to the database.
+///
+/// The callback runs on the scan task; keep it non-blocking (for example send
+/// the folder path to a channel).
+#[allow(clippy::too_many_arguments)]
+pub async fn scan_source_with_folder_events(
+    fs: Arc<dyn FileSystem>,
+    db: Arc<VeloxDatabase>,
+    source_id: u64,
+    scope: impl Into<String>,
+    options: ScanOptions,
+    cancel: CancellationToken,
+    progress: impl FnMut(ScanProgress) + Send + 'static,
+    on_folder_ready: impl FnMut(String) + Send + 'static,
+) -> Result<ScanReport, ScanError> {
+    scanner::scan_source_impl(
+        fs,
+        db,
+        source_id,
+        scope.into(),
+        options,
+        cancel,
+        progress,
+        Some(Box::new(on_folder_ready)),
+    )
+    .await
 }

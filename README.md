@@ -17,6 +17,7 @@ UI on each platform, and libmpv for playback.
 - NFO files, a TMDB client and an artwork cache
 - Media info read from file headers, without decoding
 - Scanning folders into a SQLite library, with search, continue watching and watched marks
+- A library pipeline: it scans a source, reads file names, NFO files and media info, matches movies and shows to TMDB, and saves them to the library. Files it is not sure about are kept for you to confirm. The apps have no screens for this yet
 - Reading from local folders, HTTP, WebDAV and SMB 2/3 (SMB is tested against Samba)
 - Jellyfin and Emby clients (not yet tried against a real Emby server)
 - Playback sessions: tracks, seeking, speed, delays, chapters, and external subtitles in UTF-8, GBK, Big5 and other encodings
@@ -25,7 +26,6 @@ UI on each platform, and libmpv for playback.
 **Partly done:**
 
 - Movie and series screens, with sample data
-- Matching files to TMDB entries: the matcher exists, scanning does not use it yet
 - Swift and Kotlin bindings: playback, the library database and file names only
 - HDR, Dolby Vision and audio passthrough: options are generated, nothing is verified on a device
 
@@ -47,6 +47,8 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | `crates/velox-storage` | SQLite library database |
 | `crates/velox-metadata` | File name parser, NFO, TMDB, artwork, matching |
 | `crates/velox-probe` | Reads media info from file headers |
+| `crates/velox-library` | Runs scanning, naming, NFO, TMDB matching and library writes |
+| `crates/velox-test-support` | Fake file system, HTTP and TMDB servers for tests |
 | `crates/velox-ffi` | UniFFI bindings for Swift and Kotlin |
 | [`androidApp/`](androidApp/README.md) | Jetpack Compose app for Android phones and tablets |
 | [`iosApp/`](iosApp/README.md) | SwiftUI app for iPhone, iPad and Mac |

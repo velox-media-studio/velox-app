@@ -319,3 +319,19 @@ fn missing_fields_stay_empty() {
     assert!(scrape.people.is_empty());
     assert!(scrape.images.is_empty());
 }
+
+#[test]
+fn imdbid_and_imdb_accept_only_tt_digits() {
+    let bad = parse_nfo_xml(
+        "<movie><title>X</title><imdbid>not-an-id</imdbid><imdb>tt12x</imdb></movie>",
+    )
+    .unwrap();
+    assert_eq!(bad.imdb_id, None);
+    let good = parse_nfo_xml("<movie><title>X</title><imdbid>tt1234567</imdbid></movie>").unwrap();
+    assert_eq!(good.imdb_id.as_deref(), Some("tt1234567"));
+    let good_imdb = parse_nfo_xml("<movie><title>X</title><imdb>tt7654321</imdb></movie>").unwrap();
+    assert_eq!(good_imdb.imdb_id.as_deref(), Some("tt7654321"));
+    let lowercase =
+        parse_nfo_xml("<movie><title>X</title><imdbid>TT1234567</imdbid></movie>").unwrap();
+    assert_eq!(lowercase.imdb_id, None);
+}

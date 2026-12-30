@@ -107,6 +107,41 @@ fn require_active_source(conn: &Connection, source_id: u64) -> Result<(), Storag
     Ok(())
 }
 
+fn reset_matches_for_kind_change(
+    conn: &Connection,
+    source_id: u64,
+    old_rules: &[LibraryFolderRule],
+    new_rules: &[LibraryFolderRule],
+) -> Result<bool, StorageError> {
+    if old_rules == new_rules {
+        return Ok(false);
+    }
+    let files: Vec<(u64, String)> = {
+        let mut stmt = conn.prepare(
+            "SELECT id, locator FROM files
+             WHERE source_id = ?1 AND match_state IN ('auto', 'ignored')",
+        )?;
+        let rows = stmt.query_map(params![source_id as i64], |row| {
+            Ok((row.get::<_, i64>(0)? as u64, row.get::<_, String>(1)?))
+        })?;
+        let mut list = Vec::new();
+        for row in rows {
+            list.push(row?);
+        }
+        list
+    };
+    let mut changed = false;
+    for (file_id, locator) in files {
+        let folder = folder_of_locator(&locator);
+        let old_kind = effective_rule_for_path(old_rules, folder).kind;
+        let new_kind = effective_rule_for_path(new_rules, folder).kind;
+        if old_kind != new_kind {
+            changed |= crate::links::reset_auto_match_for_file(conn, file_id)?;
+        }
+    }
+    Ok(changed)
+}
+
 fn recompute_source_membership(
     conn: &Connection,
     source_id: u64,
@@ -194,7 +229,8 @@ impl VeloxDatabase {
             }
         }
         let membership_changed = recompute_source_membership(&tx, source_id, &normalized)?;
-        if rules_changed || membership_changed {
+        let matches_reset = reset_matches_for_kind_change(&tx, source_id, &old, &normalized)?;
+        if rules_changed || membership_changed || matches_reset {
             bump_revision(&tx)?;
         }
         tx.commit()?;
@@ -258,7 +294,8 @@ impl VeloxDatabase {
             }
         }
         let membership_changed = recompute_source_membership(&tx, source_id, &rules)?;
-        if rules_changed || membership_changed {
+        let matches_reset = reset_matches_for_kind_change(&tx, source_id, &old_rules, &rules)?;
+        if rules_changed || membership_changed || matches_reset {
             bump_revision(&tx)?;
         }
         tx.commit()?;

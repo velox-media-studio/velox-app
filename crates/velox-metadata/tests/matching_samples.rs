@@ -197,6 +197,7 @@ fn query(kind: MatchKind, titles: &[&str], year: Option<u16>) -> MatchQuery {
         year,
         ids: ExternalIds::default(),
         seasons: Vec::new(),
+        season_max_episodes: Vec::new(),
         max_running_number: None,
         runtime_ms: None,
     }
