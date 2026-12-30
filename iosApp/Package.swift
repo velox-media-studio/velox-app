@@ -44,8 +44,8 @@ var package = Package(
             path: "VeloxTests",
             exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
             sources: [
-                "ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift",
-                "FormattingTests.swift", "LibraryDataRuleTests.swift", "ModelLoadingTests.swift",
+                "ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift", "FormattingTests.swift",
+                "LibraryDataRuleTests.swift", "ModelLoadingTests.swift", "SettingsTests.swift",
             ],
             swiftSettings: swiftSettings
         ),

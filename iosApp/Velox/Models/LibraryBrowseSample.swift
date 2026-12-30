@@ -238,7 +238,9 @@ nonisolated enum SampleLibrary {
 actor SampleLibraryBrowseClient: LibraryBrowseClient {
     static let scanStart = 11
 
-    private let caseName: String
+    private var caseName: String
+    private var sourceName = "客厅 NAS"
+    private var listeners: [AsyncStream<LibraryUpdate>.Continuation] = []
     private let entries: [SampleEntry]
     private let now: Date
     private var recognized = SampleLibraryBrowseClient.scanStart
@@ -284,7 +286,7 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
 
     private var progress: ScanProgress? {
         guard caseName == "scan", recognized < entries.count else { return nil }
-        return ScanProgress(sourceName: "客厅 NAS", recognized: recognized,
+        return ScanProgress(sourceName: sourceName, recognized: recognized,
                             scannedFiles: recognized + 3, totalFiles: 105)
     }
 
@@ -293,7 +295,7 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
             failures -= 1
             throw LibraryError.unavailable
         }
-        if caseName == "nosource" { return LibraryOverview(hasSources: false) }
+        if caseName.hasPrefix("nosource") { return LibraryOverview(hasSources: false) }
         var overview = LibraryOverview(hasSources: true)
         if caseName == "unk" {
             overview.unrecognized = UnrecognizedSummary(sourceId: 2, sourceName: "客厅 NAS", folder: "影音", videoCount: 38)
@@ -325,7 +327,7 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
     }
 
     private func wall(_ query: WallQuery) -> [WallItem] {
-        if caseName == "unk" || caseName == "nosource" { return [] }
+        if caseName == "unk" || caseName.hasPrefix("nosource") { return [] }
         if caseName == "scan" {
             // Discovery order.
             return scanned.filter { $0.matches(query) }.map(\.item)
@@ -348,7 +350,7 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
     }
 
     func continueWatching(limit: Int) async throws -> [ContinueItem] {
-        if ["none", "text", "unk", "nosource", "scan"].contains(caseName) { return [] }
+        if ["none", "text", "unk", "nosource", "nosources", "scan"].contains(caseName) { return [] }
         let calendar = Calendar.current
         let lastNight = calendar.date(byAdding: .day, value: -1, to: calendar.startOfDay(for: now))
             .flatMap { calendar.date(byAdding: .hour, value: 21, to: $0) } ?? now
@@ -404,7 +406,7 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
     nonisolated func updates() -> AsyncStream<LibraryUpdate> {
         AsyncStream { continuation in
             let task = Task {
-                guard await self.startsScanning() else { return }
+                guard await self.startsScanning(continuation) else { return }
                 try? await Task.sleep(for: .seconds(8))
                 while !Task.isCancelled, let update = await self.scanStep() {
                     for item in update { continuation.yield(item) }
@@ -415,7 +417,22 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
         }
     }
 
-    private func startsScanning() -> Bool { caseName == "scan" }
+    private func startsScanning(_ continuation: AsyncStream<LibraryUpdate>.Continuation) -> Bool {
+        listeners.append(continuation)
+        return caseName == "scan"
+    }
+
+    /// The first source was added: the wall starts filling.
+    func sourceAdded(name: String) async {
+        guard caseName.hasPrefix("nosource") else { return }
+        caseName = "scan"
+        sourceName = name
+        revision += 1
+        for listener in listeners {
+            listener.yield(.scan(progress))
+            listener.yield(.changed(revision))
+        }
+    }
 
     private func scanStep() -> [LibraryUpdate]? {
         guard recognized < entries.count else { return nil }

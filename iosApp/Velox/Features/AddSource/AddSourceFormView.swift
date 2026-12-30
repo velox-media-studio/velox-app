@@ -14,12 +14,12 @@ struct AddSourceFormView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            kinds.padding(.bottom, 16)
+            if model.editing == nil { kinds.padding(.bottom, 16) }
             VStack(alignment: .leading, spacing: 0) {
                 address.padding(.bottom, 12)
                 username.padding(.bottom, 12)
                 password.padding(.bottom, 12)
-                checkOnOpen.padding(.bottom, 14)
+                if model.editing == nil { checkOnOpen.padding(.bottom, 14) }
             }
             .disabled(model.isConnecting)
             Text(verbatim: strings("keychain.note"))
@@ -102,9 +102,9 @@ struct AddSourceFormView: View {
             HStack(spacing: 4) {
                 Group {
                     if showsPassword {
-                        TextField("", text: $model.password)
+                        TextField("", text: $model.password, prompt: passwordPrompt)
                     } else {
-                        SecureField("", text: $model.password)
+                        SecureField("", text: $model.password, prompt: passwordPrompt)
                     }
                 }
                 .plainInput()
@@ -129,6 +129,10 @@ struct AddSourceFormView: View {
             }
         } below: {
         }
+    }
+
+    private var passwordPrompt: Text? {
+        model.editing == nil ? nil : prompt(SettingsStrings(locale: strings.locale)("connection.keepPassword"))
     }
 
     private func prompt(_ text: String) -> Text {
@@ -224,7 +228,7 @@ struct AddSourceConnectButton: View {
                     .accessibilityIdentifier("addCancel")
             }
         } else {
-            Button(strings("connect")) {
+            Button(model.editing == nil ? strings("connect") : SettingsStrings(locale: strings.locale)("connection.save")) {
                 focus.wrappedValue = nil
                 model.connect()
             }

@@ -11,6 +11,8 @@ struct LibraryView: View {
     var pastHero: Binding<Bool> = .constant(false)
     /// True while another page is pushed on top of this one.
     var covered = false
+    /// Set where this page carries the gear, which is on a phone.
+    var openSettings: (() -> Void)?
 
     @State private var store: LibraryBrowseStore
     @State private var scroll = LibraryScrollModel()
@@ -42,13 +44,15 @@ struct LibraryView: View {
         namespace: Namespace.ID,
         showSources: @escaping () -> Void,
         pastHero: Binding<Bool> = .constant(false),
-        covered: Bool = false
+        covered: Bool = false,
+        openSettings: (() -> Void)? = nil
     ) {
         _store = State(initialValue: store)
         self.namespace = namespace
         self.showSources = showSources
         self.pastHero = pastHero
         self.covered = covered
+        self.openSettings = openSettings
     }
 
     static func route(_ key: WallItemKey) -> LibraryRoute {
@@ -159,6 +163,13 @@ struct LibraryView: View {
         }
     }
 
+    @ViewBuilder
+    private var gear: some View {
+        if let openSettings {
+            SettingsGearButton(label: SettingsStrings(locale: locale)("title"), action: openSettings)
+        }
+    }
+
     private func message(_ metrics: LibraryMetrics, _ content: LibraryMessageView) -> some View {
         ScrollView {
             VStack(spacing: 0) {
@@ -186,6 +197,7 @@ struct LibraryView: View {
                                   device: metrics.device, change: change)
                     .padding(.trailing, metrics.isPhone ? 0 : -10)
             }
+            gear
         }
         .frame(minHeight: 44)
         .padding(.bottom, metrics.isPhone ? 18 : 14)
@@ -218,6 +230,9 @@ struct LibraryView: View {
                     )
                     .environment(\.colorScheme, .dark)
                     .overlay(alignment: .top) { spokenTitle(metrics) }
+                    .overlay(alignment: .topTrailing) {
+                        gear.padding(.top, metrics.safeTop).padding(.trailing, 16)
+                    }
                     .clipShape(UnevenRoundedRectangle(
                         bottomLeadingRadius: roundsHero(metrics) ? 34 : 0,
                         bottomTrailingRadius: roundsHero(metrics) ? 34 : 0,
@@ -264,7 +279,7 @@ struct LibraryView: View {
         }
         .scrollPosition($position)
         .ignoresSafeArea(edges: .top)
-        .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway)
+        .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway && !covered)
         .background {
             if metrics.isPhone, hero != nil, let image = split.heroImage {
                 LibraryBackdrop(image: image, palette: palette)

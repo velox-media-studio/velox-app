@@ -36,7 +36,7 @@ struct SourceSetupStrings: Sendable {
     func message(_ problem: SetupProblem) -> String {
         switch problem {
         case .unreachable(let address):
-            let text = self("error.unreachable", address)
+            let text = self("error.unreachable", address, DeviceName.inSentence(locale))
             #if os(iOS)
             return text + self("error.unreachable.localNetwork")
             #else
