@@ -7,6 +7,7 @@ import VeloxPlayer
 @Observable
 final class AppModel {
     let client: any LibraryClient
+    let browse: any LibraryBrowseClient
     let configuration: LaunchConfiguration
     let continueWatching: ContinueWatchingItem?
     let initialLibraryPath: [LibraryRoute]
@@ -16,9 +17,11 @@ final class AppModel {
         client: any LibraryClient,
         configuration: LaunchConfiguration,
         continueWatching: ContinueWatchingItem?,
-        initialLibraryPath: [LibraryRoute] = []
+        initialLibraryPath: [LibraryRoute] = [],
+        browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
     ) {
         self.client = client
+        self.browse = browse
         self.configuration = configuration
         self.continueWatching = continueWatching
         self.initialLibraryPath = initialLibraryPath

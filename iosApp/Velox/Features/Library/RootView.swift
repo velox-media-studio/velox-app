@@ -127,7 +127,7 @@ struct RootView: View {
 
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
-            LibraryPlaceholderView(client: app.client, namespace: zoomNamespace)
+            LibraryView(client: app.browse, namespace: zoomNamespace, showSources: { selectedTab = .sources })
                 .navigationDestination(for: LibraryRoute.self) { route in
                     destination(for: route)
                 }
