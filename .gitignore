@@ -13,3 +13,4 @@ androidApp/src/main/java/uniffi/
 
 __pycache__/
 *.pyc
+iosApp/.build/

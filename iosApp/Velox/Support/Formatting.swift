@@ -1,14 +1,22 @@
 import Foundation
 
 enum L10n {
+    #if SWIFT_PACKAGE
+    private static let strings = Bundle.module
+    #else
+    private static let strings = Bundle.main
+    #endif
+
     static func string(_ key: String, locale: Locale) -> String {
         let folder = locale.identifier.lowercased().hasPrefix("zh") ? "zh-Hans" : "en"
-        if let path = Bundle.main.path(forResource: folder, ofType: "lproj"),
+        // SwiftPM lowercases folder names, which matters on case-sensitive file systems.
+        if let path = strings.path(forResource: folder, ofType: "lproj")
+            ?? strings.path(forResource: folder.lowercased(), ofType: "lproj"),
            let bundle = Bundle(path: path) {
             let value = bundle.localizedString(forKey: key, value: nil, table: "Localizable")
             if value != key { return value }
         }
-        return Bundle.main.localizedString(forKey: key, value: key, table: "Localizable")
+        return strings.localizedString(forKey: key, value: key, table: "Localizable")
     }
 
     static func template(_ key: String, locale: Locale) -> String {
