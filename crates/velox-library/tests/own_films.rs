@@ -486,6 +486,19 @@ async fn later_nfo_splits_a_merged_film_online() {
 }
 
 #[tokio::test]
+async fn later_nfo_turns_numbered_episodes_into_films() {
+    let catalog = Catalog::default().show(FixtureShow::new(900, "Blue Harbor", 2001).season(1, 3));
+    let (library, _server) = Library::online(FolderKind::Auto, catalog).await;
+    library.folder("Blue Harbor (2001)", &THREE, &[]);
+    library.scan().await;
+    assert_eq!(library.episodes_of("Blue Harbor 2.mkv"), 1);
+    library.pipeline.set_tmdb(None);
+    library.folder("Blue Harbor (2001)", &THREE, &three_nfos());
+    library.scan().await;
+    assert_eq!(library.movies(), three_films());
+}
+
+#[tokio::test]
 async fn a_manual_choice_is_not_changed() {
     let library = Library::new(FolderKind::Movie);
     library.folder(

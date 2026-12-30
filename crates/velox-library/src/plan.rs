@@ -592,6 +592,26 @@ async fn load_group_nfos(
             .or_default()
             .push(item);
     }
+    let has_links = |item: &GroupFile| {
+        item.links
+            .as_ref()
+            .is_some_and(|link| link.movie_id.is_some() || !link.episodes.is_empty())
+    };
+    // A changed NFO sends matched files back to pending. One matched to a
+    // movie may now be a different film. Numbered names matched as episodes
+    // may turn out to be films too, unless the scan only brought new files.
+    let new_files = group
+        .files
+        .iter()
+        .any(|item| item.is_pending && !has_links(item));
+    let may_be_film = |item: &GroupFile| {
+        !item.show_rule
+            && (item
+                .links
+                .as_ref()
+                .is_some_and(|link| link.movie_id.is_some())
+                || (!new_files && matches!(item.parsed.numbering, Numbering::Running { .. })))
+    };
     let mut to_read: Vec<(String, String)> = Vec::new();
     let mut seen_read: HashSet<(String, String)> = HashSet::new();
     let mut existing_reads = 0_usize;
@@ -619,9 +639,9 @@ async fn load_group_nfos(
                 if matching.is_empty() {
                     continue;
                 }
-                // A pending file is always read: a changed NFO sends
-                // matched files back to pending.
-                let any_fresh = matching.iter().any(|item| item.is_pending);
+                let any_fresh = matching
+                    .iter()
+                    .any(|item| item.is_pending && (!has_links(item) || may_be_film(item)));
                 let any_unusable = matching.iter().any(|item| !numbering_usable(&item.parsed));
                 if !any_fresh && !any_unusable {
                     continue;
