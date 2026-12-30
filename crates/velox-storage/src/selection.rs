@@ -137,6 +137,68 @@ pub(crate) fn play_action_for(
     })
 }
 
+/// Loads the library files linked to one movie or episode.
+fn load_file_candidates(
+    conn: &Connection,
+    links: &str,
+    column: &str,
+    id: u64,
+) -> Result<Vec<FileCandidate>, StorageError> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT lf.id, lf.width, lf.height, lf.hdr_format, lf.bit_rate_bps,
+                lf.size_bytes, lf.duration_ms, s.available,
+                ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
+         FROM {links} l
+         CROSS JOIN library_files lf ON lf.id = l.file_id
+         JOIN sources s ON s.id = lf.source_id
+         LEFT JOIN play_states ps ON ps.file_id = lf.id
+         WHERE l.{column} = ?1
+         ORDER BY lf.id ASC"
+    ))?;
+    let rows = stmt.query_map(rusqlite::params![id as i64], |row| {
+        let width = row.get::<_, Option<i64>>(1)?.map(|v| v.max(0) as u32);
+        let height = row.get::<_, Option<i64>>(2)?.map(|v| v.max(0) as u32);
+        let hdr_raw: Option<String> = row.get(3)?;
+        let hdr_format = hdr_raw.as_deref().and_then(crate::util::hdr_from_str);
+        let probed = row
+            .get::<_, Option<i64>>(4)?
+            .filter(|v| *v > 0)
+            .map(|v| v as u64);
+        let size_bytes = row.get::<_, i64>(5)?.max(0) as u64;
+        let duration_ms = row
+            .get::<_, Option<i64>>(6)?
+            .filter(|v| *v > 0)
+            .map(|v| v as u64);
+        let available = row.get::<_, i64>(7)? != 0;
+        let last_played = row.get::<_, Option<i64>>(8)?;
+        let updated = row.get::<_, Option<i64>>(9)?.unwrap_or(0);
+        let bit_rate_bps = effective_bit_rate(size_bytes, duration_ms, probed);
+        Ok(FileCandidate {
+            file_id: row.get::<_, i64>(0)? as u64,
+            available,
+            resolution: velox_model::library::resolution_bucket(width, height),
+            hdr_format,
+            bit_rate_bps,
+            last_played_at: last_played,
+            updated_at: updated,
+            duration_ms,
+        })
+    })?;
+    let mut result = Vec::new();
+    for row in rows {
+        result.push(row?);
+    }
+    Ok(result)
+}
+
+/// Loads library-file candidates for an episode with playback history.
+pub(crate) fn load_episode_file_candidates(
+    conn: &Connection,
+    episode_id: u64,
+) -> Result<Vec<FileCandidate>, StorageError> {
+    load_file_candidates(conn, "episode_files", "episode_id", episode_id)
+}
+
 impl VeloxDatabase {
     /// Loads library-file candidates for a movie with playback history.
     pub(crate) fn load_movie_file_candidates(
@@ -145,50 +207,6 @@ impl VeloxDatabase {
         movie_id: u64,
     ) -> Result<Vec<FileCandidate>, StorageError> {
         let _ = self;
-        let mut stmt = conn.prepare(
-            "SELECT lf.id, lf.width, lf.height, lf.hdr_format, lf.bit_rate_bps,
-                    lf.size_bytes, lf.duration_ms, s.available,
-                    ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
-             FROM movie_files mf
-             JOIN library_files lf ON lf.id = mf.file_id
-             JOIN sources s ON s.id = lf.source_id
-             LEFT JOIN play_states ps ON ps.file_id = lf.id
-             WHERE mf.movie_id = ?1
-             ORDER BY lf.id ASC",
-        )?;
-        let rows = stmt.query_map(rusqlite::params![movie_id as i64], |row| {
-            let width = row.get::<_, Option<i64>>(1)?.map(|v| v.max(0) as u32);
-            let height = row.get::<_, Option<i64>>(2)?.map(|v| v.max(0) as u32);
-            let hdr_raw: Option<String> = row.get(3)?;
-            let hdr_format = hdr_raw.as_deref().and_then(crate::util::hdr_from_str);
-            let probed = row
-                .get::<_, Option<i64>>(4)?
-                .filter(|v| *v > 0)
-                .map(|v| v as u64);
-            let size_bytes = row.get::<_, i64>(5)?.max(0) as u64;
-            let duration_ms = row
-                .get::<_, Option<i64>>(6)?
-                .filter(|v| *v > 0)
-                .map(|v| v as u64);
-            let available = row.get::<_, i64>(7)? != 0;
-            let last_played = row.get::<_, Option<i64>>(8)?;
-            let updated = row.get::<_, Option<i64>>(9)?.unwrap_or(0);
-            let bit_rate_bps = effective_bit_rate(size_bytes, duration_ms, probed);
-            Ok(FileCandidate {
-                file_id: row.get::<_, i64>(0)? as u64,
-                available,
-                resolution: velox_model::library::resolution_bucket(width, height),
-                hdr_format,
-                bit_rate_bps,
-                last_played_at: last_played,
-                updated_at: updated,
-                duration_ms,
-            })
-        })?;
-        let mut result = Vec::new();
-        for row in rows {
-            result.push(row?);
-        }
-        Ok(result)
+        load_file_candidates(conn, "movie_files", "movie_id", movie_id)
     }
 }

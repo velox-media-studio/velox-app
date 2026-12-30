@@ -15,7 +15,7 @@ pub(crate) fn now_epoch_sec() -> i64 {
 
 /// Lowercases, converts full-width ASCII to half-width and drops punctuation
 /// and whitespace so search ignores those differences.
-fn mapped_search_chars(input: &str) -> Vec<char> {
+pub(crate) fn mapped_search_chars(input: &str) -> Vec<char> {
     use unicode_normalization::UnicodeNormalization;
 
     let decomposed: String = input.nfkd().collect();
@@ -74,6 +74,15 @@ pub(crate) fn title_search_text(input: &str) -> String {
     } else {
         normalized
     }
+}
+
+/// [`title_search_text`] with traditional characters read as simplified ones.
+/// Only search uses it; matching keeps titles as they are.
+pub(crate) fn search_fold(input: &str) -> String {
+    title_search_text(input)
+        .chars()
+        .map(crate::variants::simplified)
+        .collect()
 }
 
 pub(crate) fn search_query_text(input: &str) -> String {
