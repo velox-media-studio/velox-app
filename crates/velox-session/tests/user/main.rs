@@ -10,3 +10,4 @@ mod files;
 mod harness;
 mod network;
 mod server;
+mod settings;
