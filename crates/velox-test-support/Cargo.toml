@@ -10,3 +10,6 @@ serde_json.workspace = true
 tokio.workspace = true
 tokio-util.workspace = true
 velox-protocol = { path = "../velox-protocol" }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

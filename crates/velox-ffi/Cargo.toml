@@ -25,4 +25,5 @@ velox-storage = { path = "../velox-storage" }
 tracing.workspace = true
 
 [dev-dependencies]
+velox-test-support = { path = "../velox-test-support" }
 rusqlite.workspace = true
