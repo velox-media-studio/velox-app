@@ -17,4 +17,5 @@ unicode-normalization.workspace = true
 velox-model = { path = "../velox-model" }
 
 [dev-dependencies]
+libc = "0.2"
 velox-test-support = { path = "../velox-test-support" }

@@ -264,11 +264,11 @@ pub struct ComboCase {
     pub expected_year: Option<u16>,
 }
 
-const ROUND4_FORMS: usize = 19;
-const ROUND5_FORMS: usize = 22;
-const ROUND6_FORMS: usize = 15;
+const FOLDER_TITLE_FORMS: usize = 19;
+const FOLDER_EPISODE_FORMS: usize = 22;
+const FOLDER_PREFIX_FORMS: usize = 15;
 
-fn round4_case(
+fn folder_title_case(
     variant: usize,
     layout: &Layout,
     title: &str,
@@ -502,7 +502,7 @@ fn to_fullwidth_test(s: &str) -> String {
         .collect()
 }
 
-fn round5_case(
+fn folder_episode_case(
     variant: usize,
     layout: &Layout,
     title: &str,
@@ -786,7 +786,7 @@ fn round5_case(
     }
 }
 
-fn round6_case(
+fn folder_prefix_case(
     variant: usize,
     title: &str,
     e: u32,
@@ -1001,7 +1001,7 @@ pub fn generate_combo_cases(total: usize) -> Vec<ComboCase> {
         let layout_idx = (xorshift64(&mut state) % 6) as usize;
         let title = TITLES[(xorshift64(&mut state) % 20) as usize];
         let form_idx = (xorshift64(&mut state)
-            % (35 + ROUND4_FORMS + ROUND5_FORMS + ROUND6_FORMS) as u64)
+            % (35 + FOLDER_TITLE_FORMS + FOLDER_EPISODE_FORMS + FOLDER_PREFIX_FORMS) as u64)
             as usize;
         let tail = TAILS[(xorshift64(&mut state) % 10) as usize];
         let season = ((xorshift64(&mut state) % 3) + 1) as u32;
@@ -1024,9 +1024,9 @@ pub fn generate_combo_cases(total: usize) -> Vec<ComboCase> {
         } else {
             "The Harbor Accord"
         };
-        if form_idx >= 35 + ROUND4_FORMS + ROUND5_FORMS {
-            out.push(round6_case(
-                form_idx - (35 + ROUND4_FORMS + ROUND5_FORMS),
+        if form_idx >= 35 + FOLDER_TITLE_FORMS + FOLDER_EPISODE_FORMS {
+            out.push(folder_prefix_case(
+                form_idx - (35 + FOLDER_TITLE_FORMS + FOLDER_EPISODE_FORMS),
                 title,
                 e,
                 e2,
@@ -1036,9 +1036,9 @@ pub fn generate_combo_cases(total: usize) -> Vec<ComboCase> {
             ));
             continue;
         }
-        if form_idx >= 35 + ROUND4_FORMS {
-            out.push(round5_case(
-                form_idx - (35 + ROUND4_FORMS),
+        if form_idx >= 35 + FOLDER_TITLE_FORMS {
+            out.push(folder_episode_case(
+                form_idx - (35 + FOLDER_TITLE_FORMS),
                 &layout,
                 title,
                 e,
@@ -1049,7 +1049,7 @@ pub fn generate_combo_cases(total: usize) -> Vec<ComboCase> {
             continue;
         }
         if form_idx >= 35 {
-            out.push(round4_case(form_idx - 35, &layout, title, e, e2, num));
+            out.push(folder_title_case(form_idx - 35, &layout, title, e, e2, num));
             continue;
         }
         let (core, expected) = make_form(form_idx, title, layout.season, e, e2, num);

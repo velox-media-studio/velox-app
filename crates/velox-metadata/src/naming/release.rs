@@ -42,7 +42,7 @@ fn find_contextual_label(re: &Regex, text: &str) -> Option<usize> {
     static CONTEXT: OnceLock<Regex> = OnceLock::new();
     let context_re = re_cell(
         &CONTEXT,
-        r"(?i)(?:19|20)\d{2}|2160p|1080p|1080i|720p|576p|480p|4k|uhd|blu-?ray|web-?dl|webrip|bdrip|remux|hdtv|S\d{1,2}[ ._-]?E\d{1,3}|\d{1,2}x\d{1,2}|(?:Season|Series)[ ._-]*\d{1,2}|第\s*[0-9零〇一二两三四五六七八九十百]+\s*[季集话話期回]",
+        r"(?i)(?:19|20)\d{2}|2160p|1080p|1080i|720p|576p|480p|4k|uhd|blu-?ray|web-?dl|webrip|bdrip|remux|hdtv|S\d{1,2}[ ._-]?E\d{1,3}|\d{1,2}x\d{1,2}|(?:Season|Series)[ ._-]*\d{1,2}|第\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*[季集话話期回]",
     );
     for cap in re.captures_iter(text) {
         let full = cap.get(0).unwrap();

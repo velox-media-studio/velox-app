@@ -1,0 +1,175 @@
+# Episode numbers that have to be worked out from the folder as a whole.
+
+# [season and number +] 404 beside spelled-out files in a season 4 folder
+@folder Shows/Bramble Court/Season 4
+S04E01.mkv	kind=episode	s=4	e=1
+4x02.mkv	kind=episode	s=4	e=2
+Bramble Court - 03.mkv	kind=episode	s=4	e=3
+bramble.court.404.mkv	kind=episode	s=4	e=4
+Season 4 - Episode 5.mkv	kind=episode	s=4	e=5
+Bramble Court 406.mkv	kind=episode	s=4	e=6
+Bramble Court - 407.mkv	kind=episode	s=4	e=7
+bramble_court_408.mkv	kind=episode	s=4	e=8
+409.mkv	kind=episode	s=4	e=9
+bramble.court.410.720p.mkv	kind=episode	s=4	e=10
+bramble.court.411.hdtv-grp.mkv	kind=episode	s=4	e=11
+[grp] Bramble Court 412.mkv	kind=episode	s=4	e=12
+
+# [season and number -] the number does not belong to this season
+@folder Shows/Tin Harbor/Season 1
+Tin Harbor 100.mkv	kind=episode	e=100
+Tin Harbor 101.mkv	kind=episode	e=101
+
+@folder Shows/Tin Harbor/Season 5
+S05E01.mkv	kind=episode	s=5	e=1
+Tin Harbor 404.mkv	kind=episode	e=404
+
+@folder Shows/Tin Harbor/Season 4
+S03E01.mkv	kind=episode	s=3	e=1
+Tin Harbor 404.mkv	kind=episode	e=404
+
+@folder Shows/Tin Harbor/Season 2
+S02E01.mkv	kind=episode	s=2	e=1
+Tin Harbor 355.mkv	kind=episode	e=355
+
+@folder Shows/Tin Harbor
+S04E01.mkv	kind=episode	s=4	e=1
+Tin Harbor 404.mkv	kind=episode	e=404
+
+# [number and title +] consecutive numbers, each with its own title
+@folder 纪录片/候鸟的地图/正片
+1-启程.mkv	kind=episode	title=候鸟的地图	e=1	eptitle=启程
+2-湿地.mkv	kind=episode	title=候鸟的地图	e=2	eptitle=湿地
+3-越冬.mkv	kind=episode	title=候鸟的地图	e=3	eptitle=越冬
+4-归来.mkv	kind=episode	title=候鸟的地图	e=4	eptitle=归来
+
+@folder 儿童/团团熊的厨房
+01.学做汤圆.mp4	kind=episode	title=团团熊的厨房	e=1	eptitle=学做汤圆
+02.西红柿不见了.mp4	kind=episode	title=团团熊的厨房	e=2	eptitle=西红柿不见了
+03.爷爷的锅.mp4	kind=episode	title=团团熊的厨房	e=3	eptitle=爷爷的锅
+04.大扫除.mp4	kind=episode	title=团团熊的厨房	e=4	eptitle=大扫除
+
+@folder 节目/山里的手艺
+1、竹编.mp4	kind=episode	title=山里的手艺	e=1	eptitle=竹编
+2、陶土.mp4	kind=episode	title=山里的手艺	e=2	eptitle=陶土
+3、蓝染.mp4	kind=episode	title=山里的手艺	e=3	eptitle=蓝染
+
+@folder Shows/Kitchen Stories
+1 - Bread.mkv	kind=episode	title=Kitchen Stories	e=1	eptitle=Bread
+2 - Salt.mkv	kind=episode	title=Kitchen Stories	e=2	eptitle=Salt
+3_Smoke.mkv	kind=episode	title=Kitchen Stories	e=3	eptitle=Smoke
+5 – Honey.mkv	kind=episode	title=Kitchen Stories	e=5	eptitle=Honey
+
+# [number and title -] too few, gaps, or films with their own years
+@folder 影片/两部
+1-启程.mkv	eptitle=-
+2-湿地.mkv	eptitle=-
+
+@folder 影片/零散
+1-启程.mkv	eptitle=-
+17-湿地.mkv	eptitle=-
+52-越冬.mkv	eptitle=-
+
+@folder 电影/机关城系列合集
+1.机关城.2008.mkv	kind=movie	year=2008
+2.机关城2：暗门.2011.mkv	kind=movie	year=2011
+3.机关城3：终局.2014.mkv	kind=movie	year=2014
+
+@folder 合集/陆小满导演作品
+2001 - 小站.mkv	kind=movie	year=2001
+2005 - 长堤.mkv	kind=movie	year=2005
+2012 - 旧信.mkv	kind=movie	year=2012
+
+@folder 电影/短片
+1-启程.mkv	eptitle=-
+2-湿地.mkv	eptitle=-
+3-越冬.mkv	eptitle=-
+
+# [subtitled parts +] three or more parts, each with its own subtitle
+@folder Docs/The Deep River
+The Deep River - Part 1 - Source.mp4	kind=episode	title=The Deep River	e=1	eptitle=Source
+The Deep River - Part 2 - Delta.mp4	kind=episode	title=The Deep River	e=2	eptitle=Delta
+The Deep River - Part 3 - Sea.mp4	kind=episode	title=The Deep River	e=3	eptitle=Sea
+
+@folder Docs/High Ground
+High Ground Part 1 - Scree.mkv	kind=episode	e=1	eptitle=Scree
+High Ground Part 2 - Pass.mkv	kind=episode	e=2	eptitle=Pass
+High Ground Part 3 - Summit.mkv	kind=episode	e=3	eptitle=Summit
+High Ground Part 4 - Descent.mkv	kind=episode	e=4	eptitle=Descent
+
+@folder Docs/Old Roads
+Old.Roads.Pt.1-North.mkv	kind=episode	e=1	eptitle=North
+Old.Roads.Pt.2-East.mkv	kind=episode	e=2	eptitle=East
+Old.Roads.Pt.3-South.mkv	kind=episode	e=3	eptitle=South
+
+@folder Docs/Night Trades
+Night Trades - Part I: Bakers.mkv	kind=episode	e=1	eptitle=Bakers
+Night Trades - Part II: Porters.mkv	kind=episode	e=2	eptitle=Porters
+Night Trades - Part III: Fishers.mkv	kind=episode	e=3	eptitle=Fishers
+
+@folder Docs/Low Tide
+Low.Tide.Part.1.Mud.mkv	kind=episode	e=1	eptitle=Mud
+Low.Tide.Part.2.Reeds.mkv	kind=episode	e=2	eptitle=Reeds
+Low.Tide.Part.3.Gulls.mkv	kind=episode	e=3	eptitle=Gulls
+
+# [subtitled parts -] two parts, or parts without subtitles, stay one film split up
+@folder Movies/The Long War (2010)
+The Long War - Part 1 - Dawn.mkv	kind=movie	part=1
+The Long War - Part 2 - Dusk.mkv	kind=movie	part=2
+
+@folder Movies/Stone Garden (2012)
+Stone Garden Part 1.mkv	kind=movie	part=1
+Stone Garden Part 2.mkv	kind=movie	part=2
+Stone Garden Part 3.mkv	kind=movie	part=3
+
+@folder Movies/Cold Coast (2008)
+Cold Coast Part 1 - 1080p.mkv	kind=movie	part=1
+Cold Coast Part 2 - 1080p.mkv	kind=movie	part=2
+
+# [lone film in a category +] one film under a category folder is no series
+@folder 纪录片/最后的灯塔看守人 (2018)
+最后的灯塔看守人.2018.1080p.中字.mkv	kind=movie	year=2018
+最后的灯塔看守人.2018.1080p.中字.srt	kind=movie	year=2018
+
+@folder 纪录片/冰原
+冰原.mkv	kind=movie	title=冰原
+
+@folder 记录片/深海独行 (2020)
+深海独行.mkv	kind=movie	title=深海独行	year=2020
+
+@folder Documentaries/The Salt Road (2015)
+The Salt Road (2015).mkv	kind=movie	title=The Salt Road	year=2015
+
+@folder Documentary/Glass Field
+Glass.Field.1080p.mkv	kind=movie	title=Glass Field
+
+@folder 动画/纸鸢 (2016)
+纸鸢.mp4	kind=movie	title=纸鸢	year=2016
+
+@folder 纪录片
+风中古塔.2011.mkv	kind=movie	title=风中古塔	year=2011
+
+@folder 影视/纪录片/远山 2019
+远山.2019.mkv	kind=movie	title=远山	year=2019
+
+@folder 纪录片/夜行动物 (2019)
+夜行动物.2019.mkv	kind=movie	title=夜行动物	year=2019
+夜行动物.2019.chs.srt	kind=movie	year=2019
+
+# [lone film in a category -] real numbering, several files, or a series category
+@folder 纪录片/蓝色星球笔记
+蓝色星球笔记.S01E01.mkv	kind=episode	s=1	e=1
+
+@folder 纪录片/海上的一年
+01.mkv	kind=episode	title=海上的一年	e=1
+02.mkv	kind=episode	title=海上的一年	e=2
+
+@folder 剧集/孤本 (2019)
+孤本.2019.mkv	kind=episode
+
+@folder 纪录片/山河志/Season 1
+山河志.mkv	kind=episode
+
+@folder 纪录片/双片
+甲地.mkv	kind=episode
+乙地.mkv	kind=episode

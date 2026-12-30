@@ -118,7 +118,10 @@ pub(super) fn consume_se_continuation(
 
 pub(super) fn match_s_e(work: &str) -> Option<NumberingHit> {
     static SE_RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&SE_RE, r"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]?E(\d{1,4})");
+    let re = re_cell(
+        &SE_RE,
+        r"(?i)(?:^|[^A-Za-z0-9])S(\d{1,2})[ ._-]*(?:EP|E)[ ._-]?(\d{1,4})",
+    );
     {
         let cap = re.captures_iter(work).next()?;
         let season_m = cap.get(1)?;
@@ -603,7 +606,7 @@ pub(super) fn match_chinese_numbering(work: &str, allow_direct_cjk: bool) -> Opt
     static RE_LIST: OnceLock<Regex> = OnceLock::new();
     let re_list = re_cell(
         &RE_LIST,
-        r"第\s*([0-9零〇一二两三四五六七八九十百]+(?:\s*[、,，和]\s*第?\s*[0-9零〇一二两三四五六七八九十百]+)+)\s*[集话話回期]",
+        r"第\s*([0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+(?:\s*[、,，和]\s*第?\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+)+)\s*[集话話回期]",
     );
     for cap in re_list.captures_iter(work) {
         let full = cap.get(0).unwrap();
@@ -680,7 +683,7 @@ pub(super) fn match_number_final_label(work: &str) -> Option<NumberingHit> {
     static RE_NUM_FINAL: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &RE_NUM_FINAL,
-        r"(?:^|[^0-9])(\d{1,4})\s*(?:大结局|最终话|最終話|完结|完)(?:$|[^A-Za-z0-9])",
+        r"(?:^|[^0-9])(\d{1,4})(?:[ ._-]+(?:超清版?|高清版?|蓝光版?|修复版?|数码修复|4K修复|4k修复|完整版|无水印版?|收藏版|版|国语中字|国语|中字|简中|繁中|字幕|双音轨|1080p|720p|2160p|4K|4k|HD|全集|合集))*[ ._-]*(?:大结局|最终话|最終話|完结|完)(?:$|[^A-Za-z0-9])",
     );
     for cap in re.captures_iter(work) {
         let num = cap.get(1).unwrap();

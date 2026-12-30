@@ -1,4 +1,8 @@
+use std::collections::{HashMap, HashSet};
+
 use super::*;
+
+use super::post_support::*;
 
 pub(super) struct Analysis {
     pub(super) media: ParsedMedia,
@@ -129,7 +133,8 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                         && w[2].is_ascii_digit()
                         && w[3].is_ascii_digit()
                 });
-                if !maybe_year {
+                // The month and day after a full date's year are no title.
+                if !maybe_year || crate::naming::numbering::detect_full_date(stem).is_some() {
                     continue;
                 }
                 let Some(cap) = re.captures(stem) else {
@@ -150,27 +155,25 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
             }
         }
         let folder_key = title_fold_key(folder);
-        let mut group_keys: Vec<String> = Vec::new();
-        for s in &shapes {
-            if !s.prefix_key.is_empty() && !group_keys.contains(&s.prefix_key) {
-                group_keys.push(s.prefix_key.clone());
+        let mut groups: HashMap<String, Vec<usize>> = HashMap::new();
+        for (pos, s) in shapes.iter().enumerate() {
+            if !s.prefix_key.is_empty() {
+                groups.entry(s.prefix_key.clone()).or_default().push(pos);
             }
         }
-        for key in group_keys {
-            let group: Vec<&Shape> = shapes.iter().filter(|s| s.prefix_key == key).collect();
-            if group.len() < 2 || !folder_key.contains(&key) {
+        for (key, group_idx) in groups {
+            if group_idx.len() < 2 || !folder_key.contains(&key) {
                 continue;
             }
-            let mut years: Vec<u16> = Vec::new();
-            for s in &group {
-                if !years.contains(&s.year) {
-                    years.push(s.year);
-                }
+            let mut years: HashSet<u16> = HashSet::new();
+            for &pos in &group_idx {
+                years.insert(shapes[pos].year);
             }
             if years.len() < 2 {
                 continue;
             }
-            for s in group {
+            for &pos in &group_idx {
+                let s = &shapes[pos];
                 if crate::naming::numbering::detect_numbering(&s.rest).is_some() {
                     continue;
                 }
@@ -182,10 +185,15 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         }
     }
 
+    apply_folder_code(&mut analyses, ctx);
+    apply_date_notes(&mut analyses, folder_titles);
+    apply_numbered_titles(&mut analyses, ctx);
+    apply_subtitled_parts(&mut analyses, ctx);
+
     // Folder-level evidence: if non-extra files carry several distinct
     // explicit titles, the parent folder is a collection/category rather
     // than the work title.
-    let mut distinct_own_keys: Vec<String> = Vec::new();
+    let mut distinct_own_keys: HashSet<String> = HashSet::new();
     let mut file_has_year_vec: Vec<bool> = Vec::with_capacity(analyses.len());
     for a in &analyses {
         let has_year = a.own_year.is_some() && a.own_titles.len() > 1;
@@ -194,17 +202,47 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
             continue;
         }
         if let Some(t) = a.own_titles.first() {
+            if crate::naming::titles::is_marker_only_text(t) {
+                continue;
+            }
             let key = collection_title_key(t);
             let matches_folder = folder_titles
                 .iter()
                 .any(|ft| title_fold_key(&ft.text) == key);
-            if !key.is_empty() && !matches_folder && !distinct_own_keys.contains(&key) {
-                distinct_own_keys.push(key);
+            if !key.is_empty() && !matches_folder {
+                distinct_own_keys.insert(key);
             }
         }
     }
     let folder_is_collection = distinct_own_keys.len() >= 2;
-    let folder_loose_parsed: Vec<ParsedTitle> = folder_loose_titles
+    let category_work_keys: Vec<String> = analyses
+        .iter()
+        .filter(|a| {
+            !a.camcorder && a.extra.is_none() && a.provisional_kind != ProvisionalKind::Unknown
+        })
+        .filter_map(|a| a.own_titles.first())
+        .filter(|t| {
+            !crate::naming::titles::is_marker_only_text(t)
+                && !crate::naming::title_checks::is_suspicious_title(t)
+        })
+        .map(|t| collection_title_key(t))
+        .filter(|k| !k.is_empty())
+        .collect::<Vec<_>>();
+    let mut category_keys_unique = category_work_keys;
+    category_keys_unique.sort();
+    category_keys_unique.dedup();
+    let folder_is_category = category_keys_unique.len() >= 3;
+    let effective_folder_titles: Vec<ParsedTitle> = folder_titles
+        .iter()
+        .filter(|t| !(folder_is_category && matches!(t.origin, TitleOrigin::Folder(1))))
+        .cloned()
+        .collect();
+    let effective_folder_loose: Vec<(usize, String)> = folder_loose_titles
+        .iter()
+        .filter(|(depth, _)| !(folder_is_category && *depth == 1))
+        .cloned()
+        .collect();
+    let folder_loose_parsed: Vec<ParsedTitle> = effective_folder_loose
         .iter()
         .map(|(_, text)| ParsedTitle {
             text: text.clone(),
@@ -218,7 +256,7 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         }
         a.media.titles = merge_titles(
             &a.own_titles,
-            folder_titles,
+            &effective_folder_titles,
             MergeFlags {
                 is_extra: a.extra.is_some(),
                 folder_is_collection,
@@ -228,15 +266,19 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
             &a.loose_titles,
             &folder_loose_parsed,
         );
+        drop_year_from_bilingual(&mut a.media);
         let first_title = a.media.titles.first().map(|t| t.text.clone());
         let suspicious = first_title.as_deref().is_some_and(|t| {
-            if crate::naming::round6::is_pure_numeric_title(t) && a.own_year.is_some() {
+            if crate::naming::title_checks::is_pure_numeric_title(t) && a.own_year.is_some() {
                 false
             } else {
-                crate::naming::round6::is_suspicious_title(t)
+                crate::naming::title_checks::is_suspicious_title(t)
             }
         });
-        if suspicious {
+        let marker_only = first_title
+            .as_deref()
+            .is_some_and(crate::naming::titles::is_marker_only_text);
+        if suspicious || marker_only {
             let first_key = first_title
                 .as_deref()
                 .map(lowercase_key)
@@ -244,12 +286,12 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
             let usable = if folder_is_collection {
                 None
             } else {
-                folder_titles
+                effective_folder_titles
                     .iter()
                     .find(|ft| {
                         let text = ft.text.trim();
                         !text.is_empty()
-                            && !crate::naming::round6::is_suspicious_title(text)
+                            && !crate::naming::titles::is_marker_only_text(text)
                             && lowercase_key(text) != first_key
                     })
                     .cloned()
@@ -266,7 +308,7 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                 } else {
                     a.media.titles.insert(0, ft);
                 }
-            } else {
+            } else if suspicious {
                 a.force_low_confidence = true;
             }
         }
@@ -278,8 +320,8 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                 .map(|s| s.as_str())
                 .or_else(|| a.media.titles.first().map(|t| t.text.as_str()));
             if let (Some(first), Some(ft)) = (own_first, folder_titles.first()) {
-                if !crate::naming::round6::title_keys_contain(first, &ft.text)
-                    && !crate::naming::round6::is_suspicious_title(&ft.text)
+                if !crate::naming::title_checks::title_keys_contain(first, &ft.text)
+                    && !crate::naming::title_checks::is_suspicious_title(&ft.text)
                 {
                     a.cap_medium_confidence = true;
                 }
@@ -294,23 +336,19 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
     // movie collection, not a series.
     let mut is_collection = false;
     if kind != FolderKind::Show {
-        let mut years = Vec::new();
-        let mut title_keys = Vec::new();
+        let mut years = HashSet::new();
+        let mut title_keys = HashSet::new();
         let mut any_explicit_number = false;
         for a in &analyses {
             if a.camcorder || a.extra.is_some() {
                 continue;
             }
             if let Some(y) = a.own_year {
-                if !years.contains(&y) {
-                    years.push(y);
-                }
+                years.insert(y);
             }
             if let Some(t) = a.own_titles.first() {
                 let key = lowercase_key(t);
-                if !title_keys.contains(&key) {
-                    title_keys.push(key);
-                }
+                title_keys.insert(key);
             }
             if a.hit
                 .as_ref()
@@ -486,6 +524,10 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         }
     }
 
+    if let Some(FolderSeason::Regular(season)) = folder_season {
+        split_compact_numbers(&mut analyses, season);
+    }
+
     // English series using 101/102-style three-digit numbers: split into
     // season/episode when the whole folder uses three-digit numbers, no other
     // season cue is present, and the naming looks like a Western series.
@@ -566,15 +608,30 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         };
         let has_gap_between_hundreds =
             sorted_hundreds.len() >= 2 && sorted_hundreds.windows(2).any(|w| w[1] > w[0] + 1);
+        let title_has_digit = analyses.iter().any(|a| {
+            !a.camcorder
+                && a.extra.is_none()
+                && a.media
+                    .titles
+                    .first()
+                    .is_some_and(|t| t.text.chars().any(|c| c.is_ascii_digit()))
+        });
+        let folder_is_anime = folder.split('/').any(|seg| {
+            let lower = seg.trim().to_ascii_lowercase();
+            matches!(
+                lower.as_str(),
+                "动漫" | "动画" | "番剧" | "日番" | "新番" | "anime" | "日漫"
+            )
+        });
         let candidate_group = all_three_digit
             && western_style
             && all_latin
-            && (starts_small || has_gap_between_hundreds);
+            && (starts_small || has_gap_between_hundreds || (title_has_digit && !folder_is_anime));
         if candidate_group {
             static RE_EXPLICIT_SEASON: OnceLock<Regex> = OnceLock::new();
             let explicit_re = re_cell(
                 &RE_EXPLICIT_SEASON,
-                r"(?i)(?:^|[^A-Za-z0-9])(?:S\d{1,2}|Season|Series|\d{1,2}x\d{1,2}|第\s*[0-9零〇一二两三四五六七八九十百]+\s*季)",
+                r"(?i)(?:^|[^A-Za-z0-9])(?:S\d{1,2}|Season|Series|\d{1,2}x\d{1,2}|第\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*季)",
             );
             let has_explicit_season = analyses.iter().any(|a| explicit_re.is_match(&a.stem));
             if !has_explicit_season {
@@ -628,14 +685,31 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         .filter(|a| {
             !a.camcorder
                 && a.extra.is_none()
-                && crate::naming::round6::has_episode_number(&a.media.numbering)
+                && crate::naming::title_checks::has_episode_number(&a.media.numbering)
         })
         .count();
     let most_files_numbered = regular_count >= 2 && numbered_count * 2 > regular_count;
 
+    let mut title_key_counts: HashMap<String, usize> = HashMap::new();
+    for a in &analyses {
+        if !a.camcorder && a.media.numbering == Numbering::None {
+            if let Some(t) = a.media.titles.first() {
+                *title_key_counts.entry(title_fold_key(&t.text)).or_insert(0) += 1;
+            }
+        }
+    }
+
+    let sections = section_count(file_names);
+    let lone_film_category = main_video_count(&analyses, file_names) == 1
+        && folder_season.is_none()
+        && segments.iter().any(|s| is_mixed_category(s))
+        && !segments
+            .iter()
+            .any(|s| is_series_category(s) && !is_mixed_category(s));
+
     // Finalize kinds, confidence and display names.
     let mut results = Vec::with_capacity(analyses.len());
-    for mut a in analyses {
+    for (idx, mut a) in analyses.into_iter().enumerate() {
         if a.camcorder {
             results.push(a.media);
             continue;
@@ -693,7 +767,10 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
                         let own_year_distinct = a.own_year.is_some()
                             && !own_title_key.is_empty()
                             && !folder_title_keys.contains(&own_title_key);
-                        if !movie_marker && !own_year_distinct {
+                        if lone_film_category {
+                            // A documentary or cartoon folder also holds films.
+                            a.cap_medium_confidence = true;
+                        } else if !movie_marker && !own_year_distinct {
                             a.media.kind = ParsedKind::Episode;
                             a.media.numbering = Numbering::None;
                             a.force_low_confidence = true;
@@ -747,6 +824,11 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         if a.cap_medium_confidence && a.media.confidence == Confidence::High {
             a.media.confidence = Confidence::Medium;
         }
+        if a.media.confidence != Confidence::Low
+            && isolated_nonstandard_title(folder, file_names[idx], &title_key_counts, &a.media)
+        {
+            a.media.confidence = Confidence::Low;
+        }
         if most_files_numbered
             && a.extra.is_none()
             && a.media.numbering == Numbering::None
@@ -754,6 +836,13 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
             && a.media.confidence == Confidence::High
         {
             a.media.confidence = Confidence::Medium;
+        }
+        if a.force_low_confidence || is_guessed_number(file_names[idx], sections, segments) {
+            a.media.confidence = Confidence::Low;
+        }
+        // Added after the confidence: it must not make the guess look better.
+        if a.media.year.is_none() && a.media.kind == ParsedKind::Movie {
+            a.media.year = year_before_chinese(&a.stem);
         }
         if a.media.display_name.is_empty() {
             a.media.display_name = fallback_display_name(&a.stem);
@@ -766,423 +855,4 @@ pub(super) fn post_process(mut analyses: Vec<Analysis>, ctx: &PostContext<'_>) -
         results.push(a.media);
     }
     results
-}
-
-pub(super) fn series_folder_year_is_title(
-    year: u16,
-    file_names: &[&str],
-    path_is_series: bool,
-    path_is_movie: bool,
-    path_is_variety: bool,
-    wrapped: bool,
-    release_pack: bool,
-) -> bool {
-    let mut ambiguous =
-        path_is_series && !path_is_movie && !path_is_variety && !wrapped && !release_pack;
-    if ambiguous {
-        let file_has_folder_year = {
-            static RE_YEAR_B: OnceLock<Regex> = OnceLock::new();
-            let re = re_cell(&RE_YEAR_B, r"(?:^|[^0-9])((?:19|20)\d{2})(?:$|[^0-9])");
-            file_names.iter().any(|f| {
-                let raw = file_stem(f);
-                let no_emoji = strip_emoji(raw);
-                let normalized = normalize_fullwidth(&no_emoji);
-                re.captures_iter(normalized.as_ref()).any(|cap| {
-                    cap.get(1)
-                        .and_then(|m| m.as_str().parse::<u16>().ok())
-                        .is_some_and(|y| y == year)
-                })
-            })
-        };
-        let file_has_series_detail = file_names.iter().any(|f| {
-            static RE_SE: OnceLock<Regex> = OnceLock::new();
-            let se_re = re_cell(&RE_SE, r"(?i)S\d{1,2}[ ._-]?E\d{1,4}");
-            let raw = file_stem(f);
-            let no_emoji = strip_emoji(raw);
-            let normalized = normalize_fullwidth(&no_emoji);
-            let no_copy = strip_copy_markers(normalized.as_ref());
-            let cleaned = clean_trailing_suffixes(no_copy.as_ref());
-            let stem = cleaned.as_ref();
-            let release = detect_release(stem);
-            let has_release = release.resolution.is_some()
-                || !release.hdr.is_empty()
-                || release.source.is_some()
-                || release.video_codec.is_some()
-                || !release.audio.is_empty()
-                || release.release_group.is_some()
-                || !release.subtitle_languages.is_empty();
-            if has_release {
-                return true;
-            }
-            if let Some(m) = se_re.find(stem) {
-                let tail = stem[m.end()..].trim_matches([' ', '.', '_', '-']);
-                !tail.is_empty()
-            } else {
-                false
-            }
-        });
-        ambiguous = file_has_folder_year && file_has_series_detail;
-    }
-    ambiguous
-}
-
-pub(super) type CollectionCandidates = Vec<Option<(u32, usize, usize)>>;
-pub(super) type PreparedFileGroups = (CollectionCandidates, Vec<bool>, Vec<bool>, bool);
-
-pub(super) fn prepare_file_groups(file_names: &[&str], path_is_movie: bool) -> PreparedFileGroups {
-    // Detect leading collection indices before per-file analysis. When
-    // several siblings share this shape with distinct indices, strip them;
-    // a lone candidate keeps the stripped form as an alternate title.
-    let collection_candidates: CollectionCandidates = file_names
-        .iter()
-        .map(|file| find_collection_index_candidate(file_stem(file)))
-        .collect();
-    let mut collection_group_strip = vec![false; file_names.len()];
-    {
-        let mut distinct = Vec::new();
-        for candidate in collection_candidates.iter().flatten() {
-            if !distinct.contains(&candidate.0) {
-                distinct.push(candidate.0);
-            }
-        }
-        if distinct.len() >= 2 {
-            for i in 0..file_names.len() {
-                if collection_candidates[i].is_some() {
-                    collection_group_strip[i] = true;
-                }
-            }
-        }
-    }
-
-    let serial_strip = if path_is_movie {
-        let serial_matches: Vec<Option<(u32, usize, String)>> = file_names
-            .iter()
-            .map(|file| {
-                let raw = file_stem(file);
-                let no_emoji = strip_emoji(raw);
-                let stem = normalize_fullwidth(&no_emoji);
-                leading_serial_parts(&stem).map(|(idx, end)| {
-                    let rest_key = title_fold_key(stem[end..].trim());
-                    (idx, end, rest_key)
-                })
-            })
-            .collect();
-        let mut distinct_rest: Vec<&str> = Vec::new();
-        for m in serial_matches.iter().flatten() {
-            if !distinct_rest.contains(&m.2.as_str()) {
-                distinct_rest.push(m.2.as_str());
-            }
-        }
-        if distinct_rest.len() >= 2 {
-            serial_matches.iter().map(|m| m.is_some()).collect()
-        } else {
-            vec![false; file_names.len()]
-        }
-    } else {
-        vec![false; file_names.len()]
-    };
-    let direct_cjk_allow = !path_is_movie
-        && file_names
-            .iter()
-            .filter(|f| has_direct_cjk_episode(f))
-            .count()
-            >= 2;
-
-    (
-        collection_candidates,
-        collection_group_strip,
-        serial_strip,
-        direct_cjk_allow,
-    )
-}
-
-pub(super) fn build_folder_title_keys(
-    folder_titles: &[ParsedTitle],
-    folder_year_titles: &[(String, u16)],
-) -> Vec<String> {
-    let mut folder_title_keys: Vec<String> = folder_titles
-        .iter()
-        .map(|t| title_fold_key(&t.text))
-        .collect();
-    for (base, y) in folder_year_titles {
-        folder_title_keys.push(title_fold_key(&format!("{base} {y}")));
-    }
-
-    folder_title_keys
-}
-
-pub(super) fn compute_date_context(
-    segments: &[&str],
-    folder_year: Option<u16>,
-    file_names: &[&str],
-) -> bool {
-    let date_context = segments.iter().any(|seg| {
-        seg.contains("综艺")
-            || seg.contains("脱口秀")
-            || seg.contains("真人秀")
-            || contains_ascii_ci(seg, "variety")
-            || contains_ascii_ci(seg, "talkshow")
-    }) || folder_year.is_some()
-        || {
-            let mut date_like = 0usize;
-            for f in file_names {
-                let st = file_stem(f);
-                if !has_date_like_digits(st) {
-                    continue;
-                }
-                if detect_full_date(st).is_some() || detect_short_date(st).is_some() {
-                    date_like += 1;
-                    if date_like >= 2 {
-                        break;
-                    }
-                }
-            }
-            date_like >= 2
-        };
-
-    date_context
-}
-
-pub(super) fn prepare_part_state(
-    file_names: &[&str],
-    folder_season: Option<FolderSeason>,
-) -> (Option<String>, bool, Vec<Option<u32>>) {
-    let folder_season_digits = match folder_season {
-        Some(FolderSeason::Regular(s)) => Some(s.to_string()),
-        _ => None,
-    };
-    let folder_has_middle = file_names.iter().any(|f| f.contains('中'));
-    let parts: Vec<Option<u32>> = vec![None; file_names.len()];
-    (folder_season_digits, folder_has_middle, parts)
-}
-
-pub(super) fn append_collection_alt_titles(
-    own_titles: &mut Vec<String>,
-    title_region: &str,
-    single_collection_candidate: bool,
-    hit: Option<&NumberingHit>,
-) {
-    if !single_collection_candidate || hit.is_some() {
-        return;
-    }
-    if let Some(end) = collection_index_end(title_region) {
-        let alt_region = &title_region[end..];
-        let alt = super::extract_titles_from_region(alt_region);
-        let mut insert_at = 1.min(own_titles.len());
-        for t in alt.titles {
-            let key = lowercase_key(&t);
-            if own_titles.iter().all(|x| lowercase_key(x) != key) {
-                let pos = insert_at.min(own_titles.len());
-                own_titles.insert(pos, t);
-                insert_at = pos + 1;
-            }
-        }
-    }
-}
-
-pub(super) fn insert_alt_title(own_titles: &mut Vec<String>, alt: &str) {
-    if own_titles
-        .iter()
-        .all(|x| lowercase_key(x) != lowercase_key(alt))
-    {
-        let pos = 1.min(own_titles.len());
-        own_titles.insert(pos, alt.to_owned());
-    }
-}
-
-pub(super) fn resolve_protected_prefix(
-    work: &str,
-    folder_prefix_index: &[(String, String)],
-    fallback_keys: &[String],
-) -> Option<(usize, Option<String>)> {
-    if let Some((end, title)) =
-        crate::naming::round6::match_folder_prefix(work, folder_prefix_index)
-    {
-        Some((end, Some(title)))
-    } else {
-        crate::naming::round6::match_fallback_prefix(work, fallback_keys).map(|end| (end, None))
-    }
-}
-
-pub(super) fn rewrite_folder_derived_titles(
-    own_titles: &mut Vec<String>,
-    folder_base_title: Option<&(String, u32)>,
-    folder_season_digits: Option<&String>,
-    folder_title_keys: &[String],
-) {
-    if let Some((base, season_n)) = folder_base_title {
-        let base_key = title_fold_key(base);
-        let mut rewritten = Vec::with_capacity(own_titles.len());
-        for t in own_titles.drain(..) {
-            let trimmed = t.trim();
-            let suffix_digits: String = trimmed
-                .chars()
-                .rev()
-                .take_while(|c| c.is_ascii_digit())
-                .collect::<String>()
-                .chars()
-                .rev()
-                .collect();
-            let candidate_base = trimmed[..trimmed.len() - suffix_digits.len()]
-                .trim_end_matches([' ', '-', '.', '_', '·']);
-            if suffix_digits == season_n.to_string() && title_fold_key(candidate_base) == base_key {
-                rewritten.push(base.clone());
-            } else {
-                rewritten.push(t);
-            }
-        }
-        *own_titles = rewritten;
-    }
-    if let Some(s_digits) = folder_season_digits {
-        if own_titles
-            .iter()
-            .any(|t| t.trim().ends_with(s_digits.as_str()))
-        {
-            let mut rewritten = Vec::with_capacity(own_titles.len());
-            for t in own_titles.drain(..) {
-                let trimmed = t.trim();
-                let mut stripped = None;
-                if let Some(base) = trimmed.strip_suffix(s_digits.as_str()) {
-                    let base_trim = base.trim_end_matches([' ', '-', '.', '_', '·']);
-                    if !base_trim.is_empty()
-                        && folder_title_keys.contains(&title_fold_key(base_trim))
-                    {
-                        stripped = Some(base_trim.to_owned());
-                    }
-                }
-                rewritten.push(stripped.unwrap_or(t));
-            }
-            *own_titles = rewritten;
-        }
-    }
-}
-
-pub(super) fn apply_year_in_title(
-    own_titles: &mut Vec<String>,
-    title_region: &str,
-    extracted_year: Option<u16>,
-    folder_year_titles: &[(String, u16)],
-    folder_titles: &[ParsedTitle],
-) -> bool {
-    let mut year_in_title = false;
-    if let (Some(own_first), Some(y)) = (own_titles.first().cloned(), extracted_year) {
-        let own_key = title_fold_key(&own_first);
-        let year_follows_phrase = year_is_title_phrase(title_region, y);
-        for (folder_base, fy) in folder_year_titles {
-            if *fy == y && title_fold_key(folder_base) == own_key && year_follows_phrase {
-                let combined = format!("{folder_base} {fy}");
-                if own_titles
-                    .iter()
-                    .all(|t| title_fold_key(t) != title_fold_key(&combined))
-                {
-                    own_titles.insert(0, combined);
-                }
-                year_in_title = true;
-                break;
-            }
-        }
-        if !year_in_title && year_follows_phrase {
-            let combined = format!("{own_first} {y}");
-            if folder_titles
-                .iter()
-                .any(|ft| title_fold_key(&ft.text) == title_fold_key(&combined))
-            {
-                if own_titles
-                    .iter()
-                    .all(|t| title_fold_key(t) != title_fold_key(&combined))
-                {
-                    own_titles.insert(0, combined);
-                }
-                year_in_title = true;
-            }
-        }
-    }
-    year_in_title
-}
-
-pub(super) fn has_release_info(release: &ReleaseInfo) -> bool {
-    release.resolution.is_some()
-        || !release.hdr.is_empty()
-        || release.source.is_some()
-        || release.video_codec.is_some()
-        || !release.audio.is_empty()
-        || release.release_group.is_some()
-        || !release.subtitle_languages.is_empty()
-}
-
-pub(super) type AttachedCache = (Vec<Option<(String, u32)>>, bool);
-
-pub(super) fn period_title_cue_start(work: &str) -> Option<usize> {
-    if !work.contains('期') {
-        return None;
-    }
-    static RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE, r"第\s*[0-9零〇一二两三四五六七八九十百]{1,6}\s*期");
-    re.find(work).map(|m| m.start())
-}
-
-pub(super) fn leading_bracket_title_match(
-    stem: &str,
-    folder_title_keys: &[String],
-) -> Option<(String, usize)> {
-    let trimmed_start = stem.len() - stem.trim_start().len();
-    let rest = &stem[trimmed_start..];
-    let first = rest.chars().next()?;
-    let (open, close) = match first {
-        '[' => ('[', ']'),
-        '【' => ('【', '】'),
-        _ => return None,
-    };
-    let _ = open;
-    let close_idx = rest.find(close)?;
-    let content = &rest[first.len_utf8()..close_idx];
-    let trimmed_content = content.trim();
-    if trimmed_content.is_empty()
-        || !folder_title_keys
-            .iter()
-            .any(|key| folded_key_eq(trimmed_content, key))
-    {
-        return None;
-    }
-    let after = &rest[close_idx + close.len_utf8()..];
-    {
-        static RE_YEAR: OnceLock<Regex> = OnceLock::new();
-        static RE_DATE: OnceLock<Regex> = OnceLock::new();
-        let year_re = re_cell(&RE_YEAR, r"(?:19|20)\d{2}(?:$|[^0-9])");
-        let date_re = re_cell(
-            &RE_DATE,
-            r"(?:19|20)\d{2}(?:[-/年]\d{1,2}[-/月]\d{1,2}|[0-1]\d[0-3]\d)",
-        );
-        if year_re.is_match(after) && !date_re.is_match(after) {
-            return None;
-        }
-    }
-    let prefix = content.trim();
-    let new_stem = if after.is_empty() {
-        format!("{}{}", &stem[..trimmed_start], prefix)
-    } else {
-        format!("{}{} {}", &stem[..trimmed_start], prefix, after)
-    };
-    let prefix_end = trimmed_start + prefix.len();
-    Some((new_stem, prefix_end))
-}
-
-pub(super) fn folded_key_eq(text: &str, key: &str) -> bool {
-    let mut key_chars = key.chars();
-    for ch in text.chars() {
-        if ch == '&' {
-            for expected in "and".chars() {
-                if key_chars.next() != Some(expected) {
-                    return false;
-                }
-            }
-        } else if ch.is_alphanumeric() {
-            for lc in ch.to_lowercase() {
-                if key_chars.next() != Some(lc) {
-                    return false;
-                }
-            }
-        }
-    }
-    key_chars.next().is_none()
 }

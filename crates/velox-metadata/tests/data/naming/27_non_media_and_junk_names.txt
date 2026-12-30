@@ -1,0 +1,146 @@
+# Files that are neither video nor subtitle, and clips whose names say nothing.
+
+# [non-media +] unknown, and the episodes beside them are read as before
+@folder 剧集/石桥往事
+石桥往事 - 01.mp4	kind=episode	title=石桥往事	e=1
+石桥往事 - 02.mp4	kind=episode	title=石桥往事	e=2
+03.jpg	kind=unknown	conf=low
+poster.PNG	kind=unknown	conf=low
+播出表 2024.pdf	kind=unknown	conf=low
+石桥往事 - 01.nfo	kind=unknown	conf=low
+更多剧集请看这里.txt	kind=unknown	conf=low
+收藏网址.url	kind=unknown	conf=low
+字幕包.zip	kind=unknown	conf=low
+播放器安装.exe	kind=unknown	conf=low
+片头曲.mp3	kind=unknown	conf=low
+S01E09.torrent	kind=unknown	conf=low
+
+# [non-media -] video and subtitle files stay media
+@folder TV/Iron Meadow/Season 1
+Iron.Meadow.S01E01.mkv	kind=episode	title=Iron Meadow	s=1	e=1
+Iron.Meadow.S01E01.en.srt	kind=episode	title=Iron Meadow	s=1	e=1
+Iron.Meadow.S01E01.chs.ass	kind=episode	title=Iron Meadow	s=1	e=1
+Iron.Meadow.S01E02.mp4	kind=episode	title=Iron Meadow	s=1	e=2
+Iron.Meadow.S01E02.sup	kind=episode	title=Iron Meadow	s=1	e=2
+Iron.Meadow.S01E03.ts	kind=episode	title=Iron Meadow	s=1	e=3
+Iron.Meadow.S01E04.TXT.mkv	kind=episode	title=Iron Meadow	s=1	e=4
+
+# [export names +] type word, date, time: not a show
+@folder 手机导出/聊天视频
+video_2024-02-11_20-15-33.mp4	kind=unknown
+record_20240211201533.mp4	kind=unknown
+VIDEO-2024-03-05-09-41-07.mp4	kind=unknown
+movie_20231120_1830.mp4	kind=unknown
+clip 2024.01.02 03.04.05.mp4	kind=unknown
+Recording_2024-05-06_at_11.22.33.mov	kind=unknown
+视频_20240508_101112.mp4	kind=unknown
+录像-2024-06-07-080910.mp4	kind=unknown
+screen_video_20240709_121314.mp4	kind=unknown
+短视频_2024-08-09_10-11-12.mp4	kind=unknown
+capture_20240910_131415_2.mp4	kind=unknown
+
+video.2024-02-11.20-15-33.mp4	kind=unknown
+record.20240211201533.mp4	kind=unknown
+Recording.2024-05-06.at.11.22.33.mov	kind=unknown
+
+# [export names -] the same words inside a real title
+@folder 影片
+video_game_heroes.mkv	kind=movie
+Record of a Quiet Town (2019).mkv	kind=movie	year=2019
+The.Camera.Man.2024.02.11.mkv	kind=episode	date=2024-02-11
+录像带疑云 2018.mkv	kind=movie	year=2018
+Movie 43 Lanterns.mkv	kind=movie
+
+# [bare numbers +] course sections are no confident episodes
+@folder 课程/木工入门
+1-1 认识工具.mp4	conf=low
+1-2 量与画线.mp4	conf=low
+2-1 锯切.mp4	conf=low
+2.2 打磨.mp4	conf=low
+
+@folder 课程/烘焙课
+3-1.mp4	conf=low
+3-2.mp4	conf=low
+
+# [bare numbers +] a lone number in a dump folder
+@folder 网盘/转存/资源0412
+1.mp4	conf=low
+
+@folder 下载
+2.mp4	conf=low
+
+@folder 新建文件夹
+7.mkv	conf=low
+
+@folder 分享/合集
+12.mp4	conf=low
+
+# [bare numbers -] a named show folder keeps its bare numbers
+@folder 下载/青瓷渡
+01.mp4	kind=episode	title=青瓷渡	e=1	conf=medium
+02.mp4	kind=episode	title=青瓷渡	e=2	conf=medium
+
+@folder TV/Copper Lantern/Season 1
+1.mkv	kind=episode	title=Copper Lantern	s=1	e=1
+2.mkv	kind=episode	title=Copper Lantern	s=1	e=2
+
+@folder 剧集/渡口人家
+1.mp4	kind=episode	title=渡口人家	e=1
+
+# [short codes +] the folder says what the file does not
+@folder Downloads/Amber.Tide.S02E07.1080p.WEB.h264-EGRET
+egt-at207.mkv	kind=episode	title=Amber Tide	s=2	e=7
+egt-at207.nfo	kind=unknown	conf=low
+
+@folder Downloads/Slate.River.S01E02.720p-KILN
+kln-sr102.mp4	kind=episode	title=Slate River	s=1	e=2
+
+@folder TV/Slate River S03E05
+a1b2c3.mkv	kind=episode	title=Slate River	s=3	e=5
+
+@folder dl/Slate.River.S01E09.WEB
+x9.mkv	kind=episode	title=Slate River	s=1	e=9
+
+@folder dl/长夜灯.S02E03.1080p
+zx-77.mkv	kind=episode	title=长夜灯	s=2	e=3
+
+@folder dl/Slate River S04E11 [1080p]
+abc.mkv	kind=episode	title=Slate River	s=4	e=11
+
+@folder dl/Slate.River.S01E10.WEB
+qq_srv.mp4	kind=episode	title=Slate River	s=1	e=10
+
+@folder dl/Slate.River.S01E12.WEB
+kln-sr112.mkv	kind=episode	title=Slate River	s=1	e=12
+kln-sr112.chs.srt	kind=episode	title=Slate River	s=1	e=12
+kln-sr112.zh-CN.forced.ass	kind=episode	title=Slate River	s=1	e=12
+
+@folder dl/Slate.River.2019.1080p.BluRay.x264-KILN
+kln-sr1080.mkv	kind=movie	title=Slate River	year=2019	conf=low
+
+@folder dl/长夜灯 (2021)
+cyd-x264.mkv	kind=movie	title=长夜灯	year=2021	conf=low
+
+@folder dl/Slate.River.S01E13.WEB
+kln-sr113 (1).mkv	kind=episode	title=Slate River	s=1	e=13
+
+@folder dl/Slate.River.S01E14.WEB
+kln.sr114_高清.mkv	kind=episode	title=Slate River	s=1	e=14
+kln.sr114.zh-CN.forced_高清.ass	kind=episode	title=Slate River	s=1	e=14
+
+# [short codes -] a name with words or numbering of its own is kept
+@folder dl/Slate.River.2019.1080p
+other-story.mkv	kind=movie	title=Other-Story
+
+@folder dl/misc
+egt-at207.mkv	kind=movie	title=Egt-At207
+
+@folder dl/Slate.River.S01E02.WEB
+Another Show S05E06.mkv	kind=episode	title=Another Show	s=5	e=6
+
+@folder dl/Slate.River.S01E03.WEB
+kln.2018.mkv	kind=movie	year=2018
+
+@folder dl/Slate.River.S01E04.WEB
+aa-1.mkv	kind=movie	conf=low
+bb-2.mkv	kind=movie	conf=low

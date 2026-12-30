@@ -840,59 +840,49 @@ pub(super) fn qualified_year_dir(segments: &[&str]) -> Option<u16> {
 }
 
 pub(super) fn strip_trailing_language_completion(work: &str) -> std::borrow::Cow<'_, str> {
-    const LANGUAGE_TAGS: [&str; 16] = [
-        "韩语中字",
-        "韩语字幕",
-        "国语配音",
-        "国语中字",
-        "粤语配音",
-        "粤语中字",
-        "中英字幕",
-        "中文字幕",
-        "双语中字",
-        "简体中字",
-        "繁体中字",
-        "国语",
-        "粤语",
-        "韩语",
-        "双语",
-        "中字",
-    ];
     const COMPLETION_TAGS: [&str; 4] = ["完结", "END", "FIN", "完"];
+    static RE_LANG: OnceLock<Regex> = OnceLock::new();
+    let lang_re = re_cell(
+        &RE_LANG,
+        r"(?:双音轨|三音轨|多音轨|(?:[国粤英日韩中法德西意俄泰港台美越印尼语語文]{1,6})(?:音轨|双语|三语|多语|双字|中字|字幕|配音)|简繁内封|简繁字幕|特效字幕|外挂字幕|简中|繁中|中字|字幕|国语|粤语|韩语|日语|英语|双语|简繁|内嵌)$",
+    );
     let trimmed = work.trim_end();
-    let last = trimmed.chars().next_back();
-    if !matches!(
-        last,
-        Some('字' | '幕' | '音' | '语' | '文' | '完' | 'D' | 'd' | 'N' | 'n')
-    ) {
-        return std::borrow::Cow::Borrowed(trimmed);
-    }
-    let maybe_lang = LANGUAGE_TAGS.iter().any(|tag| trimmed.ends_with(tag));
-    let maybe_completion = trimmed.ends_with("完") || trimmed.ends_with("完结") || {
-        let bytes = trimmed.as_bytes();
-        bytes.len() >= 3
-            && (bytes[bytes.len() - 3..].eq_ignore_ascii_case(b"END")
-                || bytes[bytes.len() - 3..].eq_ignore_ascii_case(b"FIN"))
-    };
-    if !maybe_lang && !maybe_completion {
+    let tail_ok = trimmed.chars().next_back().is_some_and(|c| {
+        matches!(
+            c,
+            '字' | '幕'
+                | '音'
+                | '语'
+                | '語'
+                | '文'
+                | '轨'
+                | '中'
+                | '嵌'
+                | '完'
+                | 'D'
+                | 'd'
+                | 'N'
+                | 'n'
+        )
+    });
+    if trimmed.is_empty() || !tail_ok {
         return std::borrow::Cow::Borrowed(trimmed);
     }
     let mut current = trimmed.to_owned();
     let mut any_changed = false;
     loop {
         let mut changed = false;
-        for tag in LANGUAGE_TAGS {
-            if let Some(prefix) = current.strip_suffix(tag) {
-                if !prefix.trim().is_empty() {
-                    current = prefix.trim_end().to_owned();
-                    changed = true;
-                    any_changed = true;
-                    break;
-                }
+        while let Some(m) = lang_re.find(&current) {
+            if m.end() != current.len() {
+                break;
             }
-        }
-        if changed {
-            continue;
+            let prefix = current[..m.start()].trim_end();
+            if prefix.is_empty() {
+                break;
+            }
+            current = prefix.to_owned();
+            changed = true;
+            any_changed = true;
         }
         for tag in COMPLETION_TAGS {
             let matches_suffix = if tag.is_ascii() {
@@ -931,7 +921,10 @@ pub(super) fn strip_trailing_language_completion(work: &str) -> std::borrow::Cow
 
 pub(super) fn convert_bu_season(text: &str) -> String {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE, r"第\s*([0-9零〇一二两三四五六七八九十百]+)\s*部");
+    let re = re_cell(
+        &RE,
+        r"第\s*([0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+)\s*部",
+    );
     re.replace_all(text, "第$1季").into_owned()
 }
 
@@ -1011,7 +1004,10 @@ pub(super) fn leading_serial_parts(text: &str) -> Option<(u32, usize)> {
 
 pub(super) fn has_direct_cjk_episode(file: &str) -> bool {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE, r"第\s*[0-9零〇一二两三四五六七八九十百]+\s*[集话話回]");
+    let re = re_cell(
+        &RE,
+        r"第\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*[集话話回]",
+    );
     let raw = file_stem(file);
     let no_emoji = strip_emoji(raw);
     let normalized = normalize_fullwidth(&no_emoji);

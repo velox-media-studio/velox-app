@@ -1,5 +1,165 @@
 use super::*;
 
+fn is_device_or_backup_folder(name: &str) -> bool {
+    let Some(first) = name.trim().chars().next() else {
+        return false;
+    };
+    let first = first.to_ascii_lowercase();
+    if !matches!(
+        first,
+        '手' | '相'
+            | '备'
+            | '导'
+            | '下'
+            | '照'
+            | '录'
+            | '视'
+            | '家'
+            | 'd'
+            | 'c'
+            | 'b'
+            | 'i'
+            | 'e'
+            | 's'
+            | 'r'
+    ) {
+        return false;
+    }
+    let lower: String = name
+        .trim()
+        .chars()
+        .filter(|c| c.is_alphanumeric() && !c.is_ascii_digit())
+        .flat_map(|c| c.to_lowercase())
+        .collect();
+    if lower.is_empty() {
+        return false;
+    }
+    const TERMS: &[&str] = &[
+        "手机相册",
+        "手机",
+        "相机",
+        "相册",
+        "备份",
+        "导入",
+        "导出",
+        "下载",
+        "照片",
+        "相片",
+        "录像",
+        "视频",
+        "家庭录像",
+        "dcim",
+        "album",
+        "albums",
+        "camera",
+        "backup",
+        "download",
+        "downloads",
+        "import",
+        "export",
+        "screenshot",
+        "screenshots",
+        "recording",
+        "recordings",
+    ];
+    let mut rest = lower.as_str();
+    let mut matched = false;
+    while !rest.is_empty() {
+        let Some(term) = TERMS
+            .iter()
+            .filter(|t| rest.starts_with(**t))
+            .max_by_key(|t| t.len())
+        else {
+            return false;
+        };
+        rest = &rest[term.len()..];
+        matched = true;
+    }
+    matched
+}
+
+fn is_all_marker_folder(name: &str) -> bool {
+    let parts: Vec<&str> = name
+        .split(|c: char| {
+            c.is_whitespace()
+                || matches!(
+                    c,
+                    '.' | '_' | '/' | '\\' | '[' | ']' | '(' | ')' | '【' | '】' | '（' | '）'
+                )
+        })
+        .filter(|p| !p.is_empty())
+        .collect();
+    if parts.len() < 2 {
+        return false;
+    }
+    let mut marker_count = 0usize;
+    for part in &parts {
+        let lower = part.trim_matches('-').to_ascii_lowercase();
+        if lower.is_empty() {
+            continue;
+        }
+        if lower.len() == 4
+            && lower.chars().all(|c| c.is_ascii_digit())
+            && lower.parse::<u32>().ok().is_some_and(is_year_number)
+        {
+            continue;
+        }
+        let marker = matches!(
+            lower.as_str(),
+            "hd" | "bd"
+                | "fhd"
+                | "uhd"
+                | "web"
+                | "dl"
+                | "rip"
+                | "high"
+                | "quality"
+                | "高码"
+                | "高码率"
+                | "高清"
+                | "超清"
+                | "蓝光"
+                | "国语"
+                | "粤语"
+                | "中字"
+                | "简中"
+                | "繁中"
+                | "双语"
+                | "双字"
+                | "国语中字"
+                | "中英字幕"
+                | "中英双字"
+                | "简繁字幕"
+                | "双语字幕"
+                | "无水印"
+                | "无水印版"
+                | "修复"
+                | "修复版"
+                | "完整版"
+                | "收藏版"
+                | "合集"
+                | "全集"
+                | "complete"
+                | "series"
+                | "collection"
+                | "1080"
+                | "720"
+                | "2160"
+                | "480"
+                | "576"
+        ) || lower.chars().all(|c| c.is_ascii_digit())
+            || lower.split_once('s').is_some_and(|(head, tail)| {
+                !head.is_empty() && !tail.is_empty() && tail.chars().all(|c| c.is_ascii_digit())
+            })
+            || is_pure_release_or_season(&lower);
+        if !marker {
+            return false;
+        }
+        marker_count += 1;
+    }
+    marker_count >= 2
+}
+
 pub(crate) fn is_meaningless_folder(name: &str) -> bool {
     let trimmed = name.trim();
     if trimmed.is_empty() || trimmed == "." || trimmed == ".." {
@@ -7,6 +167,9 @@ pub(crate) fn is_meaningless_folder(name: &str) -> bool {
     }
     let key = trimmed.to_ascii_lowercase();
     let key = key.trim();
+    if is_device_or_backup_folder(trimmed) || is_all_marker_folder(trimmed) {
+        return true;
+    }
     if matches!(
         key,
         "电影"
@@ -113,6 +276,26 @@ pub(crate) fn is_meaningless_folder(name: &str) -> bool {
             | "behind the scenes"
             | "behindthescenes"
             | "behind_the_scenes"
+            | "behind the scene"
+            | "deleted scenes"
+            | "deleted scene"
+            | "deleted_scenes"
+            | "interviews"
+            | "interview"
+            | "scenes"
+            | "scene"
+            | "shorts"
+            | "short"
+            | "clips"
+            | "clip"
+            | "other"
+            | "others"
+            | "backdrops"
+            | "backdrop"
+            | "删减片段"
+            | "删减"
+            | "采访"
+            | "片场"
             | "制作特辑"
             | "年份"
             | "slipcover"
@@ -198,10 +381,20 @@ pub(crate) struct FolderSegmentInfo {
 
 pub(crate) fn strip_final_season_marker(text: &str) -> (bool, String) {
     static RE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE, r"(?i)最终季|最終季|Final[ ._-]*Season");
+    let re = re_cell(
+        &RE,
+        r"(?i)(?:The[ ._-]+)?Final[ ._-]+(?:Season|Chapters)(?:$|[ ._-]+)|最终季|最終季|最终章|最終章",
+    );
     if let Some(m) = re.find(text) {
+        let prefix = &text[..m.start()];
+        let prefix_has_title = prefix
+            .chars()
+            .any(|c| c.is_alphanumeric() || is_cjk_ideograph(c));
+        if !prefix_has_title {
+            return (true, text.to_owned());
+        }
         let mut out = String::new();
-        out.push_str(&text[..m.start()]);
+        out.push_str(prefix);
         out.push(' ');
         out.push_str(&text[m.end()..]);
         (true, normalize_spaces(&out))

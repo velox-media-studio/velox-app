@@ -1,0 +1,200 @@
+# Less common layouts: mixed downloads, discs, phone exports, other languages.
+
+# 混乱下载文件夹：剧、电影、安装包混放
+@folder Downloads
+Velvet.Signal.S02E05.1080p.WEB.x264-PLOVER.mkv	kind=episode	title=Velvet Signal	year=-	s=2	e=5
+The.Orchid.Thief.of.Vell.2020.720p.BluRay.mkv	kind=movie	title=The Orchid Thief of Vell	year=2020
+setup_driver_v2.exe	kind=unknown	conf=low
+发票_2024年3月.pdf	kind=unknown	conf=low
+[MoriSubs] Lantern Fox - 07 [720p].mkv	kind=episode	title=Lantern Fox	year=-	e=7
+# 混乱下载：广告视频混在剧集里
+@folder 新下载/石桥往事
+石桥往事.EP05.mp4	kind=episode	title=石桥往事	e=5
+石桥往事.EP06.mp4	kind=episode	title=石桥往事	e=6
+最新电影抢先看-加客服领取.mp4	kind=movie	conf=low
+澳门线上娱乐城宣传.mp4	kind=movie	conf=low
+# 同一集两种画质副本
+@folder TV/Iron Meadow
+Iron.Meadow.S01E04.720p.mkv	kind=episode	title=Iron Meadow	year=-	s=1	e=4
+Iron.Meadow.S01E04.1080p.PROPER.mkv	kind=episode	title=Iron Meadow	year=-	s=1	e=4
+Iron.Meadow.S01E05.1080p.REPACK.mkv	kind=episode	title=Iron Meadow	year=-	s=1	e=5
+Iron.Meadow.S01E05.1080p.REPACK.en.srt	kind=episode	title=Iron Meadow	year=-	s=1	e=5
+# 改名改到一半：前两集改好，后面是原名
+@folder 剧集/海风茶馆
+海风茶馆 - 01.mp4	kind=episode	title=海风茶馆	e=1
+海风茶馆 - 02.mp4	kind=episode	title=海风茶馆	e=2
+hfcg.2023.E03.WEB-DL.1080p-QIUYE.mp4	kind=episode	title=海风茶馆	e=3
+hfcg.2023.E04.WEB-DL.1080p-QIUYE.mp4	kind=episode	title=海风茶馆	e=4
+# 改名改到一半：同一季混两种编号写法
+@folder Shows/Bramble Court/Season 4
+S04E01.mkv	kind=episode	title=Bramble Court	year=-	s=4	e=1
+4x02.mkv	kind=episode	title=Bramble Court	year=-	s=4	e=2
+Bramble Court - 03.mkv	kind=episode	title=Bramble Court	year=-	s=4	e=3
+bramble.court.404.mkv	kind=episode	title=Bramble Court	year=-	s=4	e=4
+Season 4 - Episode 5.mkv	kind=episode	title=Bramble Court	year=-	s=4	e=5
+# Specials 文件夹
+@folder TV/Copper Lantern/Specials
+Copper.Lantern.S00E01.Christmas.mkv	kind=episode	title=Copper Lantern	year=-	e=1
+Copper.Lantern.S00E02.Reunion.mkv	kind=episode	title=Copper Lantern	year=-	e=2
+Behind the Lantern.mkv	kind=episode	conf=low
+# 花絮子文件夹 Featurettes
+@folder Movies/Glass Harbor (2017)/Featurettes
+Making Of.mkv	kind=extra
+Deleted Scenes.mkv	kind=extra
+Interview with the Director.mkv	kind=extra
+# 电影主文件夹中带后缀花絮
+@folder Movies/North of Autumn (2012)
+North of Autumn (2012).mkv	kind=movie	title=North of Autumn	year=2012
+North of Autumn (2012)-behindthescenes.mkv	kind=extra
+North of Autumn (2012)-deleted.mkv	kind=extra
+North of Autumn (2012)-trailer.mkv	kind=extra
+# 上下集同一集号
+@folder 剧集/龙门客栈旧事
+龙门客栈旧事 第5集上.mp4	kind=episode	title=龙门客栈旧事	e=5	part=1
+龙门客栈旧事 第5集下.mp4	kind=episode	title=龙门客栈旧事	e=5	part=2
+龙门客栈旧事 第6集.mp4	kind=episode	title=龙门客栈旧事	e=6
+龙门客栈旧事 第7集.mp4	kind=episode	title=龙门客栈旧事	e=7
+# 英文 pt1 pt2
+@folder TV/Salt Flats/S03
+Salt.Flats.S03E09.Part.1.mkv	kind=episode	title=Salt Flats	year=-	s=3	e=9	part=1
+Salt.Flats.S03E10.Part.2.mkv	kind=episode	title=Salt Flats	year=-	s=3	e=10	part=2
+Salt Flats S03E11 (1).mkv	kind=episode	title=Salt Flats	year=-	s=3	e=11
+# 按日期更新的播客式节目 yyyymmdd 前缀
+@folder 节目/早安修车铺
+20240301.mp4	kind=episode	title=早安修车铺	date=2024-03-01
+20240302.mp4	kind=episode	title=早安修车铺	date=2024-03-02
+20240304 特别加长.mp4	kind=episode	title=早安修车铺	date=2024-03-04
+20240305.mp4	kind=episode	title=早安修车铺	date=2024-03-05
+# 日期日月年顺序
+@folder News/Evening Dispatch
+Evening Dispatch 15-01-2024.mp4	kind=episode	title=Evening Dispatch	date=2024-01-15
+Evening Dispatch 16-01-2024.mp4	kind=episode	title=Evening Dispatch	date=2024-01-16
+Evening Dispatch 17-01-2024.mp4	kind=episode	title=Evening Dispatch	date=2024-01-17
+# 蓝光原盘 BDMV
+@folder 原盘/Winter Orchard (2016)/BDMV/STREAM
+00000.m2ts	kind=disc	title=Winter Orchard	year=2016
+00001.m2ts	kind=disc	title=Winter Orchard	year=2016
+00002.m2ts	kind=disc	title=Winter Orchard	year=2016
+# DVD 原盘 VIDEO_TS
+@folder DVD/老街记忆/VIDEO_TS
+VTS_01_1.VOB	kind=disc	title=老街记忆	year=-
+VTS_01_2.VOB	kind=disc	title=老街记忆	year=-
+VIDEO_TS.VOB	kind=disc	title=老街记忆	year=-
+VTS_01_3.VOB	kind=disc	title=老街记忆	year=-
+# 原盘文件夹名带一长串参数
+@folder BD/The.Seventh.Kiln.2009.BluRay.1080p.AVC.DTS-HD.MA5.1-HERON/BDMV/STREAM
+00800.m2ts	kind=disc	title=The Seventh Kiln	year=2009
+00801.m2ts	kind=disc	title=The Seventh Kiln	year=2009
+00802.m2ts	kind=disc	title=The Seventh Kiln	year=2009
+# 手机相机视频
+@folder 手机备份/DCIM/Camera
+VID_20240512_183022.mp4	kind=unknown	conf=low
+IMG_4471.MOV	kind=unknown	conf=low
+20231001_091500.mp4	kind=unknown	conf=low
+PXL_20240101_120000123.mp4	kind=unknown	conf=low
+# 聊天软件导出的视频
+@folder 手机导出/聊天视频
+mmexport1709452231123.mp4	kind=unknown	conf=low
+video_2024-02-11_20-15-33.mp4	kind=unknown	conf=low
+a3f9c2e1b7d84e0f9c1a2b3c4d5e6f70.mp4	kind=unknown	conf=low
+# 录屏和监控
+@folder 录屏
+Screen Recording 2024-07-01 at 14.22.10.mov	kind=unknown	conf=low
+屏幕录制_20240702-101010.mp4	kind=unknown	conf=low
+ch01_20240703000000.mp4	kind=unknown	conf=low
+# 课程视频：章节-小节编号
+@folder 课程/木工入门
+1-1 认识工具.mp4	kind=episode	conf=low
+1-2 量与画线.mp4	kind=episode	conf=low
+2-1 锯切.mp4	kind=movie	conf=low
+# 俄文剧名与文件
+@folder Сериалы/Тихая гавань/Сезон 2
+Тихая гавань. 1 серия.avi	kind=episode	title=Тихая гавань	year=-	s=2	e=1
+Тихая гавань. 2 серия.avi	kind=episode	title=Тихая гавань	year=-	s=2	e=2
+Тихая гавань. 3 серия.avi	kind=episode	title=Тихая гавань	year=-	s=2	e=3
+Тихая гавань. 4 серия.avi	kind=episode	title=Тихая гавань	year=-	s=2	e=4
+# 西语 Temporada Capitulo
+@folder Series/La Casa del Molino/Temporada 2
+La Casa del Molino Capitulo 1.mp4	kind=episode	title=La Casa del Molino	year=-	s=2	e=1
+La Casa del Molino Capitulo 2.mp4	kind=episode	title=La Casa del Molino	year=-	s=2	e=2
+La Casa del Molino Capitulo 3.mp4	kind=episode	title=La Casa del Molino	year=-	s=2	e=3
+# 法语 Saison / 德语 Folge
+@folder Serien/Der Stille Hof/Staffel 3
+Der Stille Hof - Folge 01.mkv	kind=episode	title=Der Stille Hof	year=-	s=3	e=1
+Der Stille Hof - Folge 02.mkv	kind=episode	title=Der Stille Hof	year=-	s=3	e=2
+Der Stille Hof - Folge 03.mkv	kind=episode	title=Der Stille Hof	year=-	s=3	e=3
+Der Stille Hof - Folge 04.mkv	kind=episode	title=Der Stille Hof	year=-	s=3	e=4
+# 泰剧泰文 ตอนที่
+@folder ละคร/สวนดอกไม้
+สวนดอกไม้ ตอนที่ 1.mp4	kind=episode	title=สวนดอกไม้	year=-	e=1
+สวนดอกไม้ ตอนที่ 2.mp4	kind=episode	title=สวนดอกไม้	year=-	e=2
+สวนดอกไม้ ตอนที่ 3.mp4	kind=episode	title=สวนดอกไม้	year=-	e=3
+สวนดอกไม้ ตอนที่ 4.mp4	kind=episode	title=สวนดอกไม้	year=-	e=4
+# 多语言字幕文件名后缀
+@folder TV/Kite Season/Season 1
+Kite.Season.S01E01.mkv	kind=episode	title=Kite Season	year=-	s=1	e=1
+Kite.Season.S01E01.chs&eng.ass	kind=episode	title=Kite Season	year=-	s=1	e=1
+Kite.Season.S01E01.pt-BR.forced.srt	kind=episode	title=Kite Season	year=-	s=1	e=1
+Kite.Season.S01E02.mkv	kind=episode	title=Kite Season	year=-	s=1	e=2
+# 半集 .5 与总集篇
+@folder 动画/浮岛气象台
+浮岛气象台 12.mkv	kind=episode	title=浮岛气象台	year=-	e=12
+浮岛气象台 12.5.mkv	kind=episode	title=浮岛气象台	year=-
+浮岛气象台 13.mkv	kind=episode	title=浮岛气象台	year=-	e=13
+浮岛气象台 总集篇.mkv	kind=episode	title=浮岛气象台	year=-
+# 剧名就是数字
+@folder TV/1408 Station/Season 1
+1408.Station.S01E01.mkv	kind=episode	title=1408 Station	year=-	s=1	e=1
+1408.Station.S01E02.mkv	kind=episode	title=1408 Station	year=-	s=1	e=2
+1408.Station.S01E03.mkv	kind=episode	title=1408 Station	year=-	s=1	e=3
+1408.Station.S01E04.mkv	kind=episode	title=1408 Station	year=-	s=1	e=4
+# 全角字符和【】
+@folder 剧/【春山外】全２４集
+春山外　第０１集.mp4	kind=episode	title=春山外	year=-	e=1
+春山外　第０２集.mp4	kind=episode	title=春山外	year=-	e=2
+春山外　第２４集.mp4	kind=episode	title=春山外	year=-	e=24
+春山外　第０３集.mp4	kind=episode	title=春山外	year=-	e=3
+# 中文数字集号
+@folder 评书动画/百兽茶话会
+百兽茶话会 第九回.mp4	kind=episode	title=百兽茶话会	year=-	e=9
+百兽茶话会 第十回.mp4	kind=episode	title=百兽茶话会	year=-	e=10
+百兽茶话会 第二十一回.mp4	kind=episode	title=百兽茶话会	year=-	e=21
+# 一个文件多集范围
+@folder 剧集/晒谷场
+晒谷场 01-02.mp4	kind=episode	title=晒谷场	year=-	e=1,2
+晒谷场 03-04.mp4	kind=episode	title=晒谷场	year=-	e=3,4
+晒谷场 05-06.mp4	kind=episode	title=晒谷场	year=-	e=5,6
+晒谷场 07-08.mp4	kind=episode	title=晒谷场	year=-	e=7,8
+# 网盘防和谐改后缀与乱码名
+@folder 网盘/转存/资源0412
+asdkjh23.mp4	kind=movie	conf=low
+新建文件夹(2).mp4	kind=unknown	conf=low
+1.mp4	kind=episode	conf=low
+下载说明（必看）.txt	kind=unknown	conf=low
+# 演唱会现场
+@folder 音乐现场/许星河 2019 巡回演唱会
+许星河.2019巡回演唱会.1080p.mkv	kind=movie	title=许星河 2019 巡回演唱会	year=2019
+许星河.2019巡回演唱会.1080p.srt	kind=movie	title=许星河 2019 巡回演唱会	year=2019
+cover.jpg	kind=unknown	conf=low
+# 电影分为多个版本在同一文件夹
+@folder Movies/Paper Lanterns (2005)
+Paper Lanterns (2005) - Theatrical.mkv	kind=movie	title=Paper Lanterns	year=2005
+Paper Lanterns (2005) - Extended Edition.mkv	kind=movie	title=Paper Lanterns	year=2005
+Paper Lanterns (2005) - 4K Remastered.mkv	kind=movie	title=Paper Lanterns	year=2005
+# 样片和预告带随机前缀
+@folder Downloads/Hollow.Pines.S01E03.720p.HDTV.x264-ORBIT
+hollow.pines.s01e03.720p.hdtv.x264-orbit.mkv	kind=episode	title=Hollow Pines	year=-	s=1	e=3
+sample-hollow.pines.s01e03.mkv	kind=extra
+orbit.nfo	kind=unknown	conf=low
+Torrent downloaded from guozi8.example.txt	kind=unknown	conf=low
+# 解压出的随机短名，信息只在文件夹
+@folder Downloads/Amber.Tide.S02E07.1080p.WEB.h264-EGRET
+egt-at207.mkv	kind=episode	title=Amber Tide	year=-	s=2	e=7
+egt-at207-sample.mkv	kind=extra
+egt-at207.nfo	kind=unknown	conf=low
+# 同名剧集与剧场版混放
+@folder 动画/机巧少年团
+机巧少年团 - 01.mkv	kind=episode	title=机巧少年团	e=1
+机巧少年团 - 02.mkv	kind=episode	title=机巧少年团	e=2
+机巧少年团 剧场版 天空之门 (2021).mkv	kind=movie	title=机巧少年团 剧场版 天空之门	year=2021
+机巧少年团 - 03.mkv	kind=episode	title=机巧少年团	e=3

@@ -1,0 +1,533 @@
+# Dates, numerals and language rules; all titles and groups are fictional.
+
+# Rule 1: pure date filenames in titled folders are date episodes; personal folders stay unknown.
+@folder 综艺/晨光早餐铺
+20230105.mp4	kind=episode	title=晨光早餐铺	date=2023-01-05
+2023-01-06.mp4	kind=episode	title=晨光早餐铺	date=2023-01-06
+2023.01.07.mp4	kind=episode	title=晨光早餐铺	date=2023-01-07
+20230108 加更版.mp4	kind=episode	title=晨光早餐铺	date=2023-01-08	eptitle=加更版
+20230109 纯享版.mp4	kind=episode	title=晨光早餐铺	date=2023-01-09	eptitle=纯享版
+20230110 会员版.mp4	kind=episode	title=晨光早餐铺	date=2023-01-10	eptitle=会员版
+20230111 先导片.mp4	kind=episode	title=晨光早餐铺	date=2023-01-11	eptitle=先导片
+20230112上.mp4	kind=episode	title=晨光早餐铺	date=2023-01-12	part=1
+2023-01-13下.mp4	kind=episode	title=晨光早餐铺	date=2023-01-13	part=2
+@folder 手机相册/相册
+20230114.mp4	kind=unknown
+@folder 下载
+20230115.mp4	kind=unknown
+@folder 相机导入
+2023-01-16.mp4	kind=unknown
+@folder DCIM/100APPLE
+2023.01.17.mp4	kind=unknown
+@folder 相册备份
+20230118 加更版.mp4	kind=unknown
+
+# Rule 2: phone and camera timestamp names are unknown everywhere.
+@folder 综艺/晨光早餐铺
+20190818_101512.mp4	kind=unknown
+20190818-101513.mp4	kind=unknown
+20190818_101514(0).mp4	kind=unknown
+2019-08-18 10.15.15.mov	kind=unknown
+2019.08.18_10.15.16.mp4	kind=unknown
+20200102 030405.mp4	kind=unknown
+20210203_235959.mp4	kind=unknown
+20210304_000000.mp4	kind=unknown
+20190818.mp4	kind=episode	title=晨光早餐铺	date=2019-08-18
+@folder 电影/时序手记
+旅行记 20190818_101512.mp4	kind=episode	title=旅行记
+电影 2019-08-18 10.15.16.mkv	kind=episode	title=电影
+夜行记 2019-08-18 10.15.16.mkv	kind=episode	title=夜行记
+晨光 20200102 030405.mp4	kind=episode	title=晨光
+
+# Rule 3: parenthesized consecutive numbers are episodes under strict grouping.
+@folder 动漫/风车小镇
+风车小镇 (01).mp4	kind=episode	title=风车小镇	run=1
+风车小镇 (02).mp4	kind=episode	title=风车小镇	run=2
+风车小镇 (03).mp4	kind=episode	title=风车小镇	run=3
+@folder 动漫/月牙海湾
+月牙海湾（01）.mp4	kind=episode	title=月牙海湾	run=1
+月牙海湾（02）.mp4	kind=episode	title=月牙海湾	run=2
+@folder 动漫/星星邮局
+星星邮局 (1).mp4	kind=episode	title=星星邮局	run=1
+星星邮局 (2).mp4	kind=episode	title=星星邮局	run=2
+星星邮局 (3).mp4	kind=episode	title=星星邮局	run=3
+@folder 动漫/云朵车站
+云朵车站 (05).mp4	kind=episode	title=云朵车站	run=5
+云朵车站 (06).mp4	kind=episode	title=云朵车站	run=6
+@folder 电影/纸鹤邮局
+纸鹤邮局 (1).mp4	kind=movie	title=纸鹤邮局
+@folder 电影/白塔小镇
+白塔小镇 (1).mp4	title=白塔小镇
+白塔小镇 (2).mp4	title=白塔小镇
+@folder 电影/青石港口
+青石港口 (1).mp4	title=青石港口
+青石港口 (3).mp4	title=青石港口
+@folder 电影/风雪驿站
+风雪驿站.mp4	title=风雪驿站
+风雪驿站 (01).mp4	title=风雪驿站
+风雪驿站 (02).mp4	title=风雪驿站
+@folder 电影/海灯巷
+海灯巷 (01).mp4	title=海灯巷
+海灯巷 (03).mp4	title=海灯巷
+
+# Rule 4: season folders split 3/4-digit numbers only when every entry is in N01..N99.
+@folder 美剧/灰松镇 第一季
+灰松镇.101.mp4	kind=episode	title=灰松镇	s=1	e=1
+灰松镇.102.mp4	kind=episode	title=灰松镇	s=1	e=2
+灰松镇.103.mp4	kind=episode	title=灰松镇	s=1	e=3
+@folder 美剧/长桥 第十季
+长桥.1001.mp4	kind=episode	title=长桥	s=10	e=1
+长桥.1002.mp4	kind=episode	title=长桥	s=10	e=2
+@folder 美剧/白塔 第3季
+白塔.301.mp4	kind=episode	title=白塔	s=3	e=1
+白塔.302.mp4	kind=episode	title=白塔	s=3	e=2
+@folder 美剧/海湾 第二季
+海湾.205.mp4	kind=episode	title=海湾	s=2	e=5
+海湾.206.mp4	kind=episode	title=海湾	s=2	e=6
+@folder 美剧/风铃镇 第一季
+风铃镇.101.mp4	kind=episode	title=风铃镇	s=1	e=101
+风铃镇.201.mp4	kind=episode	title=风铃镇	s=1	e=201
+@folder 美剧/石桥 第二季
+石桥.201.mp4	kind=episode	title=石桥	s=2	e=201
+石桥.01.mp4	kind=episode	title=石桥	s=2	e=1
+@folder 美剧/雪原 第一季
+雪原.100.mp4	kind=episode	title=雪原	s=1	e=100
+雪原.101.mp4	kind=episode	title=雪原	s=1	e=101
+@folder 美剧/灯塔 第一季
+灯塔.1100.mp4	kind=episode	title=灯塔	s=1	e=1100
+
+# Rule 5: title digits are excluded before the three-digit western episode split.
+@folder TV/Precinct 1201
+precinct.1201.512.hdtv-fakegrp.avi	kind=episode	title=Precinct 1201	s=5	e=12
+precinct.1201.513.hdtv-fakegrp.avi	kind=episode	title=Precinct 1201	s=5	e=13
+precinct.1201.514.hdtv-fakegrp.avi	kind=episode	title=Precinct 1201	s=5	e=14
+@folder TV/Station 3204
+station.3204.607.hdtv-fakegrp.mkv	kind=episode	title=Station 3204	s=6	e=7
+station.3204.608.hdtv-fakegrp.mkv	kind=episode	title=Station 3204	s=6	e=8
+@folder TV/Cabin 77
+cabin.77.404.hdtv-grp.avi	kind=episode	title=Cabin 77	s=4	e=4
+cabin.77.405.hdtv-grp.avi	kind=episode	title=Cabin 77	s=4	e=5
+@folder 动漫/Yoru no Tegami
+[示例组] Yoru no Tegami - 112 [720p].mkv	kind=episode	title=Yoru no Tegami	run=112	res=720p
+[示例组] Yoru no Tegami - 113 [720p].mkv	kind=episode	title=Yoru no Tegami	run=113	res=720p
+[示例组] Yoru no Tegami - 114 [720p].mkv	kind=episode	title=Yoru no Tegami	run=114	res=720p
+@folder 剧/长安邮局
+长安邮局.112.mp4	kind=episode	title=长安邮局	run=112
+长安邮局.113.mp4	kind=episode	title=长安邮局	run=113
+@folder TV/Quiet Coast
+quiet.coast.112.mkv	kind=episode	title=Quiet Coast	run=112
+quiet.coast.113.mkv	kind=episode	title=Quiet Coast	run=113
+@folder TV/Room 12
+room.12.08.mkv	kind=episode	title=Room 12	run=8
+room.12.09.mkv	kind=episode	title=Room 12	run=9
+
+# Rule 6: final-season markers strip whole phrases without leaving The behind.
+@folder 动漫/云帆洗衣店 The Final Season
+[示例组] 云帆洗衣店 The Final Season - 01 [1080p].mkv	kind=episode	title=云帆洗衣店	run=1	final=1	res=1080p
+[示例组] 云帆洗衣店 The Final Season - 02 [1080p].mkv	kind=episode	title=云帆洗衣店	run=2	final=1	res=1080p
+@folder 动漫/星灯旅馆 Final Season
+星灯旅馆 Final Season - 01.mkv	kind=episode	title=星灯旅馆	run=1	final=1
+@folder 动漫/海风食堂 The Final Chapters
+海风食堂 The Final Chapters - 01.mkv	kind=episode	title=海风食堂	run=1	final=1
+@folder 剧/长街旧事 最终季
+长街旧事 最终季 - 01.mp4	kind=episode	title=长街旧事	run=1	final=1
+@folder 剧/旧城故事 最終章
+旧城故事 最終章 - 02.mp4	kind=episode	title=旧城故事	run=2	final=1
+@folder 动漫/The Final Season
+The Final Season - 01.mkv	kind=episode	title=The Final Season	run=1	final=1
+@folder 动漫/最终季
+最终季 - 01.mkv	kind=episode	title=最终季	run=1	final=1
+@folder 电影/The Last Season (2019)
+The Last Season (2019).mkv	kind=movie	title=The Last Season	year=2019	final=0
+@folder 电影/Final Chapter (2011)
+Final Chapter (2011).mkv	kind=movie	title=Final Chapter	year=2011	final=0
+@folder 电影/Final Chapter Two (2020)
+Final Chapter Two (2020).mkv	kind=movie	title=Final Chapter Two	year=2020	final=0
+@folder 电影/Last Season (2017)
+Last Season (2017).mkv	kind=movie	title=Last Season	year=2017	final=0
+
+# Rule 7: uppercase Chinese numerals in seasons, episodes, issues and numeral folders.
+@folder 剧/三生巷/贰
+第贰季第01集.mp4	kind=episode	title=三生巷	s=2	e=1
+第贰季第02集.mp4	kind=episode	title=三生巷	s=2	e=2
+@folder 剧/松间书屋 第叁季
+第叁季第03集.mp4	kind=episode	title=松间书屋	s=3	e=3
+第叁季第04话.mp4	kind=episode	title=松间书屋	s=3	e=4
+@folder 综艺/夜市小摊 第肆季
+第肆季第5集.mp4	kind=episode	title=夜市小摊	s=4	e=5
+第肆季第6期.mp4	kind=episode	title=夜市小摊	s=4	e=6
+@folder 剧/山茶邮局 第陆部
+第陆部 第07集.mp4	kind=episode	title=山茶邮局	s=6	e=7
+@folder 剧/青瓦长街
+第柒集.mp4	kind=episode	title=青瓦长街	run=7
+第捌集.mp4	kind=episode	title=青瓦长街	run=8
+@folder 剧/白石渡 第捌季
+第捌话.mp4	kind=episode	title=白石渡	s=8	e=8
+@folder 剧/花间食堂 第拾季
+第拾集.mp4	kind=episode	title=花间食堂	s=10	e=10
+@folder 剧/长风渡口/壹
+第壹季第01集.mp4	kind=episode	title=长风渡口	s=1	e=1
+@folder 综艺/月下歌会 第貳季
+第貳季第2期.mp4	kind=episode	title=月下歌会	s=2	e=2
+@folder 电影/壹号公路 (2019)
+壹号公路 (2019).mkv	kind=movie	title=壹号公路	year=2019
+@folder 电影/叁人行 (2018)
+叁人行 (2018).mkv	kind=movie	title=叁人行	year=2018
+@folder 电影/壹佰年的信 (2015)
+壹佰年的信 (2015).mkv	kind=movie	title=壹佰年的信	year=2015
+@folder 电影/柒号当铺 (2019)
+柒号当铺 (2019).mkv	kind=movie	title=柒号当铺	year=2019
+@folder 电影/第贰个春天 (2020)
+第贰个春天 (2020).mkv	kind=movie	title=第贰个春天	year=2020
+
+# Rule 8: table-driven season and episode words across languages.
+@folder TV/Ferry Road/Staffel 2
+Ferry Road - Folge 01.mkv	kind=episode	title=Ferry Road	s=2	e=1
+Ferry Road - Folge 02.mkv	kind=episode	title=Ferry Road	s=2	e=2
+@folder TV/Port Vendredi/Saison 3
+Port Vendredi - Épisode 04.mkv	kind=episode	title=Port Vendredi	s=3	e=4
+Port Vendredi - Ép. 06.mkv	kind=episode	title=Port Vendredi	s=3	e=6
+@folder TV/Bahía Clara/Temporada 4
+Bahía Clara - Capítulo 07.mkv	kind=episode	title=Bahía Clara	s=4	e=7
+Bahía Clara - Cap. 08.mkv	kind=episode	title=Bahía Clara	s=4	e=8
+@folder TV/Isola Verde/Stagione 5
+Isola Verde - Episodio 09.mkv	kind=episode	title=Isola Verde	s=5	e=9
+Isola Verde - Puntata 10.mkv	kind=episode	title=Isola Verde	s=5	e=10
+@folder TV/Costa Azul/Temporada 6
+Costa Azul - Episódio 11.mkv	kind=episode	title=Costa Azul	s=6	e=11
+@folder TV/Северный Дом/Сезон 7
+Северный Дом - Серия 12.mkv	kind=episode	title=Северный Дом	s=7	e=12
+@folder 韩剧/月光铺/시즌8
+月光铺 13화.mp4	kind=episode	title=月光铺	s=8	e=13
+月光铺 14회.mp4	kind=episode	title=月光铺	s=8	e=14
+@folder TV/Haven Straat/Seizoen 2
+Haven Straat - Aflevering 03.mkv	kind=episode	title=Haven Straat	s=2	e=3
+@folder TV/Stary Port/Sezon 4
+Stary Port - Odcinek 05.mkv	kind=episode	title=Stary Port	s=4	e=5
+@folder TV/Altın Köprü/Sezon 6
+Altın Köprü - Bölüm 07.mkv	kind=episode	title=Altın Köprü	s=6	e=7
+@folder TV/Sông Xanh/Phần 3
+Sông Xanh - Tập 08.mkv	kind=episode	title=Sông Xanh	s=3	e=8
+@folder TV/Pulau Hijau/Musim 4
+Pulau Hijau - Episode 09.mkv	kind=episode	title=Pulau Hijau	s=4	e=9
+@folder TV/Waldhaus
+Waldhaus 2. Staffel 03. Folge.mkv	kind=episode	title=Waldhaus	s=2	e=3
+@folder 韩剧/별빛 식당
+별빛 식당 시즌2 3화.mkv	kind=episode	title=별빛 식당	s=2	e=3
+@folder TV/Jardin/Saison 2
+Jardin - Episode 4.mkv	kind=episode	title=Jardin	s=2	e=4
+@folder 电影/Season of Glass (2018)
+Season.of.Glass.2018.mkv	kind=movie	title=Season of Glass	year=2018
+@folder 电影/Episode of Rain (2014)
+Episode.of.Rain.2014.mkv	kind=movie	title=Episode of Rain	year=2014
+@folder 电影/Saison Seche (2019)
+Saison Seche (2019).mkv	kind=movie	title=Saison Seche	year=2019
+@folder 电影/Folge Mir (2018)
+Folge Mir (2018).mkv	kind=movie	title=Folge Mir	year=2018
+@folder 电影/Episode Two (2019)
+Episode Two (2019).mkv	kind=movie	title=Episode Two	year=2019
+@folder 电影/Saison Zero (2018)
+Saison Zero (2018).mkv	kind=movie	title=Saison Zero	year=2018
+@folder 电影/Folge Null (2017)
+Folge Null (2017).mkv	kind=movie	title=Folge Null	year=2017
+
+# Rule 9: language, restoration and quality tails never enter the title or hide the year.
+@folder 电影/云上的面包店
+云上的面包店.2020.国日双语.1080p.mkv	kind=movie	title=云上的面包店	year=2020	res=1080p
+@folder 电影/海风邮局
+海风邮局.2019.国英双语.mkv	kind=movie	title=海风邮局	year=2019
+@folder 电影/雨夜书店
+雨夜书店.2018.国粤双语.720p.mkv	kind=movie	title=雨夜书店	year=2018	res=720p
+@folder 电影/山城茶馆
+山城茶馆 2017 中英双字.mkv	kind=movie	title=山城茶馆	year=2017
+@folder 电影/长桥旧梦
+长桥旧梦 2016 日语中字.mp4	kind=movie	title=长桥旧梦	year=2016
+@folder 电影/蓝湾来信
+蓝湾来信 2015 国粤英三语.mkv	kind=movie	title=蓝湾来信	year=2015
+@folder 电影/灯塔之下
+灯塔之下 2014 双音轨.mkv	kind=movie	title=灯塔之下	year=2014
+@folder 电影/渔歌
+渔歌 1962 修复.avi	kind=movie	title=渔歌	year=1962
+@folder 手机下载
+守夜人日记  2017  超清版.mp4	kind=movie	title=守夜人日记	year=2017
+@folder 电影/旧码头
+旧码头 2001 高清版.mkv	kind=movie	title=旧码头	year=2001
+@folder 电影/山河故影
+山河故影 1998 蓝光版.mkv	kind=movie	title=山河故影	year=1998
+@folder 电影/长夜将明
+长夜将明 2019 完整版.mkv	kind=movie	title=长夜将明	year=2019
+@folder 电影/归途
+归途 2013 无水印版.mkv	kind=movie	title=归途	year=2013
+@folder 电影/青石巷
+青石巷 2012 收藏版.mkv	kind=movie	title=青石巷	year=2012
+@folder 电影/数码旧影
+数码旧影 2011 数码修复.mkv	kind=movie	title=数码旧影	year=2011
+@folder 电影/南方以南
+南方以南 2021 4K修复版.mkv	kind=movie	title=南方以南	year=2021	res=2160p
+@folder 电影/修复人生
+修复人生.2018.mkv	kind=movie	title=修复人生	year=2018
+@folder 电影
+国语中字.1080p.mkv	kind=movie	title=国语中字
+修复版.720p.mkv	kind=movie	title=修复版
+
+# Rule 10: explicit episode digits are never cut in half and stay whole.
+@folder 电视剧/古装/2021/【合集】大漠飞鸿记.全24集.超清1080P.国语中字.无水印版
+大漠飞鸿记_01_超清.mp4	kind=episode	title=大漠飞鸿记	run=1	res=1080p
+大漠飞鸿记_02_超清.mp4	kind=episode	title=大漠飞鸿记	run=2	res=1080p
+大漠飞鸿记_03_超清.mp4	kind=episode	title=大漠飞鸿记	run=3	res=1080p
+大漠飞鸿记_24_超清_大结局.mp4	kind=episode	title=大漠飞鸿记	run=24	res=1080p
+@folder 剧/风起长街
+风起长街_01_超清.mp4	kind=episode	title=风起长街	run=1
+风起长街_02_超清.mp4	kind=episode	title=风起长街	run=2
+风起长街_20_高清_大结局.mp4	kind=episode	title=风起长街	run=20
+@folder 剧/长街旧梦
+长街旧梦_01_超清.mp4	kind=episode	title=长街旧梦	run=1
+长街旧梦_02_超清.mp4	kind=episode	title=长街旧梦	run=2
+长街旧梦_18_修复版_完结.mp4	kind=episode	title=长街旧梦	run=18
+@folder 剧/青石长街
+青石长街_01_超清.mp4	kind=episode	title=青石长街	run=1
+青石长街_02_超清.mp4	kind=episode	title=青石长街	run=2
+青石长街_09_高清_最终话.mp4	kind=episode	title=青石长街	run=9
+@folder 剧/长风渡口
+长风渡口_12_超清.mp4	kind=episode	title=长风渡口	run=12
+长风渡口_16_超清.mp4	kind=episode	title=长风渡口	run=16
+长风渡口 第15集.mp4	kind=episode	title=长风渡口	run=15
+@folder 电影/某片
+2049号房间.mkv	kind=movie	title=2049号房间
+
+# Rule 11: a title made only of marker words falls back to the folder title.
+@folder 综艺/好好吃饭吧
+20240127 加更版.mp4	kind=episode	title=好好吃饭吧	date=2024-01-27
+@folder 综艺/厨房大作战 第三季
+先导片.mp4	title=厨房大作战
+@folder 动漫/星海邮局
+大结局.mp4	title=星海邮局
+特别篇.mp4	title=星海邮局
+番外.mp4	title=星海邮局
+@folder 剧/长街
+花絮.mp4	kind=extra	title=长街
+预告.mp4	title=长街
+第贰季.mp4	title=长街
+@folder 动漫/星海邮局
+Folge.mkv	title=星海邮局
+@folder 电影
+高清.2160p.mkv	kind=movie	title=高清
+完整版.720p.mkv	kind=movie	title=完整版
+超清.1080p.mkv	kind=movie	title=超清
+
+# Rule 12: extra-marker filenames in a 番外篇 folder follow the filename.
+@folder 动漫/云海列车/番外篇
+云海列车 番外01.mp4	title=云海列车	special=番外	spnum=1
+云海列车 番外02.mp4	title=云海列车	special=番外	spnum=2
+@folder 动漫/星灯邮局/番外篇
+星灯邮局 番外03.mkv	title=星灯邮局	special=番外	spnum=3
+星灯邮局 番外04.mkv	title=星灯邮局	special=番外	spnum=4
+01.mp4	title=星灯邮局	special=番外	spnum=1
+02.mp4	title=星灯邮局	special=番外	spnum=2
+@folder 动漫/月牙车站/番外篇
+月牙车站 番外05.mp4	title=月牙车站	special=番外	spnum=5
+@folder 动漫/童话书店/番外篇
+童话书店 番外06.mp4	title=童话书店	special=番外	spnum=6
+@folder 动漫/旧城邮局/番外篇
+旧城邮局 番外07.mkv	title=旧城邮局	special=番外	spnum=7
+旧城邮局 番外08.mkv	title=旧城邮局	special=番外	spnum=8
+@folder 剧/旧城车站/番外篇
+旧城车站 第01集.mp4	kind=episode	title=旧城车站	s=0	e=1
+旧城车站 第02集.mp4	kind=episode	title=旧城车站	s=0	e=2
+
+# Rule 13: isolated non-standard file titles are low confidence.
+@folder 电影/2020
+雾中孤岛.mkv	kind=movie	title=雾中孤岛	year=2020	conf=low
+@folder 电影/2019
+远岸灯火.mkv	kind=movie	title=远岸灯火	year=2019	conf=low
+@folder 电影/2018
+旧日手记.mkv	kind=movie	title=旧日手记	year=2018	conf=low
+@folder 电影/2017
+白鸟渡口.mkv	kind=movie	title=白鸟渡口	year=2017	conf=low
+@folder 电影
+未标年份的来信.mkv	kind=movie	title=未标年份的来信	conf=low
+@folder 电影/2021
+标准片甲 (2020).mkv	kind=movie	title=标准片甲	year=2020	conf=high
+@folder 电影/2021
+标准片乙.2019.1080p.mkv	kind=movie	title=标准片乙	year=2019	conf=high
+@folder 电影/2021
+标准片丙.2018.1080p.mkv	kind=movie	title=标准片丙	year=2018	conf=high
+@folder 电影/2020
+带发布标记.1080p.mkv	kind=movie	title=带发布标记	year=2020	conf=high
+@folder 剧集/片名丁
+[示例组] 片名丁 - 01 [1080p].mkv	kind=episode	title=片名丁	run=1	conf=high
+@folder TV/Harbor Post
+Harbor Post S01E01.mkv	kind=episode	title=Harbor Post	s=1	e=1	conf=high
+@folder 电影/2020
+孤岛手记.mkv	title=孤岛手记	conf=high
+孤岛手记 副本.mkv	title=孤岛手记	conf=high
+@folder 电影/2022
+雨夜手记.mkv	kind=movie	title=雨夜手记	year=2022	conf=low
+@folder 电影/2016
+旧船票.mkv	kind=movie	title=旧船票	year=2016	conf=low
+
+# Rule 14: extra folders include the full list of featurette folder names.
+@folder 电影/某片 (2020)/Behind The Scenes
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Deleted Scenes
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Interviews
+导演访谈.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Scenes
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Shorts
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Clips
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Other
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Backdrops
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Featurettes
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/Trailers
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/删减片段
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/采访
+01.mkv	kind=extra	title=某片
+@folder 电影/某片 (2020)/片场
+01.mkv	kind=extra	title=某片
+@folder 电影/采访记者 (2019)
+采访记者 (2019).mkv	kind=movie	title=采访记者	year=2019
+@folder 电影/删减片段之后 (2018)
+删减片段之后 (2018).mkv	kind=movie	title=删减片段之后	year=2018
+@folder 电影/短片集 (2020)
+短片集 (2020).mkv	kind=movie	title=短片集	year=2020
+
+# Rule 15: SxxE separates with dot/space/hyphen and accepts EP.
+@folder TV/Mayonaka no Shuuriya
+Mayonaka.no.Shuuriya.S03.EP01.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=1
+Mayonaka.no.Shuuriya.S03.EP02.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=2
+Mayonaka.no.Shuuriya.S03 E03.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=3
+Mayonaka.no.Shuuriya.S03-E04.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=4
+Mayonaka.no.Shuuriya.S03.E05.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=5
+Mayonaka.no.Shuuriya.S03 EP06.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=6
+Mayonaka.no.Shuuriya.S03-EP07.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=7
+Mayonaka.no.Shuuriya.S03 EP08.mkv	kind=episode	title=Mayonaka no Shuuriya	s=3	e=8
+@folder TV/Moonlight Diner
+Moonlight Diner S03E01.mkv	kind=episode	title=Moonlight Diner	s=3	e=1
+@folder TV/Lantern Street
+Lantern Street 3x02.mkv	kind=episode	title=Lantern Street	s=3	e=2
+@folder TV/Salt Pier
+Salt Pier Season 3 Episode 4.mkv	kind=episode	title=Salt Pier	s=3	e=4
+@folder TV/Blue Kettle
+Blue Kettle EP03.mkv	kind=episode	title=Blue Kettle	run=3
+Blue Kettle E04.mkv	kind=episode	title=Blue Kettle	run=4
+
+# Rule 16: uppercase language tags right after a year are release markers.
+@folder Movies/Tin Roof Summer
+Tin.Roof.Summer.2016.KOREAN.1080p.mkv	kind=movie	title=Tin Roof Summer	year=2016	res=1080p
+@folder Movies/Maple Pier
+Maple.Pier.2017.JAPANESE.720p.mkv	kind=movie	title=Maple Pier	year=2017	res=720p
+@folder Movies/Silver Lane
+Silver.Lane.2018.CHINESE.1080p.mkv	kind=movie	title=Silver Lane	year=2018	res=1080p
+@folder Movies/Copper Bay
+Copper.Bay.2019.FRENCH.1080p.WEB-DL.mkv	kind=movie	title=Copper Bay	year=2019	res=1080p
+@folder Movies/Winter Quay
+Winter.Quay.2020.GERMAN.1080p.mkv	kind=movie	title=Winter Quay	year=2020	res=1080p
+@folder Movies/Amber Field
+Amber.Field.2021.ITALIAN.1080p.mkv	kind=movie	title=Amber Field	year=2021	res=1080p
+@folder Movies/Cedar Cove
+Cedar.Cove.2022.SPANISH.1080p.mkv	kind=movie	title=Cedar Cove	year=2022	res=1080p
+@folder Movies/North Ridge
+North.Ridge.2015.RUSSIAN.HINDI.THAI.1080p.mkv	kind=movie	title=North Ridge	year=2015	res=1080p
+@folder Movies/Green Harbor
+Green.Harbor.2014.MULTi.DUAL.1080p.mkv	kind=movie	title=Green Harbor	year=2014	res=1080p
+@folder Movies/Lake House
+Lake.House.2013.VOSTFR.SUBBED.DUBBED.1080p.mkv	kind=movie	title=Lake House	year=2013	res=1080p
+@folder Movies/Harbor Fog
+Harbor.Fog.KOREAN.1080p.mkv	kind=movie	title=Harbor Fog KOREAN	res=1080p
+@folder Movies/Korean Summer
+The.KOREAN.Summer.2016.1080p.mkv	kind=movie	title=The KOREAN Summer	year=2016	res=1080p
+@folder Movies/Salt Wind
+Salt.Wind.2016.korean.1080p.mkv	kind=movie	title=Salt Wind	year=2016	res=1080p
+@folder Movies/A Korean Tale
+A.Korean.Tale.2018.1080p.mkv	kind=movie	title=A Korean Tale	year=2018	res=1080p
+@folder Movies/After Story
+After.2016.KOREAN.Story.1080p.mkv	kind=movie	title=After. KOREAN Story	year=2016	res=1080p
+
+# Rule 17: descriptive suffixes keep the full title first and add a stripped variant.
+@folder 电影/雾港旧事
+雾港旧事 电影版 (2019).mkv	kind=movie	title=雾港旧事 电影版	alt=雾港旧事	year=2019
+@folder 电影/远山来信
+远山来信 纪录片 (2018).mkv	kind=movie	title=远山来信 纪录片	alt=远山来信	year=2018
+@folder 电影/青石车站
+青石车站 新版 (2017).mkv	kind=movie	title=青石车站 新版	alt=青石车站	year=2017	edition=新版
+@folder 电影/长夜将明
+长夜将明 重制版 (2016).mkv	kind=movie	title=长夜将明 重制版	alt=长夜将明	year=2016	edition=重制版
+@folder 电影/白塔旧梦
+白塔旧梦 老版 (2015).mkv	kind=movie	title=白塔旧梦 老版	alt=白塔旧梦	year=2015	edition=老版
+@folder 电影/最后的摆渡人
+最后的摆渡人 2019版.mkv	kind=movie	title=最后的摆渡人	year=2019
+@folder 电影/旧城故事
+旧城故事.电影版.2020.mkv	kind=movie	title=旧城故事 电影版	alt=旧城故事	year=2020
+@folder 电影/山谷回音
+山谷回音.重制版.2014.mkv	kind=movie	title=山谷回音 重制版	alt=山谷回音	year=2014	edition=重制版
+@folder 电影/海边邮局
+海边邮局 2013版.mkv	kind=movie	title=海边邮局	year=2013
+@folder 电影/纪录片之家 (2018)
+纪录片之家 (2018).mkv	kind=movie	title=纪录片之家	year=2018
+@folder 电影/新版本 (2019)
+新版本 (2019).mkv	kind=movie	title=新版本	year=2019
+@folder 电影/老版本 (2017)
+老版本 (2017).mkv	kind=movie	title=老版本	year=2017
+@folder 电影/重制版 (2016)
+重制版 (2016).mkv	kind=movie	title=重制版	year=2016
+@folder 电影/电影版 (2015)
+电影版 (2015).mkv	kind=movie	title=电影版	year=2015
+@folder 电影/归档
+雾港旧事 电影版 (2019).mkv	kind=movie	title=雾港旧事 电影版	alt=雾港旧事	year=2019
+最后的摆渡人 2019版.mkv	kind=movie	title=最后的摆渡人	year=2019
+
+# Rule 18: single numeric filenames inside season folders are always episodes.
+@folder TV/Marrow Street/S1
+09.mkv	kind=episode	title=Marrow Street	s=1	e=9
+@folder 动漫/猫町邮便局 第二季
+24.mp4	kind=episode	title=猫町邮便局	s=2	e=24
+@folder 剧/长风渡口记 第1部
+9.mp4	kind=episode	title=长风渡口记	s=1	e=9
+@folder TV/Old Mill S2
+24.mkv	kind=episode	title=Old Mill	s=2	e=24
+25.mkv	kind=episode	title=Old Mill	s=2	e=25
+@folder 剧/风铃巷 第肆季
+86.mp4	kind=episode	title=风铃巷	s=4	e=86
+@folder 剧/长桥 第伍季
+30.mp4	kind=episode	title=长桥	s=5	e=30
+@folder 剧/云港 第六季
+1.mp4	kind=episode	title=云港	s=6	e=1
+2.mp4	kind=episode	title=云港	s=6	e=2
+@folder 电影/某片 (2020)
+09.mkv	kind=movie	title=某片	year=2020
+@folder 电影/某片合集 (2019)
+09.mkv	kind=movie	title=某片合集	year=2019
+@folder 电影/另一片 (2020)
+24.mkv	kind=movie	title=另一片	year=2020
+
+# Rule 19: folder names that are collections or all markers are not title candidates.
+@folder 电影/星河系列/作品大合集
+甲作 (2019).mkv	kind=movie	title=甲作	alt=星河系列	year=2019
+乙作 (2018).mkv	kind=movie	title=乙作	year=2018
+丙作 (2017).mkv	kind=movie	title=丙作	year=2017
+@folder 剧/某作品/1080p WEB-DL
+第01集.mp4	kind=episode	title=某作品	run=1
+第02集.mp4	kind=episode	title=某作品	run=2
+@folder 电影/星河旧事/4K HDR
+星河旧事.mkv	kind=movie	title=星河旧事
+@folder 剧/长街人家/1920x1080 WEBRip
+长街人家 第01集.mp4	kind=episode	title=长街人家	run=1
+@folder 剧/青石巷/WEB-DL 720p
+第03集.mp4	kind=episode	title=青石巷	run=3
+@folder 剧/山城旧事/BluRay 1080p
+第01集.mp4	kind=episode	title=山城旧事	run=1
+
+@folder 电影/双片集
+甲片 (2019).mkv	kind=movie	title=甲片	alt=双片集	year=2019
+乙片 (2020).mkv	kind=movie	title=乙片	year=2020
+@folder 电影/其他故事 (2019)
+其他故事 (2019).mkv	kind=movie	title=其他故事	year=2019

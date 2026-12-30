@@ -1,0 +1,114 @@
+# Air dates written several ways, and years written against Chinese text.
+
+# [issue and date +] the issue number goes to `issue`
+@folder 韩综/Running Errands
+Running Errands E601 240414 1080p.mp4	kind=episode	title=Running Errands	date=2024-04-14	issue=601
+Running.Errands.E602.240421.mp4	kind=episode	title=Running Errands	date=2024-04-21	issue=602
+Running Errands E603.20240428.mp4	kind=episode	title=Running Errands	date=2024-04-28	issue=603
+Running Errands EP604 240505.mp4	kind=episode	title=Running Errands	date=2024-05-05	issue=604
+Running_Errands_E605_240512.mp4	kind=episode	title=Running Errands	date=2024-05-12	issue=605
+Running Errands - E606 - 240519.mp4	kind=episode	title=Running Errands	date=2024-05-19	issue=606
+
+@folder 综艺/笑闹研究所
+笑闹研究所.E701.230115.mp4	kind=episode	title=笑闹研究所	date=2023-01-15	issue=701
+笑闹研究所 第702期 230122.mp4	kind=episode	title=笑闹研究所	date=2023-01-22	issue=702
+笑闹研究所.Episode.703.20230129.mp4	kind=episode	title=笑闹研究所	date=2023-01-29	issue=703
+
+# [issue and date -] a small E number with a date is that episode; a season stays a season
+@folder 韩剧/月光裁缝店
+月光裁缝店.E01.240309.1080p.mp4	kind=episode	title=月光裁缝店	e=1
+月光裁缝店.E02.240310.1080p.mp4	kind=episode	title=月光裁缝店	e=2
+月光裁缝店.E03.999999.mp4	kind=episode	e=3	date=-
+
+@folder TV/Iron Meadow
+Iron.Meadow.S01E05.230115.mkv	kind=episode	s=1	e=5	date=-
+
+@folder TV/Copper Lantern
+Copper.Lantern.E611.mkv	kind=episode	e=611	date=-
+Copper.Lantern.E612.mkv	kind=episode	e=612	date=-
+
+# [day-month-year +] proven by a number above 12, never a season and episode
+@folder News/Evening Dispatch
+Evening Dispatch 15-01-2024.mp4	kind=episode	title=Evening Dispatch	date=2024-01-15
+Evening Dispatch 16.01.2024.mp4	kind=episode	title=Evening Dispatch	date=2024-01-16
+Evening Dispatch - 31-12-2023.mp4	kind=episode	title=Evening Dispatch	date=2023-12-31
+Evening.Dispatch.25.03.2024.mp4	kind=episode	title=Evening Dispatch	date=2024-03-25
+Evening_Dispatch_28_02_2024.mp4	kind=episode	title=Evening Dispatch	date=2024-02-28
+Evening Dispatch 20 04 2024.mp4	kind=episode	title=Evening Dispatch	date=2024-04-20
+Evening Dispatch 03-02-2024.mp4	kind=episode	title=Evening Dispatch	date=2024-02-03
+
+@folder News/Night Bulletin
+Night Bulletin 01-13-2024.mp4	kind=episode	date=2024-01-13
+Night Bulletin 02-03-2024.mp4	kind=episode	date=2024-02-03
+
+# [day-month-year +] nothing proves the order: a low-confidence date
+@folder News/Morning Wire
+Morning Wire 05-06-2024.mp4	kind=episode	date=2024-06-05	conf=low
+Morning Wire 07-06-2024.mp4	kind=episode	date=2024-06-07	conf=low
+
+# [day-month-year +] one folder, several years
+@folder News/Late Desk Archive
+Late Desk 30-12-2023.mp4	kind=episode	title=Late Desk	date=2023-12-30
+Late Desk 31-12-2023.mp4	kind=episode	date=2023-12-31
+Late Desk 15-01-2024.mp4	kind=episode	date=2024-01-15
+
+@folder News/Wide Desk
+Ｗｉｄｅ Ｄｅｓｋ １５-０１-２０２４.mp4	kind=episode	date=2024-01-15
+Ｗｉｄｅ Ｄｅｓｋ １６.０１.２０２４.mp4	kind=episode	date=2024-01-16
+
+# [day-month-year -] not a year-last date
+@folder TV/Harbor Desk/Season 1
+Harbor.Desk.S01E02.mkv	kind=episode	s=1	e=2	date=-
+Harbor Desk 1-2.mkv	date=-
+Harbor Desk 1.2.2024.mkv	date=-
+Harbor Desk 40-13-2024.mkv	date=-
+Harbor Desk 2024.mkv	date=-
+
+@folder 电影
+Room 12 05 1999.mkv	date=-
+
+# [date note +] text after the date is the episode's title
+@folder 节目/早安修车铺
+20240301.mp4	kind=episode	title=早安修车铺	date=2024-03-01
+20240304 特别加长.mp4	kind=episode	title=早安修车铺	date=2024-03-04	eptitle=特别加长
+20240305 换胎专场.mp4	kind=episode	title=早安修车铺	date=2024-03-05	eptitle=换胎专场
+2024-03-06 听众来信.mp4	kind=episode	title=早安修车铺	date=2024-03-06	eptitle=听众来信
+2024.03.07 雨天特辑.mp4	kind=episode	title=早安修车铺	date=2024-03-07	eptitle=雨天特辑
+20240308_老客户回访.mp4	kind=episode	title=早安修车铺	date=2024-03-08	eptitle=老客户回访
+20240311-新学徒.mp4	kind=episode	title=早安修车铺	date=2024-03-11	eptitle=新学徒
+2024_03_12 直播回放.mp4	kind=episode	title=早安修车铺	date=2024-03-12	eptitle=直播回放
+20240313 第一次修摩托.mp4	kind=episode	title=早安修车铺	date=2024-03-13	eptitle=第一次修摩托
+
+# [date note -] the same text on every day is the show's name; tags are not notes
+@folder 节目/合辑
+20240301 夜话.mp4	kind=episode	title=夜话	eptitle=-
+20240302 夜话.mp4	kind=episode	title=夜话	eptitle=-
+
+@folder 节目/晚间书场
+20240401.mp4	kind=episode	title=晚间书场	eptitle=-
+20240402 1080p.mp4	kind=episode	title=晚间书场	eptitle=-
+20240403 晚间书场.mp4	kind=episode	title=晚间书场	eptitle=-
+2024-04-04.mp4	kind=episode	title=晚间书场	eptitle=-
+
+# [year against Chinese +] the title keeps its text and the year is read too
+@folder 现场
+2019巡回演唱会.mkv	kind=movie	title=2019巡回演唱会	year=2019	conf=low
+陈小川 2021跨年演唱会.1080p.mkv	kind=movie	title=陈小川 2021跨年演唱会	year=2021
+乐队.2018告别巡演.mkv	kind=movie	year=2018
+林一-2023世界巡回.mp4	kind=movie	year=2023
+舞团_2017汇报演出.mp4	kind=movie	year=2017
+(2020线上音乐会) 合唱团.mkv	kind=movie	year=2020
+合唱团（2016新春晚会）.mkv	kind=movie	year=2016
+阿南.2015现场版.mkv	kind=movie	year=2015
+
+@folder 音乐现场/许星河 2019 巡回演唱会
+许星河.2019巡回演唱会.1080p.mkv	kind=movie	year=2019
+
+# [year against Chinese -] not a year of release
+@folder 影库
+侦探社2046.mkv	kind=movie	year=-
+末班车 1999年的故事.mkv	kind=movie	year=-
+高三2019级毕业典礼.mkv	kind=movie	year=-
+代号2019号.mkv	kind=movie	year=-
+长街3019传说.mkv	kind=movie	year=-
+周末 2000元挑战.mkv	kind=movie	year=-

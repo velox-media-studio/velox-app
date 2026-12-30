@@ -1,0 +1,97 @@
+# Titles in two languages, and episode markers in many languages.
+
+# [two names and a year +] the year sticks to neither name
+@folder 剧/雾港疑云.Mist.Harbor.Case.2022
+雾港疑云.Mist.Harbor.Case.2022.EP01.WEB-DL.1080p.mkv	kind=episode	title=雾港疑云	alt=Mist Harbor Case	year=2022	e=1
+雾港疑云.Mist.Harbor.Case.2022.EP02.WEB-DL.1080p.mkv	kind=episode	title=雾港疑云	alt=Mist Harbor Case	year=2022	e=2
+
+@folder 电影
+白鹭.White.Egret.2019.1080p.mkv	kind=movie	title=白鹭	alt=White Egret	year=2019
+长堤.The.Long.Dike.2005.BluRay.mkv	kind=movie	title=长堤	alt=The Long Dike	year=2005
+旧信.Old.Letters.2012.mkv	kind=movie	title=旧信	alt=Old Letters	year=2012
+渡船.Ferry.2016.WEB-DL.mkv	kind=movie	title=渡船	alt=Ferry	year=2016
+小站.Little.Station.2001.DVDRip.avi	kind=movie	title=小站	alt=Little Station	year=2001
+山那边.Beyond.the.Hill.2014.2160p.mkv	kind=movie	title=山那边	alt=Beyond the Hill	year=2014
+铁皮鼓手.Tin.Drummer.2019.mp4	kind=movie	title=铁皮鼓手	alt=Tin Drummer	year=2019
+雨夜便利店.Midnight.Mart.2022.BD1080p.中英双字.mp4	kind=movie	title=雨夜便利店	alt=Midnight Mart	year=2022
+
+# [two names and a year -] one name only, or a number that belongs to the name
+@folder 影库
+Harbor.Lights.2019.mkv	kind=movie	title=Harbor Lights	year=2019
+春天的邮差 (2015).mp4	kind=movie	title=春天的邮差	year=2015
+银河2049终章.1080p.mkv	kind=movie	title=银河2049终章	year=-
+2077.Harbor.2019.mkv	kind=movie	title=2077 Harbor	year=2019
+夺宝小队2.2020.mp4	kind=movie	year=2020
+
+# [Thai markers +] the marker is read and cut from the title
+@folder ละคร/สวนดอกไม้
+สวนดอกไม้ ตอนที่ 1.mp4	kind=episode	title=สวนดอกไม้	e=1
+สวนดอกไม้ ตอนที่2.mp4	kind=episode	title=สวนดอกไม้	e=2
+สวนดอกไม้ตอนที่ 3.mp4	kind=episode	title=สวนดอกไม้	e=3
+สวนดอกไม้_ตอนที่_4.mp4	kind=episode	title=สวนดอกไม้	e=4
+
+@folder ละคร/บ้านริมน้ำ
+บ้านริมน้ำ.ตอนที่.5.1080p.mp4	kind=episode	title=บ้านริมน้ำ	e=5
+บ้านริมน้ำ - ตอนที่ 06 - ลาก่อน.mp4	kind=episode	title=บ้านริมน้ำ	e=6	eptitle=ลาก่อน
+บ้านริมน้ำ ตอน 7.mp4	kind=episode	title=บ้านริมน้ำ	e=7
+บ้านริมน้ำ ซีซั่น 2 ตอนที่ 3.mp4	kind=episode	title=บ้านริมน้ำ	s=2	e=3
+บ้านริมน้ำ ซีซัน 3 ตอน 4.mp4	kind=episode	title=บ้านริมน้ำ	s=3	e=4
+[HD] บ้านริมน้ำ ตอนที่ 9.mp4	kind=episode	title=บ้านริมน้ำ	e=9
+ตอนที่ 10.mp4	kind=episode	title=บ้านริมน้ำ	e=10
+
+# [Thai markers -] the same letters inside a title
+@folder หนัง
+ตอนเช้าที่บ้าน.mp4	kind=movie	title=ตอนเช้าที่บ้าน
+ตอนจบ 2019.mkv	kind=movie	title=ตอนจบ	year=2019
+บ้านริมน้ำ 2.mp4	kind=movie
+ตอนที่.mp4	kind=movie	title=ตอนที่
+ความทรงจำตอนเด็ก.mp4	kind=movie	title=ความทรงจำตอนเด็ก
+
+# [markers in other languages +] no marker word is left in the title
+@folder Series/Der Hafen
+Der Hafen Staffel 2 Folge 3.mkv	kind=episode	title=Der Hafen	s=2	e=3
+Der Hafen Folge 5.mkv	kind=episode	title=Der Hafen	e=5
+
+@folder Series/Le Port
+Le Port Saison 2 Épisode 3.mkv	kind=episode	title=Le Port	s=2	e=3
+Le Port Épisode 5.mkv	kind=episode	title=Le Port	e=5
+
+@folder Series/El Puerto
+El Puerto Temporada 2 Capítulo 3.mkv	kind=episode	title=El Puerto	s=2	e=3
+El Puerto Capítulo 5.mkv	kind=episode	title=El Puerto	e=5
+
+@folder Series/Il Porto
+Il Porto Stagione 2 Episodio 3.mkv	kind=episode	title=Il Porto	s=2	e=3
+Il Porto Episodio 5.mkv	kind=episode	title=Il Porto	e=5
+
+@folder Series/Il Molo
+Il Molo Stagione 2 Puntata 3.mkv	kind=episode	title=Il Molo	s=2	e=3
+Il Molo Puntata 5.mkv	kind=episode	title=Il Molo	e=5
+
+@folder Series/O Porto
+O Porto Temporada 2 Episódio 3.mkv	kind=episode	title=O Porto	s=2	e=3
+O Porto Episódio 5.mkv	kind=episode	title=O Porto	e=5
+
+@folder Series/Порт
+Порт Сезон 2 Серия 3.mkv	kind=episode	title=Порт	s=2	e=3
+Порт Серия 5.mkv	kind=episode	title=Порт	e=5
+
+@folder Series/De Haven
+De Haven Seizoen 2 Aflevering 3.mkv	kind=episode	title=De Haven	s=2	e=3
+De Haven Aflevering 5.mkv	kind=episode	title=De Haven	e=5
+
+@folder Series/Port Morski
+Port Morski Sezon 2 Odcinek 3.mkv	kind=episode	title=Port Morski	s=2	e=3
+Port Morski Odcinek 5.mkv	kind=episode	title=Port Morski	e=5
+
+@folder Series/Liman
+Liman Sezon 2 Bölüm 3.mkv	kind=episode	title=Liman	s=2	e=3
+Liman Bölüm 5.mkv	kind=episode	title=Liman	e=5
+
+@folder Series/Ben Cang
+Ben Cang Phần 2 Tập 3.mkv	kind=episode	title=Ben Cang	s=2	e=3
+Ben Cang Tập 5.mkv	kind=episode	title=Ben Cang	e=5
+
+@folder Series/항구
+항구 시즌 2 화 3.mkv	kind=episode	title=항구	s=2	e=3
+항구 화 5.mkv	kind=episode	title=항구	e=5
