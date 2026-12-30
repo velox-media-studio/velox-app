@@ -12,6 +12,7 @@ mod media;
 mod media_info;
 mod overview;
 mod progress;
+mod readings;
 mod review;
 mod schema;
 mod search;

@@ -750,3 +750,16 @@ fn simplified_and_traditional_characters_find_each_other() {
     assert_eq!(lib.episodes("台湾面馆 第3集"), [(1, 3)]);
     assert_eq!(lib.search("陈远").people.items.len(), 1);
 }
+
+#[test]
+fn either_reading_of_a_character_finds_a_title() {
+    let lib = Lib::new();
+    lib.movie("长夜行");
+    lib.file("杂项/银行.mp4");
+    for query in ["changye", "zhangye", "cyx", "zyh", "changyexing"] {
+        assert_eq!(lib.titles(query), ["长夜行"], "{query}");
+    }
+    for query in ["yinhang", "yinxing", "yx"] {
+        assert_eq!(lib.files(query), ["杂项/银行.mp4"], "{query}");
+    }
+}
