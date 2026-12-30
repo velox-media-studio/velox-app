@@ -26,15 +26,19 @@ nonisolated struct FileNameParts: Sendable, Equatable {
             + ")(.*)$"
     )
 
+    /// The extension with its dot, or nothing.
+    static func fileExtension(of name: String) -> String {
+        let whole = NSRange(name.startIndex..., in: name)
+        guard let match = extensionPattern.firstMatch(in: name, range: whole),
+              let range = Range(match.range, in: name)
+        else { return "" }
+        return String(name[range])
+    }
+
     init(_ name: String) {
         var base = name
-        ext = ""
-        let whole = NSRange(name.startIndex..., in: name)
-        if let match = Self.extensionPattern.firstMatch(in: name, range: whole),
-           let range = Range(match.range, in: name) {
-            ext = String(name[range])
-            base = String(name[..<range.lowerBound])
-        }
+        ext = Self.fileExtension(of: name)
+        if !ext.isEmpty { base = String(name.dropLast(ext.count)) }
         let baseRange = NSRange(base.startIndex..., in: base)
         if let match = Self.keyPattern.firstMatch(in: base, range: baseRange),
            let first = Range(match.range(at: 1), in: base),
@@ -73,7 +77,7 @@ nonisolated enum FileBadge: Sendable, Equatable {
     /// Tags count only as whole words of the name.
     static func badges(in name: String) -> [FileBadge] {
         var result: [FileBadge] = []
-        let base = String(name.dropLast(FileNameParts(name).ext.count))
+        let base = String(name.dropLast(FileNameParts.fileExtension(of: name).count))
         let words = Set(base.uppercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) })
         if !words.isDisjoint(with: ultraHighDefinition) { result.append(.uhd) }
         if !words.isDisjoint(with: ["DV", "DOVI"]) {

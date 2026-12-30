@@ -187,69 +187,19 @@ struct FolderListView: View {
         }
     }
 
-    private func info(_ entry: FolderEntry) -> EntryInfo {
-        let strings = session.strings
-        return EntryInfo(
-            entry: entry, summary: model.summaries[entry.path],
-            badges: strings.badges(entry, details: session.details(entry)), strings: strings, stale: model.isOffline
-        )
-    }
-
-    @ViewBuilder
-    private func cellContent(_ info: EntryInfo, selected: Bool, fixedHeight: CGFloat?) -> some View {
-        if mode == .grid {
-            FolderCard(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
-        } else if layout == .phone {
-            PhoneRow(info: info, palette: palette, fixedHeight: fixedHeight)
-        } else {
-            TableRow(
-                info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight
-            )
-        }
-    }
-
     private func cell(_ entry: FolderEntry, fixedHeight: CGFloat?) -> some View {
-        let info = info(entry)
-        let selected = layout != .phone && selection == entry.id
-        let open = {
-            selection = entry.id
-            session.activate(entry, in: model)
-        }
-        return cellContent(info, selected: selected, fixedHeight: fixedHeight)
-            .contentShape(Rectangle())
-            .modifier(ClickToOpen(layout: layout, select: {
+        FolderCell(
+            entry: entry, summary: model.summaries[entry.path],
+            selected: layout != .phone && selection == entry.id, showsInfo: infoEntry == entry.id,
+            stale: model.isOffline, fixedHeight: fixedHeight, layout: layout, mode: mode, page: page,
+            session: session,
+            select: {
                 selection = entry.id
                 focused = true
-            }, open: open))
-            .modifier(EntryContextMenu(info: info, palette: palette, layout: layout) {
-                EntryMenuItems(entry: entry, model: model, session: session) { infoEntry = entry.id }
-            })
-            .modifier(FileInfoPresentation(
-                isPresented: Binding(get: { infoEntry == entry.id }, set: { if !$0 { infoEntry = nil } }),
-                entry: entry, location: session.location(of: model.folder), session: session, layout: layout
-            ))
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel(Text(verbatim: session.strings.spoken(
-                entry, summary: info.summary, details: session.details(entry)
-            )))
-            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
-            .accessibilityAction { open() }
-            .accessibilityAction(named: Text(verbatim: session.strings("menu.info"))) { infoEntry = entry.id }
-            .accessibilityIdentifier("sourceRow-\(entry.name)")
-            #if DEBUG
-            .onAppear {
-                FolderRowCensus.alive += 1
-                FolderRowCensus.peak = max(FolderRowCensus.peak, FolderRowCensus.alive)
-                if let wanted = session.showsInfoFor, entry.name.hasPrefix(wanted) {
-                    session.showsInfoFor = nil
-                    Task {
-                        try? await Task.sleep(for: .milliseconds(600))
-                        infoEntry = entry.id
-                    }
-                }
-            }
-            .onDisappear { FolderRowCensus.alive -= 1 }
-            #endif
+            },
+            setShowsInfo: { infoEntry = $0 ? entry.id : nil }
+        )
+        .equatable()
     }
 
     /// Coming back up, the folder we came from is selected and on screen.
@@ -313,6 +263,87 @@ struct FolderListView: View {
     }
 }
 
+/// One entry of the list or grid. A scroll step leaves every cell that stays on
+/// screen as it is: only a change of what it shows builds it again.
+private struct FolderCell: View, Equatable {
+    let entry: FolderEntry
+    let summary: FolderSummary?
+    let selected: Bool
+    let showsInfo: Bool
+    let stale: Bool
+    let fixedHeight: CGFloat?
+    let layout: FolderLayout
+    let mode: FolderViewMode
+    let page: FolderPageState
+    let session: SourcesSession
+    let select: () -> Void
+    let setShowsInfo: (Bool) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+
+    nonisolated static func == (a: FolderCell, b: FolderCell) -> Bool {
+        MainActor.assumeIsolated {
+            a.entry == b.entry && a.summary == b.summary && a.selected == b.selected && a.showsInfo == b.showsInfo
+                && a.stale == b.stale && a.fixedHeight == b.fixedHeight && a.layout == b.layout && a.mode == b.mode
+                && a.page === b.page
+        }
+    }
+
+    private var palette: VeloxPalette { .palette(for: colorScheme) }
+
+    var body: some View {
+        let strings = session.strings
+        let info = EntryInfo(
+            entry: entry, summary: summary, badges: strings.badges(entry, details: session.details(entry)),
+            strings: strings, stale: stale
+        )
+        let open = {
+            page.selection = entry.id
+            session.activate(entry, in: page.model)
+        }
+        content(info)
+            .contentShape(Rectangle())
+            .modifier(ClickToOpen(layout: layout, select: select, open: open))
+            .modifier(EntryContextMenu(info: info, palette: palette, layout: layout) {
+                EntryMenuItems(entry: entry, model: page.model, session: session) { setShowsInfo(true) }
+            })
+            .modifier(FileInfoPresentation(
+                isPresented: Binding(get: { showsInfo }, set: { if !$0 { setShowsInfo(false) } }),
+                entry: entry, location: session.location(of: page.model.folder), session: session, layout: layout
+            ))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: strings.spoken(entry, summary: summary, details: session.details(entry))))
+            .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
+            .accessibilityAction { open() }
+            .accessibilityAction(named: Text(verbatim: strings("menu.info"))) { setShowsInfo(true) }
+            .accessibilityIdentifier("sourceRow-\(entry.name)")
+            #if DEBUG
+            .onAppear {
+                FolderRowCensus.alive += 1
+                FolderRowCensus.peak = max(FolderRowCensus.peak, FolderRowCensus.alive)
+                if let wanted = session.showsInfoFor, entry.name.hasPrefix(wanted) {
+                    session.showsInfoFor = nil
+                    Task {
+                        try? await Task.sleep(for: .milliseconds(600))
+                        setShowsInfo(true)
+                    }
+                }
+            }
+            .onDisappear { FolderRowCensus.alive -= 1 }
+            #endif
+    }
+
+    @ViewBuilder
+    private func content(_ info: EntryInfo) -> some View {
+        if mode == .grid {
+            FolderCard(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+        } else if layout == .phone {
+            PhoneRow(info: info, palette: palette, fixedHeight: fixedHeight)
+        } else {
+            TableRow(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+        }
+    }
+}
+
 private struct FolderKeyboard: ViewModifier {
     let isEnabled: Bool
     var focused: FocusState<Bool>.Binding
@@ -366,6 +397,47 @@ private struct EntryContextMenu<Items: View>: ViewModifier {
 
 /// Scale on the right edge of a long list. Dragging it shows a bubble saying
 /// where the list is.
+/// The marks along the rail. They follow the list, not the scrolling, so they
+/// are not worked out again while it moves.
+private struct RailTicks: View {
+    let entries: [FolderEntry]
+    let field: FolderSortField
+    let scale: RailScale
+    let layout: FolderLayout
+    let locale: Locale
+
+    @Environment(\.colorScheme) private var colorScheme
+
+    private var ticks: [String] {
+        var previous = ""
+        return (0..<9).map { step in
+            let index = Int((Double(step) / 8 * Double(entries.count - 1)).rounded())
+            let text = entries.indices.contains(index)
+                ? RailLabel.text(for: entries[index], field: field, scale: scale, detailed: false, locale: locale) : ""
+            // The same letter or year is written once.
+            if text == previous { return "" }
+            previous = text
+            return text
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .trailing, spacing: 0) {
+            ForEach(Array(ticks.enumerated()), id: \.offset) { index, tick in
+                if index > 0 { Spacer(minLength: 0) }
+                Text(verbatim: tick)
+                    .font(.system(size: 11, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(VeloxPalette.palette(for: colorScheme).dimText)
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        }
+        .frame(maxHeight: .infinity)
+        .padding(.trailing, layout == .phone ? 9 : 12)
+    }
+}
+
 struct FolderRail: View {
     let entries: [FolderEntry]
     let field: FolderSortField
@@ -387,18 +459,6 @@ struct FolderRail: View {
 
     private var fraction: CGFloat { min(1, max(0, scroll.offset / max(1, contentHeight - scroll.viewport))) }
 
-    private var ticks: [String] {
-        var previous = ""
-        return (0..<9).map { step in
-            let index = Int((Double(step) / 8 * Double(entries.count - 1)).rounded())
-            let text = text(at: index, detailed: false)
-            // The same letter or year is written once.
-            if text == previous { return "" }
-            previous = text
-            return text
-        }
-    }
-
     private func text(at index: Int, detailed: Bool) -> String {
         guard entries.indices.contains(index) else { return "" }
         return RailLabel.text(for: entries[index], field: field, scale: scale, detailed: detailed, locale: locale)
@@ -412,36 +472,12 @@ struct FolderRail: View {
         GeometryReader { proxy in
             let height = proxy.size.height
             ZStack(alignment: .topTrailing) {
-                VStack(alignment: .trailing, spacing: 0) {
-                    ForEach(Array(ticks.enumerated()), id: \.offset) { index, tick in
-                        if index > 0 { Spacer(minLength: 0) }
-                        Text(verbatim: tick)
-                            .font(.system(size: 11, weight: .semibold))
-                            .monospacedDigit()
-                            .foregroundStyle(palette.dimText)
-                            .lineLimit(1)
-                            .fixedSize()
-                    }
-                }
-                .frame(maxHeight: .infinity)
-                .padding(.trailing, layout == .phone ? 9 : 12)
+                RailTicks(entries: entries, field: field, scale: scale, layout: layout, locale: locale)
                 RoundedRectangle(cornerRadius: 2)
                     .fill(palette.lampFill)
                     .frame(width: 3, height: 26)
                     .offset(y: fraction * height - 13)
                     .padding(.trailing, 2)
-                if (dragging || lingering) && !current.isEmpty {
-                    Text(verbatim: current)
-                        .font(.system(size: 16))
-                        .foregroundStyle(palette.background)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(palette.text, in: Capsule())
-                        .fixedSize()
-                        .offset(x: -52, y: fraction * height - 20)
-                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .trailing).combined(with: .opacity))
-                        .accessibilityIdentifier("sourceRailBubble")
-                }
             }
             .frame(width: proxy.size.width, height: height, alignment: .topTrailing)
             .contentShape(Rectangle())
@@ -475,5 +511,31 @@ struct FolderRail: View {
             jump(min(1, max(0, fraction + step)))
         }
         .accessibilityIdentifier("sourceRail")
+        // Outside the rail's accessibility element, so that it is one of its own.
+        .overlay { bubble }
+    }
+
+    private var bubble: some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .topTrailing) {
+                if (dragging || lingering) && !current.isEmpty {
+                    Text(verbatim: current)
+                        .font(.system(size: 16))
+                        .foregroundStyle(palette.background)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(palette.text, in: Capsule())
+                        .fixedSize()
+                        .offset(x: -52, y: fraction * proxy.size.height - 20)
+                        .transition(reduceMotion ? .opacity : .scale(scale: 0.85, anchor: .trailing).combined(with: .opacity))
+                        .accessibilityIdentifier("sourceRailBubble")
+                }
+            }
+            .frame(width: proxy.size.width, height: proxy.size.height, alignment: .topTrailing)
+        }
+        .padding(.top, 6)
+        .padding(.bottom, layout == .phone ? 24 : 20)
+        .animation(VeloxMotion.quick, value: dragging || lingering)
+        .allowsHitTesting(false)
     }
 }
