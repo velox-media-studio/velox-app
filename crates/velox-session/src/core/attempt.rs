@@ -6,6 +6,7 @@ use super::props::Mirror;
 use super::subtitles::{Subtitles, Wish};
 use super::*;
 use crate::session::StartAt;
+use velox_model::library::is_in_progress;
 use velox_player::{
     ConnectionState, MediaTrack, OpenErrorCategory, PlayerErrorInfo, SubtitleRole, TrackType,
 };
@@ -755,7 +756,14 @@ impl<R: Clone> SessionCore<R> {
             // A sample still on its way to the store is newer than the store.
             match attempt.origin.file_id {
                 Some(file_id) => match self.saves.unsaved(file_id) {
-                    Some(saved) => attempt.start = attempt.start.settle(saved),
+                    // It answers as the store will once it is written: too
+                    // early or nearly over starts from the beginning.
+                    Some(saved) => {
+                        let saved = saved.filter(|&(position, duration)| {
+                            is_in_progress(position, duration.unwrap_or(0))
+                        });
+                        attempt.start = attempt.start.settle(saved);
+                    }
                     None => resume = Some(file_id),
                 },
                 None => attempt.start = StartRule::Beginning,

@@ -760,21 +760,21 @@ fn resume_reads_queued_progress_before_store() {
         .unwrap();
     session.on_event(PlayerEvent::FileLoaded).unwrap();
     session.on_event(PlayerEvent::PlaybackRestart).unwrap();
-    record_property(&bridge, "duration", &PropertyValue::Double(100.0));
-    record_property(&bridge, "time-pos", &PropertyValue::Double(15.0));
+    record_property(&bridge, "duration", &PropertyValue::Double(200.0));
+    record_property(&bridge, "time-pos", &PropertyValue::Double(65.0));
     session
-        .on_property_changed("duration", PropertyValue::Double(100.0))
+        .on_property_changed("duration", PropertyValue::Double(200.0))
         .unwrap();
     session
-        .on_property_changed("time-pos", PropertyValue::Double(15.0))
+        .on_property_changed("time-pos", PropertyValue::Double(65.0))
         .unwrap();
     session.test_wait_player_quiet();
     store.block_next();
     session.pause().unwrap();
     assert!(store.wait_blocked(Duration::from_secs(1)));
-    record_property(&bridge, "time-pos", &PropertyValue::Double(25.0));
+    record_property(&bridge, "time-pos", &PropertyValue::Double(75.0));
     session
-        .on_property_changed("time-pos", PropertyValue::Double(25.0))
+        .on_property_changed("time-pos", PropertyValue::Double(75.0))
         .unwrap();
     session.pause().unwrap();
     let before = bridge.load_count();
@@ -793,9 +793,63 @@ fn resume_reads_queued_progress_before_store() {
     let load = bridge.last_load();
     assert!(
         load.get(4)
-            .is_some_and(|opts| opts.contains("start=25.000")),
+            .is_some_and(|opts| opts.contains("start=75.000")),
         "resume used stale store value instead of queued position: {load:?}"
     );
     store.release();
     session.close().unwrap();
+}
+
+#[test]
+fn queued_progress_too_early_or_nearly_over_resumes_from_the_beginning() {
+    for position in [30.0, 190.0] {
+        let dir = TempDir::new();
+        let store = Arc::new(ControlledStore::new());
+        store.seed(41, 90_000);
+        let bridge = Arc::new(FakeBridge::new());
+        let mut options = SessionOptions::new(PlayerConfig::default(), dir.path().join("cache"));
+        options.progress_store = store.clone();
+        options.clock = Arc::new(ManualClock::new());
+        let session =
+            PlayerSession::with_options(bridge.clone(), Arc::new(NoopListener), options).unwrap();
+        bridge.connect(&session);
+        let video = dir.path().join("resume.mkv");
+        session.open_local(&video, open_request_id(41)).unwrap();
+        let entry = wait_for_load(&bridge, 0, "resume.mkv");
+        session
+            .on_event(PlayerEvent::StartFile { entry_id: entry })
+            .unwrap();
+        session.on_event(PlayerEvent::FileLoaded).unwrap();
+        session.on_event(PlayerEvent::PlaybackRestart).unwrap();
+        for (name, value) in [("duration", 200.0), ("time-pos", position)] {
+            record_property(&bridge, name, &PropertyValue::Double(value));
+            session
+                .on_property_changed(name, PropertyValue::Double(value))
+                .unwrap();
+        }
+        session.test_wait_player_quiet();
+        store.block_next();
+        session.pause().unwrap();
+        assert!(store.wait_blocked(Duration::from_secs(1)));
+        let before = bridge.load_count();
+        session
+            .open_local(
+                &video,
+                OpenRequest {
+                    file_id: Some(41),
+                    title: None,
+                    start_at: StartAt::Resume,
+                    paused: false,
+                },
+            )
+            .unwrap();
+        let _ = wait_for_load(&bridge, before, "resume.mkv");
+        let load = bridge.last_load();
+        assert!(
+            load.get(4).is_some_and(|opts| !opts.contains("start=")),
+            "queued {position} s: {load:?}"
+        );
+        store.release();
+        session.close().unwrap();
+    }
 }
