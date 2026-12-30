@@ -32,6 +32,33 @@ private actor Gauge {
 }
 
 @Suite struct LibraryDataRuleTests {
+    @Test func aShowAsksForTheOpenedSeasonFirstAndOnlyForWhatIsMissing() {
+        func season(_ id: UInt64, _ files: [UInt64], read: Set<UInt64> = []) -> SeasonDetail {
+            SeasonDetail(
+                season: Season(id: id, showId: 1, seasonNumber: UInt32(id), title: nil, overview: nil),
+                episodes: files.map { file in
+                    EpisodeWithProgress(
+                        episode: Episode(
+                            id: file, showId: 1, seasonId: id, seasonNumber: UInt32(id),
+                            episodeNumber: UInt32(file % 1000), title: "Episode"),
+                        progress: nil, available: true, fileId: file,
+                        resolution: read.contains(file) ? .fullHd1080 : nil,
+                        durationMs: read.contains(file) ? 1000 : nil)
+                })
+        }
+        var show = ShowDetail(
+            show: Show(id: 1, title: "Show", genres: []),
+            seasons: [season(1, [11, 12]), season(2, [21, 22, 23], read: [22])], people: [])
+        #expect(show.filesLackingMediaInfo == [11, 12, 21, 23])
+        show.nextUp = NextUp(
+            seasonId: 2, episodeId: 21, seasonNumber: 2, episodeNumber: 1, fileId: 21,
+            startMs: 0, inProgress: false, available: true)
+        #expect(show.filesLackingMediaInfo == [21, 23, 11, 12])
+        show.seasons = [season(1, Array(1000..<1300)), season(2, [21])]
+        #expect(show.filesLackingMediaInfo.count == 200)
+        #expect(show.filesLackingMediaInfo.first == 21)
+    }
+
     @Test func audioLineNamesLanguagesOnceWithTheirBestTrack() {
         let tracks = [
             audio("en", 6, codec: "ac3"), audio("eng", 8, codec: "truehd", profile: "Dolby Atmos"),

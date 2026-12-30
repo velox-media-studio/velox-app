@@ -380,3 +380,25 @@ nonisolated enum LibraryRoute: Hashable, Sendable {
     case show(UInt64)
     case player(PlayerContext)
 }
+
+// Files a page asks the core to read before the rest of the library. The core
+// ignores those it has already read.
+nonisolated extension MovieDetail {
+    var filesLackingMediaInfo: [UInt64] {
+        versions.filter { $0.file.metadata.durationMs == nil || $0.file.metadata.width == nil }
+            .map(\.file.id)
+    }
+}
+
+nonisolated extension ShowDetail {
+    /// The season the page opens on comes first. The core remembers 200.
+    var filesLackingMediaInfo: [UInt64] {
+        let opened = seasons.first { $0.season.id == nextUp?.seasonId } ?? seasons.first
+        let ordered = seasons.filter { $0.season.id == opened?.season.id }
+            + seasons.filter { $0.season.id != opened?.season.id }
+        let lacking = ordered.flatMap(\.episodes)
+            .filter { $0.durationMs == nil || $0.resolution == nil }
+            .compactMap(\.fileId)
+        return Array(lacking.prefix(200))
+    }
+}
