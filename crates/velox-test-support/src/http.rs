@@ -143,6 +143,15 @@ impl Drop for TestServer {
     }
 }
 
+impl TestServer {
+    /// Returns once the port is closed, so no new connection is accepted.
+    /// Dropping the server only asks it to stop.
+    pub async fn stop(mut self) {
+        self.handle.abort();
+        let _ = (&mut self.handle).await;
+    }
+}
+
 pub async fn start_server(
     handler: impl Fn(Request) -> Response + Send + Sync + 'static,
 ) -> TestServer {

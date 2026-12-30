@@ -30,6 +30,8 @@ mod scheduler;
 
 pub use playback::LocalFile;
 pub(crate) use runtime::ManagerInner;
+#[cfg(test)]
+pub(crate) use runtime::SourceRuntime;
 
 /// Current coarse connection state of a source.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -433,17 +435,9 @@ impl SourceManager {
         let runtime = self.inner.runtime_entry(source_id);
         let lifecycle_guard = runtime.lifecycle.lock().await;
         let previously_removed = runtime.removed.load(Ordering::SeqCst);
-        let old = {
-            let mut connection = runtime
-                .connection
-                .write()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            runtime.removed.store(true, Ordering::SeqCst);
-            connection.generation = connection.generation.wrapping_add(1);
-            connection.shared.take()
-        };
-        runtime.expire_check_waiters();
-        drop(old);
+        runtime.reset_connection(Some(true), |state| {
+            state.clear_connecting();
+        });
         let removed = crate::db_async::remove_source(Arc::clone(&self.inner.db), source_id).await;
         let removed = match removed {
             Ok(Some(removed)) => removed,

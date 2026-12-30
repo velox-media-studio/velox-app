@@ -300,7 +300,8 @@ async fn retry_after_over_30_seconds_returns_immediately() {
         client.search_movie("date", None).await.unwrap_err(),
         TmdbError::RateLimited
     );
-    assert!(started.elapsed() < Duration::from_millis(500));
+    // Waiting as told would take at least 31 s.
+    assert!(started.elapsed() < Duration::from_secs(15));
     assert_eq!(server.requests.lock().unwrap().len(), 2);
 }
 

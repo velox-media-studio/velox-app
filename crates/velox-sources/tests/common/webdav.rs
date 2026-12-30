@@ -82,6 +82,7 @@ pub type Handler = Arc<dyn Fn(RawRequest) -> TestResponse + Send + Sync>;
 pub struct TestServer {
     pub addr: SocketAddr,
     cancel: CancellationToken,
+    accept: Option<tokio::task::JoinHandle<()>>,
     pub requests: Arc<AtomicUsize>,
     pub authorizations: Arc<Mutex<Vec<String>>>,
 }
@@ -89,6 +90,17 @@ pub struct TestServer {
 impl Drop for TestServer {
     fn drop(&mut self) {
         self.cancel.cancel();
+    }
+}
+
+impl TestServer {
+    /// Returns once the port is closed, so no later request is answered.
+    /// Dropping the server only asks it to stop.
+    pub async fn stop(mut self) {
+        self.cancel.cancel();
+        if let Some(accept) = self.accept.take() {
+            accept.await.expect("accept loop");
+        }
     }
 }
 
@@ -232,9 +244,10 @@ fn spawn_plain(listener: TcpListener, handler: Handler) -> TestServer {
     let authorizations = Arc::new(Mutex::new(Vec::new()));
     let requests_loop = Arc::clone(&requests);
     let auth_loop = Arc::clone(&authorizations);
-    tokio::spawn(async move {
+    let accept = tokio::spawn(async move {
         loop {
             let stream = tokio::select! {
+                biased;
                 _ = cancel_loop.cancelled() => break,
                 accepted = listener.accept() => match accepted {
                     Ok((stream, _)) => stream,
@@ -250,6 +263,7 @@ fn spawn_plain(listener: TcpListener, handler: Handler) -> TestServer {
     TestServer {
         addr,
         cancel,
+        accept: Some(accept),
         requests,
         authorizations,
     }
@@ -319,9 +333,10 @@ pub async fn start_tls_dynamic(
     let authorizations = Arc::new(Mutex::new(Vec::new()));
     let requests_loop = Arc::clone(&requests);
     let auth_loop = Arc::clone(&authorizations);
-    tokio::spawn(async move {
+    let accept = tokio::spawn(async move {
         loop {
             let stream = tokio::select! {
+                biased;
                 _ = cancel_loop.cancelled() => break,
                 accepted = listener.accept() => match accepted {
                     Ok((stream, _)) => stream,
@@ -344,6 +359,7 @@ pub async fn start_tls_dynamic(
         TestServer {
             addr,
             cancel,
+            accept: Some(accept),
             requests,
             authorizations,
         },

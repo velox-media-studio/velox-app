@@ -574,30 +574,31 @@ mod tests {
         let slot_a = Arc::new(ConnectSlot::<u32>::with_shared(gate.clone()));
         let slot_b = Arc::new(ConnectSlot::<u32>::with_shared(gate));
         let attempts = Arc::new(AtomicUsize::new(0));
-        let started = Instant::now();
+        // Each dial waits for the other one, so they only finish if they overlap.
+        let both = Arc::new(tokio::sync::Barrier::new(2));
         let mut tasks = Vec::new();
         for slot in [slot_a, slot_b] {
             let attempts = Arc::clone(&attempts);
+            let both = Arc::clone(&both);
             tasks.push(tokio::spawn(async move {
                 let result = slot
                     .connect_or_get(None, false, || async move {
                         attempts.fetch_add(1, Ordering::SeqCst);
-                        tokio::time::sleep(Duration::from_millis(120)).await;
+                        both.wait().await;
                         Err::<u32, ProtocolError>(ProtocolError::Unreachable("down".into()))
                     })
                     .await;
                 assert!(matches!(result, Err(ProtocolError::Unreachable(_))));
             }));
         }
-        for task in tasks {
-            task.await.unwrap();
-        }
+        tokio::time::timeout(Duration::from_secs(20), async {
+            for task in tasks {
+                task.await.unwrap();
+            }
+        })
+        .await
+        .expect("verified reconnects serialized");
         assert_eq!(attempts.load(Ordering::SeqCst), 2);
-        assert!(
-            started.elapsed() < Duration::from_millis(210),
-            "verified reconnects serialized: {:?}",
-            started.elapsed()
-        );
     }
 
     #[tokio::test]
