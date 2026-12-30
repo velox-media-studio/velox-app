@@ -645,11 +645,7 @@ async fn switching(kind: Kind) {
         Some(samba) => samba.count("sessions", rig.port),
         None => 0,
     };
-    let (threads, files, logins) = (
-        entries("/proc/self/task"),
-        entries("/proc/self/fd"),
-        sessions(),
-    );
+    let (threads, files, logins) = (entries("/proc/self/task"), open_files().len(), sessions());
     assert!(
         kind != Kind::Smb || logins > 0,
         "no Samba session is counted"
@@ -661,7 +657,7 @@ async fn switching(kind: Kind) {
     // Idle worker threads and pooled connections come and go; fifty files'
     // worth would not fit in this margin.
     within("threads and files back to where they were", 60, || {
-        entries("/proc/self/task") <= threads + 8 && entries("/proc/self/fd") <= files + 8
+        entries("/proc/self/task") <= threads + 8 && open_files().len() <= files + 8
     })
     .await;
     assert!(

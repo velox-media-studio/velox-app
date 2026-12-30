@@ -210,6 +210,9 @@ fn server_gone_then_back_before_the_error() {
         return;
     };
     let mut server = server();
+    // Twice as fast as it plays, so that little is on its way when the server
+    // goes: otherwise the local sockets can hold half a minute of sound.
+    server.throttle(400_000);
     open(&player, &server, StartAt::Beginning);
     player.playing_at(1_000);
     server.stop();
