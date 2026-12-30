@@ -5,7 +5,8 @@ import XCTest
 /// on the network. Simulator only, on a freshly installed app, and only when a
 /// video to copy is given:
 /// `TEST_RUNNER_VELOX_DEMO_VIDEO=/path/to/clip.mp4 xcodebuild test …`
-final class LiveNearbyUITests: XCTestCase {
+final class LiveNearbyUITests: XCTestCase, NetServiceDelegate {
+    private nonisolated(unsafe) var outcomes: [String: String] = [:]
     private var published: [NetService] = []
     private var copied: URL?
 
@@ -36,12 +37,17 @@ final class LiveNearbyUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["firstRunTitle"].waitForNonExistence(timeout: 30))
 
         openFiles(app)
+        // The device's folders are one row, with Velox's among them.
+        let device = app.buttons["source-local"]
+        XCTAssertTrue(device.waitForExistence(timeout: 20))
+        sleep(2)
+        shoot("live-files-home")
+        device.tap()
         let folder = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'source-' AND label CONTAINS 'Velox'"))
             .firstMatch
         XCTAssertTrue(folder.waitForExistence(timeout: 20))
-        sleep(2)
-        shoot("live-files-home")
+        shoot("live-local-folders")
         folder.tap()
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-Demo'"))
@@ -153,8 +159,22 @@ final class LiveNearbyUITests: XCTestCase {
         if let path {
             service.setTXTRecord(NetService.data(fromTXTRecord: ["path": Data(path.utf8)]))
         }
+        service.delegate = self
         service.publish()
         published.append(service)
+        let deadline = Date().addingTimeInterval(10)
+        while outcomes[name] == nil, Date() < deadline {
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
+        XCTAssertEqual(outcomes[name], "published", "the test's own service")
+    }
+
+    nonisolated func netServiceDidPublish(_ sender: NetService) {
+        outcomes[sender.name] = "published"
+    }
+
+    nonisolated func netService(_ sender: NetService, didNotPublish errorDict: [String: NSNumber]) {
+        outcomes[sender.name] = "\(errorDict)"
     }
 
     private func demoVideo() throws -> URL {
