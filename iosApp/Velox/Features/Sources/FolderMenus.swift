@@ -118,7 +118,8 @@ struct FileFactsList: View {
                 }
             }
         } else {
-            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 5) {
+            // 24 points from one line to the next.
+            Grid(alignment: .topLeading, horizontalSpacing: 14, verticalSpacing: 6) {
                 ForEach(rows, id: \.label) { row in
                     GridRow {
                         label(row.label)
@@ -132,6 +133,7 @@ struct FileFactsList: View {
 
     private func label(_ text: String) -> some View {
         Text(verbatim: text).sourceFont(13, style: .footnote).foregroundStyle(palette.dimText)
+            .frame(minHeight: 19)
     }
 
     private func value(_ text: String) -> some View {
@@ -140,6 +142,7 @@ struct FileFactsList: View {
             .monospacedDigit()
             .foregroundStyle(palette.text)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(minHeight: 19)
     }
 }
 
@@ -200,13 +203,17 @@ struct FileInfoPresentation: ViewModifier {
     let layout: FolderLayout
     @Environment(\.colorScheme) private var colorScheme
 
+    /// The panel is as tall as what it says.
+    @State private var height: CGFloat = 420
+
     private var palette: VeloxPalette { .palette(for: colorScheme) }
 
     func body(content: Content) -> some View {
         if layout == .phone {
             content.sheet(isPresented: $isPresented) {
                 ScrollView { panel }
-                    .presentationDetents([.medium, .large])
+                    .scrollBounceBehavior(.basedOnSize)
+                    .presentationDetents([.height(height)])
                     .presentationDragIndicator(.visible)
                     .presentationBackground(palette.sheet)
                     .environment(\.colorScheme, colorScheme)
@@ -214,8 +221,8 @@ struct FileInfoPresentation: ViewModifier {
         } else {
             content.popover(isPresented: $isPresented) {
                 ScrollView { panel }
-                    .frame(width: 340)
-                    .frame(minHeight: 360)
+                    .scrollBounceBehavior(.basedOnSize)
+                    .frame(width: 340, height: height)
                     .environment(\.colorScheme, colorScheme)
             }
         }
@@ -223,5 +230,6 @@ struct FileInfoPresentation: ViewModifier {
 
     private var panel: some View {
         FileInfoPanel(entry: entry, location: location, session: session, palette: palette)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
     }
 }

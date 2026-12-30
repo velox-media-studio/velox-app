@@ -1,3 +1,4 @@
+#if os(iOS)
 import XCTest
 
 final class LibraryUITests: XCTestCase {
@@ -194,3 +195,4 @@ final class LibraryUITests: XCTestCase {
         XCTAssertLessThanOrEqual(posters(app).count, screenful * 3)
     }
 }
+#endif

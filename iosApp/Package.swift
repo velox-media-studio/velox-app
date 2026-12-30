@@ -45,7 +45,7 @@ var package = Package(
             exclude: ["AmbientToneTests.swift", "CoreAppleTests.swift", "PlayerBehaviorTests.swift", "ViewRuleTests.swift"],
             sources: [
                 "ArtworkDecodingTests.swift", "ArtworkPipelineTests.swift",
-                "FormattingTests.swift", "ModelLoadingTests.swift",
+                "FormattingTests.swift", "LibraryDataRuleTests.swift", "ModelLoadingTests.swift",
             ],
             swiftSettings: swiftSettings
         ),

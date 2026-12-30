@@ -134,8 +134,8 @@ struct FolderPageView: View {
             if message == nil {
                 modeSwitch
                 Menu { optionItems } label: {
-                    Image(systemName: "arrow.up.arrow.down")
-                        .font(.system(size: 16, weight: .medium))
+                    SortIcon.image
+
                         .foregroundStyle(palette.text)
                         .frame(width: controlSize, height: controlSize)
                         .contentShape(Rectangle())
@@ -298,15 +298,27 @@ struct FolderPageView: View {
                 .font(.system(size: 17))
                 .foregroundStyle(palette.secondaryText)
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 0) {
-                if offline {
-                    Text(verbatim: strings("offline.title", source))
-                        .sourceFont(14, .semibold)
-                        .foregroundStyle(palette.text)
-                }
-                Text(verbatim: strings(offline ? "offline.text" : "refresh.failed", date))
-                    .sourceFont(14)
+            Group {
+                let text = Text(verbatim: strings(offline ? "offline.text" : "refresh.failed", date))
                     .foregroundStyle(palette.secondaryText)
+                if !offline {
+                    text.sourceFont(14)
+                } else {
+                    let title = Text(verbatim: strings("offline.title", source))
+                        .fontWeight(.semibold)
+                        .foregroundStyle(palette.text)
+                    if layout == .phone || typeSize.isAccessibilitySize {
+                        VStack(alignment: .leading, spacing: 2) {
+                            title.sourceFont(14, .semibold)
+                            text.sourceFont(14)
+                        }
+                    } else {
+                        // iPad and Mac have the room to say it in one line.
+                        let comma = Text(verbatim: strings("list.separator", "", ""))
+                            .foregroundStyle(palette.secondaryText)
+                        Text("\(title)\(comma)\(text)").sourceFont(14)
+                    }
+                }
             }
             .fixedSize(horizontal: false, vertical: true)
             .accessibilityElement(children: .combine)
@@ -325,7 +337,7 @@ struct FolderPageView: View {
             .accessibilityIdentifier("sourceRetry")
         }
         .padding(.horizontal, 16)
-        .padding(.vertical, layout == .phone ? 12 : 8)
+        .padding(.vertical, layout == .phone ? 12 : 2)
         .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .padding(.horizontal, layout == .phone ? 20 : 26)
         .padding(.top, layout == .phone ? 0 : 4)
@@ -437,6 +449,23 @@ struct FolderPageView: View {
     }
 }
 
+/// The prototype's sort mark: an arrow down beside three lines, each shorter
+/// than the one above. An image, because a Mac menu button shows nothing else.
+private enum SortIcon {
+    static let image = Image(size: CGSize(width: 24, height: 24)) { context in
+        var path = Path()
+        func line(_ points: (CGFloat, CGFloat)...) {
+            path.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
+        }
+        line((7, 5), (7, 19))
+        line((4, 16), (7, 19), (10, 16))
+        line((13.5, 7), (20, 7))
+        line((13.5, 12), (18.1, 12))
+        line((13.5, 17), (16.1, 17))
+        context.stroke(path, with: .foreground, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+    }
+}
+
 /// The Mac's right-hand column about the selected entry.
 struct FolderPreview: View {
     let entry: FolderEntry
@@ -448,7 +477,7 @@ struct FolderPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            FolderThumb(entry: entry, palette: palette, radius: 12, iconScale: 1.6)
+            FolderThumb(entry: entry, palette: palette, radius: 12, iconScale: 1.9)
             Text(verbatim: FileNameParts.wrappable(entry.name))
                 .sourceFont(14, .semibold)
                 .foregroundStyle(palette.text)
@@ -472,7 +501,7 @@ struct FolderPreview: View {
                             .foregroundStyle(VeloxPalette.lampInk)
                             .padding(.horizontal, 15)
                             .frame(minHeight: 36)
-                            .background(palette.lamp, in: Capsule())
+                            .background(palette.lamp, in: Capsule(style: .circular))
                     }
                     .buttonStyle(.plain)
                     if session.capabilities.moviePage, let movie = entry.movieId {
@@ -484,7 +513,7 @@ struct FolderPreview: View {
                                 .foregroundStyle(palette.text)
                                 .padding(.horizontal, 15)
                                 .frame(minHeight: 36)
-                                .background(palette.raisedSurface, in: Capsule())
+                                .background(palette.raisedSurface, in: Capsule(style: .circular))
                         }
                         .buttonStyle(.plain)
                     }

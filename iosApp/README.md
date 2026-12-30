@@ -12,6 +12,9 @@ show Debug-only sample data.
 - Optional `iosApp/Config/Local.xcconfig` for device signing
   (`DEVELOPMENT_TEAM = ...`). It is not committed, and Simulator and Mac builds
   work without it.
+- Optional TMDB API key to look titles up online: copy
+  `iosApp/Config/Local.example.xcconfig` to `Local.xcconfig` and set
+  `VELOX_TMDB_KEY`. Without it nothing is looked up.
 
 ## Build
 

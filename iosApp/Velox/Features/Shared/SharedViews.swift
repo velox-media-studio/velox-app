@@ -843,10 +843,16 @@ struct ScrollEdgeEffectModifier: ViewModifier {
 struct SystemSwipeBack: UIViewControllerRepresentable {
     /// Also take swipes that start anywhere on the page, where the system can.
     var wholePage = false
+    /// How many pages are on the stack, and how to leave the top one: for the
+    /// swipes the system loses.
+    var depth: (() -> Int)?
+    var goBack: (() -> Void)?
 
     func makeUIViewController(context: Context) -> Helper {
         let helper = Helper()
         helper.wholePage = wholePage
+        helper.depth = depth
+        helper.goBack = goBack
         return helper
     }
 
@@ -856,6 +862,8 @@ struct SystemSwipeBack: UIViewControllerRepresentable {
 
     final class Helper: UIViewController {
         var wholePage = false
+        var depth: (() -> Int)?
+        var goBack: (() -> Void)?
 
         override func loadView() {
             let view = UIView()
@@ -875,7 +883,9 @@ struct SystemSwipeBack: UIViewControllerRepresentable {
 
         func attach() {
             guard let navigationController else { return }
-            SwipeBackRule.attach(to: navigationController, wholePage: wholePage)
+            let rule = SwipeBackRule.attach(to: navigationController, wholePage: wholePage)
+            if let depth { rule.depth = depth }
+            if let goBack { rule.goBack = goBack }
         }
     }
 }
@@ -885,9 +895,17 @@ private final class SwipeBackRule: NSObject, UIGestureRecognizerDelegate {
     private static var key: UInt8 = 0
     /// Swipes starting this close to the right edge belong to the scroll rail.
     private static let railWidth: CGFloat = 64
+    /// How far a finger travels before its direction means something.
+    private static let slop: CGFloat = 3
+    private var touchStart = CGPoint.zero
+    private var overScrolledRow = false
     private weak var navigationController: UINavigationController?
 
-    static func attach(to navigationController: UINavigationController, wholePage: Bool) {
+    var depth: (() -> Int)?
+    var goBack: (() -> Void)?
+    private var depthAtStart: Int?
+
+    static func attach(to navigationController: UINavigationController, wholePage: Bool) -> SwipeBackRule {
         let rule = objc_getAssociatedObject(navigationController, &key) as? SwipeBackRule ?? {
             let rule = SwipeBackRule()
             rule.navigationController = navigationController
@@ -901,20 +919,74 @@ private final class SwipeBackRule: NSObject, UIGestureRecognizerDelegate {
         for case let gesture? in gestures {
             gesture.delegate = rule
             gesture.isEnabled = true
+            gesture.removeTarget(rule, action: #selector(follow(_:)))
+            gesture.addTarget(rule, action: #selector(follow(_:)))
         }
+        return rule
+    }
+
+    /// Now and then a swipe that went far enough ends and the page stays. Such a
+    /// swipe goes back once the transition is over.
+    @objc private func follow(_ gesture: UIGestureRecognizer) {
+        guard let pan = gesture as? UIPanGestureRecognizer, let view = pan.view else { return }
+        if gesture.state == .began { depthAtStart = depth?() }
+        guard gesture.state == .ended, let before = depthAtStart else { return }
+        depthAtStart = nil
+        let speed = pan.velocity(in: view).x
+        let moved = pan.location(in: view).x - touchStart.x
+        // Past halfway, or thrown past it, and not on the way back.
+        guard speed >= 0, moved + speed * 0.2 > view.bounds.width / 2 else { return }
+        let check = { [weak self] in
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(400))
+                guard let self, self.navigationController?.transitionCoordinator == nil else { return }
+                if self.depth?() == before { self.goBack?() }
+            }
+        }
+        if let coordinator = navigationController?.transitionCoordinator {
+            coordinator.animate(alongsideTransition: nil) { _ in _ = check() }
+        } else {
+            _ = check()
+        }
+    }
+
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        touchStart = touch.location(in: gestureRecognizer.view)
+        overScrolledRow = Self.isOverScrolledRow(touch.view)
+        return true
+    }
+
+    /// Whether the touch is on something that can still scroll back sideways.
+    private static func isOverScrolledRow(_ view: UIView?) -> Bool {
+        var next = view
+        while let view = next {
+            if let scroll = view as? UIScrollView, scroll.contentSize.width > scroll.bounds.width + 1,
+               scroll.contentOffset.x > -scroll.adjustedContentInset.left + 1 {
+                return true
+            }
+            next = view.superview
+        }
+        return false
     }
 
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool {
         guard let navigationController, navigationController.viewControllers.count > 1,
               navigationController.transitionCoordinator == nil
-        else { return false }
+        else {
+            return false
+        }
         guard gesture !== navigationController.interactivePopGestureRecognizer,
               let pan = gesture as? UIPanGestureRecognizer, let view = pan.view
         else { return true }
         // Anywhere else on the page: only a mostly level swipe to the right.
+        // The direction is where the finger has gone since it touched; speed
+        // only decides while it has hardly moved.
+        let place = pan.location(in: view)
+        let moved = CGPoint(x: place.x - touchStart.x, y: place.y - touchStart.y)
         let velocity = pan.velocity(in: view)
-        return velocity.x > 0 && velocity.x > abs(velocity.y) * 1.5
-            && pan.location(in: view).x < view.bounds.width - Self.railWidth
+        let direction = hypot(moved.x, moved.y) >= Self.slop ? moved : velocity
+        return direction.x > 0 && direction.x > abs(direction.y) * 1.5
+            && !overScrolledRow && touchStart.x < view.bounds.width - Self.railWidth
     }
 
     /// The list's own scrolling waits until this swipe has said no.

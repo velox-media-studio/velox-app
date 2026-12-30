@@ -1,3 +1,5 @@
+// The file source pages on iPhone and iPad.
+#if os(iOS)
 import XCTest
 
 /// The Sources tab on the sample sources.
@@ -38,7 +40,7 @@ final class SourcesUITests: XCTestCase {
     private func expectPage(_ app: XCUIApplication, _ name: String, _ what: String) {
         let title = app.buttons["sourceTitle"].firstMatch
         XCTAssertTrue(title.waitForExistence(timeout: 8), what)
-        wait(title, "label BEGINSWITH %@", name, what)
+        wait(title, "label BEGINSWITH %@", name, what + " (title is " + title.label + ")")
     }
 
     @MainActor
@@ -51,7 +53,7 @@ final class SourcesUITests: XCTestCase {
     private func drag(_ app: XCUIApplication, from: CGVector, to: CGVector, velocity: XCUIGestureVelocity = .default) {
         app.coordinate(withNormalizedOffset: from).press(
             forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: velocity,
-            thenHoldForDuration: velocity == .slow ? 0.4 : 0
+            thenHoldForDuration: velocity.rawValue <= XCUIGestureVelocity.slow.rawValue ? 0.4 : 0
         )
     }
 
@@ -107,6 +109,98 @@ final class SourcesUITests: XCTestCase {
         app.buttons["sourceTitle"].tap()
         app.buttons["全部文件源"].firstMatch.tap()
         XCTAssertTrue(app.staticTexts["sourcesTitle"].waitForExistence(timeout: 8))
+    }
+
+    /// A finger that moves slowly and lifts without stopping.
+    @MainActor
+    private func slowSwipe(_ app: XCUIApplication, from: CGVector, to: CGVector) {
+        app.coordinate(withNormalizedOffset: from).press(
+            forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to), withVelocity: 250,
+            thenHoldForDuration: 0
+        )
+    }
+
+    @MainActor
+    private func openMovies(_ app: XCUIApplication) {
+        let nas = element(app, "source-10")
+        XCTAssertTrue(nas.waitForExistence(timeout: 10))
+        nas.tap()
+        row(app, "影音").tap()
+        row(app, "电影").tap()
+        expectPage(app, "电影", "three levels down")
+    }
+
+    @MainActor
+    private func backIntoMovies(_ app: XCUIApplication) {
+        row(app, "电影").tap()
+        expectPage(app, "电影", "down again")
+    }
+
+    @MainActor
+    func testSwipeFromMiddleEveryTime() throws {
+        try skipUnlessPhone()
+        guard #available(iOS 26.0, *) else { throw XCTSkip("needs iOS 26") }
+        let app = launch(["-uiCase", "default"])
+        openMovies(app)
+        for round in 1...10 {
+            if round.isMultiple(of: 2) {
+                slowSwipe(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.95, dy: 0.5))
+            } else {
+                drag(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.95, dy: 0.5), velocity: .fast)
+            }
+            expectPage(app, "影音", "swipe from the middle, round \(round)")
+            backIntoMovies(app)
+        }
+    }
+
+    @MainActor
+    func testSwipeFromEdgeEveryTime() throws {
+        try skipUnlessPhone()
+        let app = launch(["-uiCase", "default"])
+        openMovies(app)
+        for round in 1...10 {
+            drag(app, from: CGVector(dx: 0.01, dy: 0.5), to: CGVector(dx: 0.9, dy: 0.5))
+            expectPage(app, "影音", "swipe from the edge, round \(round)")
+            backIntoMovies(app)
+        }
+    }
+
+    @MainActor
+    private func halfSwipes(_ app: XCUIApplication) {
+        for round in 1...10 {
+            let start = round.isMultiple(of: 2) ? 0.3 : 0.01
+            // Slow enough to count as let go rather than thrown.
+            drag(app, from: CGVector(dx: start, dy: 0.5), to: CGVector(dx: start + 0.27, dy: 0.5), velocity: 80)
+            sleep(1)
+            expectPage(app, "电影", "half a swipe springs back, round \(round)")
+        }
+    }
+
+    @MainActor
+    func testHalfSwipeSpringsBack() throws {
+        try skipUnlessPhone()
+        let app = launch(["-uiCase", "default"])
+        openMovies(app)
+        halfSwipes(app)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        halfSwipes(app)
+        XCUIDevice.shared.orientation = .portrait
+    }
+
+    @MainActor
+    func testOtherDragsDoNotGoBack() throws {
+        try skipUnlessPhone()
+        let app = launch(["-uiCase", "default"])
+        openMovies(app)
+        for _ in 1...5 {
+            // Mostly upward and downward, drifting to the right.
+            drag(app, from: CGVector(dx: 0.4, dy: 0.7), to: CGVector(dx: 0.55, dy: 0.35), velocity: .fast)
+            drag(app, from: CGVector(dx: 0.4, dy: 0.35), to: CGVector(dx: 0.55, dy: 0.7), velocity: .fast)
+            // Along the scroll rail's side of the page.
+            drag(app, from: CGVector(dx: 0.9, dy: 0.5), to: CGVector(dx: 0.99, dy: 0.5), velocity: .fast)
+        }
+        expectPage(app, "电影", "still in the same folder")
     }
 
     @MainActor
@@ -272,3 +366,4 @@ final class SourcesUITests: XCTestCase {
         XCTAssertTrue(folder.isSelected, "the folder just visited is selected")
     }
 }
+#endif
