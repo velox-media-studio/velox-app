@@ -27,13 +27,7 @@ final class LiveShareUITests: XCTestCase {
             let password = environment["VELOX_DEMO_PASSWORD"]
         else { throw XCTSkip("no demo share") }
 
-        let app = XCUIApplication()
-        app.launchArguments = [
-            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-veloxKeepControls",
-        ]
-        app.launch()
-
+        let app = launch("-veloxKeepControls")
         add(app, address: address, user: user, password: password)
         open(app, "Movies")
         XCTAssertTrue(row(app, first).waitForExistence(timeout: 15))
@@ -103,6 +97,120 @@ final class LiveShareUITests: XCTestCase {
         server("password \(password)")
     }
 
+    /// Real touches on the progress bar, with the controls hiding as they do
+    /// for a person. After each the film has to go on.
+    @MainActor
+    func testDragsTheProgressBar() throws {
+        guard let address = environment["VELOX_DEMO_ADDRESS"],
+            let user = environment["VELOX_DEMO_USER"],
+            let password = environment["VELOX_DEMO_PASSWORD"]
+        else { throw XCTSkip("no demo share") }
+
+        let app = launch()
+        add(app, address: address, user: user, password: password)
+        open(app, "Movies")
+        row(app, first).tap()
+        waitForPicture(app)
+        continueAfterFailure = true
+
+        // Press, drag and lift.
+        drag(app, from: 0.05, to: 0.3)
+        goesOn(app, near: 54, "a drag")
+
+        // A tap on the track goes there.
+        showControls(app)
+        point(app, 0.6).tap()
+        goesOn(app, near: 108, "a tap")
+
+        drag(app, from: 0.6, to: 0)
+        goesOn(app, near: 0, "a drag to the far left")
+
+        drag(app, from: 0.05, to: 1)
+        showControls(app)
+        XCTAssertTrue(wait(10) { self.seconds(app, "playerCurrentTime") == 180 }, "the far right is the end")
+        shot("17-dragged-to-the-end")
+        drag(app, from: 1, to: 0.3)
+        showControls(app)
+        let play = app.buttons["playerPlayPause"]
+        print("velox-check after dragging back from the end: \(play.label)")
+        if play.label == "播放" { play.tap() }
+        goesOn(app, near: 54, "a drag back from the end")
+
+        // Held for longer than the controls stay up by themselves.
+        showControls(app)
+        later("shot 4 ios-16-held")
+        point(app, 0.3).press(
+            forDuration: 0.2, thenDragTo: point(app, 0.5), withVelocity: .default, thenHoldForDuration: 6)
+        XCTAssertTrue(app.buttons["playerClose"].exists, "the controls are up after a long hold")
+        goesOn(app, near: 90, "a long hold")
+
+        showControls(app)
+        for (from, to) in [(0.5, 0.7), (0.7, 0.2), (0.2, 0.8), (0.8, 0.35), (0.35, 0.45)] {
+            point(app, from).press(
+                forDuration: 0.05, thenDragTo: point(app, to), withVelocity: .fast, thenHoldForDuration: 0)
+        }
+        goesOn(app, near: 81, "five quick drags")
+
+        showControls(app)
+        let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
+        print("velox-check progress bar: type \(bar.elementType.rawValue) value \(bar.value ?? "none")")
+        XCTAssertTrue((bar.value as? String)?.hasSuffix("，共 3:00") == true)
+        shot("18-progress-bar")
+        close(app)
+    }
+
+    @MainActor
+    private func launch(_ arguments: String...) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
+            "-memorySecrets", "-muteForTesting",
+        ] + arguments
+        app.launch()
+        return app
+    }
+
+    @MainActor
+    private func showControls(_ app: XCUIApplication) {
+        let close = app.buttons["playerClose"]
+        if !close.exists || !close.isHittable {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        }
+        XCTAssertTrue(close.waitForExistence(timeout: 5))
+    }
+
+    /// A point on the progress bar, `fraction` of the way along.
+    @MainActor
+    private func point(_ app: XCUIApplication, _ fraction: CGFloat) -> XCUICoordinate {
+        let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
+        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        return bar.coordinate(withNormalizedOffset: CGVector(dx: fraction, dy: 0.5))
+    }
+
+    @MainActor
+    private func drag(_ app: XCUIApplication, from: CGFloat, to: CGFloat) {
+        showControls(app)
+        point(app, from).press(forDuration: 0.3, thenDragTo: point(app, to))
+    }
+
+    /// The time is about where the finger left it, and moves on from there.
+    @MainActor
+    private func goesOn(_ app: XCUIApplication, near expected: Int, _ step: String) {
+        showControls(app)
+        XCTAssertTrue(wait(30) { abs(self.seconds(app, "playerCurrentTime") - expected) <= 12 }, "\(step): near")
+        let start = seconds(app, "playerCurrentTime")
+        XCTAssertTrue(wait(30) {
+            self.showControls(app)
+            return self.seconds(app, "playerCurrentTime") >= start + 3
+        }, "\(step): the time moves on")
+        print("velox-check \(step): \(start) -> \(seconds(app, "playerCurrentTime"))")
+    }
+
+    /// Asks for something to be done while the test is busy with a gesture.
+    private func later(_ command: String) {
+        server(command)
+    }
+
     @MainActor
     private func add(_ app: XCUIApplication, address: String, user: String, password: String) {
         let tab = app.buttons["文件源"].firstMatch
@@ -125,7 +233,7 @@ final class LiveShareUITests: XCTestCase {
         app.buttons["addConnect"].tap()
         let start = app.buttons["addStartScan"]
         XCTAssertTrue(start.waitForExistence(timeout: 30))
-        sleep(1)
+        declineSavingThePassword(app)
         shot("02-folders")
         let rows = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'addFolder-'"))
@@ -133,8 +241,6 @@ final class LiveShareUITests: XCTestCase {
         if !start.isEnabled {
             for index in 0..<rows.count { rows.element(boundBy: index).tap() }
         }
-        // The sheet is still settling right after the folders arrive.
-        XCTAssertTrue(wait(20) { start.isHittable }, "the scan button can be tapped")
         start.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
         XCTAssertTrue(source.waitForExistence(timeout: 30))
@@ -143,6 +249,20 @@ final class LiveShareUITests: XCTestCase {
         source.tap()
         XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 15))
         shot("04-share-root")
+    }
+
+    /// The system may offer to keep the password, in a panel over the next page.
+    @MainActor
+    private func declineSavingThePassword(_ app: XCUIApplication) {
+        let inApp = app.buttons["Not Now"]
+        let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
+        guard wait(6, { inApp.exists || system.exists }) else {
+            return print("velox-check no offer to save the password")
+        }
+        print("velox-check declined saving the password, shown by \(inApp.exists ? "the app" : "the system")")
+        (inApp.exists ? inApp : system).tap()
+        XCTAssertTrue(wait(10) { !inApp.exists && !system.exists })
+        sleep(1)
     }
 
     /// A long folder, scrolled down, is where it was after playing from it.
@@ -191,9 +311,7 @@ final class LiveShareUITests: XCTestCase {
 
     @MainActor
     private func seek(_ app: XCUIApplication, to fraction: CGFloat) {
-        let bar = app.sliders["playerProgress"]
-        XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        bar.adjust(toNormalizedSliderPosition: fraction)
+        point(app, fraction).tap()
     }
 
     @MainActor
