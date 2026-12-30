@@ -15,16 +15,27 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
         var bookmark: Data
     }
 
+    /// A folder that was removed: no access is kept, only which address it had,
+    /// so that picking it again brings back what was known about its source.
+    private struct Former: Codable {
+        var id: UInt64
+        var path: String
+    }
+
     private struct Saved: Codable {
         var version = 1
         var folders: [Folder]
+        var removed: [Former]?
     }
+
+    private static let formerLimit = 100
 
     private let file: URL
     private let documents: URL?
     private let bookmarks: any FolderBookmarks
     private let lock = NSLock()
     private var loaded: [Folder]?
+    private var former: [Former] = []
     /// Token to the folder whose access it holds, when there is one to stop.
     private var grants: [String: URL?] = [:]
 
@@ -35,6 +46,11 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
     }
 
     var activeGrantCount: Int { lock.withLock { grants.count } }
+
+    /// The addresses of the remembered folders.
+    var addresses: Set<String> {
+        lock.withLock { Set(((try? load()) ?? []).map { Self.prefix + String($0.id) }) }
+    }
 
     /// Remembers a folder the user picked and returns the address for it.
     /// Picking a remembered folder again returns its address.
@@ -58,11 +74,12 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
             } else {
                 // Random, so that a lost list can never hand an old source's
                 // address to a different folder.
-                var candidate: UInt64
-                repeat {
+                var candidate = former.last { $0.path == path }?.id ?? 0
+                while candidate == 0 || folders.contains(where: { $0.id == candidate }) {
                     candidate = UInt64.random(in: 1...(1 << 52))
-                } while folders.contains { $0.id == candidate }
+                }
                 id = candidate
+                former.removeAll { $0.path == path }
                 folders.append(Folder(id: id, name: url.lastPathComponent, path: path, bookmark: bookmark))
             }
             try save(folders)
@@ -73,8 +90,11 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
     func remove(_ address: String) throws {
         try lock.withLock {
             var folders = try load()
-            guard let id = Self.id(of: address), folders.contains(where: { $0.id == id }) else { return }
+            guard let id = Self.id(of: address), let gone = folders.first(where: { $0.id == id })
+            else { return }
             folders.removeAll { $0.id == id }
+            former.removeAll { $0.path == gone.path }
+            former = Array((former + [Former(id: id, path: gone.path)]).suffix(Self.formerLimit))
             try save(folders)
         }
     }
@@ -155,6 +175,7 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
             let data = try Data(contentsOf: file)
             if let saved = try? JSONDecoder().decode(Saved.self, from: data) {
                 folders = saved.folders
+                former = saved.removed ?? []
             } else {
                 let aside = file.appendingPathExtension("damaged")
                 try? FileManager.default.removeItem(at: aside)
@@ -170,7 +191,7 @@ nonisolated final class LocalRootStore: FfiLocalRoots, @unchecked Sendable {
         try FileManager.default.createDirectory(
             at: file.deletingLastPathComponent(), withIntermediateDirectories: true
         )
-        let data = try JSONEncoder().encode(Saved(folders: folders))
+        let data = try JSONEncoder().encode(Saved(folders: folders, removed: former))
         #if os(iOS)
         try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         #else

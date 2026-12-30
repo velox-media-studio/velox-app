@@ -2,6 +2,8 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 import UniformTypeIdentifiers
+#else
+import UIKit
 #endif
 import VeloxPlayer
 
@@ -9,8 +11,13 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @State private var selectedTab: AppTab
     @State private var libraryPath: [LibraryRoute]
+    @State private var pastHero = false
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
+    @State private var sourcePlay: SourcePlayRequest?
+    /// Whether the iPad is showing the tabs as a sidebar, as the page on screen
+    /// reports it.
+    @State private var sidebarShown = false
     #if os(macOS)
     @State private var showMacFilePicker = false
     #endif
@@ -19,6 +26,23 @@ struct RootView: View {
         case library
         case sources
         case search
+        /// A source picked in the iPad sidebar.
+        case source(UInt64)
+
+        init(page: LaunchPage) {
+            switch page {
+            case .sources: self = .sources
+            case .search: self = .search
+            default: self = .library
+            }
+        }
+
+        var isSources: Bool {
+            switch self {
+            case .sources, .source: true
+            case .library, .search: false
+            }
+        }
     }
 
     init(initialTab: AppTab = .library, initialLibraryPath: [LibraryRoute] = []) {
@@ -44,6 +68,17 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
+        .task { connectSources() }
+        #if os(macOS)
+        .sheet(item: $sourcePlay) { request in
+            PlayerPlaceholderView(context: request.playerContext)
+                .frame(minWidth: 800, minHeight: 500)
+        }
+        #else
+        .fullScreenCover(item: $sourcePlay) { request in
+            PlayerPlaceholderView(context: request.playerContext)
+        }
+        #endif
         #if os(macOS)
         .onReceive(NotificationCenter.default.publisher(for: .veloxOpenFile)) { _ in
             showMacFilePicker = true
@@ -83,13 +118,13 @@ struct RootView: View {
     private var platformContent: some View {
         #if os(macOS)
         HStack(spacing: 0) {
-            MacSidebar(selectedTab: $selectedTab)
+            MacSidebar(selectedTab: $selectedTab, sources: app.sources)
             Group {
                 switch selectedTab {
                 case .library:
                     libraryNavigation
-                case .sources:
-                    SourcesPlaceholderView()
+                case .sources, .source:
+                    sourcesScreen
                 case .search:
                     SearchPlaceholderView()
                 }
@@ -101,6 +136,11 @@ struct RootView: View {
         #else
         tabView
             .preferredColorScheme(pagePreferredColorScheme)
+            // The bar needs the library even when another tab is first; the
+            // library page reads it itself otherwise.
+            .task {
+                if selectedTab != .library { await app.library.start() }
+            }
         #endif
     }
 
@@ -114,44 +154,127 @@ struct RootView: View {
         }
     }
 
+    /// Search stands on its own at the end of the tab bar. From iOS 27 the
+    /// search role no longer does that on the phone; the prominent role does.
+    private var searchRole: TabRole {
+        if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            return .prominent
+        }
+        return .search
+    }
+
     private var tabView: some View {
-        TabView(selection: $selectedTab) {
+        TabView(selection: tabSelection) {
             Tab("tab.library", systemImage: "square.grid.2x2", value: AppTab.library) {
-                libraryNavigation
+                libraryNavigation.modifier(pageTint)
             }
             Tab("tab.sources", systemImage: "externaldrive", value: AppTab.sources) {
-                SourcesPlaceholderView()
+                sourcesScreen.modifier(pageTint)
             }
-            Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
-                SearchPlaceholderView()
+            Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: searchRole) {
+                SearchPlaceholderView().modifier(pageTint)
             }
+            TabSection {
+                ForEach(padSources) { source in
+                    Tab(value: AppTab.source(source.id)) {
+                        sourcesScreen.modifier(pageTint)
+                    } label: {
+                        Label { Text(verbatim: source.name) } icon: { Image(systemName: source.icon) }
+                    }
+                    .badge(Text(verbatim: source.online ? "●" : "○"))
+                    .accessibilityLabel(Text(verbatim: app.sources.strings.joined([
+                        source.name, app.sources.strings(source.online ? "state.online" : "state.offline"),
+                    ])))
+                }
+            } header: {
+                Text(verbatim: app.sources.strings("sources"))
+            }
+            .tabPlacement(.sidebarOnly)
         }
         .tabViewStyle(.sidebarAdaptable)
-        .tint(colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0))
-        .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: libraryPath.isEmpty))
+        .defaultAdaptableTabBarPlacement(.sidebar)
+        .tint(barTint)
+        .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
     }
     #endif
 
+    #if !os(macOS)
+    /// The accent of the pages, and of the tab bar wherever it writes in it.
+    private var lampTint: Color {
+        colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0)
+    }
+
+    /// The sidebar fills its selected row with the tint and writes on it in
+    /// white, so in dark mode it needs a deeper amber: white reads on it, and
+    /// the other rows' icons still show against the sidebar. The top tab bar
+    /// writes in the tint on a near-black pill, so it keeps the lamp colour.
+    private var barTint: Color {
+        let deepen = colorScheme == .dark && sidebarShown && UIDevice.current.userInterfaceIdiom == .pad
+        return deepen ? Color(hex: 0x9A6420) : lampTint
+    }
+
+    private var pageTint: PageTint {
+        PageTint(tint: lampTint, sidebarShown: $sidebarShown)
+    }
+
+    private var padSources: [SidebarSource] {
+        UIDevice.current.userInterfaceIdiom == .pad ? app.sources.sidebarSources : []
+    }
+
+    /// Picking a source in the sidebar opens it; going back to the tab itself
+    /// shows all sources again.
+    private var tabSelection: Binding<AppTab> {
+        Binding(get: { selectedTab }, set: { tab in
+            if case .source(let id) = tab {
+                app.sources.openSidebar(id)
+            } else if tab == .sources, case .source = selectedTab {
+                app.sources.open(.home)
+            }
+            selectedTab = tab
+        })
+    }
+    #endif
+
+    private var sourcesScreen: some View {
+        SourcesScreen(session: app.sources, openFile: { app.openLocalFile($0) })
+    }
+
+    private func connectSources() {
+        app.sources.onPlay = { sourcePlay = $0 }
+        app.sources.onShowMovie = { movie in
+            selectedTab = .library
+            libraryPath = [.movie(movie)]
+        }
+        app.sources.store.start()
+    }
+
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
-            LibraryPlaceholderView(client: app.client, namespace: zoomNamespace)
+            LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
+                        pastHero: $pastHero, covered: !libraryPath.isEmpty)
                 .navigationDestination(for: LibraryRoute.self) { route in
                     destination(for: route)
                 }
         }
     }
 
+    /// Never over the big picture, which already offers the same thing, never
+    /// on a pushed page and never among the file sources.
+    private var showsAccessory: Bool {
+        app.library.resumeItem != nil && libraryPath.isEmpty && !selectedTab.isSources
+            && (selectedTab != .library || pastHero)
+    }
+
     @ViewBuilder
     private var accessory: some View {
-        if let item = app.continueWatching {
+        if let item = app.library.resumeItem {
             Button {
                 openContinue(item)
             } label: {
                 ContinueAccessoryView(item: item)
             }
             .buttonStyle(.plain)
-        } else {
-            EmptyView()
+            .accessibilityIdentifier("continueAccessory")
         }
     }
 
@@ -180,21 +303,38 @@ struct RootView: View {
         }
     }
 
-    private func openContinue(_ item: ContinueWatchingItem) {
-        let title = item.movie?.title ?? item.show?.title ?? ""
+    private func openContinue(_ item: ContinueItem) {
         selectedTab = .library
         libraryPath.append(.player(PlayerContext(
-            title: title,
-            startMs: item.positionMs,
+            title: item.title,
+            startMs: item.action.startMs,
             qualityLabelKey: "detail.original",
-            fileId: item.fileId
+            fileId: item.action.fileId
         )))
     }
 }
 
+#if !os(macOS)
+/// Gives a tab's page the lamp accent back, and passes on where the tabs are.
+private struct PageTint: ViewModifier {
+    let tint: Color
+    @Binding var sidebarShown: Bool
+    @Environment(\.tabBarPlacement) private var placement
+
+    func body(content: Content) -> some View {
+        content
+            .tint(tint)
+            .onChange(of: placement, initial: true) {
+                if let placement { sidebarShown = placement == .sidebar }
+            }
+    }
+}
+#endif
+
 #if os(macOS)
 struct MacSidebar: View {
     @Binding var selectedTab: RootView.AppTab
+    let sources: SourcesSession
     @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
@@ -203,6 +343,9 @@ struct MacSidebar: View {
         VStack(alignment: .leading, spacing: 2) {
             row(.library, icon: "square.grid.2x2", titleKey: "tab.library", palette: palette)
             row(.sources, icon: "externaldrive", titleKey: "tab.sources", palette: palette)
+            ForEach(sources.sidebarSources) { source in
+                sourceRow(source, palette: palette)
+            }
             row(.search, icon: "magnifyingglass", titleKey: "tab.search", palette: palette)
             Spacer(minLength: 0)
         }
@@ -218,8 +361,9 @@ struct MacSidebar: View {
     }
 
     private func row(_ tab: RootView.AppTab, icon: String, titleKey: String, palette: VeloxPalette) -> some View {
-        let selected = selectedTab == tab
+        let selected = selectedTab == tab && (tab != .sources || sources.currentSidebarID == nil)
         return Button {
+            if tab == .sources, selectedTab == .sources { sources.open(.home) }
             selectedTab = tab
         } label: {
             HStack(spacing: 12) {
@@ -244,49 +388,78 @@ struct MacSidebar: View {
         .accessibilityIdentifier("macSidebar-\(tab)")
         .accessibilityAddTraits(selected ? .isSelected : [])
     }
+
+    private func sourceRow(_ source: SidebarSource, palette: VeloxPalette) -> some View {
+        let selected = selectedTab == .sources && sources.currentSidebarID == source.id
+        return Button {
+            selectedTab = .sources
+            sources.openSidebar(source.id)
+        } label: {
+            HStack(spacing: 8) {
+                Text(verbatim: source.name)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .lineLimit(1)
+                Spacer(minLength: 0)
+                SourceDot(online: source.online, palette: palette)
+            }
+            .foregroundStyle(selected ? palette.text : palette.secondaryText)
+            .padding(.leading, 42)
+            .padding(.trailing, 6)
+            .frame(minHeight: 30)
+            .background(
+                selected ? palette.onFill : Color.clear,
+                in: RoundedRectangle(cornerRadius: 8, style: .continuous)
+            )
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text(verbatim: sources.strings.joined([
+            source.name, sources.strings(source.online ? "state.online" : "state.offline"),
+        ])))
+        .accessibilityIdentifier("macSidebar-source-\(source.id)")
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
 }
 #endif
 
 struct ContinueAccessoryView: View {
-    let item: ContinueWatchingItem
+    let item: ContinueItem
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
 
     private var palette: VeloxPalette { .palette(for: colorScheme) }
-
-    private var title: String {
-        if locale.identifier.lowercased().hasPrefix("en"), let original = item.movie?.originalTitle ?? item.show?.originalTitle {
-            return original
-        }
-        return item.movie?.title ?? item.show?.title ?? ""
-    }
-
-    private var remaining: String {
-        let remainingMs = item.durationMs > item.positionMs ? item.durationMs - item.positionMs : 0
-        return VeloxFormat.remainingText(milliseconds: remainingMs, locale: locale)
-    }
+    private var text: LibraryText { LibraryText(locale: locale) }
 
     var body: some View {
+        let title = text.title(item.title, original: item.originalTitle)
+        let detail = item.isNextEpisode ? text.continueDetail(item) : text.remaining(item)
         HStack(spacing: 10) {
-            ArtworkView(assetName: item.posterImage, palette: palette)
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
+            LibraryImage(ref: item.pauseFrame ?? item.still ?? item.backdrop ?? item.poster, palette: palette)
+                .frame(width: 44, height: 25)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .circular))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: title)
                     .veloxFont(.rowTitle)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                Text(verbatim: remaining)
-                    .veloxFont(.tiny)
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
+                // The minimised bar has little room: drop the length before cutting it off.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: detail)
+                    Text(verbatim: detail.components(separatedBy: " · ").first ?? detail)
+                }
+                .veloxFont(.tiny)
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: 4)
             Image(systemName: "play.fill")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(palette.lampText)
+                .frame(width: 44, height: 44)
         }
-        .padding(.vertical, 4)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: "\(L10n.string("a11y.continueWatching", locale: locale)) \(title)"))
     }

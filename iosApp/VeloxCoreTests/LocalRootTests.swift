@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @preconcurrency import VeloxCoreBindings
-@testable import VeloxCore
+@testable import Velox
 
 /// Path bookmarks that count access and can report themselves out of date.
 nonisolated final class CountingBookmarks: FolderBookmarks, @unchecked Sendable {

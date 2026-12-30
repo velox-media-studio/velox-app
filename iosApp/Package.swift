@@ -14,6 +14,12 @@ let catalogs = (FileManager.default.enumerator(atPath: Context.packageDirectory 
 // Matches the Swift settings in Config/Base.xcconfig.
 let swiftSettings: [SwiftSetting] = [.defaultIsolation(MainActor.self)]
 
+// With the Rust core the module also holds the core layer and what connects it
+// to the screens. scripts/test-swift-core.sh builds the core, generates the
+// bindings and sets this.
+let coreLibrary = Context.environment["VELOX_CORE_LIB_DIR"]
+let coreSources = ["Velox/Core", "Velox/Live"]
+
 var package = Package(
     name: "VeloxLogic",
     defaultLocalization: "en",
@@ -21,13 +27,14 @@ var package = Package(
     targets: [
         .target(
             name: "Velox",
+            dependencies: coreLibrary == nil ? [] : ["VeloxCoreBindings"],
             path: ".",
             exclude: [
                 "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
-                "Velox/App", "Velox/Assets.xcassets", "Velox/Core", "Velox/Design", "Velox/Features",
+                "Velox/App", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
                 ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
-            ] + catalogs,
-            sources: ["Velox/Models", "Velox/Support"],
+            ] + catalogs + (coreLibrary == nil ? coreSources : []),
+            sources: ["Velox/Models", "Velox/Support"] + (coreLibrary == nil ? [] : coreSources),
             resources: [.process("Generated/L10n")],
             swiftSettings: swiftSettings
         ),
@@ -43,9 +50,8 @@ var package = Package(
     swiftLanguageModes: [.v6]
 )
 
-// The core layer and its tests link the Rust core as a dynamic library.
-// scripts/test-swift-core.sh builds it, generates the bindings and sets this.
-if let libraryDirectory = Context.environment["VELOX_CORE_LIB_DIR"] {
+// The core layer links the Rust core as a dynamic library.
+if let coreLibrary {
     package.targets += [
         .systemLibrary(name: "velox_ffiFFI", path: ".core-test/ffi"),
         .target(
@@ -54,19 +60,13 @@ if let libraryDirectory = Context.environment["VELOX_CORE_LIB_DIR"] {
             path: ".core-test/swift",
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [.unsafeFlags([
-                "-L", libraryDirectory, "-lvelox_ffi",
-                "-Xlinker", "-rpath", "-Xlinker", libraryDirectory,
+                "-L", coreLibrary, "-lvelox_ffi",
+                "-Xlinker", "-rpath", "-Xlinker", coreLibrary,
             ])]
-        ),
-        .target(
-            name: "VeloxCore",
-            dependencies: ["VeloxCoreBindings"],
-            path: "Velox/Core",
-            swiftSettings: swiftSettings
         ),
         .testTarget(
             name: "VeloxCoreTests",
-            dependencies: ["VeloxCore", "VeloxCoreBindings"],
+            dependencies: ["Velox", "VeloxCoreBindings"],
             path: "VeloxCoreTests",
             swiftSettings: swiftSettings
         ),

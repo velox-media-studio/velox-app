@@ -1,7 +1,7 @@
 import Foundation
 import Testing
 @preconcurrency import VeloxCoreBindings
-@testable import VeloxCore
+@testable import Velox
 
 #if canImport(Glibc)
 import Glibc
@@ -81,6 +81,16 @@ func eventually(_ what: String, within seconds: Double = 30, _ condition: () -> 
     while !condition() {
         guard Date() < deadline else { throw TimedOut(what: what) }
         try await Task.sleep(for: .milliseconds(10))
+    }
+}
+
+/// The same for a condition that has to ask the core.
+@MainActor
+func eventually(_ what: String, within seconds: Double = 30, _ condition: () async throws -> Bool) async throws {
+    let deadline = Date().addingTimeInterval(seconds)
+    while !(try await condition()) {
+        guard Date() < deadline else { throw TimedOut(what: what) }
+        try await Task.sleep(for: .milliseconds(100))
     }
 }
 
