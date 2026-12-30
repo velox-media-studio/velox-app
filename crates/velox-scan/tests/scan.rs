@@ -1011,7 +1011,7 @@ async fn scan_progress_is_rate_limited_and_final_is_delivered() {
     assert!(captured[..final_index].len() <= 10);
 }
 
-#[tokio::test]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn scan_slow_and_panicking_progress_callbacks_do_not_block_or_break_scan() {
     let fs = Arc::new(FakeFs::new());
     let db = memory_db();
@@ -1025,25 +1025,26 @@ async fn scan_slow_and_panicking_progress_callbacks_do_not_block_or_break_scan()
     // The callback stays stuck until the scan has returned.
     let (release_tx, release_rx) = std::sync::mpsc::channel::<()>();
     let release_rx = Mutex::new(release_rx);
-    let report = tokio::time::timeout(
-        Duration::from_secs(20),
-        scan_source(
-            fs.clone(),
-            db.clone(),
-            source,
-            "",
-            test_options(),
-            never_cancel(),
-            move |progress| {
-                let _ = release_rx.lock().unwrap().recv();
-                slow_cb.lock().unwrap().push(progress);
-            },
-        ),
-    )
-    .await
-    .expect("slow callback blocked scan")
-    .expect("slow scan");
+    // A task of its own, so the timeout can still fire if the callback blocks
+    // the thread that polls the scan.
+    let mut scan = tokio::spawn(scan_source(
+        fs.clone(),
+        db.clone(),
+        source,
+        "",
+        test_options(),
+        never_cancel(),
+        move |progress| {
+            let _ = release_rx.lock().unwrap().recv();
+            slow_cb.lock().unwrap().push(progress);
+        },
+    ));
+    let finished = tokio::time::timeout(Duration::from_secs(20), &mut scan).await;
     drop(release_tx);
+    let report = finished
+        .expect("slow callback blocked scan")
+        .expect("join")
+        .expect("slow scan");
     assert_eq!(report.files_new, 2);
     assert!(
         wait_until(Duration::from_secs(2), || {

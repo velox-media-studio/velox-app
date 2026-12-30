@@ -344,6 +344,10 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
         prefetch_chunks: 3,
         max_cached_chunks: 16,
         max_cached_bytes: 16 * 1024,
+        // Longer than the waits below, so a read timeout cannot stand in
+        // for cancellation.
+        read_timeout: Duration::from_secs(120),
+        retry_timeout: Duration::from_secs(120),
         ..ReadAheadConfig::default()
     };
     let buffer = ReadAheadBuffer::new(Arc::new(source), config);
