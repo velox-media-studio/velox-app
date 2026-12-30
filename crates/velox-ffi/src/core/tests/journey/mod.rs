@@ -548,6 +548,10 @@ async fn switching(kind: Kind) {
             .expect("switch");
     }
     deck.playing(500).await;
+    // Proves the count can see an open file. WebDAV reads in short requests.
+    if kind != Kind::Webdav {
+        assert!(rig.held() > 0, "nothing held while playing");
+    }
     stop(&deck);
     within("nothing held after switching", 60, || rig.held() == 0).await;
 
@@ -574,6 +578,10 @@ async fn switching(kind: Kind) {
         entries("/proc/self/task"),
         entries("/proc/self/fd"),
         sessions(),
+    );
+    assert!(
+        kind != Kind::Smb || logins > 0,
+        "no Samba session is counted"
     );
     for _ in 0..50 {
         cycle().await;
