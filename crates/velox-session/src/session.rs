@@ -218,7 +218,8 @@ pub enum SessionError {
 }
 
 enum CurrentMedia {
-    LocalPath(PathBuf),
+    /// The hold, if any, lives exactly as long as this media is current.
+    LocalPath(PathBuf, #[allow(dead_code)] Option<MediaHold>),
     #[cfg(unix)]
     Fd(std::os::unix::io::OwnedFd),
     Proxy {
@@ -322,6 +323,9 @@ struct Inner {
     #[cfg(test)]
     test_hooks: Mutex<TestHooks>,
 }
+
+mod pending;
+pub use pending::{MediaHold, PendingOpen};
 
 /// Complete playback session.
 ///
@@ -543,7 +547,7 @@ impl PlayerSession {
         let _op = self.lock_ops();
         self.check_open()?;
         let url = path.to_string_lossy().into_owned();
-        let media = CurrentMedia::LocalPath(path.clone());
+        let media = CurrentMedia::LocalPath(path.clone(), None);
         self.open_internal(media, url, request, Some(path))
     }
 
@@ -583,10 +587,10 @@ impl PlayerSession {
             .unwrap_or("media")
             .to_string();
         self.check_open()?;
+        let (probe_generation, cancel) = self.begin_probe()?;
         #[cfg(test)]
         self.inner.run_open_before_probe_hook();
         let client = self.http_client()?;
-        let (probe_generation, cancel) = self.begin_probe()?;
         let probe = self.block_on(async {
             tokio::select! {
                 biased;
@@ -1449,7 +1453,10 @@ impl PlayerSession {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             match &state.current {
-                Some(CurrentMedia::LocalPath(path)) => Some(CurrentMedia::LocalPath(path.clone())),
+                // Only the address is copied; the hold stays with the state.
+                Some(CurrentMedia::LocalPath(path, _)) => {
+                    Some(CurrentMedia::LocalPath(path.clone(), None))
+                }
                 Some(CurrentMedia::Proxy { token }) => Some(CurrentMedia::Proxy {
                     token: token.clone(),
                 }),
@@ -1470,7 +1477,7 @@ impl PlayerSession {
         };
         let (restore, remembered) = self.build_reload_restore();
         let url = match &current {
-            CurrentMedia::LocalPath(path) => path.to_string_lossy().into_owned(),
+            CurrentMedia::LocalPath(path, _) => path.to_string_lossy().into_owned(),
             CurrentMedia::Proxy { token } => self
                 .proxy_url_for(token)
                 .ok_or_else(|| SessionError::InvalidState("proxy registration missing".into()))?,
@@ -1677,6 +1684,8 @@ impl PlayerSession {
     ///
     /// Thread-safe; blocks on the bridge's stop command.
     pub fn stop(&self) -> Result<(), SessionError> {
+        // Before the lock, so an open still in line cannot slip in first.
+        self.cancel_active_probe();
         let _op = self.lock_ops();
         self.stop_locked()
     }
@@ -1728,6 +1737,7 @@ impl PlayerSession {
     /// shutting down the proxy, and joining background workers when they finish
     /// within the flush timeout. Idempotent; thread-safe.
     pub fn close(&self) -> Result<(), SessionError> {
+        self.cancel_active_probe();
         let _op = self.lock_ops();
         self.close_locked()
     }

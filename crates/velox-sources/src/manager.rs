@@ -24,9 +24,11 @@ use crate::summarize::FolderSummarizer;
 mod check;
 mod connection;
 mod file_system;
+mod playback;
 mod runtime;
 mod scheduler;
 
+pub use playback::LocalFile;
 pub(crate) use runtime::ManagerInner;
 
 /// Current coarse connection state of a source.
