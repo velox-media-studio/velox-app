@@ -48,10 +48,12 @@ struct LibraryHero: View {
     let height: CGFloat
     let text: LibraryText
     let palette: VeloxPalette
-    let detail: LibraryRoute
+    /// Nil for a file that belongs to no title.
+    let detail: LibraryRoute?
     /// The picture melts into what is behind the page instead of ending on the
     /// hero's own dark ground.
     let fades: Bool
+    let onPlay: () -> Void
 
     @ScaledMetric(relativeTo: .subheadline) private var eyebrow: CGFloat = 14
     @ScaledMetric(relativeTo: .subheadline) private var meta: CGFloat = 15
@@ -214,7 +216,7 @@ struct LibraryHero: View {
         let stacked = typeSize.isAccessibilitySize && metrics.isPhone
         let layout = stacked ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
-            NavigationLink(value: LibraryRoute.player(context)) {
+            Button(action: onPlay) {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
                     Text(verbatim: text.playTitle(item))
@@ -230,28 +232,21 @@ struct LibraryHero: View {
             .accessibilityLabel(Text(verbatim: text.playSentence(item)))
             .accessibilityIdentifier("libraryResume")
 
-            NavigationLink(value: detail) {
-                Text(verbatim: text("details"))
-                    .font(.system(size: button, weight: .semibold))
-                    .foregroundStyle(palette.text)
-                    .padding(.horizontal, 26)
-                    .padding(.vertical, 8)
-                    .frame(maxWidth: stacked ? .infinity : nil, minHeight: metrics.isPhone ? 48 : 52)
-                    .contentShape(.veloxCapsule)
-                    .veloxGlassPill()
+            if let detail {
+                NavigationLink(value: detail) {
+                    Text(verbatim: text("details"))
+                        .font(.system(size: button, weight: .semibold))
+                        .foregroundStyle(palette.text)
+                        .padding(.horizontal, 26)
+                        .padding(.vertical, 8)
+                        .frame(maxWidth: stacked ? .infinity : nil, minHeight: metrics.isPhone ? 48 : 52)
+                        .contentShape(.veloxCapsule)
+                        .veloxGlassPill()
+                }
+                .accessibilityIdentifier("libraryHeroDetails")
             }
-            .accessibilityIdentifier("libraryHeroDetails")
         }
         .buttonStyle(.plain)
-    }
-
-    private var context: PlayerContext {
-        PlayerContext(
-            title: item.title,
-            startMs: item.action.startMs,
-            qualityLabelKey: "detail.original",
-            fileId: item.action.fileId
-        )
     }
 }
 
@@ -261,7 +256,7 @@ struct LibraryAlsoRow: View {
     let metrics: LibraryMetrics
     let text: LibraryText
     let palette: VeloxPalette
-    let route: (ContinueItem) -> LibraryRoute
+    let onOpen: (ContinueItem) -> Void
 
     @ScaledMetric(relativeTo: .headline) private var heading: CGFloat = 15
     @ScaledMetric(relativeTo: .subheadline) private var titleSize: CGFloat = 14
@@ -278,7 +273,7 @@ struct LibraryAlsoRow: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: metrics.isPhone ? 12 : 16) {
                     ForEach(items, id: \.key) { item in
-                        NavigationLink(value: route(item)) { card(item) }
+                        Button { onOpen(item) } label: { card(item) }
                             .buttonStyle(.plain)
                     }
                 }

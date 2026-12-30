@@ -6,6 +6,13 @@ nonisolated protocol LibraryClient: Sendable {
     func fetchShowDetail(id: UInt64) async throws -> ShowDetail
     func setMovieWatched(id: UInt64, watched: Bool) async throws -> MovieDetail
     func setShowWatched(id: UInt64, watched: Bool) async throws -> ShowDetail
+    /// Everything known about a file; nil where there is nothing to add to
+    /// what a page already has.
+    func fileMetadata(fileId: UInt64) async throws -> FileMetadata?
+}
+
+nonisolated extension LibraryClient {
+    func fileMetadata(fileId: UInt64) async throws -> FileMetadata? { nil }
 }
 
 nonisolated enum LibraryError: Error, LocalizedError {
@@ -302,6 +309,8 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var qualityLabelKey: String?
     var fileId: UInt64? = nil
     var localFilePath: String? = nil
+    /// Start at the beginning, whatever was watched before.
+    var fromStart = false
 }
 
 nonisolated struct LibraryMoreActions: OptionSet, Sendable {
@@ -321,6 +330,18 @@ nonisolated enum CastCuration {
             if result.count >= limit { break }
         }
         return result
+    }
+}
+
+/// The season a show page stays on while the show changes under it.
+nonisolated enum SeasonSelection {
+    /// The one already chosen while it still exists; otherwise the season of
+    /// the episode up next, or the first.
+    static func resolved(current: UInt64?, in detail: ShowDetail) -> UInt64 {
+        let ids = detail.seasons.map(\.season.id)
+        if let current, ids.contains(current) { return current }
+        if let next = detail.nextUp?.seasonId, ids.contains(next) { return next }
+        return ids.first ?? 0
     }
 }
 

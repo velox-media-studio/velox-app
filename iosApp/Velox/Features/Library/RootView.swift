@@ -400,7 +400,8 @@ struct RootView: View {
         NavigationStack(path: $libraryPath) {
             LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
                         pastHero: $pastHero, covered: libraryCovered,
-                        openSettings: libraryOpenSettings)
+                        openSettings: libraryOpenSettings,
+                        onContinue: openContinue, missingKey: app.missingMetadataKey)
                 #if !os(macOS)
                 .navigationDestination(isPresented: settingsPushed(over: .library)) {
                     SettingsScreen(close: { settingsOver = nil })
@@ -459,32 +460,41 @@ struct RootView: View {
             MovieDetailScreen(
                 movieId: id,
                 client: app.client,
+                browse: app.browse,
                 initiallyShowQuality: app.configuration.page == .quality,
                 zoomNamespace: zoomNamespace,
                 moreActions: [],
-                onPlay: { context in libraryPath.append(.player(context)) }
+                onPlay: play
             )
         case .show(let id):
             SeriesDetailScreen(
                 showId: id,
                 client: app.client,
+                browse: app.browse,
                 zoomNamespace: zoomNamespace,
                 moreActions: [],
-                onPlay: { context in libraryPath.append(.player(context)) }
+                onPlay: play
             )
         case .player(let context):
             PlayerPlaceholderView(context: context)
         }
     }
 
+    /// Without a core there is nothing to play, only a page that says what would.
+    private func play(_ context: PlayerContext) {
+        if !app.playLibrary(context) {
+            selectedTab = .library
+            libraryPath.append(.player(context))
+        }
+    }
+
     private func openContinue(_ item: ContinueItem) {
-        selectedTab = .library
-        libraryPath.append(.player(PlayerContext(
-            title: item.title,
-            startMs: item.action.startMs,
-            qualityLabelKey: "detail.original",
-            fileId: item.action.fileId
-        )))
+        if item.opensDetail, let route = item.detailRoute {
+            selectedTab = .library
+            libraryPath.append(LibraryView.route(route))
+        } else {
+            play(.continuing(item, locale: app.locale))
+        }
     }
 }
 

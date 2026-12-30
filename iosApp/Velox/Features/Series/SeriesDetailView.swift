@@ -6,23 +6,27 @@ struct SeriesDetailScreen: View {
     let moreActions: LibraryMoreActions
     let onPlay: (PlayerContext) -> Void
     let client: any LibraryClient
+    let browse: any LibraryBrowseClient
     @State private var model: ShowDetailModel
     @State private var showError = false
     @State private var showFileInfo = false
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.veloxAppearance) private var appearanceOverride
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.dismiss) private var dismiss
     private var colorScheme: ColorScheme { appearanceOverride ?? systemColorScheme }
 
     init(
         showId: UInt64,
         client: any LibraryClient,
+        browse: any LibraryBrowseClient,
         zoomNamespace: Namespace.ID,
         moreActions: LibraryMoreActions = [],
         onPlay: @escaping (PlayerContext) -> Void
     ) {
         self.showId = showId
         self.client = client
+        self.browse = browse
         self.zoomNamespace = zoomNamespace
         self.moreActions = moreActions
         self.onPlay = onPlay
@@ -39,10 +43,15 @@ struct SeriesDetailScreen: View {
             .task {
                 await model.loadIfNeeded()
             }
+            .task {
+                await model.follow(browse.updates())
+            }
             .sheet(isPresented: $showFileInfo) {
                 if case .loaded(let detail) = model.state, let episode = fileInfoEpisode(in: detail), let file = episode.file {
                     let sheetScheme: ColorScheme = isCompact ? colorScheme : (Artwork.present(detail.backdropImage) != nil ? .dark : colorScheme)
-                    FileInfoSheet(
+                    LibraryFileInfoSheet(
+                        client: client,
+                        fileId: file.id,
                         fileName: MovieDetailScreen.fileName(file.locator),
                         folder: MovieDetailScreen.parentPath(file.locator),
                         sourceName: episode.sourceName ?? "",
@@ -85,6 +94,15 @@ struct SeriesDetailScreen: View {
             .preferredColorScheme(colorScheme)
             #endif
             .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
+        case .removed:
+            RemovedStateView(palette: schemePalette) { dismiss() }
+                .navigationTitle("")
+                .inlineNavigationTitle()
+                #if os(iOS)
+                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+                .preferredColorScheme(colorScheme)
+                #endif
+                .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
         case .loaded(let detail):
             SeriesDetailLoadedView(
                 detail: detail,
@@ -93,6 +111,7 @@ struct SeriesDetailScreen: View {
                 moreActions: moreActions,
                 onPlay: onPlay,
                 onSetWatched: { watched in setShowWatched(watched) },
+                onReconnect: { Task { await browse.retryOffline() } },
                 onOpenFileInfo: { showFileInfo = true }
             )
         }
@@ -126,13 +145,12 @@ struct SeriesDetailScreen: View {
             }
         }
         optimistic.nextUp = watched ? nil : firstUnwatched(in: optimistic)
-        model.setLoaded(optimistic)
         Task {
             do {
-                let updated = try await client.setShowWatched(id: showId, watched: watched)
-                model.setLoaded(updated)
+                try await model.write(optimistic) { [client, showId] in
+                    try await client.setShowWatched(id: showId, watched: watched)
+                }
             } catch {
-                model.setLoaded(old)
                 showError = true
             }
         }
@@ -164,6 +182,7 @@ struct SeriesDetailLoadedView: View {
     let moreActions: LibraryMoreActions
     let onPlay: (PlayerContext) -> Void
     let onSetWatched: (Bool) -> Void
+    let onReconnect: () -> Void
     let onOpenFileInfo: () -> Void
     @Environment(\.locale) private var locale
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -187,6 +206,7 @@ struct SeriesDetailLoadedView: View {
         moreActions: LibraryMoreActions,
         onPlay: @escaping (PlayerContext) -> Void,
         onSetWatched: @escaping (Bool) -> Void,
+        onReconnect: @escaping () -> Void,
         onOpenFileInfo: @escaping () -> Void
     ) {
         self.detail = detail
@@ -195,8 +215,9 @@ struct SeriesDetailLoadedView: View {
         self.moreActions = moreActions
         self.onPlay = onPlay
         self.onSetWatched = onSetWatched
+        self.onReconnect = onReconnect
         self.onOpenFileInfo = onOpenFileInfo
-        _selectedSeasonId = State(initialValue: Self.defaultSeasonId(for: detail))
+        _selectedSeasonId = State(initialValue: SeasonSelection.resolved(current: nil, in: detail))
     }
 
     private var isLightPhone: Bool { isCompact && colorScheme == .light }
@@ -204,13 +225,6 @@ struct SeriesDetailLoadedView: View {
     private var usesDarkBackdropPage: Bool { !isCompact && hasBackdrop }
     private var regularColorScheme: ColorScheme { usesDarkBackdropPage ? .dark : colorScheme }
     private var regularPalette: VeloxPalette { .palette(for: regularColorScheme) }
-
-    private static func defaultSeasonId(for detail: ShowDetail) -> UInt64 {
-        if let next = detail.nextUp, detail.seasons.contains(where: { $0.season.id == next.seasonId }) {
-            return next.seasonId
-        }
-        return detail.seasons.first?.season.id ?? 0
-    }
 
     private var selectedSeason: SeasonDetail? {
         detail.seasons.first(where: { $0.season.id == selectedSeasonId }) ?? detail.seasons.first
@@ -280,6 +294,9 @@ struct SeriesDetailLoadedView: View {
             }
         }
         .veloxToast(message: $toastMessage, palette: palette)
+        .onChange(of: detail.seasons.map(\.season.id)) { _, _ in
+            selectedSeasonId = SeasonSelection.resolved(current: selectedSeasonId, in: detail)
+        }
         #if os(iOS)
         .veloxStatusBarStyle(navigationColorScheme == .dark ? .lightContent : .darkContent)
         .preferredColorScheme(isCompact ? colorScheme : regularColorScheme)
@@ -869,6 +886,7 @@ struct SeriesDetailLoadedView: View {
         return Button {
             if allOffline {
                 toastMessage = L10n.string("detail.reconnecting", locale: locale)
+                onReconnect()
                 return
             }
             guard let target, target.available else { return }
@@ -896,8 +914,10 @@ struct SeriesDetailLoadedView: View {
     }
 
     private func play(_ target: ResumeTarget) {
-        let title = "\(detail.show.title) · \(target.episodeTitle)"
-        onPlay(PlayerContext(title: title, startMs: target.startMs, qualityLabelKey: "detail.original", fileId: target.fileId))
+        guard let item = allEpisodes.first(where: { $0.episode.id == target.episodeId }),
+              let context = PlayerContext.episode(item, of: detail.show, startMs: target.startMs, locale: locale)
+        else { return }
+        onPlay(context)
     }
 
     private func actionsRow(palette: VeloxPalette, compact: Bool) -> some View {
@@ -1015,12 +1035,13 @@ struct SeriesDetailLoadedView: View {
             toastMessage = L10n.string("detail.offlineUnavailable", locale: locale)
             return
         }
-        let title = "\(detail.show.title) · \(item.episode.title)"
         let start = PlaybackRule.resumeStart(
             positionMs: item.progress?.positionMs,
             durationMs: item.progress?.durationMs ?? item.episode.runtimeMs ?? 0
         )
-        onPlay(PlayerContext(title: title, startMs: start, qualityLabelKey: "detail.original", fileId: item.fileId))
+        if let context = PlayerContext.episode(item, of: detail.show, startMs: start, locale: locale) {
+            onPlay(context)
+        }
     }
 
     private func currentEpisode(in season: SeasonDetail?) -> EpisodeWithProgress? {

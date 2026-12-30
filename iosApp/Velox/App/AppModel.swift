@@ -17,6 +17,11 @@ final class AppModel {
     var openSourceSheets = 0
     let sources: SourcesSession
     private let core: CoreHost?
+    /// Finds what to hand the player when something in the library is played.
+    /// Nil on sample screens.
+    private(set) var playback: LibraryPlayback?
+    /// Whether this build cannot look titles up online.
+    let missingMetadataKey: Bool
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
 
@@ -40,6 +45,9 @@ final class AppModel {
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
         self.core = core
+        missingMetadataKey = core != nil
+            && CoreSettings.cleanedKey(
+                Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String) == nil
         sources = .forLaunch(configuration, browse: browse, core: core)
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
@@ -57,6 +65,12 @@ final class AppModel {
             #endif
         }
         sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }
+        if core != nil, let titles = client as? CoreLibraryClient {
+            let locale = configuration.locale
+            playback = LibraryPlayback(page: self) { fileId, title in
+                try await titles.playTarget(fileId: fileId, title: .movie(title), locale: locale)
+            }
+        }
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
@@ -74,6 +88,7 @@ final class AppModel {
     }
 
     func openLocalFile(_ url: URL) {
+        playback?.cancel()
         playerPresented = true
         PlayerModel.shared.open(url: url)
     }
@@ -82,6 +97,7 @@ final class AppModel {
     func play(_ request: SourcePlayRequest) -> Bool {
         // The file was listed by the core, so it is open by now.
         guard let core, case .ready(let services) = core.state else { return false }
+        playback?.cancel()
         playerPresented = true
         PlayerModel.shared.openSourceFile(SourceFileRequest(
             core: services.core,
@@ -94,18 +110,32 @@ final class AppModel {
         return true
     }
 
+    /// Plays something from the library. False without a core, as on sample
+    /// screens.
+    func playLibrary(_ context: PlayerContext) -> Bool {
+        guard let playback else { return false }
+        playback.play(context)
+        return true
+    }
+
     func dismissPlayer() {
         playerPresented = false
-        // Read the folder again once the progress is saved.
+        playback?.cancel()
+        // Read the folder and the library again once the progress is saved.
         guard PlayerModel.shared.sourceFile != nil else { return PlayerModel.shared.close() }
         let store = sources.store
+        let library = library
         PlayerModel.shared.close {
-            Task { await store.refresh() }
+            Task {
+                await store.refresh()
+                await library.apply(.sources)
+            }
         }
     }
 
     private func stopPlaying(source: UInt64) async {
         guard PlayerModel.shared.sourceFile?.sourceId == source else { return }
+        playback?.cancel()
         playerPresented = false
         await PlayerModel.shared.closeSourceFile(of: source)
     }
@@ -128,5 +158,28 @@ final class AppModel {
 
     var dynamicTypeSizeOverride: DynamicTypeSize? {
         configuration.dynamicTypeSize
+    }
+}
+
+extension AppModel: LibraryPlayerPage {
+    func prepare(title: String) {
+        playerPresented = true
+        PlayerModel.shared.prepare(title: title)
+    }
+
+    func open(_ target: LibraryPlayTarget, fromStart: Bool) {
+        guard let core, case .ready(let services) = core.state else { return failed() }
+        PlayerModel.shared.openSourceFile(SourceFileRequest(
+            core: services.core,
+            sourceId: target.sourceId,
+            path: target.path,
+            fileId: target.fileId,
+            title: target.title,
+            startAt: fromStart ? .beginning : .resume
+        ))
+    }
+
+    func failed() {
+        PlayerModel.shared.failPreparing()
     }
 }

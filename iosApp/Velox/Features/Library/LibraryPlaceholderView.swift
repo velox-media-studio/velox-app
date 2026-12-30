@@ -47,6 +47,9 @@ struct LibraryPlaceholderView: View {
                 Task { await model.retry() }
             }
             .frame(height: 260)
+        // Only a single title can leave the library.
+        case .removed:
+            Spacer(minLength: 80)
         case .loaded(let items):
             if items.isEmpty {
                 Spacer(minLength: 80)
