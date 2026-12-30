@@ -35,7 +35,7 @@ struct LibraryFilterBar: View {
                 VStack(alignment: .leading, spacing: 8) {
                     HStack(spacing: 8) {
                         row { categories }
-                        if showsSort { LibrarySortButton(query: query, text: text, palette: palette, menu: $menu, change: change) }
+                        if showsSort { LibrarySortButton(query: query, text: text, palette: palette, menu: $menu, device: metrics.device, change: change) }
                     }
                     row { filters }
                 }
@@ -46,7 +46,7 @@ struct LibraryFilterBar: View {
                     Rectangle().fill(palette.hairline).frame(width: 0.5, height: 36)
                         .padding(.horizontal, 2)
                     row { filters }
-                    if showsSort { LibrarySortButton(query: query, text: text, palette: palette, menu: $menu, change: change) }
+                    if showsSort { LibrarySortButton(query: query, text: text, palette: palette, menu: $menu, device: metrics.device, change: change) }
                 }
             }
         }
@@ -84,7 +84,7 @@ struct LibraryFilterBar: View {
         toggle("flt.long", \.longUnwatched, id: "long")
         toggle("flt.4k", \.uhd4K, id: "4k")
         toggle("flt.hdr", \.hdr, id: "hdr")
-        pick(.year, value: query.year.map { text.format("flt.yearValue", $0) }, placeholder: text("flt.year"))
+        pick(.year, value: query.year.map(text.yearName), placeholder: text("flt.year"))
         pick(.genre, value: query.genre, placeholder: text("flt.genre"))
     }
 
@@ -110,7 +110,8 @@ struct LibraryFilterBar: View {
     }
 
     private var sortChip: some View {
-        chip(selected: false, identifier: "librarySort", tinted: query.sort != .addedAt || query.direction != .descending) {
+        chip(selected: false, identifier: "librarySort", tinted: query.sort != .addedAt || query.direction != .descending,
+             width: 42) {
             menu = .sort
         } label: {
             Image(systemName: "arrow.up.arrow.down")
@@ -123,25 +124,30 @@ struct LibraryFilterBar: View {
         selected: Bool,
         identifier: String,
         tinted: Bool = false,
+        width: CGFloat? = nil,
         action: @escaping () -> Void,
         @ViewBuilder label: () -> some View
     ) -> some View {
-        Button(action: action) {
+        let mac = metrics.device == .mac
+        let height: CGFloat = mac ? 30 : 36
+        // A finger gets 44 whatever is drawn; a pointer does not need it.
+        let slack: CGFloat = mac ? 0 : 4
+        return Button(action: action) {
             HStack(spacing: 6) { label() }
-                .font(.system(size: chipText, weight: selected ? .semibold : .regular))
+                .font(.system(size: mac ? chipText * 13 / 14 : chipText, weight: selected ? .semibold : .regular))
                 .foregroundStyle(selected ? palette.background : tinted ? palette.lampText : palette.text)
                 .lineLimit(1)
                 .fixedSize()
-                .padding(.horizontal, 15)
-                .padding(.vertical, 4)
-                .frame(minHeight: 36)
-                .background(selected ? palette.text : palette.raisedSurface, in: Capsule())
-                // Drawn 36 high, touched 44 high.
-                .padding(.vertical, 4)
+                .padding(.horizontal, width == nil ? (mac ? 12 : 15) : 0)
+                .padding(.vertical, mac ? 2 : 4)
+                .frame(width: width)
+                .frame(minHeight: height)
+                .background(selected ? palette.text : palette.raisedSurface, in: .veloxCapsule)
+                .padding(.vertical, slack)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .padding(.vertical, -4)
+        .padding(.vertical, -slack)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityIdentifier(identifier)
     }
@@ -153,23 +159,39 @@ struct LibrarySortButton: View {
     let text: LibraryText
     let palette: VeloxPalette
     @Binding var menu: LibraryMenu?
+    var device: WallDevice = .phone
     let change: (WallQuery) -> Void
 
     var body: some View {
+        let side: CGFloat = device == .mac ? 36 : 44
         Button {
             menu = .sort
         } label: {
             Image(systemName: "arrow.up.arrow.down")
-                .font(.system(size: 18, weight: .medium))
+                .font(.system(size: device == .mac ? 15 : 18, weight: .medium))
                 .foregroundStyle(query.sort != .addedAt || query.direction != .descending ? palette.lampText : palette.text)
-                .frame(width: 44, height: 44)
+                .frame(width: side, height: side)
                 .contentShape(Rectangle())
+                // Only the phone's button stands on glass.
+                .modifier(PhoneGlass(enabled: device == .phone))
         }
         .buttonStyle(.plain)
         .accessibilityLabel(Text(verbatim: text("sort")))
         .accessibilityIdentifier("librarySort")
         .libraryMenu(.sort, menu: $menu, overview: LibraryOverview(hasSources: true), query: query,
                      text: text, palette: palette, change: change)
+    }
+}
+
+private struct PhoneGlass: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content.veloxGlassPill()
+        } else {
+            content
+        }
     }
 }
 
@@ -233,7 +255,7 @@ struct LibraryMenuList: View {
                 + overview.years.map { entry in
                     var next = query
                     next.year = entry.year
-                    return Row(id: "\(entry.year)", title: text.format("flt.yearValue", entry.year),
+                    return Row(id: "\(entry.year)", title: text.yearName(entry.year),
                                selected: query.year == entry.year, query: next)
                 }
         case .genre:

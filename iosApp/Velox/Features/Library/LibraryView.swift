@@ -7,6 +7,10 @@ import UIKit
 struct LibraryView: View {
     let namespace: Namespace.ID
     let showSources: () -> Void
+    /// True once the reader has scrolled beyond where the big picture is.
+    var pastHero: Binding<Bool> = .constant(false)
+    /// True while another page is pushed on top of this one.
+    var covered = false
 
     @State private var store: LibraryBrowseStore
     @State private var scroll = LibraryScrollModel()
@@ -14,6 +18,7 @@ struct LibraryView: View {
     @State private var range: Range<Int> = 0..<0
     @State private var menu: LibraryMenu?
     @State private var layout: WallLayout?
+    @State private var leftAt: CGFloat?
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
@@ -29,9 +34,21 @@ struct LibraryView: View {
     @ScaledMetric(relativeTo: .largeTitle) private var titleSize: CGFloat = 32
 
     init(client: any LibraryBrowseClient, namespace: Namespace.ID, showSources: @escaping () -> Void) {
-        _store = State(initialValue: LibraryBrowseStore(client: client))
+        self.init(store: LibraryBrowseStore(client: client), namespace: namespace, showSources: showSources)
+    }
+
+    init(
+        store: LibraryBrowseStore,
+        namespace: Namespace.ID,
+        showSources: @escaping () -> Void,
+        pastHero: Binding<Bool> = .constant(false),
+        covered: Bool = false
+    ) {
+        _store = State(initialValue: store)
         self.namespace = namespace
         self.showSources = showSources
+        self.pastHero = pastHero
+        self.covered = covered
     }
 
     static func route(_ key: WallItemKey) -> LibraryRoute {
@@ -69,6 +86,31 @@ struct LibraryView: View {
             #endif
         }
         .veloxToast(message: toast, palette: palette)
+        .onChange(of: covered) { _, covered in
+            if covered {
+                leftAt = scroll.offset
+            } else if let offset = leftAt {
+                leftAt = nil
+                restore(offset)
+            }
+        }
+    }
+
+    /// The bar above the tabs goes away while another page is on top, which
+    /// makes this page's bottom margin smaller and pulls a list that was at
+    /// its end back by that much. Once the bar is back, so is the place.
+    private func restore(_ offset: CGFloat) {
+        Task {
+            // The bar comes back some way into the return, so keep looking
+            // until the list is long enough to hold the place again.
+            for _ in 0..<25 {
+                try? await Task.sleep(for: .milliseconds(60))
+                guard leftAt == nil, scroll.idle else { return }
+                if scroll.offset < offset - 1, scroll.maximumOffset >= offset - 1 {
+                    position.scrollTo(y: offset - scroll.insetTop)
+                }
+            }
+        }
     }
 
     private var toast: Binding<String?> {
@@ -140,8 +182,9 @@ struct LibraryView: View {
                 .accessibilityIdentifier("libraryTitle")
             Spacer(minLength: 8)
             if showsSort {
-                LibrarySortButton(query: store.query, text: text, palette: palette, menu: $menu, change: change)
-                    .padding(.trailing, -10)
+                LibrarySortButton(query: store.query, text: text, palette: palette, menu: $menu,
+                                  device: metrics.device, change: change)
+                    .padding(.trailing, metrics.isPhone ? 0 : -10)
             }
         }
         .frame(minHeight: 44)
@@ -170,7 +213,8 @@ struct LibraryView: View {
                     LibraryHero(
                         item: hero, image: split.heroImage, metrics: metrics,
                         height: heroHeight(metrics, offline: !overview.offlineSources.isEmpty),
-                        text: text, palette: .palette(for: .dark), detail: Self.route(hero.key)
+                        text: text, palette: .palette(for: .dark), detail: Self.route(hero.key),
+                        fades: metrics.isPhone && !palette.isLight
                     )
                     .environment(\.colorScheme, .dark)
                     .overlay(alignment: .top) { spokenTitle(metrics) }
@@ -213,7 +257,7 @@ struct LibraryView: View {
                 }
                 .padding(.leading, metrics.leading)
                 .padding(.trailing, metrics.trailing)
-                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 14 : 10)
+                .padding(.top, hero == nil && others.isEmpty ? 0 : metrics.isPhone ? 20 : 16)
                 .padding(.bottom, metrics.isPhone ? 24 : 40)
             }
             .coordinateSpace(.named("libraryContent"))
@@ -223,7 +267,7 @@ struct LibraryView: View {
         .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway)
         .background {
             if metrics.isPhone, hero != nil, case .asset(let name) = split.heroImage {
-                AmbientBackdrop(assetName: name)
+                LibraryBackdrop(assetName: name, palette: palette)
             }
         }
         .onScrollGeometryChange(for: LibraryScrollSample.self, of: LibraryScrollSample.init) { _, sample in
@@ -351,6 +395,8 @@ struct LibraryView: View {
         if scroll.isLong != long { scroll.isLong = long }
         let away = scroll.offset > 8
         if scroll.scrolledAway != away { scroll.scrolledAway = away }
+        let beyond = scroll.offset > max(60, metrics.heroHeight - metrics.safeTop - 40)
+        if !covered, pastHero.wrappedValue != beyond { pastHero.wrappedValue = beyond }
         guard long else { return }
         scroll.fraction = min(1, max(0, scroll.offset / maximum))
         if scroll.scrubberShown {
@@ -460,22 +506,55 @@ private struct LibraryStatusBar: ViewModifier {
 }
 #endif
 
-/// Keeps the status bar readable once the picture has scrolled under it.
+/// The page's backdrop: the picture's colours near the top, the plain page
+/// colour by the time the wall begins.
+private struct LibraryBackdrop: View {
+    let assetName: String
+    let palette: VeloxPalette
+
+    var body: some View {
+        ZStack {
+            AmbientBackdrop(assetName: assetName, strength: palette.isLight ? 0.78 : 0.74)
+            GeometryReader { proxy in
+                LinearGradient(stops: [
+                    .init(color: palette.background.opacity(0), location: 0.55),
+                    .init(color: palette.background.opacity(0.35), location: 0.71),
+                    .init(color: palette.background.opacity(0.75), location: 0.80),
+                    .init(color: palette.background.opacity(0.92), location: 1),
+                ], startPoint: .top, endPoint: .bottom)
+                .frame(height: proxy.size.height)
+            }
+            .ignoresSafeArea()
+        }
+        .allowsHitTesting(false)
+    }
+}
+
+/// Keeps the status bar readable once the page has scrolled under it: what is
+/// below is blurred and fades out rather than being cut off.
 private struct StatusFade: View {
     let scroll: LibraryScrollModel
     let palette: VeloxPalette
     let height: CGFloat
 
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: palette.background, location: 0),
-                .init(color: palette.background, location: height / (height + 40)),
-                .init(color: palette.background.opacity(0), location: 1),
-            ],
-            startPoint: .top, endPoint: .bottom
-        )
-        .frame(height: height + 40)
+        ZStack {
+            Rectangle().fill(.ultraThinMaterial)
+            LinearGradient(
+                stops: [
+                    .init(color: palette.background.opacity(0.82), location: 0.45),
+                    .init(color: palette.background.opacity(0), location: 1),
+                ],
+                startPoint: .top, endPoint: .bottom
+            )
+        }
+        .mask {
+            LinearGradient(stops: [
+                .init(color: .black, location: 0.6),
+                .init(color: .clear, location: 1),
+            ], startPoint: .top, endPoint: .bottom)
+        }
+        .frame(height: height + 32)
         .opacity(scroll.scrolledAway ? 1 : 0)
         .animation(.easeOut(duration: 0.2), value: scroll.scrolledAway)
         .ignoresSafeArea()

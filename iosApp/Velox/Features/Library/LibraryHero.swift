@@ -49,6 +49,9 @@ struct LibraryHero: View {
     let text: LibraryText
     let palette: VeloxPalette
     let detail: LibraryRoute
+    /// The picture melts into what is behind the page instead of ending on the
+    /// hero's own dark ground.
+    let fades: Bool
 
     @ScaledMetric(relativeTo: .subheadline) private var eyebrow: CGFloat = 14
     @ScaledMetric(relativeTo: .subheadline) private var meta: CGFloat = 15
@@ -69,23 +72,34 @@ struct LibraryHero: View {
         .frame(maxWidth: .infinity, minHeight: height, alignment: .bottomLeading)
         .background { picture }
         .overlay(alignment: .bottom) {
-            ProgressBeam(fraction: item.progressRatio, palette: palette, height: 2)
-                .padding(.leading, metrics.leading)
-                .padding(.trailing, metrics.trailing)
-                .padding(.bottom, metrics.isPhone ? 10 : 14)
+            if !item.isNextEpisode {
+                ProgressBeam(fraction: item.progressRatio, palette: palette, height: 2, dot: true)
+                    .padding(.leading, metrics.leading)
+                    .padding(.trailing, metrics.trailing)
+                    .padding(.bottom, metrics.isPhone ? 10 : 14)
+            }
         }
     }
 
     private var picture: some View {
         ZStack {
-            LibraryImage(ref: image, palette: palette)
-            #if DEBUG
-            if metrics.isPhone, image == .asset("art_fog") {
-                SampleLampGlow()
+            ZStack {
+                LibraryImage(ref: image, palette: palette)
+                #if DEBUG
+                if metrics.isPhone, image == .asset("art_fog") {
+                    SampleLampGlow()
+                }
+                #endif
             }
-            #endif
+            .mask {
+                LinearGradient(stops: [
+                    .init(color: .black, location: fades ? 0.6 : 1),
+                    .init(color: .black.opacity(fades ? 0 : 1), location: fades ? 0.84 : 1),
+                ], startPoint: .top, endPoint: .bottom)
+            }
             shade
         }
+        .background(fades ? Color.clear : palette.background)
         .clipped()
     }
 
@@ -93,13 +107,14 @@ struct LibraryHero: View {
     private var shade: some View {
         let base = palette.background
         if metrics.isPhone {
+            // Clear again at the bottom edge, so no line shows where it ends.
             LinearGradient(stops: [
-                .init(color: base.opacity(0.42), location: 0),
-                .init(color: base.opacity(0), location: 0.20),
-                .init(color: base.opacity(0), location: 0.40),
-                .init(color: base.opacity(0.46), location: 0.62),
-                .init(color: base.opacity(0.84), location: 0.84),
-                .init(color: base, location: 0.98),
+                .init(color: base.opacity(0.4), location: 0),
+                .init(color: base.opacity(0), location: 0.24),
+                .init(color: base.opacity(0.1), location: 0.38),
+                .init(color: base.opacity(0.6), location: 0.56),
+                .init(color: base.opacity(0.82), location: 0.72),
+                .init(color: base.opacity(0), location: 1),
             ], startPoint: .top, endPoint: .bottom)
         } else {
             ZStack {
@@ -120,13 +135,13 @@ struct LibraryHero: View {
 
     private var words: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: text.stoppedLine(item, now: Date()))
+            Text(verbatim: text.eyebrow(item, now: Date()))
                 .font(.system(size: eyebrow, weight: .medium).monospacedDigit())
                 .foregroundStyle(palette.lampText)
                 .fixedSize(horizontal: false, vertical: true)
                 .accessibilityIdentifier("libraryStopped")
             title
-            Text(verbatim: text.remaining(item))
+            Text(verbatim: text.heroDetail(item))
                 .font(.system(size: meta))
                 .foregroundStyle(palette.secondaryText)
                 .padding(.top, 6)
@@ -172,18 +187,17 @@ struct LibraryHero: View {
             NavigationLink(value: LibraryRoute.player(context)) {
                 HStack(spacing: 8) {
                     Image(systemName: "play.fill")
-                    Text(verbatim: text("resume"))
+                    Text(verbatim: text.playTitle(item))
                 }
                 .font(.system(size: button, weight: .semibold))
                 .foregroundStyle(palette.isLight ? Color.white : VeloxPalette.lampInk)
                 .padding(.horizontal, 26)
                 .padding(.vertical, 8)
                 .frame(maxWidth: metrics.isPhone ? .infinity : nil, minHeight: metrics.isPhone ? 48 : 52)
-                .background(palette.lampFill, in: Capsule())
-                .contentShape(Capsule())
+                .background(palette.lampFill, in: .veloxCapsule)
+                .contentShape(.veloxCapsule)
             }
-            .accessibilityLabel(Text(verbatim: text.format(
-                "a11y.resume", text.title(item.title, original: item.originalTitle), text.remaining(item))))
+            .accessibilityLabel(Text(verbatim: text.playSentence(item)))
             .accessibilityIdentifier("libraryResume")
 
             NavigationLink(value: detail) {
@@ -193,8 +207,8 @@ struct LibraryHero: View {
                     .padding(.horizontal, 26)
                     .padding(.vertical, 8)
                     .frame(maxWidth: stacked ? .infinity : nil, minHeight: metrics.isPhone ? 48 : 52)
-                    .background(.ultraThinMaterial, in: Capsule())
-                    .contentShape(Capsule())
+                    .contentShape(.veloxCapsule)
+                    .veloxGlassPill()
             }
             .accessibilityIdentifier("libraryHeroDetails")
         }
@@ -224,7 +238,7 @@ struct LibraryAlsoRow: View {
     @ScaledMetric(relativeTo: .caption) private var detailSize: CGFloat = 12
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             Text(verbatim: text("also"))
                 .font(.system(size: heading, weight: .semibold))
                 .foregroundStyle(palette.text)
@@ -253,7 +267,9 @@ struct LibraryAlsoRow: View {
         return HStack(spacing: 11) {
             LibraryImage(ref: item.still ?? item.backdrop ?? item.poster, palette: palette)
                 .overlay(alignment: .bottom) {
-                    ProgressBeam(fraction: item.progressRatio, palette: palette)
+                    if !item.isNextEpisode {
+                        ProgressBeam(fraction: item.progressRatio, palette: palette)
+                    }
                 }
                 .frame(width: thumb, height: thumb * 9 / 16)
                 .clipShape(RoundedRectangle(cornerRadius: VeloxRadius.thumb, style: .continuous))

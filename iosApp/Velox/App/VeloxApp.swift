@@ -25,21 +25,16 @@ struct VeloxApp: App {
         let client: any LibraryClient = SampleLibraryClient(
             scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
         )
-        // These states have nothing to resume.
-        let continueItem: ContinueWatchingItem? = ["scan", "unk", "nosource", "none"].contains(configuration.caseName)
-            ? nil : SampleData.continueWatching
         let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
         let initialPath = SampleData.initialPath(for: configuration)
         #else
         let client: any LibraryClient = EmptyLibraryClient()
-        let continueItem: ContinueWatchingItem? = nil
         let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
         let initialPath: [LibraryRoute] = []
         #endif
         let model = AppModel(
             client: client,
             configuration: configuration,
-            continueWatching: continueItem,
             initialLibraryPath: initialPath,
             browse: browse
         )
@@ -232,21 +227,16 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         let client: any LibraryClient = SampleLibraryClient(
             scenario: SampleScenario(caseName: configuration.caseName, behavior: behavior)
         )
-        // These states have nothing to resume.
-        let continueItem: ContinueWatchingItem? = ["scan", "unk", "nosource", "none"].contains(configuration.caseName)
-            ? nil : SampleData.continueWatching
         let browse: any LibraryBrowseClient = SampleLibraryBrowseClient(caseName: configuration.caseName)
         let initialPath = SampleData.initialPath(for: configuration)
         #else
         let client: any LibraryClient = EmptyLibraryClient()
-        let continueItem: ContinueWatchingItem? = nil
         let browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
         let initialPath: [LibraryRoute] = []
         #endif
         let model = AppModel(
             client: client,
             configuration: configuration,
-            continueWatching: continueItem,
             initialLibraryPath: initialPath,
             browse: browse
         )

@@ -38,24 +38,61 @@ final class LibraryUITests: XCTestCase {
 
     @MainActor
     func testDetailAndBackKeepsThePlace() {
-        // A long wall: at the very end of a short one the tab bar growing back
-        // moves the page by its own height.
         let app = launch("tenk")
         XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 20))
         app.swipeUp()
         app.swipeUp()
+        openAPosterAndComeBack(app)
+    }
+
+    @MainActor
+    func testTheEndOfAShortListKeepsThePlace() {
+        // The bar above the tabs goes and comes with the pushed page, which
+        // changes how far a list at its end can be scrolled.
+        let app = launch()
+        XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 20))
+        for _ in 0..<5 { app.swipeUp() }
+        openAPosterAndComeBack(app)
+    }
+
+    @MainActor
+    private func openAPosterAndComeBack(_ app: XCUIApplication) {
+        sleep(2)
         let visible = posters(app).allElementsBoundByIndex.first { $0.isHittable && $0.frame.minY > 120 && $0.frame.maxY < 650 }
         guard let poster = visible else { return XCTFail("no poster on screen") }
         let label = poster.label
-        sleep(2)
         let before = poster.frame.minY
         poster.tap()
-        XCTAssertTrue(element(app, "libraryCategory-all").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(app, "continueAccessory").waitForNonExistence(timeout: 10))
+        sleep(1)
         let edge = app.coordinate(withNormalizedOffset: CGVector(dx: 0.001, dy: 0.5))
         edge.press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.5)))
         let again = posters(app).matching(NSPredicate(format: "label == %@", label)).firstMatch
         XCTAssertTrue(again.waitForExistence(timeout: 10))
+        sleep(2)
         XCTAssertEqual(again.frame.minY, before, accuracy: 2)
+    }
+
+    @MainActor
+    func testTheBarWaitsForThePictureToLeave() {
+        let app = launch()
+        XCTAssertTrue(element(app, "libraryResume").waitForExistence(timeout: 20))
+        let bar = element(app, "continueAccessory")
+        XCTAssertFalse(bar.exists)
+        app.swipeUp()
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        app.swipeDown()
+        app.swipeDown()
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10))
+    }
+
+    @MainActor
+    func testNothingToResumeMeansNoBar() {
+        let app = launch("none")
+        XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 20))
+        app.swipeUp()
+        sleep(1)
+        XCTAssertFalse(element(app, "continueAccessory").exists)
     }
 
     @MainActor

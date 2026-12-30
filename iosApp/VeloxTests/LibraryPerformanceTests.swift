@@ -53,7 +53,7 @@ struct LibraryPerformanceTests {
         _ = try await client.page(WallQuery(), offset: 0, limit: 60)
         let app = AppModel(
             client: EmptyLibraryClient(), configuration: LaunchConfiguration(arguments: []),
-            continueWatching: nil, browse: client
+            browse: client
         )
         let scene = try #require(UIApplication.shared.connectedScenes.first as? UIWindowScene)
         let window = UIWindow(windowScene: scene)

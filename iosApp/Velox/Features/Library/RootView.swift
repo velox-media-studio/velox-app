@@ -2,6 +2,8 @@ import SwiftUI
 #if os(macOS)
 import AppKit
 import UniformTypeIdentifiers
+#else
+import UIKit
 #endif
 import VeloxPlayer
 
@@ -9,6 +11,7 @@ struct RootView: View {
     @Environment(AppModel.self) private var app
     @State private var selectedTab: AppTab
     @State private var libraryPath: [LibraryRoute]
+    @State private var pastHero = false
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
     #if os(macOS)
@@ -94,6 +97,11 @@ struct RootView: View {
         #else
         tabView
             .preferredColorScheme(pagePreferredColorScheme)
+            // The bar needs the library even when another tab is first; the
+            // library page reads it itself otherwise.
+            .task {
+                if selectedTab != .library { await app.library.start() }
+            }
         #endif
     }
 
@@ -107,6 +115,15 @@ struct RootView: View {
         }
     }
 
+    /// Search stands on its own at the end of the tab bar. From iOS 27 the
+    /// search role no longer does that on the phone; the prominent role does.
+    private var searchRole: TabRole {
+        if #available(iOS 27.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            return .prominent
+        }
+        return .search
+    }
+
     private var tabView: some View {
         TabView(selection: $selectedTab) {
             Tab("tab.library", systemImage: "square.grid.2x2", value: AppTab.library) {
@@ -115,36 +132,42 @@ struct RootView: View {
             Tab("tab.sources", systemImage: "externaldrive", value: AppTab.sources) {
                 SourcesPlaceholderView()
             }
-            Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: .search) {
+            Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: searchRole) {
                 SearchPlaceholderView()
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .tint(colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0))
-        .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: libraryPath.isEmpty))
+        .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
     }
     #endif
 
     private var libraryNavigation: some View {
         NavigationStack(path: $libraryPath) {
-            LibraryView(client: app.browse, namespace: zoomNamespace, showSources: { selectedTab = .sources })
+            LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
+                        pastHero: $pastHero, covered: !libraryPath.isEmpty)
                 .navigationDestination(for: LibraryRoute.self) { route in
                     destination(for: route)
                 }
         }
     }
 
+    /// Never over the big picture, which already offers the same thing, and
+    /// never on a pushed page.
+    private var showsAccessory: Bool {
+        app.library.resumeItem != nil && libraryPath.isEmpty && (selectedTab != .library || pastHero)
+    }
+
     @ViewBuilder
     private var accessory: some View {
-        if let item = app.continueWatching {
+        if let item = app.library.resumeItem {
             Button {
                 openContinue(item)
             } label: {
                 ContinueAccessoryView(item: item)
             }
             .buttonStyle(.plain)
-        } else {
-            EmptyView()
+            .accessibilityIdentifier("continueAccessory")
         }
     }
 
@@ -173,14 +196,13 @@ struct RootView: View {
         }
     }
 
-    private func openContinue(_ item: ContinueWatchingItem) {
-        let title = item.movie?.title ?? item.show?.title ?? ""
+    private func openContinue(_ item: ContinueItem) {
         selectedTab = .library
         libraryPath.append(.player(PlayerContext(
-            title: title,
-            startMs: item.positionMs,
+            title: item.title,
+            startMs: item.action.startMs,
             qualityLabelKey: "detail.original",
-            fileId: item.fileId
+            fileId: item.action.fileId
         )))
     }
 }
@@ -241,45 +263,43 @@ struct MacSidebar: View {
 #endif
 
 struct ContinueAccessoryView: View {
-    let item: ContinueWatchingItem
+    let item: ContinueItem
     @Environment(\.locale) private var locale
     @Environment(\.colorScheme) private var colorScheme
 
     private var palette: VeloxPalette { .palette(for: colorScheme) }
-
-    private var title: String {
-        if locale.identifier.lowercased().hasPrefix("en"), let original = item.movie?.originalTitle ?? item.show?.originalTitle {
-            return original
-        }
-        return item.movie?.title ?? item.show?.title ?? ""
-    }
-
-    private var remaining: String {
-        let remainingMs = item.durationMs > item.positionMs ? item.durationMs - item.positionMs : 0
-        return VeloxFormat.remainingText(milliseconds: remainingMs, locale: locale)
-    }
+    private var text: LibraryText { LibraryText(locale: locale) }
 
     var body: some View {
+        let title = text.title(item.title, original: item.originalTitle)
+        let detail = item.isNextEpisode ? text.continueDetail(item) : text.remaining(item)
         HStack(spacing: 10) {
-            ArtworkView(assetName: item.posterImage, palette: palette)
-                .frame(width: 40, height: 40)
-                .clipShape(Circle())
+            LibraryImage(ref: item.pauseFrame ?? item.still ?? item.backdrop ?? item.poster, palette: palette)
+                .frame(width: 44, height: 25)
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .circular))
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: title)
                     .veloxFont(.rowTitle)
                     .foregroundStyle(palette.text)
                     .lineLimit(1)
-                Text(verbatim: remaining)
-                    .veloxFont(.tiny)
-                    .foregroundStyle(palette.secondaryText)
-                    .lineLimit(1)
+                // The minimised bar has little room: drop the length before cutting it off.
+                ViewThatFits(in: .horizontal) {
+                    Text(verbatim: detail)
+                    Text(verbatim: detail.components(separatedBy: " · ").first ?? detail)
+                }
+                .veloxFont(.tiny)
+                .foregroundStyle(palette.secondaryText)
+                .lineLimit(1)
             }
-            Spacer(minLength: 12)
+            Spacer(minLength: 4)
             Image(systemName: "play.fill")
                 .font(.system(size: 17, weight: .semibold))
                 .foregroundStyle(palette.lampText)
+                .frame(width: 44, height: 44)
         }
-        .padding(.vertical, 4)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .contentShape(Rectangle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel(Text(verbatim: "\(L10n.string("a11y.continueWatching", locale: locale)) \(title)"))
     }
