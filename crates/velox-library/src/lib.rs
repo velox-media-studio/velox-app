@@ -1,6 +1,7 @@
 //! Library pipeline connecting scanning, naming, NFO parsing, TMDB matching
 //! and database writes.
 
+mod films;
 mod images;
 mod media_info;
 mod pipeline;
