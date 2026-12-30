@@ -8,6 +8,7 @@ mod cursor;
 mod errors;
 mod events;
 mod images;
+mod media_info;
 mod platform;
 mod playback;
 mod scan;
@@ -28,10 +29,13 @@ use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio_util::sync::CancellationToken;
-use velox_library::{ImageLoader, ImageLoaderConfig, LibraryOptions, LibraryPipeline};
+use velox_library::{
+    ImageLoader, ImageLoaderConfig, LibraryOptions, LibraryPipeline, MediaInfoReader,
+};
 use velox_metadata::{TmdbClient, TmdbConfig};
 use velox_sources::{
-    SourceManager, SourceManagerConfig, SourceOptions, SourceStatusInfo, SourceStatusListener,
+    SourceManager, SourceManagerConfig, SourceOptions, SourceState, SourceStatusInfo,
+    SourceStatusListener,
 };
 use velox_storage::VeloxDatabase;
 
@@ -53,6 +57,7 @@ pub(crate) struct CoreShared {
     pub(crate) events: Arc<EventHub>,
     pub(crate) scans: ScanQueue,
     pub(crate) images: ImageLoader,
+    pub(crate) media_info: MediaInfoReader,
     /// Fires when the core closes.
     pub(crate) shutdown: CancellationToken,
     pub(crate) rescan_after: Duration,
@@ -104,6 +109,7 @@ impl CoreShared {
         let scanning = !self.scans.is_idle();
         self.scans.cancel_all();
         self.images.close();
+        self.media_info.close();
         self.shutdown.cancel();
         self.manager.set_status_listener(None);
         let Some(runtime) = self
@@ -126,6 +132,7 @@ impl CoreShared {
                     return;
                 };
                 core.images.flush();
+                core.media_info.flush();
                 if scanning {
                     runtime.block_on(async {
                         let _ = tokio::time::timeout(CLOSE_GRACE, async {
@@ -168,6 +175,10 @@ impl SourceStatusListener for StatusForwarder {
         };
         let online = status.state.is_online();
         let source_id = status.source_id;
+        // A recheck in progress changes nothing yet.
+        if status.state != SourceState::Connecting {
+            core.media_info.set_online(source_id, online);
+        }
         core.events.source_changed(status.into());
         if online {
             let handle = core.handle.clone();
@@ -272,8 +283,15 @@ impl FfiCore {
                     ImageLoaderConfig::new(PathBuf::from(&config.cache_dir).join("images")),
                     build_handle.clone(),
                 );
+                let media_info = MediaInfoReader::new(
+                    Arc::clone(&db),
+                    Arc::new(media_info::SourceFileSystems(Arc::clone(&manager))),
+                    images.playing(),
+                    &build_handle,
+                );
                 Ok::<_, FfiCoreError>(Arc::new(CoreShared {
                     images,
+                    media_info,
                     pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
                     db,
                     manager,
@@ -350,6 +368,7 @@ impl FfiCore {
         }
         let previous = core.foreground.swap(foreground, Ordering::SeqCst);
         core.manager.set_foreground(foreground);
+        core.media_info.set_foreground(foreground);
         if foreground && !previous {
             let core = Arc::clone(core);
             let handle = core.handle.clone();
