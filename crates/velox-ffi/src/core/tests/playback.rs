@@ -741,10 +741,7 @@ async fn remote_progress_is_kept_for_next_time() {
     assert_eq!(position(&listed.progress), Some(120_000));
 
     screen.play(source, "Clips/a.mkv").await.unwrap();
-    assert_eq!(
-        screen.player.last_options(),
-        "stream-lavf-o=reconnect=0,start=120.000,pause=no"
-    );
+    assert_eq!(screen.player.last_options(), "start=120.000,pause=no");
     screen.shutdown();
 }
 
