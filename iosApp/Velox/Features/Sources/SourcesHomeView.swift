@@ -86,7 +86,7 @@ struct SourcesHomeView: View {
                     .foregroundStyle(VeloxPalette.lampInk)
                     .padding(.horizontal, 26)
                     .frame(minHeight: 52)
-                    .background(palette.lamp, in: Capsule())
+                    .background(palette.lamp, in: Capsule(style: .circular))
             }
             .buttonStyle(.plain)
             .padding(.top, 18)
@@ -101,7 +101,7 @@ struct SourcesHomeView: View {
             .sourceFont(15, .semibold, style: .headline)
             .foregroundStyle(palette.text)
             .padding(.top, top)
-            .padding(.bottom, 9)
+            .padding(.bottom, 11)
             .accessibilityAddTraits(.isHeader)
     }
 
@@ -130,7 +130,7 @@ struct SourcesHomeView: View {
                     .font(.system(size: 18))
                     .foregroundStyle(palette.lampText)
                     .frame(width: 22)
-                VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: title).sourceFont(14, .semibold).foregroundStyle(palette.text)
                     Text(verbatim: source).sourceFont(12, style: .caption).foregroundStyle(palette.dimText)
                 }
@@ -139,7 +139,7 @@ struct SourcesHomeView: View {
             }
             .padding(.horizontal, 13)
             .padding(.vertical, 11)
-            .frame(maxWidth: .infinity, minHeight: 58, alignment: .leading)
+            .frame(maxWidth: .infinity, minHeight: 59, alignment: .leading)
             .background(palette.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             .contentShape(Rectangle())
         }
@@ -165,6 +165,8 @@ struct SourcesHomeView: View {
         var icon: String
         var name: String
         var detail: String
+        /// Shown when the whole of `detail` does not fit on one line.
+        var shortDetail: String
         var online: Bool
         var scan: Double?
     }
@@ -177,6 +179,7 @@ struct SourcesHomeView: View {
             rows.append(Row(
                 id: "local", route: .local, icon: deviceIcon, name: strings.deviceName,
                 detail: strings.joined([strings.kind(.local), strings(online ? "state.online" : "state.offline")]),
+                shortDetail: strings.joined([strings.kind(.local), strings(online ? "state.online" : "state.offline")]),
                 online: online
             ))
         }
@@ -195,10 +198,24 @@ struct SourcesHomeView: View {
                 id: String(source.id), route: .folder(FolderRef(sourceId: source.id)), icon: icon,
                 name: strings.sourceName(source),
                 detail: strings.joined([strings.kind(source.kind), strings.state(source, scan: scan)]),
+                shortDetail: strings.joined([strings.kind(source.kind), strings.shortState(source, scan: scan)]),
                 online: source.state == .online || source.state == .connecting, scan: progress
             )
         }
         return rows
+    }
+
+    /// One line, except at the sizes where nothing would be left of it.
+    @ViewBuilder
+    private func detail(_ row: Row) -> some View {
+        if typeSize.isAccessibilitySize {
+            Text(verbatim: row.detail).fixedSize(horizontal: false, vertical: true)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                Text(verbatim: row.detail).lineLimit(1).fixedSize()
+                Text(verbatim: row.shortDetail).lineLimit(1)
+            }
+        }
     }
 
     private var deviceIcon: String {
@@ -236,17 +253,16 @@ struct SourcesHomeView: View {
                 .font(.system(size: 19))
                 .foregroundStyle(palette.dimText)
                 .frame(width: 24)
-            VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: row.name).sourceFont(15, .medium).foregroundStyle(palette.text)
-                Text(verbatim: row.detail)
+                detail(row)
                     .sourceFont(13, style: .footnote)
                     .foregroundStyle(palette.dimText)
-                    .fixedSize(horizontal: false, vertical: true)
                 if let progress = row.scan {
                     GeometryReader { proxy in
                         ZStack(alignment: .leading) {
-                            Capsule().fill(palette.hairline)
-                            Capsule().fill(palette.lampFill).frame(width: proxy.size.width * progress)
+                            Capsule(style: .circular).fill(palette.hairline)
+                            Capsule(style: .circular).fill(palette.lampFill).frame(width: proxy.size.width * progress)
                         }
                     }
                     .frame(maxWidth: 340)

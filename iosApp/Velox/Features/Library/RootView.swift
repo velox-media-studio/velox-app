@@ -328,6 +328,9 @@ struct MacSidebar: View {
             sources.openSidebar(source.id)
         } label: {
             HStack(spacing: 8) {
+                Image(systemName: source.icon)
+                    .font(.system(size: 12))
+                    .frame(width: 16)
                 Text(verbatim: source.name)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
                     .lineLimit(1)
@@ -335,7 +338,7 @@ struct MacSidebar: View {
                 SourceDot(online: source.online, palette: palette)
             }
             .foregroundStyle(selected ? palette.text : palette.secondaryText)
-            .padding(.leading, 42)
+            .padding(.leading, 30)
             .padding(.trailing, 6)
             .frame(minHeight: 30)
             .background(
