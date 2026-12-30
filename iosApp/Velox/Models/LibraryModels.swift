@@ -106,6 +106,27 @@ nonisolated struct LibraryFile: Codable, Hashable, Sendable {
     var sourceId: UInt64
     var locator: String
     var metadata: FileMetadata
+
+    var fileName: String { locator.split(separator: "/").last.map(String.init) ?? locator }
+}
+
+nonisolated enum ResolutionBucket: String, Codable, Hashable, Sendable {
+    case sd, hd720, fullHd1080, qhd1440, uhd4K
+}
+
+/// One audio, video or subtitle track of a file.
+nonisolated struct MediaTrack: Codable, Hashable, Sendable {
+    enum Kind: String, Codable, Hashable, Sendable { case video, audio, subtitle }
+
+    var kind: Kind
+    var language: String? = nil
+    var title: String? = nil
+    var codec: String? = nil
+    var profile: String? = nil
+    var channels: UInt32? = nil
+    var isDefault = false
+    var isForced = false
+    var isExternal = false
 }
 
 nonisolated struct MediaQuality: Codable, Hashable, Sendable, Identifiable {
@@ -123,6 +144,15 @@ nonisolated struct MovieVersion: Codable, Hashable, Sendable {
     var manualLink: Bool
     var resumePositionMs: UInt64? = nil
     var qualities: [MediaQuality] = []
+    var fileName: String? = nil
+    var folder: String? = nil
+    /// Which part this is, for a movie split over several files.
+    var part: UInt32? = nil
+    var resolution: ResolutionBucket? = nil
+    var hasAtmos = false
+    var bitRateBps: UInt64? = nil
+    var tracks: [MediaTrack] = []
+    var durationMs: UInt64? = nil
 
     var hasMultipleQualities: Bool { qualities.count > 1 }
 }
@@ -195,6 +225,15 @@ nonisolated struct EpisodeWithProgress: Codable, Hashable, Sendable {
     var stillImage: String? = nil
     var file: LibraryFile? = nil
     var sourceName: String? = nil
+    var fileName: String? = nil
+    var folder: String? = nil
+    var part: UInt32? = nil
+    var resolution: ResolutionBucket? = nil
+    var hasAtmos = false
+    var bitRateBps: UInt64? = nil
+    var tracks: [MediaTrack] = []
+    var sourceAvailable = true
+    var durationMs: UInt64? = nil
 }
 
 nonisolated struct Season: Codable, Hashable, Sendable {
@@ -297,7 +336,8 @@ nonisolated enum VersionSelection {
         case .hlg: hdr = 2
         case .sdr, .none: hdr = 1
         }
-        let bitrate = version.qualities.map(\.bitrateMbps).max() ?? 0
+        let bitrate = version.qualities.map(\.bitrateMbps).max()
+            ?? version.bitRateBps.map { Double($0) / 1_000_000 } ?? 0
         return pixels + hdr * 1_000_000 + bitrate * 10
     }
 

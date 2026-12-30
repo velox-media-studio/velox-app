@@ -182,6 +182,6 @@ nonisolated final class CoreSourcesClient: SourcesClient, LocalFolderAdding, @un
 }
 
 /// A stream of the core's records, so that it can be read from another task.
-nonisolated private struct PlainRecords<Record>: @unchecked Sendable {
+nonisolated struct PlainRecords<Record>: @unchecked Sendable {
     let stream: AsyncStream<Record>
 }

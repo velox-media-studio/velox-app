@@ -847,6 +847,15 @@ pub struct EpisodeWithProgress {
     pub source_available: bool,
     pub duration_ms: Option<u64>,
     pub still: Option<ArtRef>,
+    /// Of the file in `file_id`, like the fields below. Its tracks are read
+    /// on their own, by file.
+    pub source_id: Option<u64>,
+    pub locator: Option<String>,
+    pub size_bytes: Option<u64>,
+    pub resolution: Option<ResolutionBucket>,
+    pub hdr_format: Option<HdrFormat>,
+    pub has_atmos: bool,
+    pub bit_rate_bps: Option<u64>,
 }
 
 /// A season with episodes in a show detail view.

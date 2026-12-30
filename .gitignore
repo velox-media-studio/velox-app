@@ -16,3 +16,4 @@ __pycache__/
 *.pyc
 iosApp/.build/
 iosApp/.core-test/
+iosApp/Config/Local.xcconfig
