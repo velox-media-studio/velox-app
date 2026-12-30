@@ -159,6 +159,38 @@ pub struct ParsedMedia {
     pub display_name: String,
 }
 
+/// A file name without its extension and without quality, edition, copy and
+/// external id markers; part markers are removed too when `has_part` is set.
+/// Files that leave the same text here are variants of one another.
+pub fn base_file_stem(name: &str, has_part: bool) -> String {
+    static EDITION: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    static PART: std::sync::OnceLock<regex::Regex> = std::sync::OnceLock::new();
+    let stem = match name.rfind('.') {
+        Some(index) if index > 0 => &name[..index],
+        _ => name,
+    };
+    let mut text = titles::strip_ids_and_edition(stem).work;
+    let edition = tokens::re_cell(
+        &EDITION,
+        r"(?i)(?:^|[ ._\-\[(（])(?:director'?s?[ ._-]?cut|extended(?:[ ._-](?:cut|edition))?|theatrical(?:[ ._-]cut)?|unrated|uncut|remastered|导演剪辑版|加长版|未删减版|完整版|修复版|重制版)[\])）]?",
+    );
+    text = edition.replace_all(&text, " ").into_owned();
+    if has_part {
+        let part = tokens::re_cell(
+            &PART,
+            r"(?i)(?:(?:^|[ ._\-\[(])(?:cd|dvd|dis[ck]|part|pt)[ ._-]?\d{1,2}[\])]?|[ ._\-\[(（]*[上中下](?:集|部)?[\])）]?$)",
+        );
+        text = part.replace_all(&text, " ").into_owned();
+    }
+    if let Some(start) = release::find_release_start(&text) {
+        text.truncate(start);
+    }
+    tokens::strip_copy_markers(&text)
+        .trim_end_matches([' ', '.', '_', '-', '[', '(', '（'])
+        .trim()
+        .to_owned()
+}
+
 /// Parse every video file in one folder together.
 ///
 /// `folder` is the path relative to the source root, separated by `/`; the

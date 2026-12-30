@@ -17,6 +17,7 @@ mod schema;
 mod search;
 mod sections;
 mod selection;
+mod set_aside;
 mod sort;
 mod sources;
 mod tracks;
@@ -158,6 +159,9 @@ static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 impl VeloxDatabase {
     /// Opens or initializes the library database at `path`, applying migrations.
     ///
+    /// Before the first release, a database built from an older form of the
+    /// schema is renamed, kept beside the new one, and replaced.
+    ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
         let path = path.as_ref();
@@ -172,6 +176,10 @@ impl VeloxDatabase {
         } else {
             None
         };
+
+        if !memory {
+            set_aside::set_aside_if_stale(path, schema::UNRELEASED)?;
+        }
 
         let mut write = if let Some(uri) = &memory_uri {
             open_uri(uri)?
