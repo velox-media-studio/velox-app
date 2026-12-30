@@ -73,6 +73,10 @@ impl Clip {
         }
     }
 
+    pub const fn seconds(&self) -> u64 {
+        self.seconds
+    }
+
     pub const fn duration_ms(&self) -> u64 {
         self.seconds * 1000
     }

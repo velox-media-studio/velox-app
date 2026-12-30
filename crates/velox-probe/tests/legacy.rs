@@ -557,3 +557,23 @@ async fn ps_vob_duration_wrap_and_reset() {
     let p = probe_mem(reset).await.expect("ps reset");
     assert_eq!(p.file.duration_ms, None);
 }
+
+#[tokio::test]
+async fn ps_duration_counts_a_stream_that_ends_well_before_the_file_does() {
+    let video = [
+        0x00, 0x00, 0x01, 0xB3, 0x04, 0x00, 0x30, 0x20, 0x20, 0x00, 0x00, 0x01, 0xB5, 0x14, 0x8A,
+        0x00, 0x01, 0x00, 0x04,
+    ];
+    let mut file = mpeg_ps_pack();
+    file.extend(ps_pes_mp2(0xE0, Some(0), &video));
+    file.extend(ps_pes_mp2(0xC0, Some(0), &[0xFF, 0xFD, 0x80, 0x00]));
+    file.extend(ps_pes_mp2(0xC0, Some(180_000), &[0xFF, 0xFD, 0x80, 0x00]));
+    // More than the first tail window lies between the sound and the end.
+    for _ in 0..5 {
+        file.extend(ps_padding(60_000));
+    }
+    file.extend(ps_pes_mp2(0xE0, Some(90_000), &video));
+
+    let p = probe_mem(file).await.expect("synthetic ps");
+    assert_eq!(p.file.duration_ms, Some(2000));
+}

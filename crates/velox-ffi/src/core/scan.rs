@@ -10,6 +10,7 @@ use velox_model::library::{LibraryFilter, LibraryQuery, MediaType};
 use velox_sources::{SourceOptions, SourceState};
 use velox_storage::VeloxDatabase;
 
+use super::media_info::scan_activity;
 use super::types::{FfiScanFailure, FfiScanPhase, FfiScanState};
 use super::CoreShared;
 
@@ -99,6 +100,8 @@ fn publish(
     };
     if source.state.as_ref() != Some(&state) {
         source.state = Some(state.clone());
+        core.media_info
+            .set_scan(source_id, scan_activity(&state.phase));
         core.events.scan_changed(state);
     }
 }
@@ -218,6 +221,7 @@ pub(crate) fn forget(core: &Arc<CoreShared>, source_id: u64) {
         running.cancel.cancel();
     }
     core.events.forget(source_id);
+    core.media_info.forget(source_id);
 }
 
 fn finish(core: &Arc<CoreShared>, source_id: u64, run_id: u64, phase: FfiScanPhase) {
