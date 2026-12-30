@@ -253,6 +253,12 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
         switch caseName {
         case "big", "scrub": entries = SampleLibrary.generated(count: 3214)
         case "tenk": entries = SampleLibrary.generated(count: 10_000)
+        case "pictures", "pictures-none":
+            entries = SampleLibrary.generated(count: 600).enumerated().map { index, entry in
+                var entry = entry
+                entry.item.poster = .core(UInt64(index))
+                return entry
+            }
         default:
             entries = SampleLibrary.shelf().map { entry in
                 var entry = entry

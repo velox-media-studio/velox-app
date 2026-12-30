@@ -157,9 +157,9 @@ nonisolated struct MovieDetail: Codable, Hashable, Sendable {
     var people: [Credit]
     var progress: PlaybackProgress?
     // Fields not yet exposed by crates/velox-model/src/library.rs.
-    var backdropImage: String?
-    var posterImage: String?
-    var titleLogoImage: String?
+    var backdropImage: ImageRef?
+    var posterImage: ImageRef?
+    var titleLogoImage: ImageRef?
     var audioSummaryKey: String?
     var subtitleSummaryKey: String?
 }
@@ -192,7 +192,7 @@ nonisolated struct EpisodeWithProgress: Codable, Hashable, Sendable {
     var progress: PlaybackProgress?
     var available: Bool
     var fileId: UInt64? = nil
-    var stillImage: String? = nil
+    var stillImage: ImageRef? = nil
     var file: LibraryFile? = nil
     var sourceName: String? = nil
 }
@@ -227,9 +227,9 @@ nonisolated struct ShowDetail: Codable, Hashable, Sendable {
     var people: [Credit]
     var nextUp: NextUp? = nil
     // Fields not yet exposed by crates/velox-model/src/library.rs.
-    var backdropImage: String?
-    var posterImage: String?
-    var titleLogoImage: String?
+    var backdropImage: ImageRef?
+    var posterImage: ImageRef?
+    var titleLogoImage: ImageRef?
 }
 
 nonisolated struct LibraryItem: Codable, Hashable, Identifiable, Sendable {
@@ -241,7 +241,7 @@ nonisolated struct LibraryItem: Codable, Hashable, Identifiable, Sendable {
     var watched: Bool
     var available: Bool
     // Missing from LibraryItem in library.rs: cached poster reference.
-    var posterImage: String?
+    var posterImage: ImageRef?
 }
 
 nonisolated struct ContinueWatchingItem: Codable, Hashable, Sendable {
@@ -253,7 +253,7 @@ nonisolated struct ContinueWatchingItem: Codable, Hashable, Sendable {
     var durationMs: UInt64
     var updatedAtEpochSec: Int64
     // Missing from ContinueWatchingItem in library.rs: cached artwork reference.
-    var posterImage: String?
+    var posterImage: ImageRef?
     var fileId: UInt64? = nil
 }
 

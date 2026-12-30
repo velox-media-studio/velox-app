@@ -25,12 +25,11 @@ nonisolated protocol LibraryBrowseClient: Sendable {
 // MARK: - Images
 
 /// Every picture the page draws.
-nonisolated enum ImageRef: Hashable, Sendable {
+nonisolated enum ImageRef: Codable, Hashable, Sendable {
     /// A named image in the app's asset catalog.
     case asset(String)
-    /// A file on this device.
-    case file(String)
-    case remote(URL)
+    /// An image id of the core.
+    case core(UInt64)
 }
 
 // MARK: - Query

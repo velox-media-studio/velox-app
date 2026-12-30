@@ -4,7 +4,6 @@ import UIKit
 #elseif canImport(AppKit)
 import AppKit
 #endif
-import CoreImage
 
 private struct VeloxAppearanceKey: EnvironmentKey {
     static let defaultValue: ColorScheme? = nil
@@ -17,212 +16,82 @@ extension EnvironmentValues {
     }
 }
 
-struct ArtworkView: View {
-    let assetName: String?
+struct ArtworkView<Missing: View>: View {
+    let ref: ImageRef?
     let palette: VeloxPalette
+    /// The pixels to ask for, when the page already knows them.
+    var pixels: Double?
+    var aspect: Double = 16 / 9
+    /// Shown when there is no picture to be had.
+    @ViewBuilder let missing: () -> Missing
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Color.clear
-            .overlay {
-                if let assetName {
-                    Image(assetName)
-                        .resizable()
-                        .scaledToFill()
-                } else {
-                    Rectangle()
-                        .fill(VeloxDesign.artworkFallbackGradient(for: palette))
-                }
-            }
+            .overlay { picture }
             .clipped()
             .accessibilityHidden(true)
     }
-}
 
-nonisolated struct AmbientTone: Sendable, Equatable {
-    let darkQuantile: Double
-    let lightQuantile: Double
-    let darkOpacity: Double
-    let lightOpacity: Double
-}
-
-nonisolated enum AmbientToneCalculator {
-    static let darkBackgroundRGB = (r: 0x0A / 255.0, g: 0x0A / 255.0, b: 0x0C / 255.0)
-    static let lightBackgroundRGB = (r: 0xF5 / 255.0, g: 0xF3 / 255.0, b: 0xEF / 255.0)
-    static let darkBackgroundLuminance = relativeLuminance(r: darkBackgroundRGB.r, g: darkBackgroundRGB.g, b: darkBackgroundRGB.b)
-    static let lightBackgroundLuminance = relativeLuminance(r: lightBackgroundRGB.r, g: lightBackgroundRGB.g, b: lightBackgroundRGB.b)
-    static let darkLimit = 0.045
-    static let lightLimit = 0.70
-    static let maxDarkOpacity = 0.5
-    static let maxLightOpacity = 0.3
-    static let saturationBoost = 1.7
-
-    static func linear(_ channel: Double) -> Double {
-        channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4)
-    }
-
-    static func relativeLuminance(r: Int, g: Int, b: Int) -> Double {
-        relativeLuminance(r: Double(r) / 255, g: Double(g) / 255, b: Double(b) / 255)
-    }
-
-    static func relativeLuminance(r: Double, g: Double, b: Double) -> Double {
-        0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
-    }
-
-    private static func saturated(_ pixel: (r: Double, g: Double, b: Double)) -> (r: Double, g: Double, b: Double) {
-        let l = 0.2126 * pixel.r + 0.7152 * pixel.g + 0.0722 * pixel.b
-        func adjust(_ c: Double) -> Double {
-            min(1, max(0, l + saturationBoost * (c - l)))
-        }
-        return (adjust(pixel.r), adjust(pixel.g), adjust(pixel.b))
-    }
-
-    private static func quantileLuminance(pixels: [(r: Double, g: Double, b: Double)], background: (r: Double, g: Double, b: Double), opacity: Double, dark: Bool) -> Double {
-        var luminances: [Double] = []
-        luminances.reserveCapacity(pixels.count)
-        for pixel in pixels {
-            let p = saturated(pixel)
-            let r = background.r * (1 - opacity) + p.r * opacity
-            let g = background.g * (1 - opacity) + p.g * opacity
-            let b = background.b * (1 - opacity) + p.b * opacity
-            luminances.append(relativeLuminance(r: r, g: g, b: b))
-        }
-        luminances.sort()
-        let index = dark ? Int(Double(luminances.count - 1) * 0.95) : Int(Double(luminances.count - 1) * 0.05)
-        return luminances[min(luminances.count - 1, max(0, index))]
-    }
-
-    private static func maxOpacity(pixels: [(r: Double, g: Double, b: Double)], dark: Bool) -> Double {
-        let cap = dark ? maxDarkOpacity : maxLightOpacity
-        let background = dark ? darkBackgroundRGB : lightBackgroundRGB
-        func acceptable(_ opacity: Double) -> Bool {
-            let q = quantileLuminance(pixels: pixels, background: background, opacity: opacity, dark: dark)
-            return dark ? q <= darkLimit : q >= lightLimit
-        }
-        if acceptable(cap) { return cap }
-        var low = 0.0
-        var high = cap
-        for _ in 0..<18 {
-            let mid = (low + high) / 2
-            if acceptable(mid) { low = mid } else { high = mid }
-        }
-        return low
-    }
-
-    static func analyze(cgImage: CGImage) -> AmbientTone? {
-        let sampleW = 48
-        let sampleH = 32
-        var buffer = [UInt8](repeating: 0, count: sampleW * sampleH * 4)
-        guard let context = CGContext(
-            data: &buffer,
-            width: sampleW,
-            height: sampleH,
-            bitsPerComponent: 8,
-            bytesPerRow: sampleW * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.interpolationQuality = .low
-        context.draw(cgImage, in: CGRect(x: 0, y: 0, width: sampleW, height: sampleH))
-        var pixels: [(r: Double, g: Double, b: Double)] = []
-        pixels.reserveCapacity(sampleW * sampleH)
-        var index = 0
-        while index + 3 < buffer.count {
-            let a = Double(buffer[index + 3]) / 255
-            if a > 0.01 {
-                let r = min(1, Double(buffer[index]) / 255 / a)
-                let g = min(1, Double(buffer[index + 1]) / 255 / a)
-                let b = min(1, Double(buffer[index + 2]) / 255 / a)
-                pixels.append((r, g, b))
+    @ViewBuilder
+    private var picture: some View {
+        switch ref {
+        case .asset(let name):
+            Image(name)
+                .resizable()
+                .scaledToFill()
+        case .core(let id):
+            GeometryReader { proxy in
+                CoreArtwork(request: ArtworkRequest(imageId: id, pixels: pixels ?? ArtworkRequest.pixels(
+                    frameWidth: proxy.size.width, frameHeight: proxy.size.height, aspect: aspect, scale: displayScale
+                ))) { phase in
+                    switch phase {
+                    case .image(let image):
+                        Image(decorative: image, scale: displayScale)
+                            .resizable()
+                            .scaledToFill()
+                            .frame(width: proxy.size.width, height: proxy.size.height)
+                    case .loading:
+                        Rectangle().fill(VeloxDesign.artworkFallbackGradient(for: palette))
+                    case .failed:
+                        missing()
+                    }
+                }
             }
-            index += 4
+        case nil:
+            missing()
         }
-        guard !pixels.isEmpty else { return nil }
-        let darkOpacity = maxOpacity(pixels: pixels, dark: true)
-        let lightOpacity = maxOpacity(pixels: pixels, dark: false)
-        let darkQuantile = quantileLuminance(pixels: pixels, background: darkBackgroundRGB, opacity: darkOpacity, dark: true)
-        let lightQuantile = quantileLuminance(pixels: pixels, background: lightBackgroundRGB, opacity: lightOpacity, dark: false)
-        return AmbientTone(darkQuantile: darkQuantile, lightQuantile: lightQuantile, darkOpacity: darkOpacity, lightOpacity: lightOpacity)
     }
 }
 
-struct AmbientArt: Sendable {
-    let image: CGImage
-    let tone: AmbientTone
+extension ArtworkView where Missing == ArtworkFallback {
+    init(ref: ImageRef?, palette: VeloxPalette, pixels: Double? = nil, aspect: Double = 16 / 9) {
+        self.init(ref: ref, palette: palette, pixels: pixels, aspect: aspect) {
+            ArtworkFallback(palette: palette)
+        }
+    }
 }
 
-@MainActor
-enum AmbientArtCache {
-    private static var cache: [String: AmbientArt] = [:]
-    private static var order: [String] = []
-    private static let maxEntries = 24
-    private static let context = CIContext(options: [.useSoftwareRenderer: false])
+struct ArtworkFallback: View {
+    let palette: VeloxPalette
 
-    static func cached(named name: String) -> AmbientArt? {
-        guard let art = cache[name] else { return nil }
-        if let index = order.firstIndex(of: name) {
-            order.remove(at: index)
-            order.append(name)
-        }
-        return art
-    }
-
-    static func storageCount() -> Int { cache.count }
-
-    private static func store(_ art: AmbientArt, for name: String) {
-        cache[name] = art
-        if let index = order.firstIndex(of: name) {
-            order.remove(at: index)
-        }
-        order.append(name)
-        while order.count > maxEntries {
-            let evicted = order.removeFirst()
-            cache.removeValue(forKey: evicted)
-        }
-    }
-
-    private static func sourceImage(named name: String) -> CGImage? {
-        #if os(iOS)
-        return UIImage(named: name)?.cgImage
-        #elseif os(macOS)
-        guard let nsImage = NSImage(named: name),
-              let source = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        return source
-        #endif
-    }
-
-    static func loadAsync(named name: String) async -> AmbientArt? {
-        if let cached = cached(named: name) { return cached }
-        guard let source = sourceImage(named: name) else { return nil }
-        let context = self.context
-        let art = await Task.detached(priority: .userInitiated) { () -> AmbientArt? in
-            var ciImage = CIImage(cgImage: source)
-            let targetWidth: CGFloat = 48
-            let scale = targetWidth / max(ciImage.extent.width, 1)
-            ciImage = ciImage.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
-            let blurred = ciImage.applyingGaussianBlur(sigma: 6)
-            guard let output = context.createCGImage(blurred, from: ciImage.extent),
-                  let tone = AmbientToneCalculator.analyze(cgImage: output) else { return nil }
-            return AmbientArt(image: output, tone: tone)
-        }.value
-        if let art {
-            store(art, for: name)
-        }
-        return art
+    var body: some View {
+        Rectangle().fill(VeloxDesign.artworkFallbackGradient(for: palette))
     }
 }
 
 struct AmbientBackdrop: View {
-    let assetName: String?
+    let ref: ImageRef?
     /// How much of the usual colour comes through.
     var strength: Double = 1
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.veloxAppearance) private var appearanceOverride
-    @State private var art: AmbientArt?
-    @State private var visible = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var visible: ImageRef?
 
     var body: some View {
         GeometryReader { proxy in
-            if let art {
+            if let ref, let art = Artwork.facts.ambient(ref) {
                 Image(decorative: art.image, scale: 1)
                     .resizable()
                     .scaledToFill()
@@ -230,25 +99,19 @@ struct AmbientBackdrop: View {
                            height: proxy.size.height + VeloxMetrics.ambientOverscan * 2)
                     .position(x: proxy.size.width / 2, y: proxy.size.height / 2)
                     .saturation(1.7)
-                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * strength * (visible ? 1 : 0))
+                    .opacity(((appearanceOverride ?? systemColorScheme) == .dark ? art.tone.darkOpacity : art.tone.lightOpacity) * strength * (visible == ref ? 1 : 0))
                     .clipped()
             }
         }
         .ignoresSafeArea()
         .allowsHitTesting(false)
-        .task(id: assetName) {
-            visible = false
-            art = nil
-            guard let assetName else { return }
-            if let cached = AmbientArtCache.cached(named: assetName) {
-                art = cached
-                withAnimation(.easeOut(duration: 0.25)) { visible = true }
-                return
-            }
-            let loaded = await AmbientArtCache.loadAsync(named: assetName)
+        .task(id: ref) {
+            visible = nil
+            guard let ref else { return }
+            let known = Artwork.facts.ambient(ref) != nil
+            await Artwork.facts.prepare(.ambient, of: ref)
             guard !Task.isCancelled else { return }
-            art = loaded
-            withAnimation(.easeOut(duration: 0.35)) { visible = loaded != nil }
+            withAnimation(reduceMotion ? nil : .easeOut(duration: known ? 0.25 : 0.35)) { visible = ref }
         }
     }
 }
@@ -402,86 +265,10 @@ enum TitleStyle {
     }
 }
 
-nonisolated struct TitleLogoAnalysis: Sendable {
-    let averageRed: Double
-    let averageGreen: Double
-    let averageBlue: Double
-    let averageSaturation: Double
-    let luminance: Double
-
-    var isMonochrome: Bool { averageSaturation < 0.20 }
-}
-
-@MainActor
-enum TitleLogoAnalyzer {
-    private static var cache: [String: TitleLogoAnalysis] = [:]
-
-    static func analysis(named name: String) -> TitleLogoAnalysis? {
-        if let cached = cache[name] { return cached }
-        #if os(iOS)
-        guard let image = UIImage(named: name)?.cgImage else { return nil }
-        #elseif os(macOS)
-        guard let nsImage = NSImage(named: name),
-              let image = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        #endif
-        let width = 96
-        let height = max(1, Int(Double(width) * Double(image.height) / Double(max(image.width, 1))))
-        var buffer = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(
-            data: &buffer,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        var totalWeight = 0.0
-        var rSum = 0.0, gSum = 0.0, bSum = 0.0, satSum = 0.0
-        var index = 0
-        while index + 3 < buffer.count {
-            let a = Double(buffer[index + 3]) / 255
-            if a > 0.08 {
-                let r = min(1, Double(buffer[index]) / 255 / a)
-                let g = min(1, Double(buffer[index + 1]) / 255 / a)
-                let b = min(1, Double(buffer[index + 2]) / 255 / a)
-                let maxC = max(r, g, b)
-                let minC = min(r, g, b)
-                let saturation = maxC <= 0 ? 0 : (maxC - minC) / maxC
-                rSum += r * a
-                gSum += g * a
-                bSum += b * a
-                satSum += saturation * a
-                totalWeight += a
-            }
-            index += 4
-        }
-        guard totalWeight > 0 else { return nil }
-        let r = rSum / totalWeight
-        let g = gSum / totalWeight
-        let b = bSum / totalWeight
-        let result = TitleLogoAnalysis(
-            averageRed: r,
-            averageGreen: g,
-            averageBlue: b,
-            averageSaturation: satSum / totalWeight,
-            luminance: AmbientToneCalculator.relativeLuminance(r: r, g: g, b: b)
-        )
-        cache[name] = result
-        return result
-    }
-
-    static func contrastAgainstBackground(_ logo: TitleLogoAnalysis, isLight: Bool) -> Double {
-        let bg = isLight ? AmbientToneCalculator.lightBackgroundLuminance : AmbientToneCalculator.darkBackgroundLuminance
-        return (max(bg, logo.luminance) + 0.05) / (min(bg, logo.luminance) + 0.05)
-    }
-}
-
 struct TitleLockup: View {
     let title: String
     let originalTitle: String?
-    let titleLogoImage: String?
+    let titleLogoImage: ImageRef?
     let palette: VeloxPalette
     let style: TitleStyle
     let shadow: Bool
@@ -490,6 +277,7 @@ struct TitleLockup: View {
     @Environment(\.locale) private var locale
     @ScaledMetric(relativeTo: .largeTitle) private var typeScale: CGFloat = 1
     @ScaledMetric(relativeTo: .body) private var bodyReference: CGFloat = 15
+    @Environment(\.displayScale) private var displayScale
 
     private var displayTitle: String {
         if locale.identifier.lowercased().hasPrefix("en"), let originalTitle, !originalTitle.isEmpty {
@@ -511,20 +299,55 @@ struct TitleLockup: View {
 
     @ViewBuilder
     private var logoContent: some View {
-        let analysis = titleLogoImage.flatMap { TitleLogoAnalyzer.analysis(named: $0) }
-        let lowContrast = analysis.map { TitleLogoAnalyzer.contrastAgainstBackground($0, isLight: palette.isLight) < 3.0 } ?? false
-        if let titleLogoImage, !(lowContrast && analysis?.isMonochrome == false) {
-            let tint = lowContrast && analysis?.isMonochrome == true ? palette.text : nil
-            logoImage(named: titleLogoImage, tint: tint)
-        } else {
+        switch titleLogoImage {
+        case .asset(let name):
+            logo(Image(name), analysis: Artwork.facts.logo(.asset(name)))
+        case .core(let id):
+            if Artwork.present(titleLogoImage) == nil {
+                textTitle
+            } else {
+                CoreArtwork(request: ArtworkRequest(imageId: id, pixels: logoMaxWidth * displayScale)) { phase in
+                    coreLogo(phase, analysis: Artwork.facts.logo(.core(id)))
+                }
+            }
+        case nil:
             textTitle
         }
     }
 
+    /// One box for every state, so that nothing moves when the logo arrives.
     @ViewBuilder
-    private func logoImage(named name: String, tint: Color?) -> some View {
+    private func coreLogo(_ phase: ArtworkPhase, analysis: TitleLogoAnalysis??) -> some View {
+        switch phase {
+        case .image(let image) where analysis != nil:
+            logo(Image(decorative: image, scale: displayScale), analysis: analysis)
+                .frame(minHeight: style.logoMaxHeight, alignment: .bottomLeading)
+        case .failed:
+            textTitle.frame(minHeight: style.logoMaxHeight, alignment: .bottomLeading)
+        default:
+            Color.clear.frame(width: logoMaxWidth, height: style.logoMaxHeight)
+        }
+    }
+
+    /// The logo, or the title in text when a coloured logo would not be legible.
+    /// Until that is known the logo holds its place without being seen.
+    @ViewBuilder
+    private func logo(_ image: Image, analysis: TitleLogoAnalysis??) -> some View {
+        let measured = analysis ?? nil
+        let lowContrast = measured.map { $0.contrastAgainstBackground(isLight: palette.isLight) < 3.0 } ?? false
+        if lowContrast && measured?.isMonochrome == false {
+            textTitle
+        } else {
+            let tint = lowContrast && measured?.isMonochrome == true ? palette.text : nil
+            logoImage(image, tint: tint)
+                .opacity(analysis == nil ? 0 : 1)
+        }
+    }
+
+    @ViewBuilder
+    private func logoImage(_ image: Image, tint: Color?) -> some View {
         if let tint {
-            Image(name)
+            image
                 .resizable()
                 .renderingMode(.template)
                 .scaledToFit()
@@ -533,7 +356,7 @@ struct TitleLockup: View {
                 .accessibilityLabel(Text(verbatim: displayTitle))
                 .accessibilityIdentifier(accessibilityIdentifier)
         } else {
-            Image(name)
+            image
                 .resizable()
                 .scaledToFit()
                 .frame(maxWidth: logoMaxWidth, maxHeight: style.logoMaxHeight, alignment: .leading)
@@ -562,6 +385,9 @@ struct TitleLockup: View {
 
     var body: some View {
         logoContent
+            .task(id: titleLogoImage) {
+                if let titleLogoImage { await Artwork.facts.prepare(.logo, of: titleLogoImage) }
+            }
     }
 }
 
@@ -1218,129 +1044,30 @@ extension ToolbarItemPlacement {
     }
 }
 
-nonisolated struct RGBColor: Sendable {
-    let r: Double
-    let g: Double
-    let b: Double
-}
-
-@MainActor
 enum TopStripAnalyzer {
-    private static var cache: [String: RGBColor] = [:]
-
-    static func averageColor(named name: String, topFraction: Double = 0.15) -> RGBColor? {
-        let key = "\(name)-\(topFraction)"
-        if let cached = cache[key] { return cached }
-        #if os(iOS)
-        guard let image = UIImage(named: name)?.cgImage else { return nil }
-        #elseif os(macOS)
-        guard let nsImage = NSImage(named: name),
-              let image = nsImage.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return nil }
-        #endif
-        let width = 64
-        let height = max(1, Int(Double(width) * Double(image.height) / Double(max(image.width, 1))))
-        var buffer = [UInt8](repeating: 0, count: width * height * 4)
-        guard let context = CGContext(
-            data: &buffer,
-            width: width,
-            height: height,
-            bitsPerComponent: 8,
-            bytesPerRow: width * 4,
-            space: CGColorSpaceCreateDeviceRGB(),
-            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-        ) else { return nil }
-        context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
-        let sampleRows = max(1, Int(Double(height) * topFraction))
-        var sumR = 0.0, sumG = 0.0, sumB = 0.0, weight = 0.0
-        for y in 0..<sampleRows {
-            for x in 0..<width {
-                let index = (y * width + x) * 4
-                let a = Double(buffer[index + 3]) / 255
-                guard a > 0.01 else { continue }
-                sumR += Double(buffer[index]) / 255
-                sumG += Double(buffer[index + 1]) / 255
-                sumB += Double(buffer[index + 2]) / 255
-                weight += 1
-            }
-        }
-        guard weight > 0 else { return nil }
-        let result = RGBColor(r: sumR / weight, g: sumG / weight, b: sumB / weight)
-        cache[key] = result
-        return result
-    }
-
-    static func luminance(_ rgb: RGBColor) -> Double {
-        AmbientToneCalculator.relativeLuminance(r: rgb.r, g: rgb.g, b: rgb.b)
-    }
-
-    static let whiteText = RGBColor(r: 0xF3 / 255.0, g: 0xF1 / 255.0, b: 0xEC / 255.0)
-    static let darkText = RGBColor(r: 0x1A / 255.0, g: 0x19 / 255.0, b: 0x1C / 255.0)
-    static let scrimBlack = RGBColor(r: 10 / 255.0, g: 10 / 255.0, b: 12 / 255.0)
-
-    static func contrast(_ a: Double, _ b: Double) -> Double {
-        (max(a, b) + 0.05) / (min(a, b) + 0.05)
-    }
-
-    static func averageScrimAlpha(maxAlpha: Double, gradientHeight: CGFloat, stripHeight: CGFloat) -> Double {
-        guard gradientHeight > 0, stripHeight > 0 else { return 0 }
-        let steps = 16
-        var sum = 0.0
-        for index in 0..<steps {
-            let y = stripHeight * (Double(index) + 0.5) / Double(steps)
-            let t = min(1, max(0, y / Double(gradientHeight)))
-            sum += maxAlpha * (1 - t)
-        }
-        return sum / Double(steps)
-    }
-
+    /// The fallback until the picture has been read, and when there is none.
     static func phoneStatusScheme(
-        assetName: String?,
+        ref: ImageRef?,
         scrimAlpha: Double,
         gradientHeight: CGFloat,
         stripHeight: CGFloat,
         fallback: ColorScheme
     ) -> ColorScheme {
-        guard let assetName, let rgb = averageColor(named: assetName) else { return fallback }
-        let alpha = averageScrimAlpha(maxAlpha: scrimAlpha, gradientHeight: gradientHeight, stripHeight: stripHeight)
-        let blended = RGBColor(
-            r: rgb.r * (1 - alpha) + scrimBlack.r * alpha,
-            g: rgb.g * (1 - alpha) + scrimBlack.g * alpha,
-            b: rgb.b * (1 - alpha) + scrimBlack.b * alpha
-        )
-        let l = luminance(blended)
-        let whiteContrast = contrast(luminance(whiteText), l)
-        let darkContrast = contrast(l, luminance(darkText))
-        return whiteContrast >= darkContrast ? .dark : .light
-    }
-
-    static func whiteScrimOpacity(named name: String, maxOpacity: Double = 0.6) -> Double {
-        guard let rgb = averageColor(named: name) else { return 0 }
-        let whiteL = luminance(whiteText)
-        let target = 3.0
-        func ok(_ alpha: Double) -> Bool {
-            let factor = 1 - alpha
-            let l = luminance(RGBColor(r: rgb.r * factor, g: rgb.g * factor, b: rgb.b * factor))
-            return contrast(whiteL, l) >= target
-        }
-        if ok(0) { return 0 }
-        var low = 0.0
-        var high = maxOpacity
-        if !ok(high) { return high }
-        for _ in 0..<18 {
-            let mid = (low + high) / 2
-            if ok(mid) { high = mid } else { low = mid }
-        }
-        return high
+        guard let ref, let rgb = Artwork.facts.topStrip(ref) else { return fallback }
+        let alpha = TopStripRules.averageScrimAlpha(
+            maxAlpha: scrimAlpha, gradientHeight: gradientHeight, stripHeight: stripHeight)
+        return TopStripRules.prefersWhiteText(over: rgb, scrimAlpha: alpha) ? .dark : .light
     }
 }
 
 struct TopStatusScrim: View {
-    let assetName: String?
+    let ref: ImageRef
     var height: CGFloat = 110
     var maxOpacity: Double = 0.6
 
     var body: some View {
-        let alpha = assetName.map { TopStripAnalyzer.whiteScrimOpacity(named: $0, maxOpacity: maxOpacity) } ?? 0
+        let alpha = Artwork.facts.topStrip(ref)
+            .map { TopStripRules.whiteScrimOpacity(over: $0, maxOpacity: maxOpacity) } ?? 0
         LinearGradient(
             colors: [Color.black.opacity(alpha), Color.black.opacity(0)],
             startPoint: .top,
@@ -1349,6 +1076,7 @@ struct TopStatusScrim: View {
         .frame(height: height)
         .frame(maxWidth: .infinity)
         .allowsHitTesting(false)
+        .task(id: ref) { await Artwork.facts.prepare(.topStrip, of: ref) }
     }
 }
 

@@ -1,11 +1,17 @@
 import SwiftUI
 
-/// A picture that fills its frame, from the asset catalog, a file or a URL.
-struct LibraryImage: View {
+/// A picture that fills its frame, from the asset catalog or the core.
+struct LibraryImage<Missing: View>: View {
     let ref: ImageRef?
     let palette: VeloxPalette
     /// Where the crop is centred, from 0 at the leading edge to 1.
     var focus: CGFloat = 0.5
+    /// Width over height of this kind of picture, to ask for enough pixels
+    /// when the frame is cut from it.
+    var aspect: Double = 16 / 9
+    /// Shown when there is no picture to be had.
+    @ViewBuilder let missing: () -> Missing
+    @Environment(\.displayScale) private var displayScale
 
     var body: some View {
         Color.clear
@@ -15,7 +21,6 @@ struct LibraryImage: View {
                 }
             }
             .clipped()
-            .accessibilityHidden(true)
     }
 
     @ViewBuilder
@@ -23,22 +28,18 @@ struct LibraryImage: View {
         switch ref {
         case .asset(let name):
             filled(Image(name), size: size)
-        case .file(let path):
-            if let image = Self.load(path) {
-                filled(image, size: size)
-            } else {
-                fallback
-            }
-        case .remote(let url):
-            AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.2))) { phase in
-                if let image = phase.image {
-                    filled(image, size: size)
-                } else {
-                    fallback
+        case .core(let id):
+            CoreArtwork(request: ArtworkRequest(imageId: id, pixels: ArtworkRequest.pixels(
+                frameWidth: size.width, frameHeight: size.height, aspect: aspect, scale: displayScale
+            ))) { phase in
+                switch phase {
+                case .image(let image): filled(Image(decorative: image, scale: displayScale), size: size)
+                case .loading: empty
+                case .failed: missing().frame(width: size.width, height: size.height)
                 }
             }
         case nil:
-            fallback
+            missing().frame(width: size.width, height: size.height)
         }
     }
 
@@ -48,18 +49,27 @@ struct LibraryImage: View {
             .scaledToFill()
             .alignmentGuide(HorizontalAlignment.center) { $0.width * focus + size.width * (0.5 - focus) }
             .frame(width: size.width, height: size.height, alignment: .center)
+            .accessibilityHidden(true)
     }
 
-    private var fallback: some View {
-        Rectangle().fill(palette.raisedSurface)
+    private var empty: some View {
+        Rectangle().fill(palette.raisedSurface).accessibilityHidden(true)
     }
+}
 
-    private static func load(_ path: String) -> Image? {
-        #if os(macOS)
-        NSImage(contentsOfFile: path).map(Image.init(nsImage:))
-        #else
-        UIImage(contentsOfFile: path).map(Image.init(uiImage:))
-        #endif
+extension LibraryImage where Missing == PlainArtworkFill {
+    init(ref: ImageRef?, palette: VeloxPalette, focus: CGFloat = 0.5, aspect: Double = 16 / 9) {
+        self.init(ref: ref, palette: palette, focus: focus, aspect: aspect) {
+            PlainArtworkFill(palette: palette)
+        }
+    }
+}
+
+struct PlainArtworkFill: View {
+    let palette: VeloxPalette
+
+    var body: some View {
+        Rectangle().fill(palette.raisedSurface).accessibilityHidden(true)
     }
 }
 
@@ -140,10 +150,20 @@ struct LibraryPosterFace: View {
     @ViewBuilder
     private var picture: some View {
         #if DEBUG
-        SamplePoster(item: item, palette: palette, width: width)
+        if case .asset = item.poster {
+            SamplePoster(item: item, palette: palette, width: width)
+        } else {
+            corePicture
+        }
         #else
-        LibraryImage(ref: item.poster, palette: palette)
+        corePicture
         #endif
+    }
+
+    private var corePicture: some View {
+        LibraryImage(ref: item.poster, palette: palette, aspect: 2 / 3) {
+            TextPoster(item: item, text: text, palette: palette, width: width)
+        }
     }
 }
 

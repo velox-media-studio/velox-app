@@ -266,8 +266,8 @@ struct LibraryView: View {
         .ignoresSafeArea(edges: .top)
         .libraryStatusBar(overPicture: hero != nil && !scroll.scrolledAway)
         .background {
-            if metrics.isPhone, hero != nil, case .asset(let name) = split.heroImage {
-                LibraryBackdrop(assetName: name, palette: palette)
+            if metrics.isPhone, hero != nil, let image = split.heroImage {
+                LibraryBackdrop(image: image, palette: palette)
             }
         }
         .onScrollGeometryChange(for: LibraryScrollSample.self, of: LibraryScrollSample.init) { _, sample in
@@ -509,12 +509,12 @@ private struct LibraryStatusBar: ViewModifier {
 /// The page's backdrop: the picture's colours near the top, the plain page
 /// colour by the time the wall begins.
 private struct LibraryBackdrop: View {
-    let assetName: String
+    let image: ImageRef
     let palette: VeloxPalette
 
     var body: some View {
         ZStack {
-            AmbientBackdrop(assetName: assetName, strength: palette.isLight ? 0.78 : 0.74)
+            AmbientBackdrop(ref: image, strength: palette.isLight ? 0.78 : 0.74)
             GeometryReader { proxy in
                 LinearGradient(stops: [
                     .init(color: palette.background.opacity(0), location: 0.55),

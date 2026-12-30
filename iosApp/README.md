@@ -127,6 +127,7 @@ The Debug build supports direct navigation for screenshots:
 
 - `-uiPage detail|quality|series|library|sources|search|player`
 - `-uiCase default|noBackdrop|noArtwork|noOverview|noCast|singleVersion|originalOnly|unwatched|watched|sourceOffline|mixedOffline|longTitle|englishLongTitle|colorTitle|singleSeason|multiSeason|sixtyEpisodes|thousandEpisodes|twelveSeasons|allWatched|showOffline|loading|failure`
+- `-uiCase pictures|pictures-none` (iOS: scroll a wall of 600 slow-loading posters, or of none, to its end and back; the measurements go to the file named by `VELOX_STRESS_OUT`)
 - `-uiAppearance light|dark`
 - `-uiLang zh-Hans|en`
 - `-playFile <path>` (open the player page with this file)

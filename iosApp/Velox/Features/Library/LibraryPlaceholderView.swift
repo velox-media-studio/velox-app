@@ -82,7 +82,7 @@ struct LibraryPlaceholderView: View {
     private func posterTile(_ item: LibraryItem) -> some View {
         let height = posterWidth / VeloxMetrics.posterAspect
         return ZStack(alignment: .bottomLeading) {
-            ArtworkView(assetName: item.posterImage, palette: palette)
+            ArtworkView(ref: item.posterImage, palette: palette, aspect: 2 / 3)
                 .frame(width: posterWidth, height: height)
                 .clipped()
             LinearGradient(colors: [.clear, .black.opacity(0.55)], startPoint: .center, endPoint: .bottom)
@@ -113,11 +113,11 @@ struct LibraryPlaceholderView: View {
 
     private var VeloxMetrics_posterRadius: CGFloat { VeloxRadius.thumb }
 
-    private func logoName(for item: LibraryItem) -> String? {
+    private func logoName(for item: LibraryItem) -> ImageRef? {
         if item.mediaType == .movie {
-            return item.id == 1 ? "title_fog" : nil
+            return item.id == 1 ? .asset("title_fog") : nil
         }
-        return item.id == 102 ? "title_lantern" : nil
+        return item.id == 102 ? .asset("title_lantern") : nil
     }
 }
 
