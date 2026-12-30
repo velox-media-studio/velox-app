@@ -14,7 +14,7 @@ use crate::{
     FfiPlayerSession, FfiPlayerState, FfiPropertyFormat, FfiStartAt, VeloxFfiError,
 };
 
-struct Mpv(Arc<RealMpvBridge>);
+pub(super) struct Mpv(pub(super) Arc<RealMpvBridge>);
 
 fn bridged<T>(result: Result<T, String>) -> Result<T, VeloxFfiError> {
     result.map_err(|detail| VeloxFfiError::Callback { detail })
@@ -54,14 +54,14 @@ impl FfiMpvBridge for Mpv {
     }
 }
 
-struct Silent;
+pub(super) struct Silent;
 
 impl FfiPlayerListener for Silent {
     fn on_state_changed(&self, _: FfiPlayerState) {}
     fn on_position_changed(&self, _: u64, _: Option<u64>, _: u64) {}
 }
 
-struct Events(Arc<FfiPlayerSession>);
+pub(super) struct Events(pub(super) Arc<FfiPlayerSession>);
 
 impl EventSink for Events {
     fn on_event(&self, event: PlayerEvent) {
