@@ -7,8 +7,10 @@ import VeloxPlayer
 @Observable
 final class AppModel {
     let client: any LibraryClient
+    let browse: any LibraryBrowseClient
+    /// Shared by the library page and the bar above the tabs.
+    let library: LibraryBrowseStore
     let configuration: LaunchConfiguration
-    let continueWatching: ContinueWatchingItem?
     let initialLibraryPath: [LibraryRoute]
     var playerPresented = false
     let sources: SourcesSession
@@ -16,12 +18,13 @@ final class AppModel {
     init(
         client: any LibraryClient,
         configuration: LaunchConfiguration,
-        continueWatching: ContinueWatchingItem?,
-        initialLibraryPath: [LibraryRoute] = []
+        initialLibraryPath: [LibraryRoute] = [],
+        browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
     ) {
         self.client = client
+        self.browse = browse
+        self.library = LibraryBrowseStore(client: browse)
         self.configuration = configuration
-        self.continueWatching = continueWatching
         self.initialLibraryPath = initialLibraryPath
         sources = .forLaunch(configuration)
         #if DEBUG
