@@ -284,6 +284,10 @@ source is left until it comes online again or five minutes pass. A file that
 cannot be understood is not tried again until its size or modification time
 changes.
 
+A file that meets such errors three times is set aside, so that it is not tried
+over and over. It gets another chance after the next scan, when its source comes
+online again, or when a page asks for it.
+
 ## Cancelling
 
 **Cancelling a Swift `Task` or a Kotlin coroutine does not stop the work.** Use:

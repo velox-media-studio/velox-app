@@ -795,3 +795,48 @@ async fn a_restart_goes_on_where_it_stopped_and_then_asks_nothing() {
     assert!(rig.opened().is_empty());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_file_that_always_times_out_is_set_aside() {
+    let rig = Rig::new();
+    let source = rig.source(SourceKind::Webdav, &names(10));
+    rig.sources.meter.lock().unwrap().hang = vec!["clip002.mp4".into()];
+    rig.reader.set_online(source, true);
+    let tries = || {
+        let opened = rig.opened();
+        opened.iter().filter(|name| *name == "clip002.mp4").count()
+    };
+
+    sleep(Duration::from_secs(60 * 60)).await;
+    assert_eq!(rig.read_count(source), 9);
+    assert_eq!(tries(), 3);
+
+    // A page asking for it gives it the same three chances, and no more.
+    let left = rig.db.media_info_candidates(source, 100).unwrap();
+    rig.reader.request(left.iter().map(|t| t.file_id).collect());
+    sleep(Duration::from_secs(60 * 60)).await;
+    assert_eq!(tries(), 6);
+}
+
+#[tokio::test(start_paused = true)]
+async fn files_set_aside_while_a_source_was_down_are_read_when_it_is_back() {
+    let rig = Rig::new();
+    let source = rig.source(SourceKind::Webdav, &names(4));
+    let fs = rig.fs(source);
+    for name in names(4) {
+        for _ in 0..3 {
+            fs.push_read_error(&name, Some(FakeError::Interrupted));
+        }
+    }
+    // One at a time, so that the count is exact.
+    rig.reader.set_scan(source, ScanActivity::Identifying);
+    rig.reader.set_online(source, true);
+    sleep(Duration::from_secs(60 * 60)).await;
+    assert_eq!(rig.opened().len(), 12, "every file is set aside");
+    assert_eq!(rig.read_count(source), 0);
+
+    rig.reader.set_online(source, false);
+    rig.reader.set_online(source, true);
+    settle().await;
+    assert_eq!(rig.read_count(source), 4);
+}

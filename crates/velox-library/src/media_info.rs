@@ -43,6 +43,8 @@ const BATCH_DELAY: Duration = Duration::from_secs(5);
 const FILE_TIMEOUT: Duration = Duration::from_secs(20);
 /// Network errors in a row after which a source is left alone, and for how long.
 const ERRORS_BEFORE_PAUSE: u32 = 3;
+/// Network errors after which one file is set aside.
+const ERRORS_BEFORE_SET_ASIDE: u32 = 3;
 const ERROR_PAUSE: Duration = Duration::from_secs(5 * 60);
 /// How many asked-for files are remembered.
 const MAX_REQUESTS: usize = 200;
@@ -218,6 +220,9 @@ struct Source {
     missing: HashSet<u64>,
     /// Met a network error; tried again after the others.
     failed: HashSet<u64>,
+    /// Network errors met by each file. One with too many is left alone until
+    /// the next scan, the source comes online again or a page asks for it.
+    strikes: HashMap<u64, u32>,
     errors: u32,
     paused_until: Option<Instant>,
 }
@@ -340,6 +345,7 @@ impl Scheduler {
                 if activity == ScanActivity::Idle {
                     source.missing.clear();
                     source.failed.clear();
+                    source.strikes.clear();
                     let asked: Vec<u64> = self.requests.iter().map(|t| t.file_id).collect();
                     self.requests = self.targets(asked).await.into();
                 }
@@ -373,6 +379,8 @@ impl Scheduler {
         let source = self.sources.entry(source_id).or_default();
         if online && !source.online {
             source.retry();
+            // They may have failed only because the source was gone.
+            source.strikes.clear();
             source.queue.clear();
         }
         source.online = online;
@@ -414,6 +422,7 @@ impl Scheduler {
         for source in self.sources.values_mut() {
             source.queue.retain(|t| !seen.contains(&t.file_id));
             source.missing.retain(|id| !seen.contains(id));
+            source.strikes.retain(|id, _| !seen.contains(id));
             // Files pushed off the end are for the queue again.
             source.exhausted = false;
         }
@@ -565,6 +574,13 @@ impl Scheduler {
                 .missing
                 .iter()
                 .chain(&source.failed)
+                .chain(
+                    source
+                        .strikes
+                        .iter()
+                        .filter(|(_, count)| **count >= ERRORS_BEFORE_SET_ASIDE)
+                        .map(|(id, _)| id),
+                )
                 .chain(&self.unwritten)
                 .copied()
                 .chain(self.running.values().map(|job| job.target.file_id))
@@ -639,7 +655,9 @@ impl Scheduler {
                     source.errors = 0;
                     source.paused_until = Some(Instant::now() + ERROR_PAUSE);
                 }
-                if job.requested {
+                let strikes = source.strikes.entry(job.target.file_id).or_default();
+                *strikes += 1;
+                if job.requested && *strikes < ERRORS_BEFORE_SET_ASIDE {
                     self.requests.push_back(job.target);
                 }
                 return;
