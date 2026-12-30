@@ -137,6 +137,55 @@ is open, playback problems arrive on the player's listener.
 
 Keep the core open while playing something remote.
 
+## The library wall
+
+The wall is `get_library_page` plus two calls around it. Each answers from one
+read transaction and carries the library revision it saw.
+
+**Filter.** `category` is `Movie`, `Show` or `Animation`; the three do not
+overlap and add up to everything. Anything with an animation genre, film or
+series, is only animation. Genre names arrive in the language of the metadata,
+so the name is recognized when the genres are written and stored on the title.
+`long_unwatched_days` keeps titles added at least that long ago and never
+opened, and `any_hdr` titles with a file in any HDR format. Both combine with
+every other field. `source_id`, `resolution` and the HDR fields have to be met
+by the same file.
+
+**Sections.** `get_library_sections(filter, sort, direction,
+utc_offset_minutes)` returns each section's label and the offset of its first
+title, in the order of the pages:
+
+| Sort | Sections |
+|---|---|
+| Title | `A` to `Z`, then `#` for everything else, in both directions |
+| Year | one per year, then one without a year |
+| Added | one per month at the given UTC offset |
+| Rating | one per tenth, as shown on a card, then one without a rating |
+| Last played | none; rejected as an invalid argument |
+
+One offset is applied to every date, so a title added within an hour of a month
+boundary can fall in the neighbouring month across a daylight-saving change.
+A page with another revision than the sections means both have to be read
+again.
+
+**Overview.** `get_library_overview` returns the counts per category, year and
+genre, whether there is a source, and for each offline source how many titles
+it takes away: those with a file on it and none that can be played. A series
+counts only when none of its episodes can be played. A title with files on
+two offline sources is counted under both. When there are sources but not a
+single title, `unrecognized` names the finished scan with the most videos and
+its folder; show scan progress instead while a scan is running.
+
+**Availability** is not stored on titles. It follows the state of their
+sources at the time of the query, and a source going offline or coming back
+raises the library revision, so `on_library_changed` is the signal to read
+again. Offline is noticed when the source is used or checked, or the network
+changes; an offline source is then retried on its own.
+
+**Continue watching.** For a series whose next episode has not been started,
+`previous_season_number` and `previous_episode_number` name the episode just
+finished. They are empty while an episode is partly watched.
+
 ## Scanning
 
 `core.startScan(sourceId, path)` scans a source, or one folder of it.
