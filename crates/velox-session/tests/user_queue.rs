@@ -1,4 +1,4 @@
-//! "What plays next", written from the design document alone and compared with
+//! "What plays next": a model of the rules in the design document, compared with
 //! `SessionCore` over random histories. The player and the world are faked.
 //!
 //! `VELOX_QUEUE_RUNS` sets the number of histories, `VELOX_QUEUE_SEED` the

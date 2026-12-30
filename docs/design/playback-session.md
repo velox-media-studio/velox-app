@@ -41,6 +41,7 @@ Terms:
 | `commands.rs` | Validation and user or platform commands |
 | `attempt.rs` | Attempts from resolving to load, resource ownership |
 | `player.rs` | Player commands, replies, signals, seeks |
+| `waiting.rs` | When waiting for data shows, and when a lost source ends the attempt |
 | `end.rs` | End of file, next item, early resolving |
 | `progress.rs`, `sleep.rs`, `view.rs` | Saving, timer and fade, published state |
 | `subtitles.rs`, `subtitle_rules.rs` | Subtitle work; ranking and limits (pure) |
@@ -86,6 +87,7 @@ Background work:
 | `Resolve{source}` | `Resolved{media, filename, companions}` | Create the `MediaId` |
 | `Prepare{media, registration, resume}` | `Prepared{url, route, resume}` | Register the source, or reuse `registration` with a fresh URL; or duplicate a descriptor **on every call**; read the saved position of `resume` (`None` if completed) |
 | `CheckEnd{registration}` | `End{healthy, delivered_to_end}` | Ask the proxy at this moment |
+| `MeasureFile{media}` | `Measured(length)` | Read how long a local file is now; the player keeps reporting the length it had when opened |
 | `ProbeProxy` | `Probed{rebound}` | Check the listener, bind again if dead |
 | `ScanLocalSubtitles`, `ListCompanions`, `DownloadCompanion`, `PrepareSubtitle` | `Scanned`, `Listed`, `Subtitle` | Protect the file(s) from cache pruning until `Release` |
 
@@ -136,7 +138,10 @@ source it then starts `CheckEnd`. The file has ended only if the source is healt
 now, the last byte was delivered, and the position is not far from a known
 duration. The distance is not checked for a file of this device (a path, a
 `file:` URL or a descriptor): no network can cut it short, and a header may claim
-more than the file holds. Everything else is an interrupted playback. "Completed" is only ever
+more than the file holds. For a local file what counts is how much of it was
+read, against its length now (`MeasureFile`); a file that got shorter since it was
+opened was cut off, wherever the player is in what is left. Everything else is an
+interrupted playback. "Completed" is only ever
 saved here. The store may still treat 90 percent as watched, because every sample
 carries the duration of its own file or none.
 
@@ -144,6 +149,23 @@ The player announces `eof-reached` only when playback stops there. A file that
 was paused, or had not started playing, gets no notification. So when a seek
 (including the start position) settles within a second of the end and the query
 says the end is not reached yet, the core asks again, five times 200 ms apart.
+
+A finished file is shown at its full duration, because the last position the
+player reported may be a little short of it. What is saved stays where the player
+was.
+
+**Waiting for data.** A buffering player shows `Buffering`, and so does a seek
+that has not settled after 500 ms (`SLOW_SEEK_MS`); a quick one does not flash.
+The player is *starved* while it loads a file, or while it is loaded, not paused,
+and buffering or in a slow seek. Once the source has reported a failure and has
+not been healthy since, 2 seconds (`GIVE_UP_MS`) of being starved without the
+position or the buffer moving end the attempt in `PlayFailed`, with the reason the
+source gave. A later try at another read does not take that verdict back; only a
+healthy source does. A paused file waits until playback is wanted again. Loading
+is covered because the player would go on connecting for minutes, and the failed
+attempt stops it. The player's own reconnecting stays on: it is what reaches the
+local proxy again after the system has cut the connections, for example while the
+app was in the background.
 
 **When is a seek done?** The target is shown at once. The seek is done when the
 player reported `Seek` and then `PlaybackRestart`, and a query says it is not
@@ -170,11 +192,14 @@ released after the player finished the load or stop that replaces the file.
 if it is no longer in the queue, no current key is shown. When it ends, the
 nearest later surviving item follows; if only earlier items survive, it ends
 like the last item of the queue (wrapping in `RepeatAll`). If the whole queue
-was replaced with no surviving old items, the first new item follows. Shuffle
-plays the unplayed items that remain.
+was replaced with no surviving old items, the first new item follows. A removed
+item keeps its neighbours when the mode changes afterwards. Shuffle plays the
+unplayed items that remain, and `Previous` in shuffle never stays on the current
+item.
 
 **The end state** (`finished`, `close_requested`) is cleared whenever the end is
-left. End handling runs again after a replay.
+left. End handling runs again after a replay. Emptying the queue does not take
+back a pending close request: the state still carries it.
 
 **Next item early.** With at most 60 seconds left the next item is resolved. The
 result is used if that item is opened, and released if the order changes.
@@ -194,6 +219,12 @@ written or refused.
 **A start position that fails or is refused.** If the player refuses a seek while
 the start position is not confirmed, the core goes back to waiting for the start
 position. A position the user dragged to during the start counts as their seek.
+
+**Where to pick up.** One rule serves retries and reloads
+(`Attempt::resume_rule`): the position the user asked for, else the last real
+position, else the requested start. A retry therefore starts where the user
+dragged to, even if nothing there was ever shown, while the saved progress stays
+at what was really seen.
 
 **Seeking while the player cannot.** After the player closed the file at its end,
 or while a reload is on its way, a seek loads the media again from the target
@@ -382,9 +413,12 @@ hanging job is given up, and:
 
 | Where | What |
 | --- | --- |
-| `src/core/tests/` | Decisions: random histories against a fake world (section 13), hand-written input sequences, and the cost of queue operations |
+| `src/core/tests/` | Decisions: random histories against a fake world (section 13), hand-written input sequences (`fixes.rs` has one per rule of waiting, retrying, the queue, and the end), and the cost of queue operations |
 | `src/tests/` | The public API over the shell, with a fake bridge and fake sources |
 | `tests/real_mpv.rs`, `tests/real_fence.rs` | A real player: the session end to end, and the fence rule the core relies on |
+| `src/tests/real_reconnect.rs` | A real player: cut connections and a proxy on a new port go unnoticed |
+| `tests/user/` | A real player and a server that can stop, stall, and refuse: what a viewer sees, and how long an error takes |
+| `tests/user_queue.rs` | Queue use as a viewer does it, without a player |
 | `velox-player` `src/tests.rs` | Parsing of what the player reports |
 
 ## 13. Model tests
