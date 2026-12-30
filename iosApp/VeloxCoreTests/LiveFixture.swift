@@ -19,7 +19,7 @@ nonisolated enum Backend: String, Sendable, CaseIterable, CustomTestStringConver
         self == .smb ? "VELOX_LIVE_SMB_DIR" : "VELOX_LIVE_DAV_DIR"
     }
 
-    fileprivate var portKey: String {
+    var portKey: String {
         switch self {
         case .local, .smb: "VELOX_LIVE_SMB_PORT"
         case .webdav: "VELOX_LIVE_DAV_PORT"
