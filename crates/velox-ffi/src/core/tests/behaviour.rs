@@ -245,7 +245,7 @@ async fn closing_with_work_in_flight() {
 
 // Counting threads and reading a thread's CPU time are only written for Unix.
 #[cfg(unix)]
-fn thread_count() -> usize {
+pub(super) fn thread_count() -> usize {
     #[cfg(target_os = "linux")]
     {
         std::fs::read_dir("/proc/self/task").map_or(0, |tasks| tasks.count())

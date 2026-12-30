@@ -182,6 +182,8 @@ fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
                 tokio::spawn(async move { run(&work, source_id, run_id, path, cancel).await })
                     .await
                     .unwrap_or_else(|_| failed(FfiScanFailure::Other));
+            // A scan may have replaced or dropped local pictures.
+            let _ = core_clone.images.remove_unused().await;
             finish(&core_clone, source_id, run_id, phase);
         });
     }

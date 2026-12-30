@@ -18,6 +18,7 @@ mod webdav;
 
 mod behaviour;
 mod flow;
+mod images;
 mod wall;
 
 // `webdav.rs` expects this from the module that includes it.

@@ -15,8 +15,8 @@ pub use matching::{
     SourceDetails,
 };
 pub use naming::{
-    parse_folder, Confidence, ExternalIds, ExtraKind, Numbering, ParsedKind, ParsedMedia,
-    ParsedTitle, ReleaseInfo, TitleOrigin, TitleScript,
+    parse_folder, season_folder_title, Confidence, ExternalIds, ExtraKind, Numbering, ParsedKind,
+    ParsedMedia, ParsedTitle, ReleaseInfo, TitleOrigin, TitleScript,
 };
 pub use nfo::{
     parse_nfo_bytes, parse_nfo_documents, parse_nfo_xml, NfoActor, NfoError, NfoMetadata,
@@ -24,5 +24,6 @@ pub use nfo::{
 };
 pub use parser::{parse_media_filename, ParsedFilename};
 pub use tmdb::{
-    SeasonScrapeBundle, TmdbClient, TmdbConfig, TmdbError, TmdbSearchResult, TMDB_ATTRIBUTION,
+    image_url_for_width, SeasonScrapeBundle, TmdbClient, TmdbConfig, TmdbError, TmdbSearchResult,
+    TMDB_ATTRIBUTION,
 };

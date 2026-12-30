@@ -7,6 +7,7 @@ mod connect;
 mod cursor;
 mod errors;
 mod events;
+mod images;
 mod platform;
 mod scan;
 mod sources;
@@ -26,7 +27,7 @@ use std::time::Duration;
 
 use tokio::runtime::{Builder, Handle, Runtime};
 use tokio_util::sync::CancellationToken;
-use velox_library::{LibraryOptions, LibraryPipeline};
+use velox_library::{ImageLoader, ImageLoaderConfig, LibraryOptions, LibraryPipeline};
 use velox_metadata::{TmdbClient, TmdbConfig};
 use velox_sources::{
     SourceManager, SourceManagerConfig, SourceOptions, SourceStatusInfo, SourceStatusListener,
@@ -50,6 +51,7 @@ pub(crate) struct CoreShared {
     pub(crate) handle: Handle,
     pub(crate) events: Arc<EventHub>,
     pub(crate) scans: ScanQueue,
+    pub(crate) images: ImageLoader,
     /// Fires when the core closes.
     pub(crate) shutdown: CancellationToken,
     pub(crate) rescan_after: Duration,
@@ -100,6 +102,7 @@ impl CoreShared {
         self.db.set_revision_listener(None);
         let scanning = !self.scans.is_idle();
         self.scans.cancel_all();
+        self.images.close();
         self.shutdown.cancel();
         self.manager.set_status_listener(None);
         let Some(runtime) = self
@@ -121,6 +124,7 @@ impl CoreShared {
                 let Some(runtime) = runtime.0.take() else {
                     return;
                 };
+                core.images.flush();
                 if scanning {
                     runtime.block_on(async {
                         let _ = tokio::time::timeout(CLOSE_GRACE, async {
@@ -261,7 +265,14 @@ impl FfiCore {
                     Arc::new(LocalRootsAdapter(Arc::from(local_roots))),
                     SourceManagerConfig::default().with_cache_dir(&config.cache_dir),
                 );
+                let images = ImageLoader::new(
+                    Arc::clone(&db),
+                    Arc::new(images::SourceFiles(Arc::clone(&manager))),
+                    ImageLoaderConfig::new(PathBuf::from(&config.cache_dir).join("images")),
+                    build_handle.clone(),
+                );
                 Ok::<_, FfiCoreError>(Arc::new(CoreShared {
+                    images,
                     pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
                     db,
                     manager,
@@ -354,6 +365,7 @@ impl FfiCore {
 
     pub fn on_network_changed(&self) {
         if !self.shared.is_closed() {
+            self.shared.images.network_changed();
             self.shared.manager.on_network_changed();
         }
     }

@@ -564,6 +564,10 @@ impl VeloxDatabase {
             params![source_id as i64],
         )?;
         tx.execute(
+            "DELETE FROM images WHERE source_id = ?1",
+            params![source_id as i64],
+        )?;
+        tx.execute(
             "UPDATE sources
              SET removed_at_epoch_sec = ?1, credential_ref = NULL
              WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
