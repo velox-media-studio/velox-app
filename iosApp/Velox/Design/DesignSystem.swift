@@ -156,6 +156,12 @@ enum VeloxRadius {
     static let smallButton: CGFloat = 8
 }
 
+extension Shape where Self == Capsule {
+    /// A pill with round ends. A plain `Capsule()` uses the continuous curve,
+    /// which reads as squarish at button sizes.
+    static var veloxCapsule: Capsule { Capsule(style: .circular) }
+}
+
 enum VeloxMotion {
     static let spring = Animation.spring(response: 0.45, dampingFraction: 0.82)
     static let quick = Animation.easeOut(duration: 0.2)

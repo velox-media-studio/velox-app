@@ -129,7 +129,7 @@ struct LibraryScrubber: View {
             let top = min(1, max(0, fraction)) * track
             let active = dragging || pinned
             ZStack(alignment: .topTrailing) {
-                Capsule()
+                Capsule.veloxCapsule
                     .fill(palette.text)
                     .frame(width: active ? 9 : 6, height: Self.grabHeight - 8)
                     .shadow(color: .black.opacity(0.3), radius: 4, y: 2)
@@ -161,7 +161,7 @@ struct LibraryScrubber: View {
                     .padding(.horizontal, 17)
                     .padding(.vertical, 10)
                     .frame(minWidth: 44)
-                    .background(palette.text, in: Capsule())
+                    .background(palette.text, in: .veloxCapsule)
                     .shadow(color: .black.opacity(0.3), radius: 11, y: 6)
                     .fixedSize()
                     .scaleEffect(active || reduceMotion ? 1 : 0.85, anchor: .trailing)

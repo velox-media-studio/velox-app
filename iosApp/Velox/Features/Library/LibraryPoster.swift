@@ -68,6 +68,8 @@ struct ProgressBeam: View {
     let fraction: Double
     let palette: VeloxPalette
     var height: CGFloat = 3
+    /// A glowing dot at the end of the watched part.
+    var dot = false
 
     var body: some View {
         GeometryReader { proxy in
@@ -79,6 +81,16 @@ struct ProgressBeam: View {
                         startPoint: .leading, endPoint: .trailing
                     ))
                     .frame(width: proxy.size.width * min(1, max(0, fraction)))
+            }
+            .overlay {
+                if dot {
+                    ZStack {
+                        Circle().fill(palette.lamp.opacity(0.2)).frame(width: 20, height: 20)
+                        Circle().fill(Color(hex: 0xFFF4DF)).frame(width: 10, height: 10)
+                            .shadow(color: palette.lamp.opacity(0.55), radius: 12)
+                    }
+                    .position(x: proxy.size.width * min(1, max(0, fraction)), y: proxy.size.height / 2)
+                }
             }
         }
         .frame(height: height)
@@ -112,7 +124,7 @@ struct LibraryPosterFace: View {
                     .foregroundStyle(Color(hex: 0xF3F1EC))
                     .padding(.horizontal, 6)
                     .frame(minWidth: 22, minHeight: 22)
-                    .background(Color(hex: 0x0A0A0C).opacity(0.72), in: Capsule())
+                    .background(Color(hex: 0x0A0A0C).opacity(0.72), in: .veloxCapsule)
                     .padding(6)
             }
         }
