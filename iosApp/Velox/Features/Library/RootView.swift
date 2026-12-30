@@ -15,6 +15,9 @@ struct RootView: View {
     @Namespace private var zoomNamespace
     @Environment(\.colorScheme) private var colorScheme
     @State private var sourcePlay: SourcePlayRequest?
+    /// Whether the iPad is showing the tabs as a sidebar, as the page on screen
+    /// reports it.
+    @State private var sidebarShown = false
     #if os(macOS)
     @State private var showMacFilePicker = false
     #endif
@@ -163,18 +166,18 @@ struct RootView: View {
     private var tabView: some View {
         TabView(selection: tabSelection) {
             Tab("tab.library", systemImage: "square.grid.2x2", value: AppTab.library) {
-                libraryNavigation
+                libraryNavigation.modifier(pageTint)
             }
             Tab("tab.sources", systemImage: "externaldrive", value: AppTab.sources) {
-                sourcesScreen
+                sourcesScreen.modifier(pageTint)
             }
             Tab("tab.search", systemImage: "magnifyingglass", value: AppTab.search, role: searchRole) {
-                SearchPlaceholderView()
+                SearchPlaceholderView().modifier(pageTint)
             }
             TabSection {
                 ForEach(padSources) { source in
                     Tab(value: AppTab.source(source.id)) {
-                        sourcesScreen
+                        sourcesScreen.modifier(pageTint)
                     } label: {
                         Label { Text(verbatim: source.name) } icon: { Image(systemName: source.icon) }
                     }
@@ -190,12 +193,30 @@ struct RootView: View {
         }
         .tabViewStyle(.sidebarAdaptable)
         .defaultAdaptableTabBarPlacement(.sidebar)
-        .tint(colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0))
+        .tint(barTint)
         .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
     }
     #endif
 
     #if !os(macOS)
+    /// The accent of the pages, and of the tab bar wherever it writes in it.
+    private var lampTint: Color {
+        colorScheme == .light ? VeloxPalette.lampInk : Color(hex: 0xFFD9A0)
+    }
+
+    /// The sidebar fills its selected row with the tint and writes on it in
+    /// white, so in dark mode it needs a deeper amber: white reads on it, and
+    /// the other rows' icons still show against the sidebar. The top tab bar
+    /// writes in the tint on a near-black pill, so it keeps the lamp colour.
+    private var barTint: Color {
+        let deepen = colorScheme == .dark && sidebarShown && UIDevice.current.userInterfaceIdiom == .pad
+        return deepen ? Color(hex: 0x9A6420) : lampTint
+    }
+
+    private var pageTint: PageTint {
+        PageTint(tint: lampTint, sidebarShown: $sidebarShown)
+    }
+
     private var padSources: [SidebarSource] {
         UIDevice.current.userInterfaceIdiom == .pad ? app.sources.sidebarSources : []
     }
@@ -292,6 +313,23 @@ struct RootView: View {
         )))
     }
 }
+
+#if !os(macOS)
+/// Gives a tab's page the lamp accent back, and passes on where the tabs are.
+private struct PageTint: ViewModifier {
+    let tint: Color
+    @Binding var sidebarShown: Bool
+    @Environment(\.tabBarPlacement) private var placement
+
+    func body(content: Content) -> some View {
+        content
+            .tint(tint)
+            .onChange(of: placement, initial: true) {
+                if let placement { sidebarShown = placement == .sidebar }
+            }
+    }
+}
+#endif
 
 #if os(macOS)
 struct MacSidebar: View {
