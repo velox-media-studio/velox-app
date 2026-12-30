@@ -5527,7 +5527,11 @@ impl Find for VeloxDatabase {
                 limit,
             },
         )?;
-        let mut media: Vec<_> = results.best.into_iter().chain(results.media.items).collect();
+        let mut media: Vec<_> = results
+            .best
+            .into_iter()
+            .chain(results.media.items)
+            .collect();
         media.truncate(limit);
         Ok(Found {
             media,

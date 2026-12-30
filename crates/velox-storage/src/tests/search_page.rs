@@ -203,7 +203,12 @@ fn case_accents_width_and_punctuation_are_ignored() {
     let lib = Lib::new();
     lib.movie("Éclair: Night-Signal");
 
-    for text in ["eclair", "ＮＩＧＨＴ　ＳＩＧＮＡＬ", "night.signal", "éclair - signal"] {
+    for text in [
+        "eclair",
+        "ＮＩＧＨＴ　ＳＩＧＮＡＬ",
+        "night.signal",
+        "éclair - signal",
+    ] {
         assert_eq!(lib.titles(text).len(), 1, "{text}");
     }
     assert!(lib.titles("---").is_empty());
@@ -227,7 +232,10 @@ fn file_names_read_dots_and_dashes_as_spaces_and_ignore_the_extension() {
     let lib = Lib::new();
     lib.file("misc/the.quiet_harbor-tour.webm");
 
-    assert_eq!(lib.files("quiet harbor tour"), ["misc/the.quiet_harbor-tour.webm"]);
+    assert_eq!(
+        lib.files("quiet harbor tour"),
+        ["misc/the.quiet_harbor-tour.webm"]
+    );
     assert!(lib.files("webm").is_empty());
 }
 
@@ -280,7 +288,10 @@ fn best_is_a_title_match_and_is_not_repeated() {
 
     let results = lib.search("雾岛");
     assert!(results.best.is_none(), "an actor alone is not a best match");
-    assert_eq!(results.media.items[0].matched_person.as_deref(), Some("雾岛遥"));
+    assert_eq!(
+        results.media.items[0].matched_person.as_deref(),
+        Some("雾岛遥")
+    );
 
     let results = lib.search("静水");
     assert_eq!(results.best.expect("best").title, "静水");
@@ -472,17 +483,28 @@ fn folders_and_files_seen_while_browsing_are_found() {
     let results = lib.search("灯塔");
     assert_eq!(
         paths(&results.files.items),
-        ["share/灯塔", "share/灯塔/灯塔花絮", "share/灯塔/灯塔手记.mkv"]
+        [
+            "share/灯塔",
+            "share/灯塔/灯塔花絮",
+            "share/灯塔/灯塔手记.mkv"
+        ]
     );
     let file = &results.files.items[2];
-    assert_eq!((file.file_id, file.size_bytes, file.is_dir), (None, 7, false));
+    assert_eq!(
+        (file.file_id, file.size_bytes, file.is_dir),
+        (None, 7, false)
+    );
     assert_eq!(lib.revision(), revision);
 
     // The next listing no longer has the file or the folder.
     lib.db
         .record_browsed_folder(1, "share/灯塔", &[], false)
         .expect("partial");
-    assert_eq!(lib.files("灯塔").len(), 3, "a partial listing removes nothing");
+    assert_eq!(
+        lib.files("灯塔").len(),
+        3,
+        "a partial listing removes nothing"
+    );
     lib.db
         .record_browsed_folder(1, "share/灯塔", &[], true)
         .expect("record");
@@ -520,7 +542,9 @@ fn people_count_only_visible_works_and_list_them_newest_first() {
     let (hidden, hidden_file) = lib.movie_at("看不到", 2026, "v/3.mkv");
     let show = lib.show("某剧");
     let (episode, _) = lib.episode(show, 1, 1, "开端");
-    lib.sql(&format!("UPDATE files SET in_library = 0 WHERE id = {hidden_file}"));
+    lib.sql(&format!(
+        "UPDATE files SET in_library = 0 WHERE id = {hidden_file}"
+    ));
     let person = lib.person(
         "雾岛 遥",
         &[
@@ -612,14 +636,20 @@ fn results_carry_what_the_screens_show() {
 
     let results = lib.search("雾港");
     let best = results.best.expect("best");
-    assert_eq!((best.id, best.year, best.available), (movie as u64, Some(2025), true));
+    assert_eq!(
+        (best.id, best.year, best.available),
+        (movie as u64, Some(2025), true)
+    );
     assert_eq!(best.genres.len(), 2);
     assert_eq!(
         best.poster.expect("poster").local_path.as_deref(),
         Some("p.jpg")
     );
     let progress = best.progress.expect("progress");
-    assert_eq!((progress.position_ms, progress.duration_ms), (120_000, 600_000));
+    assert_eq!(
+        (progress.position_ms, progress.duration_ms),
+        (120_000, 600_000)
+    );
     assert!(!best.watched);
 
     let series = &results.media.items[0];
@@ -632,18 +662,29 @@ fn results_carry_what_the_screens_show() {
     assert!(finished.watched && finished.still.is_none());
     let unplayed = episodes.iter().find(|e| e.episode_number == 2).expect("2");
     assert_eq!(
-        (unplayed.episode_id, unplayed.file_id, unplayed.show_title.as_str()),
+        (
+            unplayed.episode_id,
+            unplayed.file_id,
+            unplayed.show_title.as_str()
+        ),
         (second as u64, second_file as u64, "雾港剧")
     );
     assert!(!unplayed.watched && unplayed.progress.is_none() && unplayed.available);
     assert_eq!(
-        unplayed.still.as_ref().and_then(|s| s.local_path.as_deref()),
+        unplayed
+            .still
+            .as_ref()
+            .and_then(|s| s.local_path.as_deref()),
         Some("s.jpg")
     );
 
     let record = &results.files.items[0];
     assert_eq!(
-        (record.file_id, record.source_id, record.source_name.as_str()),
+        (
+            record.file_id,
+            record.source_id,
+            record.source_name.as_str()
+        ),
         (Some(offline as u64), 2, "书房")
     );
     assert_eq!((record.size_bytes, record.available), (100, false));
@@ -665,4 +706,23 @@ fn a_newer_query_supersedes_the_one_before() {
         Err(StorageError::Superseded)
     ));
     assert!(lib.db.search(new, &query).expect("new").best.is_some());
+}
+
+#[test]
+fn simplified_and_traditional_characters_find_each_other() {
+    let lib = Lib::new();
+    lib.movie("燈塔來信");
+    lib.movie_at("长夜", 2020, "v/霧港.mkv");
+    lib.file("extra/雾港花絮.mkv");
+    let show = lib.show("臺灣麵館");
+    lib.episode(show, 1, 3, "舊帳");
+    lib.person("陳遠", &[("show", show)]);
+
+    assert_eq!(lib.titles("灯塔来信"), ["燈塔來信"]);
+    assert_eq!(lib.files("雾港"), ["v/霧港.mkv", "extra/雾港花絮.mkv"]);
+    assert_eq!(lib.files("霧港"), ["v/霧港.mkv", "extra/雾港花絮.mkv"]);
+    assert_eq!(lib.titles("台湾面馆"), ["臺灣麵館"]);
+    assert_eq!(lib.episodes("旧帐"), [(1, 3)]);
+    assert_eq!(lib.episodes("台湾面馆 第3集"), [(1, 3)]);
+    assert_eq!(lib.search("陈远").people.items.len(), 1);
 }
