@@ -127,13 +127,6 @@ impl FfiCore {
     pub async fn clear_image_cache(&self) -> Result<(), FfiImageError> {
         Ok(self.shared.images.clear().await?)
     }
-
-    /// Tell the core which source a video is playing from, and `None` when it
-    /// stops, so that pictures do not compete with it for bandwidth. Returns
-    /// at once.
-    pub fn set_playing_source(&self, source_id: Option<u64>) {
-        self.shared.images.set_playing_source(source_id);
-    }
 }
 
 /// Reads image files through the source manager.

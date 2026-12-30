@@ -13,7 +13,7 @@ use crate::native_core::images::FfiImageError;
 const FILM: &str = "Quiet%20Harbor";
 
 /// An image header of the given width, padded to `length` bytes.
-fn png(width: u32, length: usize) -> Vec<u8> {
+pub(super) fn png(width: u32, length: usize) -> Vec<u8> {
     let mut bytes = vec![0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0, 0, 13];
     bytes.extend_from_slice(b"IHDR");
     bytes.extend_from_slice(&width.to_be_bytes());
@@ -68,7 +68,7 @@ impl Films {
     }
 }
 
-fn ranged(request: &webdav::RawRequest, body: Vec<u8>) -> webdav::TestResponse {
+pub(super) fn ranged(request: &webdav::RawRequest, body: Vec<u8>) -> webdav::TestResponse {
     let range = request
         .header("range")
         .and_then(|value| value.strip_prefix("bytes="))
@@ -380,7 +380,6 @@ async fn image_requests_can_be_cancelled_and_end_with_the_core() {
     );
     assert_eq!(core.image_cache_size().await, Err(FfiImageError::Closed));
     assert_eq!(core.clear_image_cache().await, Err(FfiImageError::Closed));
-    core.set_playing_source(Some(1));
     drop(core);
 }
 

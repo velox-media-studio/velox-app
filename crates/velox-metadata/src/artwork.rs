@@ -407,12 +407,13 @@ impl ImageStore {
         failures.remove(url);
     }
 
-    /// Forgets unreachable-server failures, after the network changed.
+    /// Forgets the failures that may not last, after the network changed: an
+    /// unreachable or struggling server.
     pub fn clear_offline_failures(&self) {
         self.failures
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .retain(|_, entry| entry.error != ImageError::Offline);
+            .retain(|_, entry| !is_passing(&entry.error));
     }
 
     /// Forgets every remembered failure.
@@ -583,9 +584,18 @@ fn failure_ttl(error: &ImageError) -> Option<Duration> {
     match error {
         ImageError::Io(_) => None,
         ImageError::NotFound => Some(NOT_FOUND_TTL),
-        ImageError::Offline => Some(OFFLINE_TTL),
+        error if is_passing(error) => Some(OFFLINE_TTL),
         _ => Some(OTHER_FAILURE_TTL),
     }
+}
+
+/// Whether the same request may well succeed shortly: the server could not be
+/// reached, asked to slow down, or failed on its side.
+fn is_passing(error: &ImageError) -> bool {
+    matches!(
+        error,
+        ImageError::Offline | ImageError::HttpStatus(429 | 500..=599)
+    )
 }
 
 fn io_err(error: std::io::Error) -> ImageError {
@@ -1051,8 +1061,16 @@ mod tests {
         assert_eq!(failure_ttl(&ImageError::Offline), Some(OFFLINE_TTL));
         assert_eq!(OFFLINE_TTL, Duration::from_secs(20));
         assert_eq!(failure_ttl(&ImageError::Io("disk".into())), None);
+        for status in [429, 500, 503, 599] {
+            let error = ImageError::HttpStatus(status);
+            assert_eq!(failure_ttl(&error), Some(OFFLINE_TTL), "{status}");
+        }
         assert_eq!(
-            failure_ttl(&ImageError::HttpStatus(500)),
+            failure_ttl(&ImageError::HttpStatus(403)),
+            Some(OTHER_FAILURE_TTL)
+        );
+        assert_eq!(
+            failure_ttl(&ImageError::InvalidImage),
             Some(OTHER_FAILURE_TTL)
         );
     }

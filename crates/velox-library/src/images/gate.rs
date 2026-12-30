@@ -20,7 +20,8 @@ struct State {
     running: usize,
     /// Running reads per source.
     reading: HashMap<u64, usize>,
-    playing: Option<u64>,
+    /// How many players are playing from each source.
+    playing: HashMap<u64, usize>,
     queue: VecDeque<Waiting>,
     next_id: u64,
 }
@@ -47,6 +48,28 @@ impl Drop for Slot {
                     if *count == 0 {
                         state.reading.remove(&source);
                     }
+                }
+            }
+        }
+        self.gate.dispatch();
+    }
+}
+
+/// Marks a source as being played until dropped, so that images are read from
+/// it one at a time. The source stays marked while any of its marks is alive.
+pub struct PlayingSource {
+    gate: Arc<Gate>,
+    source: u64,
+}
+
+impl Drop for PlayingSource {
+    fn drop(&mut self) {
+        {
+            let mut state = lock(&self.gate.state);
+            if let Some(count) = state.playing.get_mut(&self.source) {
+                *count -= 1;
+                if *count == 0 {
+                    state.playing.remove(&self.source);
                 }
             }
         }
@@ -84,9 +107,12 @@ impl Gate {
         granted.await.expect("the gate outlives its queue")
     }
 
-    pub(super) fn set_playing(self: &Arc<Self>, source: Option<u64>) {
-        lock(&self.state).playing = source;
-        self.dispatch();
+    pub(super) fn playing(self: &Arc<Self>, source: u64) -> PlayingSource {
+        *lock(&self.state).playing.entry(source).or_default() += 1;
+        PlayingSource {
+            gate: Arc::clone(self),
+            source,
+        }
     }
 
     fn dispatch(self: &Arc<Self>) {
@@ -98,7 +124,7 @@ impl Gate {
                 }
                 let eligible = state.queue.iter().position(|waiting| {
                     waiting.source.is_none_or(|source| {
-                        state.playing != Some(source) || !state.reading.contains_key(&source)
+                        !state.playing.contains_key(&source) || !state.reading.contains_key(&source)
                     })
                 });
                 let Some(waiting) = eligible.and_then(|index| state.queue.remove(index)) else {

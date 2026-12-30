@@ -566,7 +566,10 @@ async fn waiting_requests_start_in_order_and_cancelled_ones_never_do() {
 async fn a_playing_source_gets_one_read_at_a_time() {
     let fx = Fixture::new().await;
     *fx.sources.delay.lock().unwrap() = Duration::from_millis(40);
-    fx.loader.set_playing_source(Some(fx.source));
+    // A mark that is released late leaves the newer one in place.
+    let older = fx.loader.playing_source(fx.source);
+    let playing = fx.loader.playing_source(fx.source);
+    drop(older);
     // All rows first: the loader is the only writer while it works.
     let mut ids = Vec::new();
     for i in 0..6 {
@@ -583,7 +586,7 @@ async fn a_playing_source_gets_one_read_at_a_time() {
     assert!(fx.sources.max_of(fx.other_source) > 1);
     assert!(fx.sources.max_total.load(Ordering::SeqCst) <= 4);
 
-    fx.loader.set_playing_source(None);
+    drop(playing);
     fx.loader.clear().await.unwrap();
     fx.sources.reset_maxima();
     let ids: Vec<u64> = (0..6)
@@ -625,8 +628,7 @@ async fn storms_of_cancelled_requests_leave_nothing_behind() {
 
     let mut random = Random(0x5eed);
     for round in 0..25 {
-        fx.loader
-            .set_playing_source((round % 3 == 0).then_some(fx.source));
+        let playing = (round % 3 == 0).then(|| fx.loader.playing_source(fx.source));
         let mut waiting = Vec::new();
         for _ in 0..500 {
             let id = ids[random.below(ids.len() as u64) as usize];
@@ -660,7 +662,7 @@ async fn storms_of_cancelled_requests_leave_nothing_behind() {
         }
         until("reads end", || fx.sources.running() == 0).await;
         assert!(fx.sources.max_total.load(Ordering::SeqCst) <= 4);
-        fx.loader.set_playing_source(None);
+        drop(playing);
         // Lets files still being written land, then drops everything.
         tokio::time::sleep(Duration::from_millis(20)).await;
         for path in fx.files() {
@@ -779,7 +781,13 @@ async fn each_failure_has_its_error_and_its_memory() {
             "server",
             Reply::status(500),
             ImageLoadError::Unreachable,
-            false,
+            true,
+        ),
+        (
+            "busy",
+            Reply::status(429),
+            ImageLoadError::Unreachable,
+            true,
         ),
         (
             "cut",

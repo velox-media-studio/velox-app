@@ -24,6 +24,7 @@ mod behaviour;
 mod flow;
 mod images;
 mod playback;
+mod playing;
 mod real_playback;
 mod wall;
 

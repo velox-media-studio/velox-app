@@ -23,6 +23,7 @@ use velox_protocol::source::BoxFuture;
 use velox_storage::{CacheTarget, CachedFile, VeloxDatabase};
 
 use gate::Gate;
+pub use gate::PlayingSource;
 
 /// The default size limit of the cache.
 pub const DEFAULT_CACHE_BYTES: u64 = 500 * 1024 * 1024;
@@ -290,10 +291,11 @@ impl ImageLoader {
         }
     }
 
-    /// While a source is playing, only one image at a time is read from it.
-    /// Pass `None` when playback ends.
-    pub fn set_playing_source(&self, source_id: Option<u64>) {
-        self.inner.gate.set_playing(source_id);
+    /// Says that a file of the source is being played: until the returned
+    /// mark is dropped, only one image at a time is read from that source.
+    /// Never blocks.
+    pub fn playing_source(&self, source_id: u64) -> PlayingSource {
+        self.inner.gate.playing(source_id)
     }
 
     /// Forgets that servers and sources could not be reached.

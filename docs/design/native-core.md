@@ -220,12 +220,13 @@ is returned instead, so the file may not be the one the `imageId` named.
 | `Storage` | The cache or database could not be used |
 
 Failures are remembered for a while, so asking again at once costs nothing.
-`onNetworkChanged` forgets the ones caused by a server or source that could not
-be reached.
+`onNetworkChanged` forgets the short ones: a server or source that could not be
+reached, and a server that answered 429 or 5xx.
 
-At most four pictures are fetched at a time, in the order asked for, and one at
-a time from the source given to `setPlayingSource`. Call it when playback starts
-and with `nil` when it ends.
+At most four pictures are fetched at a time, in the order asked for. While a file
+opened with `openSourceFile` streams from a source, that source gives one picture
+at a time. The core tracks this itself, until playback stops, fails or ends, or
+other media takes over.
 
 The cache is in `images` under the cache directory and is kept under 500 MB.
 `imageCacheSize()` and `clearImageCache()` are for the settings page. Fetching a

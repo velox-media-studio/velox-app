@@ -12,8 +12,8 @@ mod tmdb;
 mod types;
 
 pub use images::{
-    ImageLoadError, ImageLoader, ImageLoaderConfig, ImageSources, LoadedImage, SourceReadError,
-    DEFAULT_CACHE_BYTES,
+    ImageLoadError, ImageLoader, ImageLoaderConfig, ImageSources, LoadedImage, PlayingSource,
+    SourceReadError, DEFAULT_CACHE_BYTES,
 };
 pub use pipeline::LibraryPipeline;
 pub use report::{file_report_value, write_file_report_json};
