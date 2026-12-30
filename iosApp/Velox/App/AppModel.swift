@@ -16,6 +16,7 @@ final class AppModel {
     /// Sheets of adding or changing a source that are on screen.
     var openSourceSheets = 0
     let sources: SourcesSession
+    private let core: CoreHost?
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
 
@@ -23,22 +24,24 @@ final class AppModel {
         client: any LibraryClient,
         configuration: LaunchConfiguration,
         initialLibraryPath: [LibraryRoute] = [],
-        browse: any LibraryBrowseClient = EmptyLibraryBrowseClient()
+        browse: any LibraryBrowseClient = EmptyLibraryBrowseClient(),
+        core: CoreHost? = CoreBootstrap.host
     ) {
         self.client = client
         self.browse = browse
         self.library = LibraryBrowseStore(client: browse)
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
-        sources = .forLaunch(configuration, browse: browse)
+        self.core = core
+        sources = .forLaunch(configuration, browse: browse, core: core)
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         #else
         appearance = AppearancePreference(defaults: .standard)
         #endif
         // Sample screens open no core and keep their sample numbers.
-        if let host = CoreBootstrap.host {
-            imageCache = CoreImageCacheClient(host: host)
+        if let core {
+            imageCache = CoreImageCacheClient(host: core)
         } else {
             #if DEBUG
             imageCache = SampleImageCacheClient()
@@ -46,6 +49,7 @@ final class AppModel {
             imageCache = EmptyImageCacheClient()
             #endif
         }
+        sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
@@ -61,9 +65,36 @@ final class AppModel {
         PlayerModel.shared.open(url: url)
     }
 
+    /// Plays a file of a source. False without a core, as on sample screens.
+    func play(_ request: SourcePlayRequest) -> Bool {
+        // The file was listed by the core, so it is open by now.
+        guard let core, case .ready(let services) = core.state else { return false }
+        playerPresented = true
+        PlayerModel.shared.openSourceFile(SourceFileRequest(
+            core: services.core,
+            sourceId: request.folder.sourceId,
+            path: request.file.path,
+            fileId: request.file.fileId,
+            title: request.file.title ?? request.file.name,
+            startAt: request.resume ? .resume : .beginning
+        ))
+        return true
+    }
+
     func dismissPlayer() {
-        PlayerModel.shared.close()
         playerPresented = false
+        // Read the folder again once the progress is saved.
+        guard PlayerModel.shared.sourceFile != nil else { return PlayerModel.shared.close() }
+        let store = sources.store
+        PlayerModel.shared.close {
+            Task { await store.refresh() }
+        }
+    }
+
+    private func stopPlaying(source: UInt64) async {
+        guard PlayerModel.shared.sourceFile?.sourceId == source else { return }
+        playerPresented = false
+        await PlayerModel.shared.closeSourceFile(of: source)
     }
 
     var locale: Locale { configuration.locale }

@@ -5,6 +5,18 @@ import Observation
 import Testing
 @testable import Velox
 
+@Suite("Partly watched files")
+struct FolderResumeTests {
+    /// Less than a minute in, or nine tenths through, is not being watched.
+    @Test(arguments: [(2_000, nil), (59_999, nil), (60_000, 60_000), (161_999, 161_999), (162_000, nil)])
+    func onlyAStartedFileShowsWhereItStopped(position: UInt64, shown: UInt64?) {
+        var entry = FolderEntry(name: "a.mp4", path: "a.mp4", isFolder: false)
+        entry.progress = PlayState(fileId: 1, positionMs: position, durationMs: 180_000, watched: false)
+        #expect(entry.resumeMs == shown)
+        #expect((entry.progressFraction == nil) == (shown == nil))
+    }
+}
+
 @Suite("Back and forward")
 struct SourceHistoryTests {
     private func route(_ path: String) -> SourceRoute { .folder(FolderRef(sourceId: 1, path: path)) }
@@ -131,7 +143,7 @@ struct FileNameTests {
     @Test func playFromStartIsOfferedOnlyWithProgress() {
         var entry = videoEntry("a.mkv")
         #expect(!entry.offersPlayFromStart)
-        entry.progress = PlayState(fileId: 0, positionMs: 5000, durationMs: 60000, watched: false)
+        entry.progress = PlayState(fileId: 0, positionMs: 65_000, durationMs: 180_000, watched: false)
         #expect(entry.offersPlayFromStart)
         entry.watched = true
         #expect(!entry.offersPlayFromStart)

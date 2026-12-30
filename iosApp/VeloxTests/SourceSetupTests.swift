@@ -225,6 +225,13 @@ private nonisolated let errorCases: [ErrorCase] = {
 
 @MainActor
 struct SourceSetupTests {
+    @Test(arguments: [("en", "Everything on this source"), ("zh-Hans", "全部文件夹")])
+    func theRootFolderIsNamed(language: String, name: String) {
+        let strings = SourceSetupStrings(locale: Locale(identifier: language))
+        #expect(SetupFolder(path: "", name: "").title(strings) == name)
+        #expect(SetupFolder(path: "video/movies", name: "movies").title(strings) == "video / movies")
+    }
+
     @Test(arguments: errorCases)
     fileprivate func errorTextAndPlace(_ expected: ErrorCase) async {
         let client = FakeClient()
@@ -444,7 +451,7 @@ struct SourceSetupTests {
         #expect(model.browser?.path == "")
         model.back()
         #expect(model.page == .folders)
-        #expect(model.folders.map(\.title) == ["video / movies"])
+        #expect(model.folders.map { $0.title(SourceSetupStrings(locale: Locale(identifier: "en"))) } == ["video / movies"])
         #expect(model.isPicked("video/movies"))
 
         model.openBrowser()

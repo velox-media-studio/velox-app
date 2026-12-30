@@ -67,6 +67,8 @@ final class SourcesSession {
     @ObservationIgnored var showsInfoFor: String?
     #endif
     @ObservationIgnored var onPlay: (SourcePlayRequest) -> Void = { _ in }
+    /// Runs before a source is removed, to let go of what is playing from it.
+    @ObservationIgnored var willRemoveSource: @MainActor (UInt64) async -> Void = { _ in }
     @ObservationIgnored var onShowMovie: (UInt64) -> Void = { _ in }
 
     /// A phone pushes one page per folder; iPad and Mac change one page.
