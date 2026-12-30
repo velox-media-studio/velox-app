@@ -436,6 +436,7 @@ pub(super) fn candidate_fits_group(
             id: item.file.id,
             numbering: item.parsed.numbering.clone(),
             final_season: item.parsed.final_season,
+            linked: Vec::new(),
         })
         .collect();
     let converted = convert_numbers(&regular, &numbered);

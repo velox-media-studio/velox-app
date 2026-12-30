@@ -321,6 +321,129 @@ async fn long_running_three_digit_numbers_stay_running() {
     assert!(lib.reviews().is_empty());
 }
 
+/// Seasons of 24 episodes each.
+fn seasons_of_24(seasons: u32) -> FixtureShow {
+    (1..=seasons).fold(
+        FixtureShow::new(501, "Lantern Quay", 2020),
+        |show, season| show.season(season, 24),
+    )
+}
+
+#[tokio::test]
+async fn a_lone_three_digit_number_is_not_read_as_season_and_episode() {
+    let lib = running(seasons_of_24(6), vec![101]).await;
+    assert_eq!(lib.linked(&run_path(101)), "-");
+    assert_eq!(lib.reviews(), vec![(ReviewReason::NeedsConversion, 1)]);
+}
+
+#[tokio::test]
+async fn a_small_part_of_a_season_in_three_digits_waits() {
+    let lib = running(seasons_of_24(6), (101..=110).collect()).await;
+    assert_eq!(lib.linked(&run_path(101)), "-");
+    assert_eq!(lib.reviews(), vec![(ReviewReason::NeedsConversion, 10)]);
+}
+
+#[tokio::test]
+async fn a_whole_season_in_three_digits_converts() {
+    let lib = running(seasons_of_24(6), (101..=124).collect()).await;
+    assert_eq!(lib.linked(&run_path(101)), "S01E01");
+    assert_eq!(lib.linked(&run_path(124)), "S01E24");
+    assert!(lib.reviews().is_empty());
+}
+
+#[tokio::test]
+async fn the_opening_of_a_later_season_converts() {
+    let lib = running(seasons_of_24(6), (97..=105).collect()).await;
+    assert_eq!(lib.linked(&run_path(97)), "S05E01");
+    assert_eq!(lib.linked(&run_path(105)), "S05E09");
+    assert!(lib.reviews().is_empty());
+}
+
+#[tokio::test]
+async fn later_three_digit_files_follow_the_linked_ones() {
+    // Nine seasons, so that 201 could also be a continuous count.
+    let lib = running(seasons_of_24(9), (101..=124).collect()).await;
+    add_running(&lib, (101..=124).chain([201])).await;
+    assert_eq!(lib.linked(&run_path(201)), "S02E01");
+}
+
+// Links corrected by hand.
+
+/// Links a file to one episode as the user would.
+fn link_by_hand(lib: &Library, locator: &str, season: u32, episode: u32) {
+    let file = file_by_locator(&lib.db, lib.source, locator);
+    lib.db
+        .write_show_match(
+            &[ShowFile {
+                file_id: file.id,
+                season_number: season,
+                episode_numbers: vec![episode],
+            }],
+            &quay_scrape(),
+            MatchOrigin::Manual,
+        )
+        .unwrap();
+}
+
+async fn add_running(lib: &Library, numbers: impl IntoIterator<Item = u32>) {
+    set_folders(&lib.fs, &[(ROOT, &names("Lantern Quay - ", numbers))]);
+    lib.rescan().await;
+}
+
+fn one_long_season() -> FixtureShow {
+    FixtureShow::new(501, "Lantern Quay", 2020).season(1, 30)
+}
+
+#[tokio::test]
+async fn one_corrected_link_does_not_stop_new_episodes() {
+    let lib = running(one_long_season(), (1..=23).collect()).await;
+    link_by_hand(&lib, &run_path(5), 1, 28);
+    add_running(&lib, 1..=24).await;
+    assert_eq!(lib.linked(&run_path(24)), "S01E24");
+    assert_eq!(lib.linked(&run_path(5)), "S01E28");
+    assert!(lib.reviews().is_empty());
+}
+
+#[tokio::test]
+async fn links_split_between_two_numberings_ask() {
+    let lib = running(one_long_season(), (1..=4).collect()).await;
+    link_by_hand(&lib, &run_path(3), 1, 13);
+    link_by_hand(&lib, &run_path(4), 1, 14);
+    add_running(&lib, 1..=5).await;
+    assert_eq!(lib.linked(&run_path(5)), "-");
+    assert_eq!(lib.linked(&run_path(3)), "S01E13");
+    assert_eq!(lib.reviews(), vec![(ReviewReason::EpisodeUnknown, 1)]);
+}
+
+#[tokio::test]
+async fn a_conversion_made_by_hand_survives_one_exception() {
+    let show = FixtureShow::new(501, "Lantern Quay", 2020)
+        .season(1, 12)
+        .season(2, 30);
+    // Starts one past the boundary, so only a person can convert it.
+    let lib = running(show, (14..=23).collect()).await;
+    for number in 14..=23 {
+        link_by_hand(&lib, &run_path(number), 2, number - 13);
+    }
+    link_by_hand(&lib, &run_path(18), 2, 25);
+    add_running(&lib, 14..=24).await;
+    assert_eq!(lib.linked(&run_path(24)), "S02E11");
+    assert_eq!(lib.linked(&run_path(18)), "S02E25");
+}
+
+#[tokio::test]
+async fn one_corrected_link_keeps_the_season_from_the_title() {
+    let files = names("Lantern Quay 2 - ", 1..=5);
+    let lib = library(one_show(quay()), &[("Lantern Quay 2", &files)]).await;
+    let locator = |number: u32| format!("Lantern Quay 2/Lantern Quay 2 - {number:02}.mkv");
+    link_by_hand(&lib, &locator(2), 2, 12);
+    let files = names("Lantern Quay 2 - ", 1..=6);
+    set_folders(&lib.fs, &[("Lantern Quay 2", &files)]);
+    lib.rescan().await;
+    assert_eq!(lib.linked(&locator(6)), "S02E06");
+    assert_eq!(lib.linked(&locator(2)), "S02E12");
+}
+
 // Rule 5: a trailing number in the title that is the season.
 
 #[tokio::test]

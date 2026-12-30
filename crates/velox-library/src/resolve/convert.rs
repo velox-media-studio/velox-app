@@ -17,6 +17,8 @@ pub(super) struct NumberedFile {
     pub id: u64,
     pub numbering: Numbering,
     pub final_season: bool,
+    /// Episodes the file is already linked to; empty while it is pending.
+    pub linked: Vec<(u32, u32)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -95,6 +97,37 @@ impl Layout<'_> {
         starts && (ends_on_boundary || ends_in_last) && numbers.len() as u64 * 5 >= span * 4
     }
 
+    /// Whether the numbers are the opening of a single season: they start
+    /// right after a boundary, stay inside that season and at least four out
+    /// of five numbers in between are present.
+    fn opens_one_season(&self, numbers: &BTreeSet<u32>) -> bool {
+        let (Some(min), Some(max)) = (numbers.first(), numbers.last()) else {
+            return false;
+        };
+        let inside_one = (0..self.0.len())
+            .any(|index| *min == self.prior(index) + 1 && *max <= self.prior(index + 1));
+        inside_one && numbers.len() as u64 * 5 >= (u64::from(max - min) + 1) * 4
+    }
+
+    /// Whether every season named by three digit numbers is there from its
+    /// first episode and at least four fifths complete.
+    fn fills_named_seasons(&self, numbers: &BTreeSet<u32>) -> bool {
+        let mut named: BTreeMap<u32, BTreeSet<u32>> = BTreeMap::new();
+        for (season, episode) in numbers
+            .iter()
+            .filter_map(|number| self.season_and_episode(*number))
+        {
+            named.entry(season).or_default().insert(episode);
+        }
+        named.iter().all(|(season, episodes)| {
+            self.index_of(*season).is_some_and(|index| {
+                let count = self.0[index].1;
+                let listed = episodes.range(1..=count).count() as u64;
+                episodes.first() == Some(&1) && listed * 5 >= u64::from(count) * 4
+            })
+        })
+    }
+
     /// Reads a three digit number as season digit plus two digit episode.
     fn season_and_episode(&self, number: u32) -> Option<(u32, u32)> {
         if !(101..=999).contains(&number) {
@@ -166,19 +199,25 @@ fn convert_running(layout: &Layout<'_>, files: &[NumberedFile], out: &mut HashMa
         .filter(|number| (1..=limit).contains(number))
         .collect();
     let fits_first = inside.last().is_none_or(|max| *max <= first_count) || layout.0.len() == 1;
-    let continuous = layout.covers_seasons(&inside);
+    let continuous = layout.covers_seasons(&inside) || layout.opens_one_season(&inside);
 
     let spelled_out = !written.is_empty()
         && written
             .iter()
             .all(|number| layout.season_and_episode(*number).is_some());
-    let also_running = written.iter().all(|number| *number <= limit) && (fits_first || continuous);
+    // Numbers that could all be counted continuously are only read as season
+    // and episode when the named seasons are nearly complete, or when links
+    // already read them that way.
+    let season_digit = spelled_out
+        && (links_read_season_digits(layout, &running)
+            || written.iter().any(|number| *number > limit)
+            || (!(fits_first || continuous) && layout.fills_named_seasons(&written)));
     let starts_at_one = inside.first() == Some(&1);
 
     let convert = |number: u32| -> Converted {
         if spelled_out {
             return match layout.season_and_episode(number) {
-                Some(pair) if !also_running => Converted::Mapped(vec![pair]),
+                Some(pair) if season_digit => Converted::Mapped(vec![pair]),
                 _ => Converted::NeedsConversion,
             };
         }
@@ -208,6 +247,26 @@ fn convert_running(layout: &Layout<'_>, files: &[NumberedFile], out: &mut HashMa
         };
         out.insert(file.id, verdict);
     }
+}
+
+/// Whether at least four out of five linked files are linked as season digit
+/// plus episode.
+fn links_read_season_digits(layout: &Layout<'_>, running: &[(&NumberedFile, &[u32])]) -> bool {
+    let linked: Vec<_> = running
+        .iter()
+        .filter(|(file, _)| !file.linked.is_empty())
+        .collect();
+    let agreeing = linked
+        .iter()
+        .filter(|(file, episodes)| {
+            let read: Option<Vec<(u32, u32)>> = episodes
+                .iter()
+                .map(|number| layout.season_and_episode(*number))
+                .collect();
+            read.as_ref() == Some(&file.linked)
+        })
+        .count();
+    agreeing > 0 && agreeing * 5 >= linked.len() * 4
 }
 
 /// Season numbering of the files, stacked in order, fills the library's fewer

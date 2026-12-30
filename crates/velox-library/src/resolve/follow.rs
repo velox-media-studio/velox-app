@@ -273,84 +273,7 @@ pub(super) async fn try_follow_existing(
             Err(error) => return Some(Err(error)),
         };
 
-    // Reference deltas from existing regular files only. The rules above
-    // stand as long as they agree with the existing links; otherwise the
-    // conversion behind those links wins.
-    let mut deltas: Vec<i64> = Vec::new();
-    let mut confirmed_cross = false;
-    let mut rules_explain_links = true;
-    for item in &existing {
-        let Some(link) = item.links.as_ref() else {
-            continue;
-        };
-        let nfos: &[NfoMetadata] = group
-            .episode_nfos
-            .get(&item.file.id)
-            .map(Vec::as_slice)
-            .unwrap_or(&[]);
-        let numbering = resolve_numbering(item, nfos);
-        let Some(numbering) = numbering else {
-            continue;
-        };
-        let linked: Vec<(u32, u32)> = link
-            .episodes
-            .iter()
-            .map(|episode| (episode.season_number, episode.episode_number))
-            .collect();
-        if let Some(written) = written_episodes(&show, &numbering) {
-            // Without a verdict of its own, a link must match the file name.
-            let by_rules = match verdicts.get(&item.file.id) {
-                Some(Converted::Mapped(pairs)) => pairs,
-                _ => &written,
-            };
-            if *by_rules != linked {
-                rules_explain_links = false;
-            }
-        }
-        let Some(numbers) = regular_positions_for_numbering(&show, &numbering) else {
-            continue;
-        };
-        if numbers.len() != link.episodes.len() {
-            continue;
-        }
-        let mut file_deltas = Vec::new();
-        let mut valid = true;
-        for (number, episode) in numbers.iter().zip(link.episodes.iter()) {
-            if episode.season_number == 0 {
-                valid = false;
-                break;
-            }
-            match show_position(&show, episode.season_number, episode.episode_number) {
-                Some(position) => file_deltas.push(position - number),
-                None => {
-                    valid = false;
-                    break;
-                }
-            }
-        }
-        if !valid {
-            continue;
-        }
-        if let Some(expected) = filename_expected_season(&show, &numbering) {
-            if file_deltas.len() == numbers.len()
-                && link
-                    .episodes
-                    .iter()
-                    .any(|episode| episode.season_number != expected)
-            {
-                confirmed_cross = true;
-            }
-        }
-        for delta in file_deltas {
-            deltas.push(delta);
-        }
-    }
-    let inconsistent = deltas.iter().any(|delta| *delta != deltas[0]);
-    let delta_opt = if inconsistent {
-        None
-    } else {
-        deltas.first().copied()
-    };
+    let convention = existing_convention(group, &show, &existing, &verdicts);
     let mut mapped_pairs: Vec<(u64, Vec<(u32, u32)>)> = Vec::new();
     let mut entries: Vec<(u64, u32, Vec<u32>)> = Vec::new();
     let mut unknown_ids = Vec::new();
@@ -367,21 +290,30 @@ pub(super) async fn try_follow_existing(
             .unwrap_or(Converted::Unknown);
         let outcome = match resolve_numbering(item, nfos) {
             Some(numbering @ (Numbering::Season { .. } | Numbering::Running { .. }))
-                if !rules_explain_links
-                    && !matches!(numbering, Numbering::Season { season: 0, .. }) =>
+                if !matches!(numbering, Numbering::Season { season: 0, .. }) =>
             {
-                if inconsistent {
-                    Converted::Unknown
-                } else if let Some(delta) = delta_opt {
-                    shifted_episodes(
+                match convention {
+                    Convention::Rules { confirmed_shift } => match confirmed_shift {
+                        Some(delta) if by_rules == Converted::NeedsConversion => shifted_episodes(
+                            &show,
+                            &numbering,
+                            item.parsed.final_season,
+                            delta,
+                            true,
+                        ),
+                        _ => by_rules,
+                    },
+                    Convention::Shift {
+                        delta,
+                        confirmed_cross,
+                    } => shifted_episodes(
                         &show,
                         &numbering,
                         item.parsed.final_season,
                         delta,
                         confirmed_cross,
-                    )
-                } else {
-                    by_rules
+                    ),
+                    Convention::Unclear => Converted::Unknown,
                 }
             }
             _ => by_rules,
@@ -561,6 +493,114 @@ pub(super) fn special_conflict_ids(group: &MatchGroup) -> HashSet<u64> {
     conflicts
 }
 
+/// How the existing links number this show.
+#[derive(Debug, Clone, Copy)]
+enum Convention {
+    /// The conversion rules describe them. A conversion across seasons that
+    /// is among the links settles what the rules leave open.
+    Rules { confirmed_shift: Option<i64> },
+    /// They sit a fixed number of episodes away from the file names.
+    Shift { delta: i64, confirmed_cross: bool },
+    /// Neither, so new files need the user.
+    Unclear,
+}
+
+/// Four fifths of a group of links settle a question; a few links that were
+/// corrected by hand do not change it.
+fn most(part: usize, whole: usize) -> bool {
+    part * 5 >= whole * 4
+}
+
+fn existing_convention(
+    group: &MatchGroup,
+    show: &LibraryShow,
+    existing: &[&GroupFile],
+    verdicts: &HashMap<u64, Converted>,
+) -> Convention {
+    let mut compared = 0;
+    let mut agreeing = 0;
+    // One entry per file: its shift if it has a single one, and whether it
+    // left the season its name says.
+    let mut shifts: Vec<(Option<i64>, bool)> = Vec::new();
+    for item in existing {
+        let Some(link) = item.links.as_ref() else {
+            continue;
+        };
+        let nfos: &[NfoMetadata] = group
+            .episode_nfos
+            .get(&item.file.id)
+            .map(Vec::as_slice)
+            .unwrap_or(&[]);
+        let Some(numbering) = resolve_numbering(item, nfos) else {
+            continue;
+        };
+        let linked: Vec<(u32, u32)> = link
+            .episodes
+            .iter()
+            .map(|episode| (episode.season_number, episode.episode_number))
+            .collect();
+        if let Some(written) = written_episodes(show, &numbering) {
+            // Without a verdict of its own, a link must match the file name.
+            let by_rules = match verdicts.get(&item.file.id) {
+                Some(Converted::Mapped(pairs)) => pairs,
+                _ => &written,
+            };
+            compared += 1;
+            agreeing += usize::from(*by_rules == linked);
+        }
+        let Some(numbers) = regular_positions_for_numbering(show, &numbering) else {
+            continue;
+        };
+        if numbers.len() != linked.len() {
+            continue;
+        }
+        let deltas: Option<Vec<i64>> = numbers
+            .iter()
+            .zip(&linked)
+            .map(|(number, (season, episode))| {
+                (*season > 0)
+                    .then(|| show_position(show, *season, *episode))
+                    .flatten()
+                    .map(|position| position - number)
+            })
+            .collect();
+        let Some(deltas) = deltas else {
+            continue;
+        };
+        let Some(&first) = deltas.first() else {
+            continue;
+        };
+        let delta = deltas.iter().all(|other| *other == first).then_some(first);
+        let crosses = filename_expected_season(show, &numbering)
+            .is_some_and(|expected| linked.iter().any(|(season, _)| *season != expected));
+        shifts.push((delta, crosses));
+    }
+    let shared = shifts.iter().filter_map(|(delta, _)| *delta).find(|delta| {
+        let count = shifts
+            .iter()
+            .filter(|(other, _)| *other == Some(*delta))
+            .count();
+        most(count, shifts.len())
+    });
+    let crossed = |delta: i64| {
+        shifts
+            .iter()
+            .any(|(other, crosses)| *other == Some(delta) && *crosses)
+    };
+    if most(agreeing, compared) || shifts.is_empty() {
+        return Convention::Rules {
+            confirmed_shift: shared.filter(|delta| crossed(*delta)),
+        };
+    }
+    match shared {
+        Some(delta) => Convention::Shift {
+            delta,
+            confirmed_cross: crossed(delta),
+        },
+        None => Convention::Unclear,
+    }
+}
+
 /// What a file name says before any conversion.
 fn written_episodes(show: &LibraryShow, numbering: &Numbering) -> Option<Vec<(u32, u32)>> {
     match numbering {
@@ -616,15 +656,16 @@ fn shifted_episodes(
     }
 }
 
-/// The season that running numbers were linked to one for one, as when the
-/// season is part of the title.
+/// The season that most running numbers were linked to one for one, as when
+/// the season is part of the title.
 fn linked_title_season(
     group: &MatchGroup,
     show: &LibraryShow,
     existing: &[&GroupFile],
 ) -> Option<u32> {
     let first = regular_seasons(show).first()?.0;
-    let mut found = None;
+    let mut running = 0;
+    let mut one_for_one: HashMap<u32, usize> = HashMap::new();
     for item in existing {
         let nfos: &[NfoMetadata] = group
             .episode_nfos
@@ -634,18 +675,25 @@ fn linked_title_season(
         let Some(Numbering::Running { episodes }) = resolve_numbering(item, nfos) else {
             continue;
         };
-        let link = item.links.as_ref()?;
-        let season = link.episodes.first()?.season_number;
-        let one_for_one = link.episodes.len() == episodes.len()
+        let Some(link) = item.links.as_ref() else {
+            continue;
+        };
+        running += 1;
+        let Some(season) = link.episodes.first().map(|linked| linked.season_number) else {
+            continue;
+        };
+        let same = link.episodes.len() == episodes.len()
             && link.episodes.iter().zip(&episodes).all(|(linked, number)| {
                 linked.season_number == season && linked.episode_number == *number
             });
-        if !one_for_one || season <= first || found.is_some_and(|other| other != season) {
-            return None;
+        if same && season > first {
+            *one_for_one.entry(season).or_default() += 1;
         }
-        found = Some(season);
     }
-    found
+    one_for_one
+        .into_iter()
+        .find(|(_, count)| most(*count, running))
+        .map(|(season, _)| season)
 }
 
 fn linked_to_show(item: &GroupFile, show_tmdb: u64) -> bool {
@@ -716,10 +764,18 @@ async fn read_group_episodes(
                         explicit_season: true,
                     };
                 }
+                let linked = item
+                    .links
+                    .iter()
+                    .filter(|_| !item.is_pending)
+                    .flat_map(|link| &link.episodes)
+                    .map(|episode| (episode.season_number, episode.episode_number))
+                    .collect();
                 numbered.push(NumberedFile {
                     id: item.file.id,
                     numbering,
                     final_season: item.parsed.final_season,
+                    linked,
                 });
                 continue;
             }

@@ -55,7 +55,8 @@ fn build_fixture(
     let fs = Arc::new(FakeFs::new());
     let mut root_entries = Vec::new();
     for index in 0..movie_count {
-        let title = format!("Movie {index}");
+        // From 3000 up, so that no title number reads as a year.
+        let title = format!("Movie {}", 3000 + index);
         let folder = format!("{title} (2020)");
         root_entries.push(fdir("", &folder));
         fs.set_folder(
