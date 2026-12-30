@@ -1,8 +1,13 @@
 #!/usr/bin/env python3
-"""Interactive checks on a running Android emulator using only the standard library.
+"""Interactive checks on a running Android device using only the standard library.
 
-Uses adb + uiautomator dump for assertions, plus a small stdlib PNG decoder for
-contrast and status-bar uniformity checks. Never touches non-emulator devices.
+Uses adb + uiautomator dump for assertions, plus a PNG decoder for contrast and
+status-bar uniformity checks (macOS `sips` when present, otherwise stdlib zlib).
+
+Usage: SERIAL=<serial> ./scripts/android-ui-check.py
+Auto-selection only picks a single emulator- device. Set SERIAL explicitly for
+a physical device (including a loopback adb device) or multiple emulators:
+  SERIAL=<serial> ./scripts/android-ui-check.py
 """
 from __future__ import annotations
 
@@ -13,6 +18,7 @@ import re
 import struct
 import subprocess
 import sys
+import tempfile
 import time
 from collections import Counter
 import xml.etree.ElementTree as ET
@@ -25,15 +31,17 @@ BOUNDS_RE = re.compile(r"\[(-?\d+),(-?\d+)\]\[(-?\d+),(-?\d+)\]")
 
 SDK = Path(os.environ.get("ANDROID_HOME") or os.environ.get("ANDROID_SDK_ROOT") or (Path.home() / "Library/Android/sdk"))
 ADB = Path(os.environ.get("ADB") or (SDK / "platform-tools" / "adb"))
-SERIAL = os.environ.get("SERIAL") or ""
-if not SERIAL:
-    devices = subprocess.run([str(ADB), "devices"], capture_output=True, text=True, timeout=20).stdout.splitlines()[1:]
-    emulators = [line.split()[0] for line in devices if line.strip().startswith("emulator-")]
-    if len(emulators) != 1:
-        raise SystemExit(f"Expected exactly one emulator device, found {emulators}; set SERIAL")
-    SERIAL = emulators[0]
-if not SERIAL.startswith("emulator-"):
-    raise SystemExit(f"Refusing to operate non-emulator serial {SERIAL!r}")
+if "-h" in sys.argv or "--help" in sys.argv:
+    print(__doc__)
+    raise SystemExit(0)
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from android_device_select import select_serial  # noqa: E402
+
+_explicit_serial = os.environ.get("SERIAL") or ""
+SERIAL = (_explicit_serial.strip() if _explicit_serial.strip()
+          else select_serial(subprocess.run([str(ADB), "devices"], capture_output=True,
+                                            text=True, timeout=20).stdout))
 
 failures: list[str] = []
 checks: list[str] = []
@@ -59,7 +67,15 @@ def adb(*args: str, timeout: float = 60, binary: bool = False):
     return res.stdout if binary else res.stdout.decode("utf-8", "replace")
 
 
+_cached_dump = None
+_MUTATING_PREFIXES = ("input ", "am ", "wm ", "settings put", "settings delete", "cmd locale set",
+                      "svc ", "logcat -c", "for i in ")
+
+
 def shell(cmd: str, timeout: float = 60, binary: bool = False):
+    global _cached_dump
+    if cmd.startswith(_MUTATING_PREFIXES):
+        _cached_dump = None
     return adb("shell", cmd, timeout=timeout, binary=binary)
 
 
@@ -91,18 +107,18 @@ def restore_display_state(size, density):
 def set_phone():
     shell("wm size 1080x2340")
     shell("wm density 440")
-    time.sleep(1.2)
+    time.sleep(0.1)
 
 
 def set_pad():
     shell("wm size 2388x1668")
     shell("wm density 320")
-    time.sleep(1.2)
+    time.sleep(0.1)
 
 
 def set_landscape_phone():
     shell("wm size 2340x1080")
-    time.sleep(1.2)
+    time.sleep(0.1)
 
 
 def density_scale() -> float:
@@ -122,7 +138,10 @@ def uiautomator_dump() -> ET.Element:
             raw = adb("exec-out", "cat", "/sdcard/velox-window.xml", timeout=30)
             start = raw.find("<hierarchy")
             if start >= 0:
-                return ET.fromstring(raw[start:])
+                root = ET.fromstring(raw[start:])
+                global _cached_dump
+                _cached_dump = (root, time.monotonic())
+                return root
         except Exception:
             if attempt == 2:
                 raise
@@ -176,15 +195,19 @@ def tap(node: ET.Element) -> None:
 
 
 def tap_text(needle: str, exact: bool = False, desc: bool = False) -> None:
-    root = uiautomator_dump()
+    root = None
+    if _cached_dump is not None and time.monotonic() - _cached_dump[1] < 2.5:
+        root = _cached_dump[0]
+    if root is None:
+        root = uiautomator_dump()
     node = find_desc(root, needle, exact) if desc else find_text(root, needle, exact)
     if node is None:
         raise AssertionError(f"node not found: {needle!r}\n" + summary(root))
     tap(node)
-    time.sleep(0.7)
+    time.sleep(0.1)
 
 
-def wait_for(predicate, timeout: float = 25.0, interval: float = 0.5):
+def wait_for(predicate, timeout: float = 25.0, interval: float = 0.15):
     deadline = time.time() + timeout
     last = None
     while time.time() < deadline:
@@ -288,8 +311,7 @@ def layout_metrics_check(proto: dict) -> None:
     for label, screen, scenario, theme, hash_key, title, kind in states:
         set_phone()
         launch(screen, scenario, theme, settle=1.2)
-        wait_for(lambda x: find_title_node(x, title) is not None and has_text(x, "标为看过"), timeout=10)
-        d = uiautomator_dump()
+        d = wait_for(lambda x: find_title_node(x, title) is not None and has_text(x, "标为看过"), timeout=10)
         title_node = find_title_node(d, title)
         meta_node = find_text(d, " · ")
         play_node = clickable_for_text(d, "接着放")
@@ -343,8 +365,7 @@ def layout_200_check() -> None:
     for label, screen, theme, title, kind in states:
         set_phone()
         launch(screen, "default", theme, font_scale=2.0, settle=1.2)
-        wait_for(lambda x: find_title_node(x, title) is not None and has_text(x, "标为看过"), timeout=10)
-        d = uiautomator_dump()
+        d = wait_for(lambda x: find_title_node(x, title) is not None and has_text(x, "标为看过"), timeout=10)
         root_bounds = bounds_dp(root_node(d))
         width_dp, height_dp = root_bounds[2], root_bounds[3]
         title_node = find_title_node(d, title)
@@ -396,8 +417,7 @@ def poster_geometry_check(proto: dict) -> None:
     for label, screen, scenario, theme, hash_key in states:
         set_phone()
         launch(screen, scenario, theme, settle=1.2)
-        wait_for(lambda x: find_desc(x, "海报", exact=True) is not None, timeout=20)
-        d = uiautomator_dump()
+        d = wait_for(lambda x: find_desc(x, "海报", exact=True) is not None, timeout=20)
         poster = find_desc(d, "海报", exact=True)
         b = bounds_dp(poster)
         root_bounds = bounds_dp(root_node(d))
@@ -443,7 +463,7 @@ def set_device(device: str) -> None:
     else:
         shell("wm size 1668x2388")
         shell("wm density 320")
-        time.sleep(1.2)
+        time.sleep(0.1)
 
 
 def ink_rows_in_bounds(png, bounds, threshold: int = 330):
@@ -619,13 +639,13 @@ def version_row_pixel_checks() -> None:
         launch("detail", "default", theme, settle=1.2)
         wait_for(lambda x: has_text(x, "标为看过"), timeout=15)
         shell("input swipe 20 1900 20 700 420")
-        time.sleep(1.0)
+        time.sleep(0.2)
         try:
             root = wait_for(lambda x: any(n.attrib.get("checkable") == "true" and n.attrib.get("checked") == "true"
                                           for n in nodes(x)), timeout=8)
         except AssertionError:
             shell("input swipe 20 1800 20 900 420")
-            time.sleep(1.0)
+            time.sleep(0.2)
             root = wait_for(lambda x: any(n.attrib.get("checkable") == "true" and n.attrib.get("checked") == "true"
                                           for n in nodes(x)), timeout=15)
         row = next(n for n in nodes(root) if n.attrib.get("checkable") == "true" and n.attrib.get("checked") == "true")
@@ -666,7 +686,7 @@ def offline_cloud_pixel_check() -> None:
     launch("detail", "voff", "dark", settle=1.2)
     wait_for(lambda x: has_text(x, "从 1:12:40 接着放"), timeout=10)
     shell("input swipe 20 1900 20 800 420")
-    time.sleep(1.0)
+    time.sleep(0.2)
     root = wait_for(lambda x: has_text(x, "62.4 GB，老家 WebDAV，离线"), timeout=10)
     row = None
     for n in nodes(root):
@@ -722,7 +742,7 @@ def launch(screen: str, scenario: str = "default", theme: str = "dark", open_ext
     if font_scale is not None:
         cmd += ["--ef", "fontScale", str(font_scale)]
     shell(" ".join(cmd), timeout=60)
-    time.sleep(settle)
+    time.sleep(min(settle, 0.1))
 
 
 def current_focus_is_app() -> bool:
@@ -732,7 +752,7 @@ def current_focus_is_app() -> bool:
 
 def swipe_up(duration_ms: int = 400) -> None:
     shell(f"input swipe 540 1900 540 400 {duration_ms}")
-    time.sleep(1.0)
+    time.sleep(0.1)
 
 
 def current_version_selected(root: ET.Element, text_fragment: str) -> bool:
@@ -766,6 +786,63 @@ for _i in range(256):
 
 
 def decode_png(data: bytes):
+    if sys.platform == "darwin" and os.path.exists("/usr/bin/sips"):
+        fast = _decode_png_sips(data)
+        if fast is not None:
+            return fast
+    return _decode_png_python(data)
+
+
+def _decode_png_sips(data: bytes):
+    if data[:8] != b"\x89PNG\r\n\x1a\n":
+        return None
+    src = dst = None
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as f:
+            f.write(data)
+            src = f.name
+        dst = src[:-4] + ".bmp"
+        res = subprocess.run(["/usr/bin/sips", "-s", "format", "bmp", src, "--out", dst],
+                             capture_output=True, timeout=20)
+        if res.returncode != 0:
+            return None
+        blob = Path(dst).read_bytes()
+    except Exception:
+        return None
+    finally:
+        for name in (src, dst):
+            if name:
+                try:
+                    os.unlink(name)
+                except OSError:
+                    pass
+    if len(blob) < 54 or blob[:2] != b"BM":
+        return None
+    offset = struct.unpack_from("<I", blob, 10)[0]
+    width, height = struct.unpack_from("<ii", blob, 18)
+    bits = struct.unpack_from("<H", blob, 28)[0]
+    if width <= 0 or height == 0 or bits not in (24, 32):
+        return None
+    channels = bits // 8
+    stride = ((width * channels + 3) // 4) * 4
+    rows = []
+    top_down = height < 0
+    h = abs(height)
+    if offset + stride * h > len(blob):
+        return None
+    for y in range(h):
+        src_y = y if top_down else h - 1 - y
+        i = offset + src_y * stride
+        raw = blob[i:i + width * channels]
+        row = bytearray(width * 3)
+        row[0::3] = raw[2::channels]
+        row[1::3] = raw[1::channels]
+        row[2::3] = raw[0::channels]
+        rows.append(row)
+    return width, h, 3, rows
+
+
+def _decode_png_python(data: bytes):
     if data[:8] != b"\x89PNG\r\n\x1a\n":
         raise ValueError("not a PNG")
     pos = 8
@@ -964,8 +1041,7 @@ def main() -> int:
         # ---------------- 1. Version switching and offline version ----------------
         set_pad()
         launch("detail", "default", "dark")
-        wait_for(lambda d: has_text(d, "从 1:12:40 接着放") and has_text(d, "fog-2160p.mkv"))
-        d = uiautomator_dump()
+        d = wait_for(lambda d: has_text(d, "从 1:12:40 接着放") and has_text(d, "fog-2160p.mkv"))
         check("版本切换前显示 4K 规格与文件名", has_text(d, "4K 杜比视界") and has_text(d, "fog-2160p.mkv") and has_text(d, "62.4 GB，书房 Jellyfin"))
         tap_text("1080p")
         d = wait_for(lambda x: has_text(x, "从 20:00 接着放") and has_text(x, "fog-1080p.mkv"))
@@ -982,13 +1058,12 @@ def main() -> int:
                 and has_text(d, "fog-1080p.mkv") and not has_text(d, "fog-2160p.mkv"),
         )
         hint_seen = False
-        d = uiautomator_dump()
         for _attempt in range(2):
             node = find_text(d, "4K 杜比视界", exact=True)
             if node is None:
                 break
             tap(node)
-            time.sleep(0.8)
+            time.sleep(0.2)
             try:
                 d = wait_for(lambda x: has_text(x, "离线，暂时放不了"), timeout=12)
                 hint_seen = True
@@ -1040,8 +1115,8 @@ def main() -> int:
         # ---------------- 2. Quality menu ----------------
         set_phone()
         launch("detail", "default", "dark")
-        wait_for(lambda x: find_desc(x, "选择画质") is not None and has_text(x, "从 1:12:40 接着放"))
-        outer = find_desc(uiautomator_dump(), "选择画质")
+        d = wait_for(lambda x: find_desc(x, "选择画质") is not None and has_text(x, "从 1:12:40 接着放"))
+        outer = find_desc(d, "选择画质")
         tap(outer)
         d = wait_for(lambda x: has_text(x, "由 书房 Jellyfin 转码") and has_text(x, "480p"))
         tap_text("720p", exact=True)
@@ -1058,15 +1133,14 @@ def main() -> int:
         d = wait_for(lambda x: not has_text(x, "由 书房 Jellyfin 转码"))
         check("按返回键只关闭画质菜单不退出页面", current_focus_is_app() and has_text(d, "版本"))
         launch("detail", "singleVersion", "dark")
-        wait_for(lambda x: has_text(x, "从 20:00 接着放") or has_text(x, "20:00"))
-        d = uiautomator_dump()
+        d = wait_for(lambda x: has_text(x, "从 20:00 接着放") or has_text(x, "20:00"))
         check("单档画质没有画质入口但仍显示普通原画文字", find_desc(d, "选择画质") is None and has_text(d, "原画"))
         play_node = find_text(d, "从 20:00 接着放")
         if play_node is not None:
             b = node_bounds(play_node)
             x = (b[0] + b[2]) // 2; y = (b[1] + b[3]) // 2
             shell(f"input swipe {x} {y} {x} {y} 900")
-            time.sleep(0.8)
+            time.sleep(0.2)
             d2 = uiautomator_dump()
             check("单档画质长按播放键不弹画质菜单", not has_text(d2, "由 书房 Jellyfin 转码") and not has_text(d2, "画质"))
 
@@ -1141,8 +1215,8 @@ def main() -> int:
 
         # Quality selection survives rotation
         launch("detail", "default", "dark")
-        wait_for(lambda x: find_desc(x, "选择画质") is not None)
-        tap(find_desc(uiautomator_dump(), "选择画质"))
+        d = wait_for(lambda x: find_desc(x, "选择画质") is not None)
+        tap(find_desc(d, "选择画质"))
         wait_for(lambda x: has_text(x, "480p"))
         tap_text("720p", exact=True)
         wait_for(lambda x: find_desc(x, "720p 选择画质") is not None)
@@ -1166,23 +1240,24 @@ def main() -> int:
 
         # Don't keep activities: detail version selection and series season selection
         shell("settings put global always_finish_activities 1")
-        time.sleep(0.5)
+        time.sleep(0.1)
         launch("detail", "default", "dark")
         wait_for(lambda x: has_text(x, "从 1:12:40 接着放"))
         swipe_up()
         tap_text("1080p")
         wait_for(lambda x: has_text(x, "从 20:00 接着放"))
         shell("input keyevent 3")
-        time.sleep(1.2)
+        time.sleep(0.2)
         shell("am start -W -n " + ACT + " --es screen detail --es scenario default --es theme dark")
         d = wait_for(lambda x: has_text(x, "从 20:00 接着放"), timeout=15)
         check("不保留活动回来版本选择保留", has_text(d, "从 20:00 接着放"))
 
         launch("series", "default", "dark")
-        wait_for(lambda x: has_text(x, "第 2 季") and has_text(x, "接着放第 4 集"))
+        d = wait_for(lambda x: has_text(x, "第 2 季") and has_text(x, "接着放第 4 集"))
         for attempt in range(3):
             try:
-                d = uiautomator_dump()
+                if attempt > 0:
+                    d = uiautomator_dump()
                 if has_text(d, "延迟"):
                     break
                 tap_text("第 2 季", exact=True)
@@ -1192,28 +1267,28 @@ def main() -> int:
                 if attempt == 2:
                     raise
         shell("input keyevent 3")
-        time.sleep(1.2)
+        time.sleep(0.2)
         shell("am start -W -n " + ACT + " --es screen series --es scenario default --es theme dark")
         d = wait_for(lambda x: has_text(x, "延迟"), timeout=15)
         check("不保留活动回来季选择保留", has_text(d, "延迟"))
         shell(f"settings put global always_finish_activities {original_always_finish or '0'}")
-        time.sleep(0.3)
+        time.sleep(0.1)
 
         # ---------------- 6. 1200 episodes and duplicate cast ----------------
         set_phone()
         shell("logcat -c")
         launch("series", "manyEpisodes", "dark")
-        wait_for(lambda x: has_text(x, "千夜档案馆") and has_text(x, "第 1 夜"))
-        check("1200 集剧集可以打开", has_text(uiautomator_dump(), "千夜档案馆"))
+        d = wait_for(lambda x: has_text(x, "千夜档案馆") and has_text(x, "第 1 夜"))
+        check("1200 集剧集可以打开", has_text(d, "千夜档案馆"))
         reached = False
         swipes = 0
         lost_page = ""
         for _batch in range(25):
             # Start in the empty left margin (outside every episode row) and
             # use a normal swipe duration so the gesture can never be a tap.
-            shell("for i in $(seq 1 10); do input swipe 20 2100 20 350 420; sleep 0.25; done", timeout=90)
+            shell("for i in $(seq 1 10); do input swipe 20 2100 20 350 100; sleep 0.05; done", timeout=90)
             swipes += 10
-            time.sleep(1.5)
+            time.sleep(0.4)
             try:
                 d = uiautomator_dump()
                 on_series = current_focus_is_app() and (
@@ -1237,7 +1312,7 @@ def main() -> int:
         launch("detail", "duplicateCast", "dark")
         wait_for(lambda x: has_text(x, "环形山来信"))
         shell("input swipe 540 1900 540 500 500")
-        time.sleep(1.0)
+        time.sleep(0.2)
         d = wait_for(lambda x: has_text(x, "演员"))
         shen = sum(1 for n in nodes(d) if n.attrib.get("text") == "沈叙")
         check("同一人两个职务的影片不崩溃且演员去重", current_focus_is_app() and shen == 1, f"shen nodes={shen}")
@@ -1260,7 +1335,7 @@ def main() -> int:
             else:
                 wait_for(lambda x: has_text(x, "第 2 季"))
             shell("input swipe 540 1900 540 350 500")
-            time.sleep(1.2)
+            time.sleep(0.4)
             png = screenshot_png()
             width, height, bpp, rows = png
             def status_spread(image):
@@ -1268,7 +1343,7 @@ def main() -> int:
                 vals = [pixel_rgb(rr, bp, x, y) for y in range(8, 52, 2) for x in range(int(w * 0.38), int(w * 0.62), 2)]
                 return max(max(c[i] for c in vals) - min(c[i] for c in vals) for i in range(3))
             if status_spread(png) > 6:
-                time.sleep(1.0)
+                time.sleep(0.4)
                 png = screenshot_png()
             check_status_uniform(f"{screen}/{theme_name}", png)
 
