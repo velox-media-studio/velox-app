@@ -18,14 +18,12 @@ final class LiveNearbyUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
     override func tearDown() async throws {
         if let copied { try? FileManager.default.removeItem(at: copied) }
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .light
     }
 
     @MainActor
@@ -93,11 +91,20 @@ final class LiveNearbyUITests: XCTestCase {
         XCTAssertFalse(webdav.label.contains("已经加过了"))
         sleep(2)
         shoot("live-nearby-dark")
-        XCUIDevice.shared.appearance = .light
+
+        app.terminate()
+        let light = launch("light")
+        openFiles(light)
+        openAddPage(light)
+        XCTAssertTrue(nearby(light, "客厅 NAS").waitForExistence(timeout: 20))
+        XCTAssertTrue(nearby(light, "老家 WebDAV").waitForExistence(timeout: 20))
         sleep(2)
         shoot("live-nearby-light")
-        XCUIDevice.shared.appearance = .dark
-        sleep(1)
+        light.terminate()
+        app.launch()
+        openFiles(app)
+        openAddPage(app)
+        XCTAssertTrue(webdav.waitForExistence(timeout: 20))
 
         webdav.tap()
         let address = app.textFields["addAddress"]
@@ -153,11 +160,11 @@ final class LiveNearbyUITests: XCTestCase {
     }
 
     @MainActor
-    private func launch() -> XCUIApplication {
+    private func launch(_ appearance: String = "dark") -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
-            "-veloxKeepControls",
+            "-veloxKeepControls", "-appearance", appearance,
         ]
         app.launch()
         return app
@@ -165,9 +172,11 @@ final class LiveNearbyUITests: XCTestCase {
 
     @MainActor
     private func openFiles(_ app: XCUIApplication) {
-        let tab = app.buttons["文件源"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
-        tab.tap()
+        // A tab on the iPhone, a row of the sidebar on the iPad.
+        let entry = UIDevice.current.userInterfaceIdiom == .pad
+            ? app.cells.staticTexts["文件源"].firstMatch : app.buttons["文件源"].firstMatch
+        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        entry.tap()
     }
 
     @MainActor
