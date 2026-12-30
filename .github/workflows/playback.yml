@@ -30,7 +30,7 @@ jobs:
   playback:
     name: Real playback (ubuntu-24.04-arm)
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 15
+    timeout-minutes: 10
     # Debian trixie: the player commands need mpv 0.38 or later.
     container:
       image: public.ecr.aws/docker/library/rust@sha256:6b610a3d7898d4531aee71ec90b7ac072f128c323e5719af8ff8a97fd1fbe663
@@ -101,11 +101,12 @@ jobs:
           cargo test --locked -p velox-player --test real_mpv -- --test-threads=1
           cargo test --locked -p velox-session --test real_mpv -- --test-threads=1
       - name: From connecting to watching
-        timeout-minutes: 9
+        timeout-minutes: 7
         shell: runuser -u velox -- bash -eo pipefail {0}
         env:
           HOME: /home/velox
         run: |
           export VELOX_SMB_TEST_SAMBA_CTL="$PWD/crates/velox-smb/tests/samba/smb_ctl.sh"
-          cargo test --locked -p velox-ffi --lib -- --test-threads=1 --nocapture \
-            core::tests::journey core::tests::real_playback
+          cargo test --locked -p velox-ffi --lib core::tests::real_playback
+          cargo test --locked -p velox-ffi --lib core::tests::journey \
+            -- --test-threads=6 --nocapture

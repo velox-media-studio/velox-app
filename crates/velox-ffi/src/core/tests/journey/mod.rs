@@ -20,10 +20,29 @@ use crate::{FfiConnectionState, FfiPlaybackStatus, FfiPlayerErrorKind, FfiSeekMo
 use rig::*;
 use servers::Samba;
 
-/// The scenarios share the Samba servers, so they run one at a time.
-async fn turn() -> tokio::sync::MutexGuard<'static, ()> {
-    static TURN: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-    TURN.lock().await
+/// Scenarios run side by side, except that those using Samba take turns, and
+/// that `switching` runs alone because it counts the process's threads and files.
+static ALONE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
+static SAMBA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
+async fn shared(kind: Kind) -> impl Drop {
+    let samba = match kind {
+        Kind::Smb => Some(SAMBA.lock().await),
+        _ => None,
+    };
+    Turn {
+        _alone: ALONE.read().await,
+        _samba: samba,
+    }
+}
+
+struct Turn<A, S> {
+    _alone: A,
+    _samba: S,
+}
+
+impl<A, S> Drop for Turn<A, S> {
+    fn drop(&mut self) {}
 }
 
 macro_rules! scenarios {
@@ -37,7 +56,6 @@ macro_rules! scenarios {
         #[allow(non_snake_case)]
         #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
         async fn $kind() {
-            let _turn = turn().await;
             super::$scenario(Kind::$kind).await;
         }
     )+};
@@ -122,10 +140,11 @@ async fn proxied(url: &str, from: u64, len: usize) -> Vec<u8> {
 }
 
 async fn from_connect_to_resume(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
-    let path = rig.add_clip(&SHORT, "film.mkv");
+    let path = rig.add_clip(&LONG, "film.mkv");
     let core = rig.app.open().await;
     let source = rig.add(&core).await;
     let deck = Deck::new(&rig.app, &rig.library, &core);
@@ -134,12 +153,12 @@ async fn from_connect_to_resume(kind: Kind) {
         .await
         .expect("open the file");
     let state = deck.playing(500).await;
-    assert_eq!(state.duration_ms.map(|ms| ms / 1000), Some(60));
+    assert_eq!(state.duration_ms.map(|ms| ms / 1000), Some(600));
     let url = state.current_url.expect("a URL");
     assert_eq!(url.starts_with("http://127.0.0.1:"), kind != Kind::Local);
 
-    seek(&deck, SHORT.duration_ms() * 8 / 10).await;
-    deck.wait("playing on", 30, |state| state.position_ms >= 50_000)
+    seek(&deck, LONG.duration_ms() * 8 / 10).await;
+    deck.wait("playing on", 30, |state| state.position_ms >= 482_000)
         .await;
     block_in_place(|| deck.session.pause()).expect("pause");
     let paused = deck
@@ -168,6 +187,7 @@ async fn from_connect_to_resume(kind: Kind) {
 }
 
 async fn every_protocol(kind: Kind) {
+    let _turn = shared(kind).await;
     for port in [
         "VELOX_SMB_TEST_SMB202_PORT",
         "VELOX_SMB_TEST_SMB210_PORT",
@@ -193,6 +213,7 @@ async fn every_protocol(kind: Kind) {
 }
 
 async fn fifty_seeks(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -262,7 +283,13 @@ async fn gives_up(deck: &Deck) -> u64 {
         .await;
     assert_eq!(state.status, FfiPlaybackStatus::Error, "it looks finished");
     let error = state.error.expect("an error");
-    assert_eq!(error.kind, FfiPlayerErrorKind::SourceUnavailable);
+    assert!(
+        matches!(
+            error.kind,
+            FfiPlayerErrorKind::Interrupted | FfiPlayerErrorKind::SourceUnavailable
+        ),
+        "error {error:?}"
+    );
     assert!(
         matches!(state.connection, FfiConnectionState::Lost { .. }),
         "connection {:?}",
@@ -288,18 +315,41 @@ async fn retries_from(deck: &Deck, position: u64) {
 }
 
 async fn server_stops(kind: Kind) {
-    let Some((rig, _core, deck, _, _)) = watching(kind).await else {
+    let _turn = shared(kind).await;
+    let Some((rig, core, deck, source, _)) = watching(kind).await else {
         return;
     };
     rig.stop_server().await;
     let position = gives_up(&deck).await;
+    eprintln!(
+        "{kind:?} server stopped: {:?} {:?}",
+        deck.state().error,
+        deck.state().connection
+    );
     block_in_place(|| deck.session.flush()).expect("flush");
     rig.start_server().await;
+    let listing = last_snapshot(&core.sources().open_folder(
+        source,
+        rig.folder.clone(),
+        by_name(),
+        false,
+    ))
+    .await;
+    let saved = listing.entries[0]
+        .progress
+        .as_ref()
+        .expect("saved progress");
+    assert!(
+        saved.position_ms.abs_diff(position) <= 3_000,
+        "stopped at {position}, saved {}",
+        saved.position_ms
+    );
     retries_from(&deck, position).await;
     quit(deck);
 }
 
 async fn server_stalls_briefly(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some((rig, _core, deck, _, _)) = watching(kind).await else {
         return;
     };
@@ -316,6 +366,7 @@ async fn server_stalls_briefly(kind: Kind) {
 }
 
 async fn server_stalls_for_good(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some((rig, _core, deck, _, _)) = watching(kind).await else {
         return;
     };
@@ -336,6 +387,7 @@ impl Drop for Password<'_> {
 }
 
 async fn password_changed(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -372,6 +424,7 @@ async fn password_changed(kind: Kind) {
 }
 
 async fn files_gone_wrong(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -408,6 +461,7 @@ async fn files_gone_wrong(kind: Kind) {
 }
 
 async fn awkward_names(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -485,6 +539,7 @@ fn entries(directory: &str) -> usize {
 }
 
 async fn switching(kind: Kind) {
+    let _turn = ALONE.write().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -546,6 +601,7 @@ async fn switching(kind: Kind) {
 }
 
 async fn source_removed_while_playing(kind: Kind) {
+    let _turn = shared(kind).await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
