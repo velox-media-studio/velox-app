@@ -166,7 +166,7 @@ impl ManagerInner {
             let old = connection.shared.replace(Arc::clone(&installed));
             (installed, old)
         };
-        runtime.expire_check_waiters();
+        runtime.expire_stale_check_waiters(installed.generation);
         drop(old);
         Ok(installed)
     }
