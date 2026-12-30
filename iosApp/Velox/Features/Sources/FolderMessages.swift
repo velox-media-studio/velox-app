@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct FolderMessage {
-    enum Action: Hashable { case retry, up, showAll }
+    enum Action: Hashable { case retry, up, showAll, switchAccount }
 
     var icon: String
     var title: String
@@ -28,7 +28,11 @@ struct FolderMessage {
         case .permissionDenied(let account):
             let text = account.map { strings("msg.denied.text", $0, title) }
                 ?? strings("msg.denied.textNoAccount", title)
-            self.init(icon: "lock", title: strings("msg.denied"), text: text, actions: [.retry, .up])
+            // A network source can be opened with another login.
+            let canSwitch = session.canSwitchAccount(source)
+            self.init(
+                icon: "lock", title: strings("msg.denied"), text: text,
+                actions: canSwitch ? [.switchAccount, .retry, .up] : [.retry, .up])
         case .wrongPassword:
             self.init(
                 icon: "key", title: strings("msg.password", name), text: strings("msg.password.text"),
@@ -118,6 +122,7 @@ struct FolderMessageView: View {
         case .retry: strings("retry")
         case .up: strings("back")
         case .showAll: strings("showAll")
+        case .switchAccount: strings("msg.denied.switch")
         }
     }
 }
