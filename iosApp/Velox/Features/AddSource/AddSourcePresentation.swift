@@ -33,6 +33,14 @@ extension SourcesSession {
     }
 
     func finishAdding(_ outcome: SetupOutcome) {
+        let change = loginChange
+        loginChange = nil
+        // The folder page stays where it is; it only reads again.
+        if let change, change.form === addingSource {
+            addingSource = nil
+            if case .saved = outcome { change.saved() }
+            return
+        }
         addingSource = nil
         switch outcome {
         case .dismissed:

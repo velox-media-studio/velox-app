@@ -123,6 +123,10 @@ struct AddSourceSheet: View {
             if !Task.isCancelled { focus = .username }
         }
         .onAppear { model.start() }
+        // Back from the system's settings, where the permission may be given.
+        .onReceive(NotificationCenter.default.publisher(for: LocalNetworkSettings.didReturn)) { _ in
+            model.searchAgain()
+        }
     }
 
     private var pinnedBackground: AnyShapeStyle {
@@ -196,7 +200,8 @@ struct AddSourceSheet: View {
             AddSourceChooseView(
                 model: model,
                 chooseLocalFolder: session.canChooseFolder ? { picksFolder = true } : nil,
-                openFile: openFile
+                openFile: openFile,
+                sources: session.store.state.sources
             )
         case .form: AddSourceFormView(model: model, focus: $focus, pinsButton: pinsButton)
         case .folders: AddSourceFoldersView(model: model)

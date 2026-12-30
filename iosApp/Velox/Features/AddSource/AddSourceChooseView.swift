@@ -7,13 +7,18 @@ struct AddSourceChooseView: View {
     /// `nil` when folders of this device cannot be added.
     let chooseLocalFolder: (() -> Void)?
     let openFile: () -> Void
+    /// The sources that are already there.
+    var sources: [SourceItem] = []
 
     @Environment(\.addSourceStrings) private var strings
     @SheetStyle private var style
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if !model.nearby.isEmpty {
+            if model.nearbyDenied {
+                AddSourceSectionTitle(text: strings("nearby"))
+                LocalNetworkCard().padding(.bottom, 26)
+            } else if !model.nearby.isEmpty {
                 AddSourceSectionTitle(text: strings("nearby"))
                 nearby.padding(.bottom, 26)
             } else if model.searching {
@@ -45,7 +50,8 @@ struct AddSourceChooseView: View {
                 } label: {
                     row(
                         icon: server.kind == .webdav ? "cloud" : "externaldrive",
-                        tint: style.palette.dimText, title: server.name, text: detail(server), chevron: true
+                        tint: style.palette.dimText, title: server.name, text: detail(server), chevron: true,
+                        titleLines: 1
                     )
                 }
                 .buttonStyle(.plain)
@@ -59,7 +65,9 @@ struct AddSourceChooseView: View {
         let kind = !server.note.isEmpty ? server.note
             : server.kind == .smb ? strings("nearby.smb") : SourceSetupStrings.kindName(server.kind)
         let separator = strings.locale.identifier.hasPrefix("zh") ? "，" : ", "
-        return kind + separator + server.address
+        var parts = [kind, server.address]
+        if NearbyRules.isAdded(server, sources: sources) { parts.append(strings("nearby.added")) }
+        return parts.joined(separator: separator)
     }
 
     private var manual: some View {
@@ -94,7 +102,9 @@ struct AddSourceChooseView: View {
         .accessibilityIdentifier(identifier)
     }
 
-    private func row(icon: String, tint: Color, title: String, text: String, chevron: Bool) -> some View {
+    private func row(
+        icon: String, tint: Color, title: String, text: String, chevron: Bool, titleLines: Int? = nil
+    ) -> some View {
         HStack(spacing: 13) {
             Image(systemName: icon)
                 .font(.system(size: 21))
@@ -103,6 +113,7 @@ struct AddSourceChooseView: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: title).sourceFont(15, .semibold).foregroundStyle(style.palette.text)
+                    .lineLimit(titleLines)
                 Text(verbatim: text).addSourceNote(style)
             }
             .frame(maxWidth: .infinity, alignment: .leading)

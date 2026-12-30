@@ -59,6 +59,8 @@ struct VeloxApp: App {
                 .veloxDynamicType(appModel.dynamicTypeSizeOverride)
         }
         #if os(macOS)
+        // Unit tests run inside the app, which must stay out of the way.
+        .defaultLaunchBehavior(VeloxAppDelegate.hostsUnitTests ? .suppressed : .automatic)
         .defaultSize(width: 1180, height: 760)
         .commands {
             CommandGroup(replacing: .appSettings) {
@@ -86,6 +88,15 @@ struct VeloxApp: App {
 /// AppKit routes all of them through `applicationShouldTerminate`.
 final class VeloxAppDelegate: NSObject, NSApplicationDelegate {
     private var terminationStarted = false
+
+    nonisolated static var hostsUnitTests: Bool {
+        ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil
+    }
+
+    func applicationWillFinishLaunching(_ notification: Notification) {
+        // No window, no Dock icon and no taking the focus from what is in use.
+        if Self.hostsUnitTests { NSApp.setActivationPolicy(.prohibited) }
+    }
 
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if terminationStarted { return .terminateLater }

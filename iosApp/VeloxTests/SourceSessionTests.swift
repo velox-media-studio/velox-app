@@ -94,3 +94,44 @@ struct SourceMenuTests {
         #expect(session.page(for: session.history.step, folder: testFolder) === page)
     }
 }
+
+@MainActor
+@Suite("Changing the login of a denied folder")
+struct SourceLoginChangeTests {
+    private func setUp() async -> (SourcesSession, ScriptedClient, FolderModel) {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        let model = await loaded(client, listing(["a.mkv"]))
+        let source = SourceItem(
+            id: model.folder.sourceId, kind: .smb, name: "NAS", displayAddress: "nas.local",
+            username: "guest", state: .online)
+        client.items = [source]
+        await session.store.reload()
+        session.setupClient = SampleSourceSetupClient(
+            sources: SampleSourcesClient(caseName: "normal", locale: session.locale))
+        return (session, client, model)
+    }
+
+    @Test func theFormOpensAtTheUserNameAndSavingReadsAgain() async {
+        let (session, client, model) = await setUp()
+        session.switchAccount(for: model)
+        let form = session.addingSource
+        #expect(form?.editing?.id == model.folder.sourceId)
+        #expect(form?.page == .form && form?.focusesUsername == true)
+        let reads = client.listings.count
+        session.finishAdding(.saved(form!.editing!, scanning: false))
+        #expect(session.addingSource == nil)
+        await until { client.listings.count == reads + 1 }
+        #expect(client.listings.count == reads + 1)
+        // Stays on the folder.
+        #expect(session.path.isEmpty && session.current == .home)
+    }
+
+    @Test func closingTheFormDoesNothing() async {
+        let (session, client, model) = await setUp()
+        session.switchAccount(for: model)
+        let reads = client.listings.count
+        session.finishAdding(.dismissed)
+        #expect(session.loginChange == nil && client.listings.count == reads)
+    }
+}

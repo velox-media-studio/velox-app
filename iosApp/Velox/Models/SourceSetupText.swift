@@ -42,6 +42,7 @@ struct SourceSetupStrings: Sendable {
             #else
             return text
             #endif
+        case .noLocalNetwork: return self("localNetwork.title") + "\n" + self("localNetwork.text")
         case .wrongPassword: return self("error.wrongPassword")
         case .notAServer(let kind): return self("error.notAServer", Self.kindName(kind))
         case .invalidAddress(let kind): return self("error.invalidAddress", addressExample(kind))

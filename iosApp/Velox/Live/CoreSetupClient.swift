@@ -13,9 +13,24 @@ nonisolated final class CoreSourceSetupClient: SourceSetupClient {
         CoreConnectAttempt(host: host, draft: draft)
     }
 
-    /// Looking for servers on the network is not connected yet.
-    func nearbyServers() -> AsyncStream<[NearbyServer]> {
-        AsyncStream { $0.finish() }
+    func nearbyServers() -> AsyncStream<NearbyUpdate> {
+        #if canImport(Network) && canImport(dnssd)
+        var resolver = BonjourResolver()
+        #if DEBUG
+        resolver.listsThisDevice = ProcessInfo.processInfo.arguments.contains("-nearbyIncludeSelf")
+        #endif
+        return NearbyDiscovery.updates(browser: BonjourBrowser(), resolver: resolver)
+        #else
+        return AsyncStream { $0.finish() }
+        #endif
+    }
+
+    func localNetworkDenied() async -> Bool {
+        #if canImport(Network) && canImport(dnssd)
+        await BonjourBrowser.isLocalNetworkDenied()
+        #else
+        false
+        #endif
     }
 
     func rename(source: UInt64, name: String) async throws {

@@ -426,6 +426,7 @@ struct FolderPageView: View {
                 case .retry: session.retry(model)
                 case .up: session.goUp()
                 case .showAll: session.showAll = true
+                case .switchAccount: session.switchAccount(for: model)
                 }
             }
         } else if model.showsSkeleton {
