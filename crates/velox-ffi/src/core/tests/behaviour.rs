@@ -243,6 +243,8 @@ async fn closing_with_work_in_flight() {
     drop(core);
 }
 
+// Counting threads and reading a thread's CPU time are only written for Unix.
+#[cfg(unix)]
 fn thread_count() -> usize {
     #[cfg(target_os = "linux")]
     {
@@ -271,6 +273,7 @@ fn thread_count() -> usize {
 }
 
 /// Runs in a process of its own, where no other test adds threads.
+#[cfg(unix)]
 #[test]
 fn opening_and_closing_leaks_no_threads() {
     const CHILD: &str = "VELOX_CORE_THREAD_CHILD";
@@ -323,6 +326,7 @@ fn opening_and_closing_leaks_no_threads() {
     });
 }
 
+#[cfg(unix)]
 fn thread_cpu() -> Duration {
     // SAFETY: `clock_gettime` only writes the timespec passed to it.
     let time = unsafe {
@@ -333,6 +337,7 @@ fn thread_cpu() -> Duration {
     Duration::new(time.tv_sec as u64, time.tv_nsec as u32)
 }
 
+#[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn converting_ten_thousand_entries() {
     let app = App::new();
