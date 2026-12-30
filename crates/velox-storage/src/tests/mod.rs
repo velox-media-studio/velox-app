@@ -10,6 +10,7 @@ mod scan_rules;
 mod selection_and_playback;
 mod show_detail_scale;
 mod show_merge_and_tmdb_cache;
+mod wal_growth;
 mod watched_paths;
 
 use crate::util::{normalize_search, title_search_text};

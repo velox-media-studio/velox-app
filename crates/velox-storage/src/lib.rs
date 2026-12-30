@@ -27,6 +27,7 @@ mod tracks;
 mod util;
 mod variants;
 mod visibility;
+mod wal;
 mod wall_filter;
 mod watched_paths;
 
@@ -50,6 +51,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 type RevisionListener = Arc<dyn Fn(u64) + Send + Sync>;
 use std::time::Duration;
 use thiserror::Error;
+
+/// How long the write connection waits for a lock.
+const BUSY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Errors returned by the library database.
 #[derive(Debug, Error)]
@@ -135,7 +139,9 @@ impl Drop for WriteConn<'_> {
                 if let Err(error) = search_index::flush_search_keys(connection) {
                     tracing::warn!(%error, "search keys were not updated");
                 }
-                current_revision(connection).ok()
+                let revision = current_revision(connection).ok();
+                self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
+                revision
             })
         };
         if let Some(revision) = revision {
@@ -165,6 +171,7 @@ pub struct VeloxDatabase {
     latest_search: Arc<AtomicU64>,
     revision_listener: Mutex<Option<RevisionListener>>,
     last_reported_revision: AtomicU64,
+    wal_limit: wal::WalLimit,
     single_connection: bool,
 }
 
@@ -200,7 +207,7 @@ impl VeloxDatabase {
         } else {
             Connection::open(path)?
         };
-        write.busy_timeout(Duration::from_secs(5))?;
+        write.busy_timeout(BUSY_TIMEOUT)?;
 
         // Check the schema version before any pragma that could modify the file.
         let found: i64 = write.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -219,6 +226,8 @@ impl VeloxDatabase {
              PRAGMA temp_store = MEMORY;
              PRAGMA cache_size = -32768;",
         )?;
+        // A restarted log gives back what it grew past the limit.
+        write.execute_batch(&format!("PRAGMA journal_size_limit = {}", wal::LIMIT_BYTES))?;
         schema::migrate(&mut write)?;
         write.execute_batch("PRAGMA foreign_keys = ON;")?;
 
@@ -262,6 +271,7 @@ impl VeloxDatabase {
             read_next: AtomicU64::new(0),
             revision_listener: Mutex::new(None),
             last_reported_revision: AtomicU64::new(revision),
+            wal_limit: wal::WalLimit::default(),
             single_connection: memory,
         })
     }
