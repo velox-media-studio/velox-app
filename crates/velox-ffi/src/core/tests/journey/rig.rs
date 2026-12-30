@@ -138,6 +138,11 @@ pub struct Rig {
 impl Rig {
     /// `None` when the tools are not there and are not required.
     pub async fn new(kind: Kind) -> Option<Self> {
+        Self::on_port(kind, "VELOX_SMB_TEST_PORT").await
+    }
+
+    /// Like `new`, with a Samba server that may be stopped or reconfigured.
+    pub async fn breakable(kind: Kind) -> Option<Self> {
         Self::on_port(kind, "VELOX_SMB_TEST_CONTROL_PORT").await
     }
 

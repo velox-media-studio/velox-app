@@ -47,6 +47,7 @@ jobs:
       VELOX_SMB_TEST_PASSWORD: velox-test-alice-pass
       VELOX_SMB_TEST_RESTRICTED_PASSWORD: velox-test-bob-pass
       VELOX_SMB_TEST_DISABLED_PASSWORD: velox-test-disabled-pass
+      VELOX_SMB_TEST_PORT: "1445"
       VELOX_SMB_TEST_SMB202_PORT: "1446"
       VELOX_SMB_TEST_SMB210_PORT: "1447"
       VELOX_SMB_TEST_SMB300_PORT: "1448"

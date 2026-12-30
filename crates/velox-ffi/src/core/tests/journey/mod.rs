@@ -20,29 +20,29 @@ use crate::{FfiConnectionState, FfiPlaybackStatus, FfiPlayerErrorKind, FfiSeekMo
 use rig::*;
 use servers::Samba;
 
-/// Scenarios run side by side, except that those using Samba take turns, and
-/// that `switching` runs alone because it counts the process's threads and files.
+/// Scenarios run side by side, except that those breaking the Samba server
+/// take turns on it, and that `switching` runs alone because it counts the
+/// process's threads and files.
 static ALONE: tokio::sync::RwLock<()> = tokio::sync::RwLock::const_new(());
-static SAMBA: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+static CONTROLLED: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
-async fn shared(kind: Kind) -> impl Drop {
-    let samba = match kind {
-        Kind::Smb => Some(SAMBA.lock().await),
+async fn shared() -> tokio::sync::RwLockReadGuard<'static, ()> {
+    ALONE.read().await
+}
+
+/// For a scenario that stops, freezes or reconfigures the server.
+async fn breaking(
+    kind: Kind,
+) -> (
+    tokio::sync::RwLockReadGuard<'static, ()>,
+    Option<tokio::sync::MutexGuard<'static, ()>>,
+) {
+    let alone = ALONE.read().await;
+    let server = match kind {
+        Kind::Smb => Some(CONTROLLED.lock().await),
         _ => None,
     };
-    Turn {
-        _alone: ALONE.read().await,
-        _samba: samba,
-    }
-}
-
-struct Turn<A, S> {
-    _alone: A,
-    _samba: S,
-}
-
-impl<A, S> Drop for Turn<A, S> {
-    fn drop(&mut self) {}
+    (alone, server)
 }
 
 macro_rules! scenarios {
@@ -140,7 +140,7 @@ async fn proxied(url: &str, from: u64, len: usize) -> Vec<u8> {
 }
 
 async fn from_connect_to_resume(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -187,7 +187,7 @@ async fn from_connect_to_resume(kind: Kind) {
 }
 
 async fn every_protocol(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     for port in [
         "VELOX_SMB_TEST_SMB202_PORT",
         "VELOX_SMB_TEST_SMB210_PORT",
@@ -213,7 +213,7 @@ async fn every_protocol(kind: Kind) {
 }
 
 async fn fifty_seeks(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -258,7 +258,7 @@ async fn fifty_seeks(kind: Kind) {
 
 /// Plays the fat clip for a moment.
 async fn watching(kind: Kind) -> Option<(Rig, Arc<FfiCore>, Deck, u64, String)> {
-    let rig = Rig::new(kind).await?;
+    let rig = Rig::breakable(kind).await?;
     let path = rig.add_clip(&FAT, "film.mkv");
     let core = rig.app.open().await;
     let source = rig.add(&core).await;
@@ -315,8 +315,8 @@ async fn retries_from(deck: &Deck, position: u64) {
 }
 
 async fn server_stops(kind: Kind) {
-    let _turn = shared(kind).await;
-    let Some((rig, core, deck, source, _)) = watching(kind).await else {
+    let _turn = breaking(kind).await;
+    let Some((rig, core, deck, source, path)) = watching(kind).await else {
         return;
     };
     rig.stop_server().await;
@@ -327,29 +327,21 @@ async fn server_stops(kind: Kind) {
         deck.state().connection
     );
     block_in_place(|| deck.session.flush()).expect("flush");
-    rig.start_server().await;
-    let listing = last_snapshot(&core.sources().open_folder(
-        source,
-        rig.folder.clone(),
-        by_name(),
-        false,
-    ))
-    .await;
-    let saved = listing.entries[0]
-        .progress
-        .as_ref()
-        .expect("saved progress");
+    let db = &core.shared.db;
+    let file = db.find_file(source, &path).unwrap().expect("a file record");
+    let saved = db.get_play_state(file).unwrap().expect("saved progress");
     assert!(
         saved.position_ms.abs_diff(position) <= 3_000,
         "stopped at {position}, saved {}",
         saved.position_ms
     );
+    rig.start_server().await;
     retries_from(&deck, position).await;
     quit(deck);
 }
 
 async fn server_stalls_briefly(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = breaking(kind).await;
     let Some((rig, _core, deck, _, _)) = watching(kind).await else {
         return;
     };
@@ -366,7 +358,7 @@ async fn server_stalls_briefly(kind: Kind) {
 }
 
 async fn server_stalls_for_good(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = breaking(kind).await;
     let Some((rig, _core, deck, _, _)) = watching(kind).await else {
         return;
     };
@@ -387,8 +379,8 @@ impl Drop for Password<'_> {
 }
 
 async fn password_changed(kind: Kind) {
-    let _turn = shared(kind).await;
-    let Some(rig) = Rig::new(kind).await else {
+    let _turn = breaking(kind).await;
+    let Some(rig) = Rig::breakable(kind).await else {
         return;
     };
     let path = rig.add_clip(&SHORT, "film.mkv");
@@ -424,7 +416,7 @@ async fn password_changed(kind: Kind) {
 }
 
 async fn files_gone_wrong(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -461,7 +453,7 @@ async fn files_gone_wrong(kind: Kind) {
 }
 
 async fn awkward_names(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
@@ -601,7 +593,7 @@ async fn switching(kind: Kind) {
 }
 
 async fn source_removed_while_playing(kind: Kind) {
-    let _turn = shared(kind).await;
+    let _turn = shared().await;
     let Some(rig) = Rig::new(kind).await else {
         return;
     };
