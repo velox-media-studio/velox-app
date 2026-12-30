@@ -16,7 +16,6 @@ struct AddSourceChooseView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             if model.nearbyDenied {
-                AddSourceSectionTitle(text: strings("nearby"))
                 LocalNetworkCard().padding(.bottom, 26)
             } else if !model.nearby.isEmpty {
                 AddSourceSectionTitle(text: strings("nearby"))
