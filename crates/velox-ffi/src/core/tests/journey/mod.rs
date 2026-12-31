@@ -16,7 +16,12 @@ use tokio::task::block_in_place;
 
 use super::mpv::write_wav;
 use super::*;
-use crate::{FfiConnectionState, FfiPlaybackStatus, FfiPlayerErrorKind, FfiSeekMode, FfiStartAt};
+use super::super::queue::FfiOpenErrorCategory;
+use crate::subtitle_offers::{FfiSubtitleFileKind, FfiSubtitleSkipReason};
+use crate::{
+    FfiConnectionState, FfiPlaybackStatus, FfiPlayerErrorKind, FfiPlayerState, FfiSeekMode,
+    FfiStartAt, FfiTrackType,
+};
 use rig::*;
 use servers::Samba;
 
@@ -68,6 +73,8 @@ scenarios! {
     server_stops on Webdav Smb;
     server_stalls_briefly on Webdav Smb;
     server_stalls_for_good on Webdav Smb;
+    password_updated_while_stopped on Webdav Smb;
+    subtitles_beside on Webdav Smb;
     password_changed on Webdav Smb;
     files_gone_wrong on Local Webdav Smb;
     awkward_names on Local Webdav Smb;
@@ -437,6 +444,156 @@ async fn server_stalls_for_good(kind: Kind) {
     let position = gives_up(&deck).await;
     rig.thaw_server().await;
     retries_from(&deck, position).await;
+    quit(deck);
+}
+
+/// Playback stops with the server, comes back with a changed password, and
+/// carries on once the user has entered it.
+async fn password_updated_while_stopped(kind: Kind) {
+    let _turn = breaking(kind).await;
+    let Some((rig, core, deck, source, _)) = watching(kind).await else {
+        return;
+    };
+    rig.stop_server().await;
+    // Dragging past what is buffered, before the error: the retry goes there.
+    seek_now(&deck, 40_000);
+    gives_up(&deck).await;
+
+    // Still down: the retry fails, and says so.
+    block_in_place(|| deck.session.retry()).expect("retry");
+    deck.wait("the retry to fail", 60, |state| {
+        state.status == FfiPlaybackStatus::Error
+    })
+    .await;
+
+    let _restore = rig.samba.as_ref().map(|samba| {
+        samba.set_password(rig.port, "changed-on-the-server");
+        Password(samba, rig.port)
+    });
+    if let Some(dav) = &rig.dav {
+        *dav.password.lock().unwrap() = "changed-on-the-server".into();
+    }
+    rig.start_server().await;
+    block_in_place(|| deck.session.retry()).expect("retry");
+    let refused = deck
+        .wait("the old password to be refused", 60, |state| {
+            state.status == FfiPlaybackStatus::Error
+        })
+        .await;
+    eprintln!("{kind:?} old password: {:?}", refused.error);
+    assert_eq!(
+        refused.open_error.as_ref().map(|error| error.category),
+        Some(FfiOpenErrorCategory::Unauthorized)
+    );
+
+    let update = FfiConnectionUpdate {
+        address: None,
+        username: None,
+        password: Some("changed-on-the-server".into()),
+        clear_password: false,
+        domain: None,
+        trusted_certificate: None,
+    };
+    core.sources()
+        .update_connection(source, update, None)
+        .await
+        .expect("the new password");
+    block_in_place(|| deck.session.retry()).expect("retry");
+    let state = deck.playing(38_000).await;
+    assert!(state.position_ms < 55_000, "at {}", state.position_ms);
+    quit(deck);
+}
+
+/// A PGS stream that shows nothing, long enough to be told apart by its
+/// content.
+fn picture_subtitle() -> Vec<u8> {
+    let segment = |seconds: u32, kind: u8, data: &[u8]| {
+        let mut out = b"PG".to_vec();
+        out.extend_from_slice(&(seconds * 90_000).to_be_bytes());
+        out.extend_from_slice(&0u32.to_be_bytes());
+        out.push(kind);
+        out.extend_from_slice(&(data.len() as u16).to_be_bytes());
+        out.extend_from_slice(data);
+        out
+    };
+    // A 320x180 screen with no object on it, one window, and the end of the
+    // set.
+    let screen = [1, 64, 0, 180, 0x10, 0, 0, 0x80, 0, 0, 0];
+    let window = [1, 0, 0, 0, 0, 0, 1, 64, 0, 180];
+    (1..=5)
+        .flat_map(|at| {
+            let set = [
+                segment(at, 0x16, &screen),
+                segment(at, 0x17, &window),
+                segment(at, 0x80, &[]),
+            ];
+            set.concat()
+        })
+        .collect()
+}
+
+/// The languages of the external subtitle tracks, and of the selected one.
+fn external_subtitles(state: &FfiPlayerState) -> (Vec<String>, Option<String>) {
+    let tracks = state
+        .tracks
+        .iter()
+        .filter(|track| track.track_type == FfiTrackType::Subtitle && track.is_external);
+    let mut all: Vec<String> = tracks.clone().filter_map(|t| t.lang.clone()).collect();
+    all.sort();
+    let selected = tracks.filter(|track| track.is_selected).last();
+    (all, selected.and_then(|track| track.lang.clone()))
+}
+
+async fn subtitles_beside(kind: Kind) {
+    let _turn = shared().await;
+    let Some(rig) = Rig::new(kind).await else {
+        return;
+    };
+    let path = rig.add_clip(&SHORT, "film.mkv");
+    let srt = "1\n00:00:00,000 --> 00:00:55,000\nhello\n";
+    let ass = "[Script Info]\nScriptType: v4.00+\n\n[V4+ Styles]\nFormat: Name\n\
+               Style: Default\n\n[Events]\nFormat: Layer, Start, End, Style, Text\n\
+               Dialogue: 0,0:00:00.00,0:00:55.00,Default,salut\n";
+    std::fs::write(rig.disk.join("film.en.srt"), srt).unwrap();
+    std::fs::write(rig.disk.join("film.fr.ass"), ass).unwrap();
+    std::fs::write(rig.disk.join("film.ja.sup"), picture_subtitle()).unwrap();
+    std::fs::create_dir(rig.disk.join("Subs")).unwrap();
+    std::fs::write(rig.disk.join("Subs/film.de.srt"), srt).unwrap();
+
+    let core = rig.app.open().await;
+    let source = rig.add(&core).await;
+    let deck = Deck::preferring(&rig.app, &rig.library, &core, "fr");
+    deck.play(source, &path, FfiStartAt::Beginning)
+        .await
+        .expect("open the file");
+    let state = deck
+        .wait("the subtitles beside the video", 60, |state| {
+            external_subtitles(state).0.len() == 3
+        })
+        .await;
+    let languages = |list: &[&str]| list.iter().map(|l| l.to_string()).collect::<Vec<_>>();
+    assert_eq!(external_subtitles(&state).0, languages(&["de", "en", "fr"]));
+    let state = deck
+        .wait("the preferred one selected", 30, |state| {
+            external_subtitles(state).1.as_deref() == Some("fr")
+        })
+        .await;
+    assert_eq!(state.status, FfiPlaybackStatus::Playing);
+
+    // Pictures in another language wait to be asked for.
+    let offers = deck.session.companion_subtitles();
+    assert_eq!(offers.len(), 1, "{offers:?}");
+    assert_eq!(offers[0].path, "film.ja.sup");
+    assert_eq!(offers[0].kind, FfiSubtitleFileKind::Pgs);
+    assert_eq!(offers[0].reason, FfiSubtitleSkipReason::LanguageNotPreferred);
+    assert_eq!(offers[0].size_bytes, Some(picture_subtitle().len() as u64));
+    block_in_place(|| deck.session.download_companion_subtitle("film.ja.sup".into()))
+        .expect("download");
+    deck.wait("the picture subtitle selected", 30, |state| {
+        external_subtitles(state).1.as_deref() == Some("ja")
+    })
+    .await;
+    assert!(deck.session.companion_subtitles().is_empty());
     quit(deck);
 }
 

@@ -27,6 +27,7 @@ pub(crate) mod concurrency_tests;
 mod end_of_item_tests;
 pub(crate) mod fakes;
 mod hooks;
+mod network_tests;
 mod open_failure_tests;
 mod pending_tests;
 pub(crate) mod progress_tests;
