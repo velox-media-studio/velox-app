@@ -39,6 +39,8 @@ final class PlayerPageState {
     /// Grows with every touch of a control, which restarts the hiding timer.
     private(set) var interaction = 0
     var panel: PlayerPanelKind?
+    /// The file information card. It stays while the controls hide.
+    var infoOpen = argument("-veloxInfo")
     private(set) var locked = false
     private(set) var unlockVisible = false
     private(set) var hud: PlayerHUD?
@@ -102,6 +104,11 @@ final class PlayerPageState {
         show()
     }
 
+    func toggleInfo() {
+        infoOpen.toggle()
+        show()
+    }
+
     func closePanel() {
         panel = nil
         show()
@@ -116,6 +123,7 @@ final class PlayerPageState {
 
     func lock() {
         panel = nil
+        infoOpen = false
         locked = true
         controlsVisible = false
         revealUnlock()

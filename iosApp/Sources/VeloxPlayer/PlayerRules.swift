@@ -207,9 +207,11 @@ public enum PlayerKey: Equatable, Sendable {
 
 public enum PlayerCommand: Equatable, Sendable {
     case playPause, back, forward, volumeUp, volumeDown, mute, fullscreen
-    case nextSubtitle, slower, faster, togglePanel, closePanel, exitFullscreen
+    case nextSubtitle, slower, faster, togglePanel, closePanel, exitFullscreen, toggleInfo, closeInfo
 
-    public static func of(_ key: PlayerKey, panelOpen: Bool, fullscreen: Bool) -> PlayerCommand? {
+    public static func of(
+        _ key: PlayerKey, panelOpen: Bool, infoOpen: Bool = false, fullscreen: Bool
+    ) -> PlayerCommand? {
         switch key {
         case .space: return .playPause
         case .left: return .back
@@ -218,6 +220,7 @@ public enum PlayerCommand: Equatable, Sendable {
         case .down: return .volumeDown
         case .escape:
             if panelOpen { return .closePanel }
+            if infoOpen { return .closeInfo }
             return fullscreen ? .exitFullscreen : nil
         case .character(let character):
             switch character.lowercased() {
@@ -228,6 +231,7 @@ public enum PlayerCommand: Equatable, Sendable {
             case "[": return .slower
             case "]": return .faster
             case "o": return .togglePanel
+            case "i": return .toggleInfo
             default: return nil
             }
         }

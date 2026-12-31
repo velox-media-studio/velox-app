@@ -29,6 +29,7 @@ struct PlayerScreenView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var model = PlayerModel.shared
     @State private var page = PlayerPageState()
+    @State private var info = PlayerInfoStore()
     @State private var scratch = PlayerScratch()
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
@@ -75,6 +76,7 @@ struct PlayerScreenView: View {
         .onChange(of: showsError) { _, failed in
             if failed {
                 page.panel = nil
+                page.infoOpen = false
                 page.unlock()
             }
         }
@@ -164,6 +166,12 @@ struct PlayerScreenView: View {
             radius: pad ? 30 : 36, taken: .side(width + trailing))
     }
 
+    private struct InfoWatch: Equatable {
+        var item: String?
+        var loading: Bool
+        var watching: Bool
+    }
+
     private struct StageKey: Equatable {
         var size: CGSize
         var stage: PlayerStage
@@ -210,6 +218,8 @@ struct PlayerScreenView: View {
                 model: model, sourceName: sourceName,
                 top: max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
 
+            infoCard(kind, size: size, safe: safe, panel: page.panel == nil ? .none : place.taken)
+
             panel(kind, place: place, headerTop: kind == .mac ? max(14, safe.top + 8) : 12)
 
             if page.locked, page.unlockVisible {
@@ -228,6 +238,19 @@ struct PlayerScreenView: View {
         .frame(width: size.width, height: size.height)
         .animation(panelAnimation, value: page.panel != nil)
         .animation(.easeInOut(duration: 0.2), value: page.unlockVisible)
+        .animation(.easeInOut(duration: 0.2), value: page.infoOpen)
+        // Read once a second, and only while something shows it.
+        .task(id: InfoWatch(
+            item: model.queue?.currentKey ?? model.currentURL?.path, loading: model.status == .loading,
+            watching: controlsShown || (page.infoOpen && !page.locked))
+        ) { [info, model] in
+            if controlsShown || (page.infoOpen && !page.locked) {
+                await info.watch(model)
+            } else {
+                info.pause()
+            }
+        }
+        .background(PlayerScreenProbe(info: info))
         .onChange(of: stage, initial: true) { old, new in
             // A new size is a new screen shape, which moves on its own.
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
@@ -237,6 +260,19 @@ struct PlayerScreenView: View {
 
     private var panelAnimation: Animation {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.78)
+    }
+
+    @ViewBuilder private func infoCard(
+        _ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets, panel: PlayerStage.Panel
+    ) -> some View {
+        if page.infoOpen, !page.locked, !showsError,
+           let place = PlayerInfoCard.place(kind, size: size, safe: safe, panel: panel) {
+            PlayerInfoCard(model: model, page: page, info: info, place: place, locale: locale)
+                .padding(.leading, place.x)
+                .padding(.top, place.y)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .transition(.opacity)
+        }
     }
 
     @ViewBuilder private func panel(_ kind: PlayerLayoutKind, place: PanelPlace, headerTop: Double) -> some View {
@@ -388,11 +424,14 @@ struct PlayerScreenView: View {
 
     private func press(_ key: PlayerKey) {
         guard !page.locked,
-              let command = PlayerCommand.of(key, panelOpen: page.panel != nil, fullscreen: fullscreen)
+              let command = PlayerCommand.of(key, panelOpen: page.panel != nil, infoOpen: page.infoOpen, fullscreen: fullscreen)
         else { return }
         switch command {
         case .closePanel:
             page.closePanel()
+            return
+        case .closeInfo:
+            page.infoOpen = false
             return
         case .exitFullscreen, .fullscreen:
             #if os(macOS)
@@ -432,7 +471,9 @@ struct PlayerScreenView: View {
             page.flash(PlayerHUD(icon: "gauge.with.needle", text: SpeedScale.label(rate) + "×"))
         case .togglePanel:
             if page.panel == nil { page.open(.tabs(.subtitles)) } else { page.closePanel() }
-        case .closePanel, .exitFullscreen, .fullscreen:
+        case .toggleInfo:
+            page.toggleInfo()
+        case .closeInfo, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
     }
@@ -549,26 +590,11 @@ struct PlayerScreenView: View {
             }
             if shown {
                 PlayerControls(
-                    model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
+                    model: model, page: page, layout: kind, safe: safe, taken: taken, info: info,
                     showsTransport: transport, busy: waiting && spinning, onClose: close, locale: locale)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: shown)
-    }
-
-    private var headline: String? {
-        let media = model.tracks.first { $0.id == model.activeAudioTrackId && $0.type == .audio }
-            .map { PlayerTrackNames.Track($0).media }
-        let format: HdrFormat? = switch model.video.hdr {
-        case .hdr10: .hdr10
-        case .hdr10Plus: .hdr10Plus
-        case .hlg: .hlg
-        case .dolbyVision: .dolbyVision
-        case .sdr: nil
-        }
-        return PlayerTrackNames.headline(
-            width: model.video.width, height: model.video.height, hdr: format,
-            atmos: media.map(PlayerTrackNames.saysAtmos) ?? false, locale: locale)
     }
 
     private func close() {

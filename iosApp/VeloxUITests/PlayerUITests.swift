@@ -203,6 +203,31 @@ final class PlayerUITests: XCTestCase {
         XCTAssertEqual(button.frame.minY, frame.minY, accuracy: 1, "scrolled where it was")
     }
 
+    @MainActor
+    func test07TagsAndFileInformation() throws {
+        let app = try play()
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        let tags = element(app, "playerTags")
+        if !tags.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        XCTAssertTrue(atLeast44(tags), "\(tags.frame)")
+        tags.tap()
+        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 10), "the controls hide")
+        XCTAssertTrue(element(app, "playerInfo").exists, "the card stays")
+        for (row, part) in [("video", "HEVC"), ("resolution", "×"), ("fps", "帧/秒|fps"), ("bitrate", "bps"),
+                            ("decoder", "硬件|软件|Hardware|Software"), ("file", "Matroska")] {
+            let value = element(app, "playerInfo.\(row)")
+            XCTAssertTrue(value.waitForExistence(timeout: 5), row)
+            XCTAssertNotNil(value.label.range(of: part, options: .regularExpression), "\(row): \(value.label)")
+        }
+        XCTAssertFalse(element(app, "playerInfo.hdr").exists, "not an HDR film")
+        shot("info")
+        element(app, "playerInfoClose").tap()
+        XCTAssertTrue(element(app, "playerInfo").waitForNonExistence(timeout: 3))
+    }
+
     // MARK: - Helpers
 
     private func media(_ name: String) throws -> String {

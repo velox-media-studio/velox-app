@@ -369,7 +369,14 @@ pub struct VideoDetails {
     pub fps: Option<f64>,
     /// Bits per second right now.
     pub bitrate: Option<u64>,
+    /// The format of the file's picture, not of what the screen gets; that is
+    /// `output_is_hdr`.
     pub hdr: Option<HdrType>,
+    /// Whether the picture now handed to the screen is HDR (PQ or HLG), after
+    /// any tone mapping. `None` until a frame has been drawn, and where the
+    /// renderer does not say (software drawing). It says nothing about whether
+    /// the screen can show HDR.
+    pub output_is_hdr: Option<bool>,
     pub dolby_vision_profile: Option<u32>,
     pub dolby_vision_level: Option<u32>,
     /// The hardware decoder in use; `None` with `hardware` false means software.
@@ -465,6 +472,8 @@ impl PlaybackDetails {
                 hdr: params
                     .as_ref()
                     .map(|params| derive_video_info(&tracks, params, None).hdr),
+                output_is_hdr: text("video-target-params/gamma")
+                    .map(|gamma| matches!(gamma.to_ascii_lowercase().as_str(), "pq" | "hlg")),
                 dolby_vision_profile: track.dolby_vision_profile,
                 dolby_vision_level: level,
                 hardware: decoder.as_deref().map(|name| name != "no"),
@@ -485,5 +494,31 @@ impl PlaybackDetails {
             container: text("file-format"),
             file_size: positive("file-size"),
         }
+    }
+}
+
+#[cfg(test)]
+mod output_tests {
+    use super::PlaybackDetails;
+
+    fn output_is_hdr(gamma: Option<&str>) -> Option<bool> {
+        PlaybackDetails::read(|name| match name {
+            "track-list" => Some(r#"[{"id":1,"type":"video","selected":true}]"#.to_string()),
+            "video-target-params/gamma" => gamma.map(str::to_string),
+            _ => None,
+        })
+        .video
+        .expect("video")
+        .output_is_hdr
+    }
+
+    #[test]
+    fn the_output_is_hdr_for_pq_and_hlg_only() {
+        assert_eq!(output_is_hdr(None), None);
+        assert_eq!(output_is_hdr(Some("")), None);
+        assert_eq!(output_is_hdr(Some("pq")), Some(true));
+        assert_eq!(output_is_hdr(Some("hlg")), Some(true));
+        assert_eq!(output_is_hdr(Some("srgb")), Some(false));
+        assert_eq!(output_is_hdr(Some("bt.1886")), Some(false));
     }
 }

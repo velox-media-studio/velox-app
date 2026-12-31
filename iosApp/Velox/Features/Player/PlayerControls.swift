@@ -107,14 +107,14 @@ struct PlayerControls: View {
     let safe: EdgeInsets
     /// The width the panel takes from the right.
     let taken: Double
-    let headline: String?
+    let info: PlayerInfoStore
     let showsTransport: Bool
     /// The spinner has the middle of the screen.
     let busy: Bool
     let onClose: () -> Void
     let locale: Locale
 
-    private var side: Double {
+    static func side(_ layout: PlayerLayoutKind) -> Double {
         switch layout {
         case .phoneSideways: 58
         case .phoneUpright: 16
@@ -126,10 +126,10 @@ struct PlayerControls: View {
     /// Only the phone has glass behind its round buttons.
     private var isPhone: Bool { layout == .phoneSideways || layout == .phoneUpright }
 
-    private var leading: Double { max(side, safe.leading) }
-    private var trailing: Double { taken > 0 ? taken + 10 : max(side, safe.trailing) }
+    private var leading: Double { max(Self.side(layout), safe.leading) }
+    private var trailing: Double { taken > 0 ? taken + 10 : max(Self.side(layout), safe.trailing) }
 
-    private var top: Double {
+    static func top(_ layout: PlayerLayoutKind, safe: EdgeInsets) -> Double {
         switch layout {
         case .phoneSideways: max(14, safe.top)
         case .phoneUpright: max(14, safe.top + 4)
@@ -165,7 +165,7 @@ struct PlayerControls: View {
                     actions.padding(.top, 4)
                 }
             }
-            .padding(.top, top)
+            .padding(.top, Self.top(layout, safe: safe))
             .padding(.bottom, bottom)
             .padding(.leading, leading)
             .padding(.trailing, trailing)
@@ -184,15 +184,12 @@ struct PlayerControls: View {
                     .playerFont(16, weight: .semibold)
                     .foregroundStyle(.white)
                     .accessibilityIdentifier("playerTitle")
-                if let headline {
-                    Text(verbatim: headline)
-                        .playerFont(13)
-                        .foregroundStyle(Color(hex: 0xCFCCC5))
-                        .accessibilityIdentifier("playerHeadline")
-                }
+                PlayerTagRow(model: model, page: page, info: info, locale: locale)
             }
             .lineLimit(1)
             .shadow(color: .black.opacity(0.5), radius: 2)
+            // Ahead of the spacer, so that the tags get all the room there is.
+            .layoutPriority(1)
             Spacer(minLength: 8)
             if layout != .mac, showsTransport {
                 PlayerIconButton(

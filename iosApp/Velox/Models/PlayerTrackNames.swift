@@ -88,7 +88,7 @@ enum PlayerTrackNames {
         return text("sub.embedded", locale)
     }
 
-    private static func codecName(_ media: MediaTrack) -> String? {
+    static func codecName(_ media: MediaTrack) -> String? {
         if let profile = media.profile, profile.uppercased().hasPrefix("DTS") { return profile }
         guard let codec = media.codec?.lowercased(), !codec.isEmpty else { return nil }
         if codec.hasPrefix("pcm") { return "PCM" }

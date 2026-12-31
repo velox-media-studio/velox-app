@@ -84,7 +84,11 @@ pub struct FfiVideoDetails {
     pub fps: Option<f64>,
     /// Bits per second.
     pub bitrate: Option<u64>,
+    /// The format of the file's picture.
     pub hdr: Option<FfiHdrType>,
+    /// Whether the picture now handed to the screen is HDR (PQ or HLG). `None`
+    /// until a frame has been drawn, or where the renderer does not say.
+    pub output_is_hdr: Option<bool>,
     pub dolby_vision_profile: Option<u32>,
     pub dolby_vision_level: Option<u32>,
     pub hardware_decoder: Option<String>,
@@ -321,6 +325,7 @@ impl From<VideoDetails> for FfiVideoDetails {
             fps: value.fps,
             bitrate: value.bitrate,
             hdr: value.hdr.map(Into::into),
+            output_is_hdr: value.output_is_hdr,
             dolby_vision_profile: value.dolby_vision_profile,
             dolby_vision_level: value.dolby_vision_level,
             hardware_decoder: value.hardware_decoder,
