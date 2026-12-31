@@ -71,7 +71,7 @@ enum TrackSummary {
 
     /// The language in the interface language, the track's title when it
     /// carries no language, or "unknown".
-    private static func name(of track: MediaTrack, subtitle: Bool, locale: Locale) -> String {
+    static func name(of track: MediaTrack, subtitle: Bool, locale: Locale) -> String {
         guard let code = languageKey(track) else {
             if let title = track.title?.trimmingCharacters(in: .whitespaces), !title.isEmpty {
                 return title

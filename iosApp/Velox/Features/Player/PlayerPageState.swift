@@ -1,0 +1,174 @@
+import SwiftUI
+import VeloxPlayer
+
+enum PlayerPanelTab: Int, CaseIterable {
+    case audio, subtitles, chapters
+
+    var titleKey: String {
+        switch self {
+        case .audio: "tab.audio"
+        case .subtitles: "tab.subtitles"
+        case .chapters: "tab.chapters"
+        }
+    }
+}
+
+enum PlayerPanelKind: Hashable {
+    case tabs(PlayerPanelTab)
+    case speed
+}
+
+struct PlayerHUD: Equatable {
+    var icon: String
+    var text: String
+    /// Draws a bar, for brightness and volume.
+    var level: Double?
+}
+
+struct PlayerRipple: Equatable {
+    var forward: Bool
+    var text: String
+    var id: Int
+}
+
+/// What is up on the player page. Every transient thing clears itself.
+@MainActor
+@Observable
+final class PlayerPageState {
+    var controlsVisible = true
+    /// Grows with every touch of a control, which restarts the hiding timer.
+    private(set) var interaction = 0
+    var panel: PlayerPanelKind?
+    private(set) var locked = false
+    private(set) var unlockVisible = false
+    private(set) var hud: PlayerHUD?
+    private(set) var toast: String?
+    private(set) var ripple: PlayerRipple?
+    var pickingSubtitle = false
+
+    @ObservationIgnored private var hudTask: Task<Void, Never>?
+    @ObservationIgnored private var toastTask: Task<Void, Never>?
+    @ObservationIgnored private var rippleTask: Task<Void, Never>?
+    @ObservationIgnored private var unlockTask: Task<Void, Never>?
+    @ObservationIgnored private var rippleCount = 0
+
+    static func argument(_ name: String) -> Bool {
+        #if DEBUG
+        ProcessInfo.processInfo.arguments.contains(name)
+        #else
+        false
+        #endif
+    }
+
+    static func argumentValue(_ name: String) -> String? {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: name), arguments.indices.contains(index + 1) else { return nil }
+        return arguments[index + 1]
+        #else
+        nil
+        #endif
+    }
+
+    /// UI tests keep the controls up, and can take them away altogether.
+    let keepControls = argument("-veloxKeepControls")
+    let hideControlsForTest = argument("-veloxHideControls")
+
+    init() {
+        switch Self.argumentValue("-veloxPanel") {
+        case "audio": panel = .tabs(.audio)
+        case "subtitles": panel = .tabs(.subtitles)
+        case "chapters": panel = .tabs(.chapters)
+        case "speed": panel = .speed
+        default: break
+        }
+    }
+
+    func show() {
+        controlsVisible = true
+        interaction += 1
+    }
+
+    func hide() {
+        if !keepControls { controlsVisible = false }
+    }
+
+    func open(_ kind: PlayerPanelKind) {
+        panel = panel == kind ? nil : kind
+        show()
+    }
+
+    func closePanel() {
+        panel = nil
+        show()
+    }
+
+    func lock() {
+        panel = nil
+        locked = true
+        controlsVisible = false
+        revealUnlock()
+    }
+
+    func unlock() {
+        locked = false
+        unlockVisible = false
+        unlockTask?.cancel()
+        show()
+    }
+
+    func revealUnlock() {
+        unlockVisible = true
+        unlockTask?.cancel()
+        unlockTask = expire(after: 3) { $0.unlockVisible = false }
+    }
+
+    /// `stays` keeps it up while a finger is still down.
+    func flash(_ hud: PlayerHUD, stays: Bool = false) {
+        self.hud = hud
+        hudTask?.cancel()
+        hudTask = stays ? nil : expire(after: 0.9) { $0.hud = nil }
+    }
+
+    func clearHUD() {
+        hudTask?.cancel()
+        hud = nil
+    }
+
+    func say(_ text: String) {
+        toast = text
+        toastTask?.cancel()
+        toastTask = expire(after: 1.9) { $0.toast = nil }
+    }
+
+    func splash(forward: Bool, text: String) {
+        rippleCount += 1
+        ripple = PlayerRipple(forward: forward, text: text, id: rippleCount)
+        rippleTask?.cancel()
+        rippleTask = expire(after: 0.62) { $0.ripple = nil }
+    }
+
+    private func expire(
+        after seconds: Double, _ clear: @escaping @MainActor (PlayerPageState) -> Void
+    ) -> Task<Void, Never> {
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard !Task.isCancelled, let self else { return }
+            clear(self)
+        }
+    }
+}
+
+/// Counts how often each part of the page is drawn, to check that the position
+/// only redraws the progress bar. Debug builds, with `-veloxBodyCount`.
+@MainActor
+enum PlayerDrawCount {
+    private static let enabled = PlayerPageState.argument("-veloxBodyCount")
+    private static var counts: [String: Int] = [:]
+
+    static func note(_ name: String) {
+        guard enabled else { return }
+        counts[name, default: 0] += 1
+        NSLog("velox-draw %@ %d", name, counts[name] ?? 0)
+    }
+}

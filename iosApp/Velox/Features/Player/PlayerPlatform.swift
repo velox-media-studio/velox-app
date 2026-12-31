@@ -1,0 +1,406 @@
+import SwiftUI
+import VeloxPlayer
+#if os(iOS)
+import MediaPlayer
+import UIKit
+#else
+import AppKit
+#endif
+
+#if os(iOS)
+/// Feeds touches and hardware keys to the page. The meaning of a touch is
+/// worked out by `PlayerGestureMachine`.
+struct PlayerTouchSurface: UIViewRepresentable {
+    let context: @MainActor (Double, Double) -> PlayerGestureMachine.Context
+    let perform: @MainActor ([PlayerGestureMachine.Action]) -> Void
+    let key: @MainActor (PlayerKey) -> Void
+
+    func makeUIView(context _: Context) -> PlayerTouchView {
+        let view = PlayerTouchView()
+        update(view)
+        return view
+    }
+
+    func updateUIView(_ view: PlayerTouchView, context _: Context) {
+        update(view)
+    }
+
+    private func update(_ view: PlayerTouchView) {
+        view.makeContext = context
+        view.perform = perform
+        view.key = key
+    }
+
+    static func dismantleUIView(_ view: PlayerTouchView, coordinator _: ()) {
+        view.stop()
+    }
+}
+
+final class PlayerTouchView: UIView {
+    var makeContext: (@MainActor (Double, Double) -> PlayerGestureMachine.Context)?
+    var perform: (@MainActor ([PlayerGestureMachine.Action]) -> Void)?
+    var key: (@MainActor (PlayerKey) -> Void)?
+
+    private var machine = PlayerGestureMachine()
+    private var finger: UITouch?
+    private var timer: Timer?
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+        backgroundColor = .clear
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(leftScreen), name: UIApplication.didEnterBackgroundNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window != nil { becomeFirstResponder() }
+    }
+
+    func stop() {
+        timer?.invalidate()
+        deliver(machine.cancel())
+    }
+
+    @objc private func leftScreen() {
+        finger = nil
+        stop()
+    }
+
+    private func point(_ touch: UITouch) -> PlayerGestureMachine.Point {
+        let location = touch.location(in: self)
+        return .init(x: location.x, y: location.y)
+    }
+
+    private var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        becomeFirstResponder()
+        for touch in touches {
+            guard let context = makeContext?(bounds.width, bounds.height) else { return }
+            finger = finger ?? touch
+            deliver(machine.down(point(touch), at: now, context: context))
+        }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let finger, touches.contains(finger) else { return }
+        deliver(machine.move(point(finger), at: now))
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard let finger, touches.contains(finger) else { return }
+        self.finger = nil
+        deliver(machine.up(point(finger), at: now))
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        finger = nil
+        deliver(machine.cancel())
+    }
+
+    private func deliver(_ actions: [PlayerGestureMachine.Action]) {
+        if !actions.isEmpty { perform?(actions) }
+        schedule()
+    }
+
+    private func schedule() {
+        timer?.invalidate()
+        guard let deadline = machine.nextDeadline else { return }
+        let timer = Timer(timeInterval: max(deadline - now, 0) + 0.005, repeats: false) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.deliver(self.machine.tick(at: self.now))
+            }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+        self.timer = timer
+    }
+
+    // MARK: Hardware keyboard
+
+    override var canBecomeFirstResponder: Bool { true }
+
+    override var keyCommands: [UIKeyCommand]? {
+        let inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow,
+                      UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o"]
+        return inputs.map { input in
+            let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(pressed(_:)))
+            command.wantsPriorityOverSystemBehavior = true
+            return command
+        }
+    }
+
+    @objc private func pressed(_ command: UIKeyCommand) {
+        let key: PlayerKey
+        switch command.input {
+        case " ": key = .space
+        case UIKeyCommand.inputLeftArrow: key = .left
+        case UIKeyCommand.inputRightArrow: key = .right
+        case UIKeyCommand.inputUpArrow: key = .up
+        case UIKeyCommand.inputDownArrow: key = .down
+        case UIKeyCommand.inputEscape: key = .escape
+        case let input?: key = .character(input)
+        case nil: return
+        }
+        self.key?(key)
+    }
+}
+
+/// Brightness and volume of the device. Brightness goes back to what it was
+/// when the page is left or the app goes to the background.
+@MainActor
+final class PlayerDeviceLevels {
+    /// Holds the system's volume slider, out of sight. While it is in a window
+    /// the system shows no volume overlay of its own.
+    let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
+    private var brightnessBefore: CGFloat?
+    private var observer: NSObjectProtocol?
+
+    init() {
+        volumeView.alpha = 0.01
+        volumeView.isUserInteractionEnabled = false
+        volumeView.accessibilityElementsHidden = true
+        observer = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.restore() }
+        }
+    }
+
+    private var screen: UIScreen? { volumeView.window?.windowScene?.screen }
+
+    var brightness: Double? { screen.map { Double($0.brightness) } }
+
+    func setBrightness(_ value: Double) {
+        guard let screen else { return }
+        if brightnessBefore == nil { brightnessBefore = screen.brightness }
+        screen.brightness = CGFloat(value)
+    }
+
+    func restore() {
+        if let brightnessBefore { screen?.brightness = brightnessBefore }
+        brightnessBefore = nil
+    }
+
+    /// Nil where there is no system slider, as in the simulator.
+    private var slider: UISlider? { volumeView.subviews.compactMap { $0 as? UISlider }.first }
+
+    var systemVolume: Double? {
+        #if targetEnvironment(simulator)
+        nil
+        #else
+        slider.map { Double($0.value) }
+        #endif
+    }
+
+    func setSystemVolume(_ value: Double) {
+        guard let slider else { return }
+        slider.value = Float(value)
+        slider.sendActions(for: .valueChanged)
+    }
+}
+
+struct PlayerVolumeHost: UIViewRepresentable {
+    let levels: PlayerDeviceLevels
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView(frame: .zero)
+        view.isUserInteractionEnabled = false
+        view.addSubview(levels.volumeView)
+        return view
+    }
+
+    func updateUIView(_ uiView: UIView, context: Context) {}
+}
+
+/// Turns the phone for the player and puts it back afterwards.
+@MainActor
+final class PlayerOrientation {
+    static let shared = PlayerOrientation()
+
+    /// What the root view controller allows; nil leaves the app's own rule.
+    private(set) var mask: UIInterfaceOrientationMask?
+    private var rotation = PlayerRotation()
+    private var before: UIInterfaceOrientation?
+    private var observer: NSObjectProtocol?
+    private var release: Task<Void, Never>?
+
+    private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
+
+    private var scene: UIWindowScene? {
+        UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+
+    func playerOpened(videoIsUpright: Bool?) {
+        if PlayerPageState.argument("-veloxNoRotate") { return }
+        guard isPhone, let scene else { return }
+        release?.cancel()
+        rotation = PlayerRotation()
+        rotation.videoIsUpright = videoIsUpright ?? false
+        before = scene.effectiveGeometry.interfaceOrientation
+        UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        observer = NotificationCenter.default.addObserver(
+            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                let orientation = UIDevice.current.orientation
+                guard orientation.isLandscape || orientation.isPortrait else { return }
+                self.rotation.deviceTurned(sideways: orientation.isLandscape)
+                self.apply(turning: nil)
+            }
+        }
+        apply(turning: rotation.allowed == .landscape ? .landscape : nil)
+    }
+
+    func videoShape(isUpright: Bool) {
+        guard isPhone, before != nil, rotation.videoIsUpright != isUpright else { return }
+        rotation.videoIsUpright = isUpright
+        apply(turning: isUpright ? beforeMask : .landscape)
+    }
+
+    func setLocked(_ locked: Bool) {
+        guard isPhone, before != nil else { return }
+        rotation.locked = locked
+        apply(turning: nil)
+    }
+
+    func playerClosed() {
+        guard isPhone, before != nil else { return }
+        if let observer { NotificationCenter.default.removeObserver(observer) }
+        observer = nil
+        UIDevice.current.endGeneratingDeviceOrientationNotifications()
+        mask = beforeMask
+        update(turning: beforeMask)
+        before = nil
+        release = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.8))
+            guard !Task.isCancelled, let self else { return }
+            self.mask = nil
+            self.update(turning: nil)
+        }
+    }
+
+    private var beforeMask: UIInterfaceOrientationMask {
+        switch before {
+        case .landscapeLeft: .landscapeLeft
+        case .landscapeRight: .landscapeRight
+        default: .portrait
+        }
+    }
+
+    private func apply(turning: UIInterfaceOrientationMask?) {
+        switch rotation.allowed {
+        case .app: mask = nil
+        case .landscape: mask = .landscape
+        case .free: mask = .allButUpsideDown
+        case .held:
+            switch scene?.effectiveGeometry.interfaceOrientation {
+            case .landscapeLeft: mask = .landscapeLeft
+            case .landscapeRight: mask = .landscapeRight
+            default: mask = .portrait
+            }
+        }
+        update(turning: turning)
+    }
+
+    private func update(turning: UIInterfaceOrientationMask?) {
+        guard let scene else { return }
+        for window in scene.windows {
+            window.rootViewController?.setNeedsUpdateOfSupportedInterfaceOrientations()
+        }
+        if let turning {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: turning))
+        }
+    }
+}
+#else
+/// Clicks and the scroll wheel over the picture, and the keys of the window.
+struct PlayerMouseSurface: NSViewRepresentable {
+    let click: @MainActor () -> Void
+    /// Points scrolled: right and up are positive.
+    let scroll: @MainActor (Double, Double) -> Void
+    let key: @MainActor (PlayerKey) -> Void
+
+    func makeNSView(context: Context) -> PlayerMouseView {
+        let view = PlayerMouseView()
+        update(view)
+        return view
+    }
+
+    func updateNSView(_ view: PlayerMouseView, context: Context) {
+        update(view)
+    }
+
+    private func update(_ view: PlayerMouseView) {
+        view.click = click
+        view.scroll = scroll
+        view.key = key
+    }
+}
+
+final class PlayerMouseView: NSView {
+    var click: (@MainActor () -> Void)?
+    var scroll: (@MainActor (Double, Double) -> Void)?
+    var key: (@MainActor (PlayerKey) -> Void)?
+
+    private var pendingClick: Task<Void, Never>?
+    private var monitor: Any?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        if let monitor { NSEvent.removeMonitor(monitor) }
+        monitor = nil
+        guard window != nil else { return }
+        monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            let taken = MainActor.assumeIsolated { self?.take(event) ?? false }
+            return taken ? nil : event
+        }
+    }
+
+    private func take(_ event: NSEvent) -> Bool {
+        guard let window, event.window === window, window.attachedSheet == nil,
+              event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return false }
+        let key: PlayerKey
+        switch event.keyCode {
+        case 49: key = .space
+        case 123: key = .left
+        case 124: key = .right
+        case 125: key = .down
+        case 126: key = .up
+        case 53: key = .escape
+        default:
+            guard let character = event.charactersIgnoringModifiers?.lowercased(),
+                  ["m", "f", "s", "[", "]", "o"].contains(character) else { return false }
+            key = .character(character)
+        }
+        self.key?(key)
+        return true
+    }
+
+    override func mouseUp(with event: NSEvent) {
+        pendingClick?.cancel()
+        if event.clickCount >= 2 {
+            if event.clickCount == 2 { window?.toggleFullScreen(nil) }
+            return
+        }
+        pendingClick = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(230))
+            guard !Task.isCancelled else { return }
+            self?.click?()
+        }
+    }
+
+    override func scrollWheel(with event: NSEvent) {
+        let unit = event.hasPreciseScrollingDeltas ? 1.0 : 10
+        // The direction the fingers or the wheel moved, whatever the system's
+        // scrolling direction is.
+        let inverted = event.isDirectionInvertedFromDevice ? -1.0 : 1
+        scroll?(-event.scrollingDeltaX * unit * inverted, event.scrollingDeltaY * unit * inverted)
+    }
+}
+#endif

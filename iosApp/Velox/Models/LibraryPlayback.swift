@@ -17,7 +17,7 @@ nonisolated extension PlayerContext {
         return PlayerContext(
             title: title.text(fileName: item.file?.fileName ?? item.title, locale: locale),
             startMs: item.action.startMs, qualityLabelKey: "detail.original",
-            fileId: item.action.fileId)
+            fileId: item.action.fileId, videoIsUpright: item.file?.metadata.isUpright)
     }
 
     static func movie(
@@ -26,7 +26,8 @@ nonisolated extension PlayerContext {
     ) -> PlayerContext {
         PlayerContext(
             title: detail.movie.title, startMs: fromStart ? 0 : startMs,
-            qualityLabelKey: qualityLabelKey, fileId: fileId, fromStart: fromStart)
+            qualityLabelKey: qualityLabelKey, fileId: fileId, fromStart: fromStart,
+            videoIsUpright: detail.versions.first { $0.file.id == fileId }?.file.metadata.isUpright)
     }
 
     /// Nil for an episode without a file.
@@ -40,6 +41,14 @@ nonisolated extension PlayerContext {
         return PlayerContext(
             title: title.text(fileName: item.fileName ?? "", locale: locale), startMs: startMs,
             qualityLabelKey: "detail.original", fileId: fileId)
+    }
+}
+
+nonisolated extension FileMetadata {
+    /// Nil without a size. Says nothing about rotation, which the player finds out.
+    var isUpright: Bool? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return height > width
     }
 }
 
@@ -77,6 +86,8 @@ final class LibraryPlayback {
     @ObservationIgnored private let find: @Sendable (UInt64, String) async throws -> LibraryPlayTarget
     @ObservationIgnored private weak var page: (any LibraryPlayerPage)?
     @ObservationIgnored private var wanted: PlayerContext?
+    /// What the request under way knows about the picture's shape.
+    var knownUpright: Bool? { wanted?.videoIsUpright }
     @ObservationIgnored private var ticket = 0
     @ObservationIgnored private var lookup: Task<Void, Never>?
 

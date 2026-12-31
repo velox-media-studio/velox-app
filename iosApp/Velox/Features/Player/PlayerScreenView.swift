@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import VeloxPlayer
 #if os(iOS)
 import UIKit
@@ -6,73 +7,567 @@ import UIKit
 import AppKit
 #endif
 
-/// Temporary playback page wired to `PlayerModel`. Uses the shared single
-/// `CAMetalLayer` owned by the model; closing this page only stops playback and
-/// leaves the session/layer alive for the next open.
+/// Values a gesture or the mouse needs between two events. Nothing draws them.
+@MainActor
+private final class PlayerScratch {
+    var brightness = 0.5
+    var volume = 1.0
+    var usesSystemVolume = false
+    var pointer: CGPoint?
+    var pointerSeen = Date.distantPast
+}
+
+/// The playback page. Uses the shared single `CAMetalLayer` owned by the model;
+/// closing the page only stops playback and leaves the session and layer alive
+/// for the next open.
 struct PlayerScreenView: View {
     let onClose: () -> Void
     @Environment(\.locale) private var locale
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.accessibilityVoiceOverEnabled) private var voiceOver
+    @Environment(AppModel.self) private var app: AppModel?
     @State private var model = PlayerModel.shared
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
-    @State private var controlsVisible = true
-    @State private var hideTask: Task<Void, Never>?
+    @State private var page = PlayerPageState()
+    @State private var scratch = PlayerScratch()
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
-    @Environment(AppModel.self) private var app: AppModel?
     /// What the source says after playback of one of its files failed.
     @State private var sourceError: SourceError?
+    #if os(iOS)
+    @State private var levels = PlayerDeviceLevels()
+    #endif
 
     var body: some View {
-        ZStack {
-            Color.black.ignoresSafeArea()
-            PlayerSurface(host: model.layerHost)
-                .ignoresSafeArea()
-            // The one video layer still holds the previous film's last frame.
-            if showsNothingYet { Color.black.ignoresSafeArea() }
-            Color.clear
-                .contentShape(Rectangle())
-                .onTapGesture { showControls() }
-                .ignoresSafeArea()
-
-            if model.isDownloading {
-                downloadingOverlay
-            } else if showsError {
-                if let playback = app?.playback, let problem = playback.problem {
-                    // The file was never found, so there is no source to name.
-                    sourceErrorOverlay(problem, source: "", name: model.title ?? "") { playback.retry() }
-                } else if let file = model.sourceFile, let problem = sourceProblem {
-                    sourceErrorOverlay(problem, file: file)
-                } else {
-                    errorOverlay
-                }
-            } else if model.status == .loading || model.status == .buffering
-                || (model.isWaitingForData && model.connection != .ok) {
-                loadingOverlay
+        GeometryReader { outer in
+            let safe = outer.safeAreaInsets
+            GeometryReader { geometry in
+                screen(size: geometry.size, safe: safe)
             }
-
-            bottomScrim
-                .opacity(controlsActuallyHidden || showsError ? 0 : 1)
-                .allowsHitTesting(false)
-                .animation(.easeInOut(duration: 0.18), value: controlsVisible)
-            controlsOverlay
-                .opacity(controlsActuallyHidden ? 0 : 1)
-                .allowsHitTesting(!controlsActuallyHidden)
-                .animation(.easeInOut(duration: 0.18), value: controlsVisible)
+            .ignoresSafeArea()
         }
-        .playerSystemChrome(statusBarHidden: systemChromeHidden)
-        .onAppear {
-            showControls()
+        .background(Color.black.ignoresSafeArea())
+        // The page is dark whatever the system's appearance is.
+        .environment(\.colorScheme, .dark)
+        .playerSystemChrome(statusBarHidden: !controlsShown)
+        .fileImporter(isPresented: pickingSubtitle, allowedContentTypes: Self.subtitleTypes) { result in
+            guard case .success(let url) = result else { return }
+            model.addSubtitleFile(url) { added in
+                if !added { page.say(text("sub.addFailed")) }
+            }
         }
-        .onDisappear {
-            hideTask?.cancel()
-            hideTask = nil
-        }
+        .onAppear(perform: appeared)
+        .onDisappear(perform: left)
         .onChange(of: model.errorInfo) { _, _ in
             showErrorDetails = false
             copiedErrorDetail = false
         }
+        .onChange(of: showsError) { _, failed in
+            if failed {
+                page.panel = nil
+                page.unlock()
+            }
+        }
+        .onChange(of: model.status == .ended) { _, ended in
+            if ended, !page.locked { page.show() }
+        }
+        .onChange(of: model.video) { _, video in
+            #if os(iOS)
+            if let upright = PlayerRotation.isUpright(
+                width: video.width, height: video.height, rotation: video.rotation) {
+                PlayerOrientation.shared.videoShape(isUpright: upright)
+            }
+            #endif
+        }
+        .onChange(of: page.locked) { _, locked in
+            #if os(iOS)
+            PlayerOrientation.shared.setLocked(locked)
+            #endif
+        }
         .task(id: brokeWhilePlaying) { await askSource() }
+        #if DEBUG
+        .task(id: model.durationMs == nil) { holdScrubForScreenshot() }
+        #endif
+        .task(id: HidingTimer(delay: hideDelay, interaction: page.interaction, visible: page.controlsVisible)) {
+            await hideAfterDelay()
+        }
     }
+
+    private static let subtitleTypes = ["srt", "ass", "ssa", "vtt", "sub", "sup"]
+        .compactMap { UTType(filenameExtension: $0) }
+
+    private var pickingSubtitle: Binding<Bool> {
+        Binding(get: { page.pickingSubtitle }, set: { page.pickingSubtitle = $0 })
+    }
+
+    private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
+
+    // MARK: - Layout
+
+    private func layout(_ size: CGSize) -> PlayerLayoutKind {
+        #if os(macOS)
+        .mac
+        #else
+        UIDevice.current.userInterfaceIdiom != .phone ? .pad : size.width > size.height ? .phoneSideways : .phoneUpright
+        #endif
+    }
+
+    private struct PanelPlace: Equatable {
+        var width: Double
+        var height: Double
+        var trailing: Double
+        var top: Double
+        var bottom: Double
+        var radius: Double
+        var taken: PlayerStage.Panel
+    }
+
+    private func panelPlace(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> PanelPlace {
+        if kind == .phoneUpright {
+            let height = (size.height * 0.6).rounded()
+            return PanelPlace(
+                width: size.width - 16, height: height, trailing: 8, top: size.height - height - 8, bottom: 8,
+                radius: 36, taken: .bottom(height + 8))
+        }
+        let pad = kind == .pad
+        let inset = pad ? 16.0 : 14
+        let trailing = max(inset, safe.trailing)
+        let top = max(inset, safe.top)
+        let width = min(pad ? 400.0 : 350, size.width - trailing - inset)
+        return PanelPlace(
+            width: width, height: size.height - top - inset, trailing: trailing, top: top, bottom: inset,
+            radius: pad ? 30 : 36, taken: .side(width + trailing))
+    }
+
+    private struct StageKey: Equatable {
+        var size: CGSize
+        var stage: PlayerStage
+        var picture: CGSize
+    }
+
+    private func stageKey(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> StageKey {
+        let aspect = model.video.aspect ?? 16.0 / 9
+        let panel: PlayerStage.Panel = page.panel == nil ? .none : panelPlace(kind, size: size, safe: safe).taken
+        let fitted = PlayerStage.fitted(width: size.width, height: size.height, aspect: aspect)
+        return StageKey(
+            size: size,
+            stage: PlayerStage.beside(
+                panel, width: size.width, height: size.height, aspect: aspect,
+                compact: kind == .phoneSideways, rounded: kind != .mac),
+            picture: CGSize(width: fitted.width, height: fitted.height))
+    }
+
+    private func screen(size: CGSize, safe: EdgeInsets) -> some View {
+        let _ = PlayerDrawCount.note("screen")
+        let kind = layout(size)
+        let place = panelPlace(kind, size: size, safe: safe)
+        let stage = stageKey(kind, size: size, safe: safe)
+        let side = page.panel != nil && kind != .phoneUpright
+        let stalled = isStalled
+        return ZStack {
+            Color.black
+            PlayerSurface(host: model.layerHost)
+            // The one video layer still holds the previous film's last frame.
+            if showsNothingYet { Color.black }
+            input
+            if page.panel != nil {
+                Color.clear
+                    .contentShape(Rectangle())
+                    .onTapGesture { page.closePanel() }
+                    .accessibilityHidden(true)
+            }
+
+            status(stalled: stalled)
+
+            chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
+
+            PlayerLostBanner(
+                model: model, sourceName: sourceName,
+                top: max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
+
+            panel(kind, place: place)
+
+            if page.locked, page.unlockVisible {
+                PlayerUnlockButton(page: page, locale: locale, bottom: max(28, safe.bottom + 8))
+                    .transition(.opacity)
+            }
+            PlayerHUDLayer(
+                page: page, top: kind == .phoneSideways ? 18 : max(54, safe.top + 8),
+                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110))
+            #if os(iOS)
+            PlayerVolumeHost(levels: levels)
+                .frame(width: 1, height: 1)
+                .position(x: 0, y: 0)
+            #endif
+        }
+        .frame(width: size.width, height: size.height)
+        .animation(panelAnimation, value: page.panel != nil)
+        .animation(.easeInOut(duration: 0.2), value: page.unlockVisible)
+        .onChange(of: stage, initial: true) { old, new in
+            // A new size is a new screen shape, which moves on its own.
+            let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
+            model.layerHost.setStage(new.stage, picture: new.picture, container: new.size, duration: duration)
+        }
+    }
+
+    private var panelAnimation: Animation {
+        reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.78)
+    }
+
+    @ViewBuilder private func panel(_ kind: PlayerLayoutKind, place: PanelPlace) -> some View {
+        if let shown = page.panel {
+            PlayerPanel(model: model, page: page, kind: shown, radius: place.radius, locale: locale)
+                .frame(width: place.width, height: place.height)
+                .padding(.trailing, place.trailing)
+                .padding(.top, place.top)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .transition(reduceMotion ? .opacity : .offset(
+                    x: kind == .phoneUpright ? 0 : place.width + place.trailing,
+                    y: kind == .phoneUpright ? place.height + place.bottom : 0
+                ).combined(with: .opacity))
+                .zIndex(1)
+        }
+    }
+
+    // MARK: - Touches, mouse and keys
+
+    private var input: some View {
+        #if os(iOS)
+        PlayerTouchSurface(context: gestureContext, perform: perform, key: press)
+            .accessibilityElement()
+            .accessibilityIdentifier("playerSurface")
+            .accessibilityAction { page.controlsVisible ? page.hide() : page.show() }
+        #else
+        PlayerMouseSurface(
+            click: {
+                if page.panel != nil {
+                    page.closePanel()
+                } else if !showsError {
+                    model.togglePlayPause()
+                    page.show()
+                }
+            },
+            scroll: scrolled, key: press)
+        .onContinuousHover { phase in
+            guard case .active(let location) = phase else { return }
+            pointerMoved(to: location)
+        }
+        .accessibilityHidden(true)
+        #endif
+    }
+
+    #if os(iOS)
+    private var gestureContext: @MainActor (Double, Double) -> PlayerGestureMachine.Context {
+        { width, height in
+            PlayerGestureMachine.Context(
+                width: width, height: height, durationMs: showsError ? 0 : model.durationMs ?? 0,
+                positionMs: model.position.shownMs, rate: model.speed, controlsVisible: controlsShown,
+                locked: page.locked)
+        }
+    }
+
+    private func perform(_ actions: [PlayerGestureMachine.Action]) {
+        for action in actions {
+            switch action {
+            case .showControls:
+                page.show()
+            case .hideControls:
+                if !showsError { page.hide() }
+            case .togglePlayPause:
+                model.togglePlayPause()
+                page.show()
+            case .skip(let seconds, let total):
+                model.skip(by: Int64(seconds) * 1000)
+                page.splash(
+                    forward: seconds > 0,
+                    text: String(format: text(seconds > 0 ? "skip.forward" : "skip.back"), Int64(abs(total))))
+            case .holdBegan(let rate):
+                model.setSpeed(rate)
+                page.flash(PlayerHUD(icon: "forward.fill", text: SpeedScale.label(rate) + "×"), stays: true)
+            case .holdEnded(let restore):
+                model.setSpeed(restore)
+                page.clearHUD()
+            case .seekMoved(let target, let offset):
+                seek(to: target, offset: offset)
+            case .seekEnded(let target):
+                model.scrubEnded(at: fraction(of: target))
+                page.clearHUD()
+                page.show()
+            case .seekCancelled:
+                model.scrubCancelled()
+                page.clearHUD()
+            case .brightnessBegan:
+                scratch.brightness = levels.brightness ?? 0.5
+            case .brightness(let delta):
+                let value = min(max(scratch.brightness + delta, 0), 1)
+                levels.setBrightness(value)
+                page.flash(PlayerHUD(icon: "sun.max.fill", text: percent(value), level: value))
+            case .volumeBegan:
+                let system = levels.systemVolume
+                scratch.usesSystemVolume = system != nil
+                scratch.volume = system ?? (model.isMuted ? 0 : min(model.volume, 100) / 100)
+            case .volume(let delta):
+                let value = min(max(scratch.volume + delta, 0), 1)
+                if scratch.usesSystemVolume {
+                    levels.setSystemVolume(value)
+                } else {
+                    setPlayerVolume(value * 100)
+                }
+                page.flash(volumeHUD(value))
+            case .revealUnlock:
+                page.revealUnlock()
+            }
+        }
+    }
+    #else
+    private func scrolled(_ x: Double, _ y: Double) {
+        guard !showsError else { return }
+        if abs(y) > abs(x) {
+            changeVolume(by: y * 0.3)
+        } else if x != 0, let duration = model.durationMs, duration > 0 {
+            let width = max(NSApp.keyWindow?.frame.width ?? 1000, 1)
+            let span = min(Double(duration) * 0.4, 600_000)
+            model.skip(by: Int64(x / width * span))
+            page.show()
+        }
+    }
+
+    private func pointerMoved(to location: CGPoint) {
+        // A view that lays itself out again reports the pointer without a move.
+        guard scratch.pointer != location else { return }
+        scratch.pointer = location
+        guard !page.controlsVisible || Date().timeIntervalSince(scratch.pointerSeen) > 0.4 else { return }
+        scratch.pointerSeen = Date()
+        page.show()
+    }
+    #endif
+
+    private var fullscreen: Bool {
+        #if os(macOS)
+        NSApp.keyWindow?.styleMask.contains(.fullScreen) == true
+        #else
+        false
+        #endif
+    }
+
+    private func press(_ key: PlayerKey) {
+        guard !page.locked,
+              let command = PlayerCommand.of(key, panelOpen: page.panel != nil, fullscreen: fullscreen)
+        else { return }
+        switch command {
+        case .closePanel:
+            page.closePanel()
+            return
+        case .exitFullscreen, .fullscreen:
+            #if os(macOS)
+            NSApp.keyWindow?.toggleFullScreen(nil)
+            #endif
+            return
+        default:
+            break
+        }
+        guard !showsError else { return }
+        switch command {
+        case .playPause:
+            model.togglePlayPause()
+            page.show()
+        case .back:
+            model.skip(by: -10_000)
+            page.show()
+        case .forward:
+            model.skip(by: 30_000)
+            page.show()
+        case .volumeUp: changeVolume(by: 5)
+        case .volumeDown: changeVolume(by: -5)
+        case .mute:
+            let muted = !model.isMuted
+            model.setMuted(muted)
+            page.flash(volumeHUD(muted ? 0 : min(model.volume, 100) / 100))
+        case .nextSubtitle:
+            let tracks = model.tracks.filter { $0.type == .subtitle }
+            let next = PlayerCommand.subtitle(after: model.activeSubtitleTrackId, in: tracks.map(\.id))
+            model.selectSubtitleTrack(next)
+            let name = tracks.first { $0.id == next }
+                .map { PlayerTrackNames.subtitle(.init($0), locale: locale).name } ?? text("sub.off")
+            page.say(String(format: text("sub.toast"), name))
+        case .slower, .faster:
+            let rate = SpeedScale.step(from: model.speed, up: command == .faster)
+            model.setSpeed(rate)
+            page.flash(PlayerHUD(icon: "gauge.with.needle", text: SpeedScale.label(rate) + "×"))
+        case .togglePanel:
+            if page.panel == nil { page.open(.tabs(.subtitles)) } else { page.closePanel() }
+        case .closePanel, .exitFullscreen, .fullscreen:
+            break
+        }
+    }
+
+    private func changeVolume(by amount: Double) {
+        let value = min(max((model.isMuted ? 0 : model.volume) + amount, 0), 100)
+        setPlayerVolume(value)
+        page.flash(volumeHUD(value / 100))
+    }
+
+    private func setPlayerVolume(_ value: Double) {
+        if model.isMuted { model.setMuted(false) }
+        model.setVolume(value)
+    }
+
+    private func percent(_ share: Double) -> String { "\(Int((share * 100).rounded()))%" }
+
+    private func volumeHUD(_ share: Double) -> PlayerHUD {
+        PlayerHUD(
+            icon: share == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", text: percent(share), level: share)
+    }
+
+    private func fraction(of milliseconds: UInt64) -> Double {
+        guard let duration = model.durationMs, duration > 0 else { return 0 }
+        return min(Double(milliseconds) / Double(duration), 1)
+    }
+
+    private func seek(to target: UInt64, offset: Int64) {
+        model.scrubMoved(to: fraction(of: target))
+        page.show()
+        let sign = offset < 0 ? "-" : "+"
+        page.flash(
+            PlayerHUD(
+                icon: offset < 0 ? "backward.fill" : "forward.fill",
+                text: "\(VeloxFormat.clock(milliseconds: target))  \(sign)\(VeloxFormat.clock(milliseconds: UInt64(abs(offset))))"),
+            stays: true)
+    }
+
+    // MARK: - Controls
+
+    private var showsError: Bool {
+        !model.isDownloading && model.status == .error
+    }
+
+    private var waiting: Bool {
+        model.isDownloading || model.status == .loading || model.status == .buffering
+            || (model.isWaitingForData && model.connection != .ok)
+    }
+
+    /// The source is gone and playback has stopped for want of data. Reads the
+    /// position only then, so that playing does not redraw the page.
+    private var isStalled: Bool {
+        #if DEBUG
+        if PlayerPageState.argumentValue("-veloxFakeLink") == "stalled" { return true }
+        #endif
+        guard model.connection != .ok, model.status != .error, model.isWaitingForData else { return false }
+        return true
+    }
+
+    private var controlsShown: Bool {
+        if page.hideControlsForTest || page.locked { return false }
+        return page.controlsVisible || showsError || isStalled
+    }
+
+    private var hideDelay: Double? {
+        #if os(macOS)
+        let pointer = true
+        #else
+        let pointer = false
+        #endif
+        return PlayerChromeConditions(
+            playing: !model.paused && model.status != .ended, scrubbing: model.position.isScrubbing,
+            panelOpen: page.panel != nil, failed: showsError, waiting: waiting || isStalled,
+            voiceOver: voiceOver
+        ).autoHideDelay(pointer: pointer)
+    }
+
+    private struct HidingTimer: Equatable {
+        var delay: Double?
+        var interaction: Int
+        var visible: Bool
+    }
+
+    private func hideAfterDelay() async {
+        guard page.controlsVisible, !page.keepControls, let hideDelay else { return }
+        try? await Task.sleep(for: .seconds(hideDelay))
+        guard !Task.isCancelled else { return }
+        page.hide()
+        #if os(macOS)
+        // The pointer comes back with the next move of the mouse.
+        if NSApp.isActive, NSApp.keyWindow != nil { NSCursor.setHiddenUntilMouseMoves(true) }
+        #endif
+    }
+
+    @ViewBuilder private func chrome(
+        _ kind: PlayerLayoutKind, safe: EdgeInsets, taken: Double, stalled: Bool
+    ) -> some View {
+        // Held upright, the panel covers the lower part; the controls give way.
+        let shown = controlsShown && !(kind == .phoneUpright && page.panel != nil)
+        let transport = !showsError && !stalled && !model.isDownloading
+        ZStack {
+            if taken == 0 {
+                LinearGradient(
+                    stops: [
+                        .init(color: .black.opacity(0.66), location: 0),
+                        .init(color: .black.opacity(0), location: 0.3),
+                        .init(color: .black.opacity(0), location: 0.48),
+                        .init(color: .black.opacity(0.82), location: 1),
+                    ],
+                    startPoint: .top, endPoint: .bottom)
+                    .allowsHitTesting(false)
+            }
+            PlayerControls(
+                model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
+                showsTransport: transport, onClose: close, locale: locale)
+        }
+        .opacity(shown ? 1 : 0)
+        .allowsHitTesting(shown)
+        .accessibilityHidden(!shown)
+        .animation(.easeInOut(duration: 0.2), value: shown)
+    }
+
+    private var headline: String? {
+        let media = model.tracks.first { $0.id == model.activeAudioTrackId && $0.type == .audio }
+            .map { PlayerTrackNames.Track($0).media }
+        let format: HdrFormat? = switch model.video.hdr {
+        case .hdr10: .hdr10
+        case .hdr10Plus: .hdr10Plus
+        case .hlg: .hlg
+        case .dolbyVision: .dolbyVision
+        case .sdr: nil
+        }
+        return PlayerTrackNames.headline(
+            width: model.video.width, height: model.video.height, hdr: format,
+            atmos: media.map(PlayerTrackNames.saysAtmos) ?? false, locale: locale)
+    }
+
+    private func close() {
+        onClose()
+    }
+
+    // MARK: - Coming and going
+
+    private func appeared() {
+        page.show()
+        #if os(iOS)
+        StatusBarStyleStore.shared.playerStyle = .lightContent
+        let video = model.video
+        let known = PlayerRotation.isUpright(width: video.width, height: video.height, rotation: video.rotation)
+        PlayerOrientation.shared.playerOpened(videoIsUpright: known ?? app?.playback?.knownUpright)
+        #endif
+    }
+
+    private func left() {
+        model.layerHost.setStage(.full, picture: .zero, container: .zero, duration: 0)
+        #if os(iOS)
+        levels.restore()
+        StatusBarStyleStore.shared.playerStyle = nil
+        PlayerOrientation.shared.playerClosed()
+        #endif
+    }
+
+    #if DEBUG
+    /// `-veloxScrub 0.4` holds the progress bar there, as a finger would.
+    private func holdScrubForScreenshot() {
+        guard model.durationMs != nil,
+              let share = PlayerPageState.argumentValue("-veloxScrub").flatMap(Double.init) else { return }
+        model.scrubMoved(to: share)
+    }
+    #endif
+
+    // MARK: - Waiting and failing
 
     private var showsNothingYet: Bool {
         model.durationMs == nil && (model.status == .loading || model.status == .error)
@@ -101,13 +596,64 @@ struct PlayerScreenView: View {
 
     private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
 
-    private func sourceErrorOverlay(_ problem: PlaybackProblem, file: SourceFileRequest) -> some View {
-        let source = app?.sources.store.state.source(file.sourceId).map(sourceStrings.sourceName) ?? ""
-        let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
-        return sourceErrorOverlay(problem, source: source, name: name) { model.retry() }
+    private var sourceName: String {
+        model.sourceFile
+            .flatMap { app?.sources.store.state.source($0.sourceId) }
+            .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    private func sourceErrorOverlay(
+    @ViewBuilder private func status(stalled: Bool) -> some View {
+        if model.isDownloading {
+            downloadingPage
+        } else if showsError {
+            if let playback = app?.playback, let problem = playback.problem {
+                // The file was never found, so there is no source to name.
+                sourceErrorPage(problem, source: "", name: model.title ?? "") { playback.retry() }
+            } else if let file = model.sourceFile, let problem = sourceProblem {
+                let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
+                sourceErrorPage(problem, source: sourceName, name: name) { model.retry() }
+            } else {
+                errorPage
+            }
+        } else if stalled {
+            PlayerNoticePage(
+                title: text("lost.title"), message: text("lost.text"),
+                titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText"
+            ) {
+                ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
+            } extra: {
+                EmptyView()
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("playerLost")
+        } else if waiting {
+            PlayerAfterMoment {
+                PlayerSpinner(text: model.isConnecting
+                    ? sourceStrings("play.connecting")
+                    : L10n.string("player.loading", locale: locale))
+            }
+            .allowsHitTesting(false)
+        }
+    }
+
+    private var downloadingPage: some View {
+        PlayerNoticePage(title: L10n.string("player.downloading", locale: locale), message: nil,
+                         titleIdentifier: "playerDownloadingTitle") {
+            ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
+        } extra: {
+            Button(L10n.string("player.cancel", locale: locale)) {
+                model.cancelDownload()
+                close()
+            }
+            .buttonStyle(PlayerPageButtonStyle())
+            .padding(.top, 10)
+            .accessibilityIdentifier("playerCancelDownload")
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playerDownloading")
+    }
+
+    private func sourceErrorPage(
         _ problem: PlaybackProblem, source: String, name: String, retry: @escaping () -> Void
     ) -> some View {
         let strings = sourceStrings
@@ -118,240 +664,70 @@ struct PlayerScreenView: View {
             case .fileName: strings(line.key, name)
             }
         }
-        return VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(.yellow)
-            Text(verbatim: line(problem.title))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("playerErrorTitle")
-            Text(verbatim: line(problem.text))
-                .font(.system(size: 14))
-                .foregroundStyle(.white.opacity(0.85))
-                .multilineTextAlignment(.center)
-                .accessibilityIdentifier("playerErrorMessage")
+        return PlayerNoticePage(title: line(problem.title), message: line(problem.text)) {
+            errorMark
+        } extra: {
             HStack(spacing: 12) {
-                Button {
-                    hideTask?.cancel()
-                    onClose()
-                } label: {
-                    Text(L10n.string("player.close", locale: locale))
-                        .font(.system(size: 15, weight: .semibold))
-                        .padding(.horizontal, 12)
-                        .frame(minHeight: 44)
-                }
-                .buttonStyle(.bordered)
-                .tint(.white)
-                .accessibilityIdentifier("playerErrorClose")
+                Button(L10n.string("player.close", locale: locale), action: close)
+                    .buttonStyle(PlayerPageButtonStyle())
+                    .accessibilityIdentifier("playerErrorClose")
                 if problem.canRetry { retryButton(retry) }
             }
+            .padding(.top, 10)
         }
-        .padding(24)
-        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.horizontal, 24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playerError")
     }
 
+    private var errorMark: some View {
+        Image(systemName: "exclamationmark.triangle")
+            .font(.system(size: 34, weight: .medium))
+            .foregroundStyle(VeloxPalette.dark.lamp)
+    }
+
     private func retryButton(_ retry: @escaping () -> Void) -> some View {
-        Button {
+        Button(L10n.string("common.retry", locale: locale)) {
             retry()
-            showControls()
-        } label: {
-            Text(L10n.string("common.retry", locale: locale))
-                .font(.system(size: 15, weight: .semibold))
-                .padding(.horizontal, 18)
-                .frame(minHeight: 44)
+            page.show()
         }
-        .buttonStyle(.borderedProminent)
+        .buttonStyle(PlayerPageButtonStyle(main: true))
         .accessibilityIdentifier("playerRetry")
     }
 
-    private var showsError: Bool {
-        !model.isDownloading && model.status == .error
-    }
-
-    /// The error page keeps the top bar up, so there is always a way out.
-    private var controlsActuallyHidden: Bool {
-        controlsHiddenForTest || (!controlsVisible && !showsError)
-    }
-
-    private var systemChromeHidden: Bool {
-        #if os(iOS)
-        return UIDevice.current.userInterfaceIdiom == .phone
-            && verticalSizeClass == .compact
-            && controlsActuallyHidden
-        #else
-        return false
-        #endif
-    }
-
-    /// Full-width dark base behind the controls. It extends to the very bottom
-    /// edge (including the home-indicator area) and fades out at its top edge.
-    private var bottomScrim: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0), location: 0),
-                .init(color: .black.opacity(0.52), location: 0.38),
-                .init(color: .black.opacity(0.86), location: 1)
-            ],
-            startPoint: .top,
-            endPoint: .bottom
-        )
-        .frame(maxWidth: .infinity)
-        .frame(height: 240)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-        .ignoresSafeArea()
-    }
-
-    private var controlsHiddenForTest: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-veloxHideControls")
-        #else
-        false
-        #endif
-    }
-
-    private var controlsKeepVisibleForTest: Bool {
-        #if DEBUG
-        ProcessInfo.processInfo.arguments.contains("-veloxKeepControls")
-        #else
-        false
-        #endif
-    }
-
-    private var controlsOverlay: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                controlButton(
-                    icon: "xmark",
-                    label: L10n.string("player.close", locale: locale),
-                    identifier: "playerClose"
-                ) {
-                    hideTask?.cancel()
-                    onClose()
+    private var errorPage: some View {
+        PlayerNoticePage(
+            title: L10n.string("player.error.title", locale: locale),
+            message: model.errorInfo.map { errorSummary(for: $0.category) }
+        ) {
+            errorMark
+        } extra: {
+            // A source's detail would show the address the file streams from.
+            let detail = model.sourceFile == nil ? model.errorInfo?.detail ?? "" : ""
+            if !detail.isEmpty, showErrorDetails {
+                Text(verbatim: detail)
+                    .playerFont(12)
+                    .foregroundStyle(VeloxPalette.dark.dimText)
+                    .textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("playerErrorDetail")
+                Button(L10n.string(copiedErrorDetail ? "player.error.copied" : "player.error.copy", locale: locale)) {
+                    copyToPasteboard(detail)
+                    copiedErrorDetail = true
                 }
-                Text(verbatim: model.title ?? "")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .lineLimit(1)
-                    .shadow(radius: 2)
-                    .accessibilityIdentifier("playerTitle")
-                Spacer(minLength: 8)
-                subtitleMenu
-                audioMenu
+                .buttonStyle(PlayerPageButtonStyle())
+                .accessibilityIdentifier("playerErrorCopy")
             }
-            .padding(.horizontal, 12)
-            .padding(.top, 8)
-            Spacer(minLength: 0)
-            // Nothing to play or seek on the error page, and these would cover it.
-            if !showsError {
-                TransportControls(model: model, onInteraction: { showControls() })
-                    .padding(.horizontal, 16)
-                    .padding(.bottom, 16)
-            }
-        }
-    }
-
-    private var loadingOverlay: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .tint(.white)
-                .scaleEffect(1.2)
-            Text(verbatim: model.isConnecting
-                ? sourceStrings("play.connecting")
-                : L10n.string("player.loading", locale: locale))
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
-        }
-        .padding(20)
-        .background(Color.black.opacity(0.55), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityIdentifier("playerLoading")
-    }
-
-    private var downloadingOverlay: some View {
-        VStack(spacing: 12) {
-            ProgressView()
-                .progressViewStyle(.circular)
-                .tint(.white)
-            Text(L10n.string("player.downloading", locale: locale))
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(.white)
-            Button {
-                hideTask?.cancel()
-                PlayerModel.shared.cancelDownload()
-                onClose()
-            } label: {
-                Text(L10n.string("player.cancel", locale: locale))
-                    .font(.system(size: 15, weight: .semibold))
-                    .padding(.horizontal, 16)
-                    .frame(minHeight: 44)
-            }
-            .buttonStyle(.borderedProminent)
-            .accessibilityIdentifier("playerCancelDownload")
-        }
-        .padding(20)
-        .background(Color.black.opacity(0.65), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("playerDownloading")
-    }
-
-    private var errorOverlay: some View {
-        VStack(spacing: 12) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .font(.system(size: 32))
-                .foregroundStyle(.yellow)
-            Text(L10n.string("player.error.title", locale: locale))
-                .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(.white)
-            if let info = model.errorInfo {
-                Text(verbatim: errorSummary(for: info.category))
-                    .font(.system(size: 14))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .multilineTextAlignment(.center)
-                    .accessibilityIdentifier("playerErrorMessage")
-                // A source's detail would show the address the file streams from.
-                if !info.detail.isEmpty, model.sourceFile == nil {
-                    DisclosureGroup(isExpanded: $showErrorDetails) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(verbatim: info.detail)
-                                .font(.system(size: 12))
-                                .foregroundStyle(.white.opacity(0.7))
-                                .textSelection(.enabled)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .accessibilityIdentifier("playerErrorDetail")
-                            Button {
-                                copyToPasteboard(info.detail)
-                                copiedErrorDetail = true
-                            } label: {
-                                Text(verbatim: L10n.string(
-                                    copiedErrorDetail ? "player.error.copied" : "player.error.copy",
-                                    locale: locale
-                                ))
-                                .font(.system(size: 13, weight: .semibold))
-                                .frame(minHeight: 32)
-                            }
-                            .buttonStyle(.bordered)
-                            .accessibilityIdentifier("playerErrorCopy")
-                        }
-                        .padding(.top, 6)
-                    } label: {
-                        Text(verbatim: L10n.string("player.error.details", locale: locale))
-                            .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.85))
-                    }
-                    .accessibilityIdentifier("playerErrorDetails")
+            HStack(spacing: 12) {
+                if !detail.isEmpty {
+                    Button(L10n.string("player.error.details", locale: locale)) { showErrorDetails.toggle() }
+                        .buttonStyle(PlayerPageButtonStyle())
+                        .accessibilityAddTraits(showErrorDetails ? .isSelected : [])
+                        .accessibilityIdentifier("playerErrorDetails")
                 }
+                retryButton { model.retry() }
             }
-            retryButton { model.retry() }
+            .padding(.top, 10)
         }
-        .padding(24)
-        .background(Color.black.opacity(0.72), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .padding(.horizontal, 24)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playerError")
     }
@@ -376,297 +752,11 @@ struct PlayerScreenView: View {
         NSPasteboard.general.setString(text, forType: .string)
         #endif
     }
-
-    private var audioMenu: some View {
-        let tracks = model.tracks.filter { $0.type == .audio }
-        return Menu {
-            ForEach(tracks) { track in
-                Button {
-                    model.selectAudioTrack(track.id)
-                    showControls()
-                } label: {
-                    if model.activeAudioTrackId == track.id {
-                        Label(trackLabel(track, fallbackKey: "player.audioTrack"), systemImage: "checkmark")
-                    } else {
-                        Text(trackLabel(track, fallbackKey: "player.audioTrack"))
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "waveform")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .disabled(tracks.isEmpty)
-        .accessibilityLabel(Text(L10n.string("player.audioTracks", locale: locale)))
-        .accessibilityIdentifier("playerAudioMenu")
-    }
-
-    private var subtitleMenu: some View {
-        let tracks = model.tracks.filter { $0.type == .subtitle }
-        return Menu {
-            Button {
-                model.selectSubtitleTrack(nil)
-                showControls()
-            } label: {
-                if model.activeSubtitleTrackId == nil {
-                    Label(L10n.string("player.off", locale: locale), systemImage: "checkmark")
-                } else {
-                    Text(L10n.string("player.off", locale: locale))
-                }
-            }
-            ForEach(tracks) { track in
-                Button {
-                    model.selectSubtitleTrack(track.id)
-                    showControls()
-                } label: {
-                    if model.activeSubtitleTrackId == track.id {
-                        Label(trackLabel(track, fallbackKey: "player.subtitleTrack"), systemImage: "checkmark")
-                    } else {
-                        Text(trackLabel(track, fallbackKey: "player.subtitleTrack"))
-                    }
-                }
-            }
-        } label: {
-            Image(systemName: "captions.bubble")
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .disabled(tracks.isEmpty)
-        .accessibilityLabel(Text(L10n.string("player.subtitles", locale: locale)))
-        .accessibilityIdentifier("playerSubtitleMenu")
-    }
-
-    private func trackLabel(_ track: PlayerTrackInfo, fallbackKey: String) -> String {
-        if let title = track.title, !title.isEmpty { return title }
-        if let lang = track.lang, !lang.isEmpty { return lang }
-        if let codec = track.codec, !codec.isEmpty { return "\(L10n.string(fallbackKey, locale: locale)) \(track.id) · \(codec)" }
-        return "\(L10n.string(fallbackKey, locale: locale)) \(track.id)"
-    }
-
-    private func controlButton(
-        icon: String,
-        label: String,
-        identifier: String,
-        action: @escaping () -> Void
-    ) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 44, height: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityIdentifier(identifier)
-    }
-
-    private func showControls() {
-        controlsVisible = true
-        hideTask?.cancel()
-        if controlsKeepVisibleForTest { return }
-        hideTask = Task {
-            try? await Task.sleep(for: .seconds(3))
-            guard !Task.isCancelled else { return }
-            await MainActor.run {
-                // A finger resting on the progress bar keeps the controls up.
-                if model.position.isScrubbing {
-                    showControls()
-                    return
-                }
-                withAnimation(.easeInOut(duration: 0.18)) {
-                    controlsVisible = false
-                }
-            }
-        }
-    }
-}
-
-/// Transport row reads `PlayerPosition` so 250 ms updates only invalidate this
-/// subtree (the progress bar and time labels), not the whole player page.
-private struct TransportControls: View {
-    let model: PlayerModel
-    let onInteraction: () -> Void
-    @Environment(\.locale) private var locale
-
-    var body: some View {
-        VStack(spacing: 4) {
-            HStack(spacing: 14) {
-                Text(verbatim: VeloxFormat.clock(milliseconds: currentMilliseconds))
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .accessibilityIdentifier("playerCurrentTime")
-                ProgressScrubber(model: model, onInteraction: onInteraction)
-                Text(verbatim: VeloxFormat.clock(milliseconds: model.durationMs ?? 0))
-                    .font(.system(size: 12, weight: .medium).monospacedDigit())
-                    .foregroundStyle(.white)
-                    .accessibilityIdentifier("playerDuration")
-            }
-            .padding(.horizontal, 4)
-            // Time runs from left to right in every language.
-            .environment(\.layoutDirection, .leftToRight)
-
-            HStack(spacing: 28) {
-                transportButton(
-                    icon: "gobackward.10",
-                    label: L10n.string("player.rewind10", locale: locale),
-                    identifier: "playerRewind10"
-                ) {
-                    model.skip(by: -10_000)
-                    onInteraction()
-                }
-                Button {
-                    if model.status == .ended {
-                        model.play()
-                    } else {
-                        model.togglePlayPause()
-                    }
-                    onInteraction()
-                } label: {
-                    Image(systemName: playPauseIcon)
-                        .font(.system(size: 30, weight: .semibold))
-                        .foregroundStyle(.black)
-                        .frame(width: 56, height: 56)
-                        .background(Color.white, in: Circle())
-                        .frame(width: 60, height: 60)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(verbatim: playPauseLabel))
-                .accessibilityIdentifier("playerPlayPause")
-                transportButton(
-                    icon: "goforward.10",
-                    label: L10n.string("player.forward10", locale: locale),
-                    identifier: "playerForward10"
-                ) {
-                    model.skip(by: 10_000)
-                    onInteraction()
-                }
-            }
-        }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
-    }
-
-    private var currentMilliseconds: UInt64 { model.position.shownMs }
-
-    private var playPauseIcon: String {
-        if model.status == .ended { return "arrow.counterclockwise" }
-        return model.paused ? "play.fill" : "pause.fill"
-    }
-
-    private var playPauseLabel: String {
-        if model.status == .ended { return L10n.string("player.replay", locale: locale) }
-        return model.paused
-            ? L10n.string("player.play", locale: locale)
-            : L10n.string("player.pause", locale: locale)
-    }
-
-    private func transportButton(icon: String, label: String, identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 23, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 48, height: 48)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// The progress bar. It is not a system slider: when something takes the drag
-/// away from one, it never reports the end, and the time stays where it was left.
-private struct ProgressScrubber: View {
-    let model: PlayerModel
-    let onInteraction: () -> Void
-    @Environment(\.locale) private var locale
-    /// True while a finger is on the bar. SwiftUI puts it back however the
-    /// gesture stops, also when it reports no end.
-    @GestureState private var isTouching = false
-
-    /// Room at either end for the knob, which is this big at its largest.
-    private let inset: CGFloat = 9
-
-    var body: some View {
-        let duration = model.durationMs ?? 0
-        let isDragging = model.position.isScrubbing
-        let played = share(model.position.shownMs, of: duration)
-        let buffered = share(model.position.bufferedMs ?? 0, of: duration)
-        GeometryReader { geometry in
-            let width = geometry.size.width
-            let length = max(width - inset * 2, 0)
-            let thickness: CGFloat = isDragging ? 8 : 4
-            let knob: CGFloat = isDragging ? inset * 2 : 12
-            ZStack(alignment: .leading) {
-                ZStack(alignment: .leading) {
-                    Color.white.opacity(0.25)
-                    Color.white.opacity(0.3).frame(width: length * buffered)
-                    Color.white.frame(width: length * played)
-                }
-                .frame(width: length, height: thickness)
-                .clipShape(Capsule())
-                .offset(x: inset)
-                Circle()
-                    .fill(.white)
-                    .frame(width: knob, height: knob)
-                    .shadow(color: .black.opacity(0.35), radius: 2)
-                    .offset(x: inset + length * played - knob / 2)
-                    .opacity(duration > 0 ? 1 : 0)
-            }
-            .frame(width: width, height: geometry.size.height, alignment: .leading)
-            .contentShape(Rectangle())
-            .animation(.easeOut(duration: 0.12), value: isDragging)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .updating($isTouching) { _, touching, _ in touching = true }
-                    .onChanged { drag in
-                        model.scrubMoved(to: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
-                    }
-                    .onEnded { drag in
-                        model.scrubEnded(at: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
-                        onInteraction()
-                    }
-            )
-        }
-        .frame(height: 44)
-        .disabled(duration == 0)
-        .onChange(of: isTouching) { _, touching in
-            if !touching { model.scrubCancelled() }
-            onInteraction()
-        }
-        .onDisappear { model.scrubCancelled() }
-        .accessibilityElement()
-        .accessibilityLabel(Text(verbatim: L10n.string("player.progress", locale: locale)))
-        .accessibilityValue(Text(verbatim: String(
-            format: L10n.template("player.progressValue", locale: locale),
-            VeloxFormat.clock(milliseconds: model.position.shownMs),
-            VeloxFormat.clock(milliseconds: duration))))
-        .accessibilityAdjustableAction { direction in
-            switch direction {
-            case .increment: model.skip(by: 10_000)
-            case .decrement: model.skip(by: -10_000)
-            @unknown default: break
-            }
-            onInteraction()
-        }
-        .accessibilityIdentifier("playerProgress")
-    }
-
-    private func share(_ milliseconds: UInt64, of duration: UInt64) -> CGFloat {
-        duration == 0 ? 0 : min(CGFloat(milliseconds) / CGFloat(duration), 1)
-    }
 }
 
 private extension View {
-    /// Hides the bottom home indicator at all times, and hides the status bar
-    /// only when requested (iPhone landscape playback with controls collapsed).
+    /// Hides the home indicator at all times, and the status bar along with the
+    /// controls.
     @ViewBuilder
     func playerSystemChrome(statusBarHidden: Bool) -> some View {
         #if os(iOS)

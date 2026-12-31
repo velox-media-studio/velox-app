@@ -152,6 +152,37 @@ public final class PlayerLayerHost {
         layer.position = CGPoint(x: bounds.midX, y: bounds.midY)
         layer.contentsScale = scale
     }
+
+    /// Moves and shrinks the picture without changing the layer's size, so the
+    /// player keeps its swapchain. `picture` is where the film shows inside the
+    /// layer, `container` is the size of the page the layer fills, and `stage` is
+    /// in points with y running down.
+    public func setStage(_ stage: PlayerStage, picture: CGSize, container: CGSize, duration: Double) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(duration <= 0)
+        CATransaction.setAnimationDuration(duration)
+        CATransaction.setAnimationTimingFunction(CAMediaTimingFunction(controlPoints: 0.3, 1.12, 0.4, 1))
+        #if os(macOS)
+        let down = layer.superlayer?.contentsAreFlipped() == true ? 1.0 : -1.0
+        #else
+        let down = 1.0
+        #endif
+        var transform = CATransform3DMakeTranslation(stage.offsetX, stage.offsetY * down, 0)
+        transform = CATransform3DScale(transform, stage.scale, stage.scale, 1)
+        layer.transform = transform
+        if stage.cornerRadius > 0, stage.scale > 0 {
+            let mask = (layer.mask as? CAShapeLayer) ?? CAShapeLayer()
+            let shown = CGRect(
+                x: (container.width - picture.width) / 2, y: (container.height - picture.height) / 2,
+                width: picture.width, height: picture.height)
+            let radius = min(stage.cornerRadius / stage.scale, min(shown.width, shown.height) / 2)
+            mask.path = CGPath(roundedRect: shown, cornerWidth: radius, cornerHeight: radius, transform: nil)
+            layer.mask = mask
+        } else {
+            layer.mask = nil
+        }
+        CATransaction.commit()
+    }
 }
 
 #if os(iOS)

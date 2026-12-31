@@ -305,7 +305,11 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
 final class VeloxHostingController: UIHostingController<AnyView> {
     override var childForStatusBarStyle: UIViewController? { nil }
     override var preferredStatusBarStyle: UIStatusBarStyle {
-        return StatusBarStyleStore.shared.style
+        return StatusBarStyleStore.shared.playerStyle ?? StatusBarStyleStore.shared.style
+    }
+    /// The player turns the phone on its side and back.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        PlayerOrientation.shared.mask ?? super.supportedInterfaceOrientations
     }
 }
 
@@ -314,6 +318,13 @@ final class StatusBarStyleStore {
     static let shared = StatusBarStyleStore()
     weak var controller: UIViewController?
     var defaultStyle: UIStatusBarStyle = .darkContent
+    /// Set while the player is up, over whatever the page under it asked for.
+    var playerStyle: UIStatusBarStyle? {
+        didSet {
+            guard oldValue != playerStyle else { return }
+            controller?.setNeedsStatusBarAppearanceUpdate()
+        }
+    }
     var style: UIStatusBarStyle = .darkContent {
         didSet {
             guard oldValue != style else { return }

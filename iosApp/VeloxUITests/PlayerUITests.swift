@@ -1,0 +1,282 @@
+#if os(iOS)
+import XCTest
+
+/// Drives the player page with a local film and takes a screenshot of each state.
+/// Skipped unless `VELOX_PLAYER_MEDIA` names a folder holding `chaptered.mkv`,
+/// a film of an hour or more with chapters, two audio tracks and subtitles, and
+/// `broken.mkv`, which is not a video.
+final class PlayerUITests: XCTestCase {
+    private var environment: [String: String] { ProcessInfo.processInfo.environment }
+    private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
+
+    @MainActor
+    override func setUp() async throws {
+        continueAfterFailure = true
+        XCUIDevice.shared.orientation = .portrait
+        XCUIDevice.shared.appearance = .dark
+    }
+
+    @MainActor
+    func test01ControlsAndPanels() throws {
+        let app = try play("-veloxKeepControls")
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height }, "the player lies on its side")
+        sleep(2)
+        shot("controls")
+        var buttons = [
+            "playerClose", "playerLock", "playerRewind10", "playerPlayPause", "playerForward30",
+            "playerSubtitlesAudio", "playerSpeed", "playerMore", "playerProgress",
+        ]
+        buttons.removeAll { element(app, $0).waitForExistence(timeout: 3) && atLeast44(element(app, $0)) }
+        XCTAssertEqual(buttons, [], "missing or smaller than 44 points")
+
+        element(app, "playerSubtitlesAudio").tap()
+        XCTAssertTrue(element(app, "playerSubtitleOff").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("panel-subtitles")
+        element(app, "playerSubtitleDelayMore").tap()
+        XCTAssertTrue(wait(5) { self.element(app, "playerSubtitleDelay").label.contains("+0.1") })
+        element(app, "playerTab-audio").tap()
+        XCTAssertTrue(element(app, "playerAudioTrack").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("panel-audio")
+        element(app, "playerTab-chapters").tap()
+        let chapters = app.descendants(matching: .any).matching(identifier: "playerChapter")
+        XCTAssertTrue(chapters.firstMatch.waitForExistence(timeout: 5))
+        sleep(1)
+        chapters.element(boundBy: 2).tap()
+        XCTAssertTrue(wait(10) { self.seconds(app, "playerCurrentTime") >= 1700 })
+        sleep(1)
+        shot("panel-chapters")
+        element(app, "playerPanelClose").tap()
+        XCTAssertTrue(element(app, "playerPanel").waitForNonExistence(timeout: 5))
+
+        element(app, "playerSpeed").tap()
+        XCTAssertTrue(element(app, "playerSpeed-1.5").waitForExistence(timeout: 5))
+        element(app, "playerSpeed-1.5").tap()
+        XCTAssertTrue(wait(5) { self.element(app, "playerSpeed").label.contains("1.5") })
+        sleep(1)
+        shot("panel-speed")
+        // A tap beside the panel closes it.
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.35)).tap()
+        XCTAssertTrue(element(app, "playerPanel").waitForNonExistence(timeout: 5))
+    }
+
+    @MainActor
+    func test02Lock() throws {
+        try XCTSkipIf(isPad)
+        let app = try play("-veloxKeepControls")
+        element(app, "playerLock").tap()
+        XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 3))
+        XCTAssertFalse(element(app, "playerClose").exists)
+        shot("locked")
+        XCTAssertTrue(element(app, "playerUnlock").waitForNonExistence(timeout: 6))
+        drag(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.5))
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 3))
+        element(app, "playerUnlock").tap()
+        XCTAssertTrue(element(app, "playerClose").waitForExistence(timeout: 3))
+        XCTAssertLessThan(seconds(app, "playerCurrentTime"), 60, "the swipe did not seek while locked")
+    }
+
+    @MainActor
+    func test03GesturesAndHiding() throws {
+        try XCTSkipIf(isPad)
+        let app = try play()
+        let close = element(app, "playerClose")
+        XCTAssertTrue(close.waitForNonExistence(timeout: 8), "the controls hide while playing")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 2), "a tap brings them at once")
+        element(app, "playerPlayPause").tap()
+        sleep(5)
+        XCTAssertTrue(close.exists, "paused, they stay")
+
+        let start = seconds(app, "playerCurrentTime")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.88, dy: 0.4)).doubleTap()
+        XCTAssertTrue(wait(8) { self.seconds(app, "playerCurrentTime") >= start + 9 }, "double tap: ten seconds on")
+        sleep(1)
+        let before = seconds(app, "playerCurrentTime")
+        drag(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.55, dy: 0.5))
+        sleep(2)
+        let moved = seconds(app, "playerCurrentTime") - before
+        XCTAssertTrue((110...170).contains(moved), "a quarter of the width is 150 seconds, got \(moved)")
+
+        let speed = element(app, "playerSpeed").label
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.45)).press(forDuration: 1.2)
+        sleep(1)
+        XCTAssertEqual(element(app, "playerSpeed").label, speed, "the rate is back after the hold")
+
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3), "a tap hides them")
+    }
+
+    @MainActor
+    func test04UprightPhone() throws {
+        try XCTSkipIf(isPad)
+        let app = try play("-veloxKeepControls")
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        // It stays on its side until the phone has really been turned.
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(8) { app.frame.height > app.frame.width }, "then it follows the phone")
+        sleep(2)
+        shot("upright-controls")
+        element(app, "playerSubtitlesAudio").tap()
+        XCTAssertTrue(element(app, "playerSubtitleOff").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("upright-panel")
+        element(app, "playerPanelClose").tap()
+        element(app, "playerSpeed").tap()
+        sleep(1)
+        shot("upright-speed")
+        element(app, "playerPanelClose").tap()
+        element(app, "playerClose").tap()
+        XCTAssertTrue(wait(5) { app.frame.height > app.frame.width })
+    }
+
+    @MainActor
+    func test05States() throws {
+        try XCTSkipIf(isPad)
+        var app = try play("-veloxKeepControls", "-veloxScrub", "0.42")
+        XCTAssertTrue(element(app, "playerBubble").waitForExistence(timeout: 8))
+        sleep(1)
+        shot("scrubbing")
+        app = try play("-veloxFakeLink", "banner", "-veloxKeepControls")
+        XCTAssertTrue(element(app, "playerLostBanner").waitForExistence(timeout: 5))
+        shot("lost-banner")
+        app = try play("-veloxFakeLink", "stalled")
+        XCTAssertTrue(element(app, "playerLost").waitForExistence(timeout: 5))
+        sleep(1)
+        shot("lost-stalled")
+        app = launch(["-playFile", try media("broken.mkv"), "-veloxKeepControls"])
+        XCTAssertTrue(element(app, "playerRetry").waitForExistence(timeout: 20))
+        sleep(1)
+        shot("error")
+        if element(app, "playerErrorDetails").exists {
+            element(app, "playerErrorDetails").tap()
+            sleep(1)
+            shot("error-details")
+        }
+        XCUIDevice.shared.appearance = .light
+        app = try play("-veloxKeepControls", "-uiAppearance", "light")
+        sleep(2)
+        shot("light-system")
+        XCUIDevice.shared.appearance = .dark
+        app = try play("-veloxKeepControls", "-uiSize", "accessibility5")
+        sleep(2)
+        shot("largest-text")
+        for name in ["playerClose", "playerLock", "playerSpeed", "playerSubtitlesAudio"] {
+            XCTAssertTrue(element(app, name).isHittable && atLeast44(element(app, name)), name)
+            XCTAssertTrue(app.frame.contains(element(app, name).frame), "\(name) is on screen")
+        }
+        element(app, "playerSubtitlesAudio").tap()
+        sleep(1)
+        shot("largest-text-panel")
+    }
+
+    /// Closing the player turns the phone back and leaves the page under it
+    /// where it was scrolled.
+    @MainActor
+    func test06ClosingKeepsThePage() throws {
+        try XCTSkipIf(isPad)
+        let app = launch(["-uiPage", "detail"])
+        let button = element(app, "playButton")
+        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        drag(app, from: CGVector(dx: 0.5, dy: 0.7), to: CGVector(dx: 0.5, dy: 0.58))
+        sleep(2)
+        let frame = button.frame
+        shot("page-before")
+        button.tap()
+        let close = app.buttons.matching(
+            NSPredicate(format: "identifier IN %@", ["playerClose", "playerErrorClose"])).firstMatch
+        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        sleep(1)
+        close.tap()
+        XCTAssertTrue(wait(8) { app.frame.height > app.frame.width }, "upright again")
+        sleep(2)
+        shot("page-after")
+        XCTAssertEqual(button.frame.minY, frame.minY, accuracy: 1, "scrolled where it was")
+    }
+
+    // MARK: - Helpers
+
+    private func media(_ name: String) throws -> String {
+        guard let folder = environment["VELOX_PLAYER_MEDIA"] else { throw XCTSkip("no film") }
+        return folder + "/" + name
+    }
+
+    @MainActor
+    private func launch(_ arguments: [String]) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
+        ] + arguments
+        app.launch()
+        return app
+    }
+
+    /// Opens the chaptered film and waits until it is playing.
+    @MainActor
+    private func play(_ arguments: String...) throws -> XCUIApplication {
+        let app = launch(["-playFile", try media("chaptered.mkv")] + arguments)
+        if arguments.contains("-veloxKeepControls") {
+            XCTAssertTrue(wait(20) { self.seconds(app, "playerDuration") > 3000 }, "the film opens")
+        } else {
+            XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 20))
+            sleep(2)
+        }
+        return app
+    }
+
+    @MainActor
+    private func element(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
+        app.descendants(matching: .any)[identifier].firstMatch
+    }
+
+    @MainActor
+    private func atLeast44(_ element: XCUIElement) -> Bool {
+        element.frame.width >= 43.5 && element.frame.height >= 43.5
+    }
+
+    /// "1:02:03" or "-12:05" as seconds.
+    @MainActor
+    private func seconds(_ app: XCUIApplication, _ identifier: String) -> Int {
+        let element = element(app, identifier)
+        guard element.exists else { return -1 }
+        return element.label.trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+            .split(separator: ":").reduce(0) { $0 * 60 + (Int($1) ?? 0) }
+    }
+
+    @MainActor
+    private func drag(_ app: XCUIApplication, from: CGVector, to: CGVector) {
+        app.coordinate(withNormalizedOffset: from)
+            .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: to),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
+
+    @MainActor
+    private func wait(_ timeout: TimeInterval, until condition: () -> Bool) -> Bool {
+        let end = Date().addingTimeInterval(timeout)
+        repeat {
+            if condition() { return true }
+            RunLoop.current.run(until: Date().addingTimeInterval(0.3))
+        } while Date() < end
+        return condition()
+    }
+
+    @MainActor
+    private func shot(_ name: String) {
+        let image = XCUIScreen.main.screenshot()
+        let attachment = XCTAttachment(screenshot: image)
+        attachment.name = name
+        attachment.lifetime = .keepAlways
+        add(attachment)
+        guard let directory = environment["VELOX_SHOTS"] else { return }
+        let prefix = isPad ? "ipad" : "iphone"
+        let url = URL(fileURLWithPath: directory).appendingPathComponent("\(prefix)-\(name).png")
+        XCTAssertNoThrow(try image.pngRepresentation.write(to: url))
+    }
+}
+#endif
