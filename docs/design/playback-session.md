@@ -509,6 +509,10 @@ rebuilds them; the sound continues. The limiter sits at the end of the filters,
 so use the boost, not a volume above 100, which is applied after it and can
 clip.
 
+Text subtitles always stay inside the picture, not in the black bars around it,
+and their size follows the height of the picture. When the picture fills the
+window and is cropped, they are placed and sized by the window instead.
+
 Where something does not work:
 
 - **ASS subtitles** keep their own font and colours; only size and lift apply.
