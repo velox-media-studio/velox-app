@@ -330,17 +330,22 @@ public struct BrightnessMemory {
 @MainActor
 public final class SingleObserver {
     private let center: NotificationCenter
+    private let queue: OperationQueue?
     private var token: NSObjectProtocol?
 
-    public init(center: NotificationCenter = .default) {
+    /// With no queue the handler runs where the notification is posted, which
+    /// then has to be the main actor. Tests use that: off Apple platforms,
+    /// posting from the main actor to the main queue waits for itself.
+    public init(center: NotificationCenter = .default, queue: OperationQueue? = .main) {
         self.center = center
+        self.queue = queue
     }
 
     public var isWatching: Bool { token != nil }
 
     public func start(_ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
         stop()
-        token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+        token = center.addObserver(forName: name, object: nil, queue: queue) { _ in
             MainActor.assumeIsolated { handler() }
         }
     }

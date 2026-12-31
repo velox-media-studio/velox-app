@@ -200,7 +200,7 @@ struct PlayerFixTests {
     @Test @MainActor func watchingAgainLeavesOneObserver() {
         let center = NotificationCenter()
         let name = Notification.Name("turned")
-        let observer = SingleObserver(center: center)
+        let observer = SingleObserver(center: center, queue: nil)
         var heard = 0
         observer.start(name) { heard += 1 }
         observer.start(name) { heard += 1 }
