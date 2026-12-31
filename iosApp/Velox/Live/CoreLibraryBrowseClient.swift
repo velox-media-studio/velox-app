@@ -204,13 +204,29 @@ nonisolated enum FirstScans {
     static func progress(_ services: CoreServices) async throws -> ScanProgress? {
         let states = services.core.scanStates()
         guard states.contains(where: { !$0.phase.isFinal }) else { return nil }
-        return progress(states, sources: try await services.library.listSources())
+        let sources = try await services.library.listSources()
+        var appFolderHasTitles = false
+        if let own = sources.first(where: { $0.address == appFolderAddress && $0.firstScanDone }) {
+            appFolderHasTitles = try await services.library.getLibraryPage(query: FfiLibraryQuery(
+                filter: FfiLibraryFilter(
+                    mediaType: nil, sourceId: own.id, watched: nil, genre: nil, yearMin: nil,
+                    yearMax: nil, resolution: nil, hdrFormat: nil, keyword: nil),
+                sort: .addedAt, direction: .desc, limit: 1, offset: 0)).total > 0
+        }
+        return progress(states, sources: sources, appFolderHasTitles: appFolderHasTitles)
     }
 
     /// One source scanned to the end is enough for the library to have been
-    /// seen; until then the scans under way are the first.
-    static func progress(_ states: [FfiScanState], sources: [FfiSource]) -> ScanProgress? {
-        guard !sources.contains(where: \.firstScanDone) else { return nil }
+    /// seen; until then the scans under way are the first. The app's own
+    /// folder is added without being asked for, so while it holds nothing it
+    /// does not count, as on the first-run page.
+    static func progress(
+        _ states: [FfiScanState], sources: [FfiSource], appFolderHasTitles: Bool
+    ) -> ScanProgress? {
+        let seen = sources.contains { source in
+            source.firstScanDone && (source.address != appFolderAddress || appFolderHasTitles)
+        }
+        guard !seen else { return nil }
         return sum(states.filter { !$0.phase.isFinal }, sources: sources)
     }
 

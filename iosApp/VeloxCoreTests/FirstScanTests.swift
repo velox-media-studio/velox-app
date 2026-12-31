@@ -21,7 +21,7 @@ private nonisolated struct MidScanClient: LibraryBrowseClient {
         overview.scan = FirstScans.progress(
             [FfiScanState(sourceId: 1, path: nil, phase: .identifying(
                 recognized: 1, filesDone: 1, filesTotal: 3, listingDone: true))],
-            sources: [source(listed: true, done: done)])
+            sources: [source(listed: true, done: done)], appFolderHasTitles: false)
         return overview
     }
 
@@ -37,6 +37,17 @@ private nonisolated struct MidScanClient: LibraryBrowseClient {
 
 extension CoreSuite {
     @Suite struct FirstScanning {
+        /// The app adds its own folder at first launch and scans it, empty.
+        @Test func theAppsOwnFolderCountsOnlyWithSomethingInIt() {
+            var own = source(listed: true, done: true)
+            own.id = 2
+            own.address = appFolderAddress
+            let sources = [own, source(listed: true, done: false)]
+            let states = [FfiScanState(sourceId: 1, path: nil, phase: .listing)]
+            #expect(FirstScans.progress(states, sources: sources, appFolderHasTitles: false) != nil)
+            #expect(FirstScans.progress(states, sources: sources, appFolderHasTitles: true) == nil)
+        }
+
         @MainActor @Test func aPageOpenedMidwayShowsTheScanInTheOrderTitlesArrive() async {
             let store = LibraryBrowseStore(client: MidScanClient(), defaults: nil)
             await store.start()
