@@ -31,6 +31,7 @@ var package = Package(
             path: "Sources/VeloxPlayer",
             sources: [
                 "PlaybackPacing.swift",
+                "LoopRules.swift",
                 "PlayerErrors.swift",
                 "PlayerGestures.swift",
                 "PlayerLifecycle.swift",
@@ -64,6 +65,7 @@ var package = Package(
                 "AppFolderAppleTests.swift",
                 "CoreAppleTests.swift",
                 "LiveShareAppleTests.swift",
+                "PlayerAdjustAppleTests.swift",
                 "PlayQueueAppleTests.swift",
                 "PlayerBehaviorTests.swift",
                 "SourcePlayAppleTests.swift",
@@ -77,6 +79,7 @@ var package = Package(
                 "FormattingTests.swift",
                 "LibraryDataRuleTests.swift",
                 "LibraryPlaybackTests.swift",
+                "LoopRuleTests.swift",
                 "ModelLoadingTests.swift",
                 "NearbyTests.swift",
                 "PlaybackPacingTests.swift",
