@@ -147,6 +147,65 @@ struct SourcePlayAppleTests {
         (0..<getdtablesize()).filter { fcntl($0, F_GETFD) != -1 }.count
     }
 
+    /// The library puts the player page up first and looks the file up after.
+    /// Nothing of an earlier open, and no spinner, may stay behind.
+    @Test func aLibraryLookupHandsThePlayerOverCleanly() async throws {
+        let bench = try await Bench(clips: ["First"], seconds: Self.clipSeconds)
+        defer { bench.remove() }
+        let player = PlayerModel.shared
+        let app = AppModel(
+            client: CoreLibraryClient(host: bench.host),
+            configuration: LaunchConfiguration(arguments: []), core: bench.host)
+        let playback = try #require(app.playback)
+        // A file of a folder gets its record when it is first played.
+        player.openSourceFile(bench.request("First"))
+        try await until("plays once") { player.status == .playing && player.position.positionMs > 0 }
+        await bench.close()
+        let listed = try await bench.entry("First").fileId
+        let good = PlayerContext(
+            title: "First", startMs: 0, qualityLabelKey: nil, fileId: try #require(listed))
+        let gone = PlayerContext(title: "Gone", startMs: 0, qualityLabelKey: nil, fileId: 999_999)
+
+        // Not found, after a film that was playing: its picture and state go at
+        // once, and the page ends in an error of its own.
+        #expect(app.playLibrary(good))
+        try await until("plays") { player.status == .playing && player.position.positionMs > 0 }
+        #expect(app.playLibrary(gone))
+        #expect(player.status == .loading && player.sourceFile == nil && player.position.positionMs == 0)
+        await playback.finishLookup()
+        try await Task.sleep(for: .seconds(1))
+        #expect(player.status == .error && playback.problem == .gone)
+        #expect(player.sourceFile == nil && player.errorInfo == nil && player.sourceFailure == nil)
+        #expect(await player.debugProperty("idle-active") == "yes")
+
+        // Closed while looking: the answer opens nothing.
+        app.dismissPlayer()
+        #expect(app.playLibrary(good))
+        app.dismissPlayer()
+        try await Task.sleep(for: .seconds(1))
+        #expect(!app.playerPresented && player.status == .idle && player.sourceFile == nil)
+        #expect(playback.problem == nil)
+
+        // Something else tapped while looking: a file from outside, after which
+        // the failed lookup says nothing, and another title, which plays.
+        let outside = bench.folder.appendingPathComponent("missing.mov")
+        #expect(app.playLibrary(gone))
+        app.openLocalFile(outside)
+        try await Task.sleep(for: .seconds(1))
+        #expect(playback.problem == nil && player.errorInfo?.category == .fileNotFound)
+        app.dismissPlayer()
+
+        #expect(app.playLibrary(gone))
+        #expect(app.playLibrary(good))
+        try await until("the newer one plays") {
+            player.status == .playing && player.position.positionMs > 0
+        }
+        #expect(playback.problem == nil && player.errorInfo == nil && player.title == "First")
+        app.dismissPlayer()
+        await bench.close()
+        await bench.shutDown()
+    }
+
     private func until(_ what: String, _ condition: () -> Bool) async throws {
         let deadline = Date().addingTimeInterval(30)
         while !condition() {

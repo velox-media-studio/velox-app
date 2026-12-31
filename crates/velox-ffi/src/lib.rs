@@ -571,6 +571,7 @@ impl From<PlaybackStatus> for FfiPlaybackStatus {
     fn from(value: PlaybackStatus) -> Self {
         match value {
             PlaybackStatus::Idle => FfiPlaybackStatus::Idle,
+            PlaybackStatus::Opening => FfiPlaybackStatus::Loading,
             PlaybackStatus::Loading => FfiPlaybackStatus::Loading,
             PlaybackStatus::Buffering => FfiPlaybackStatus::Buffering,
             PlaybackStatus::Playing => FfiPlaybackStatus::Playing,
@@ -849,7 +850,9 @@ impl From<PlayerErrorInfo> for FfiPlayerErrorInfo {
 pub struct FfiPlayerState {
     pub status: FfiPlaybackStatus,
     pub current_url: Option<String>,
-    /// The explicit open that produced this state; zero when nothing is open.
+    /// Which explicit open this state belongs to; the `open_*` functions
+    /// return it. Retries, reloads, and queue moves keep it. Zero when nothing
+    /// is open.
     pub open_id: u64,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
@@ -921,6 +924,10 @@ impl From<PlayerState> for FfiPlayerState {
 /// `open_*`, and `shutdown`. States and positions are coalesced to the latest
 /// value; each batch delivers the state before the position. A panic in a
 /// callback is logged and does not wedge future notifications.
+///
+/// Do not wait synchronously for the main thread inside a callback: the main
+/// thread may be waiting for the session, and closing stops waiting for a
+/// running callback after a second.
 #[uniffi::export(callback_interface)]
 pub trait FfiPlayerListener: Send + Sync {
     /// Called when anything other than position/buffer changed.
@@ -1124,9 +1131,8 @@ impl FfiPlayerSession {
     /// Returns the `open_id` carried by its states and positions, as do the
     /// other `open_*` methods.
     ///
-    /// Thread-safe; may be called from any thread. Blocks only while calling
-    /// the native `load_file`; companion subtitles are scanned and added in
-    /// the background after the file loads.
+    /// Thread-safe and non-blocking. Returns the new `open_id`; the file is
+    /// opened and companion subtitles are added in the background.
     #[allow(clippy::too_many_arguments)]
     pub fn open_local(
         &self,
@@ -1142,10 +1148,10 @@ impl FfiPlayerSession {
     }
 
     /// Opens an owned file descriptor. Each load duplicates it and passes
-    /// `fdclose://` to mpv. On non-Unix returns `Unsupported`.
+    /// `fd://` to mpv. On non-Unix returns `Unsupported`.
     ///
-    /// Thread-safe; may be called from any thread. Blocks while validating the
-    /// descriptor and calling the native `load_file`.
+    /// Thread-safe. Validates the descriptor and returns the new `open_id`;
+    /// the file is loaded in the background.
     #[allow(clippy::too_many_arguments)]
     pub fn open_fd(
         &self,
@@ -1162,8 +1168,8 @@ impl FfiPlayerSession {
 
     /// Opens an HTTP(S) URL through `HttpMediaSource` and the shared proxy.
     ///
-    /// Thread-safe; may be called from any thread. Blocks on the URL probe
-    /// request, proxy registration, and the native `load_file`.
+    /// Thread-safe and non-blocking. Returns the new `open_id`; probing and
+    /// loading happen in the background.
     #[allow(clippy::too_many_arguments)]
     pub fn open_url(
         &self,
@@ -1221,60 +1227,82 @@ impl FfiPlayerSession {
             .map_err(session_error)
     }
 
-    /// Resumes playback; when ended, restarts from the beginning.
+    /// Enables or disables video output while audio keeps playing. The
+    /// setting persists across file changes.
+    pub fn set_video_enabled(&self, enabled: bool) -> Result<(), VeloxFfiError> {
+        self.inner.set_video_enabled(enabled).map_err(session_error)
+    }
+
+    /// Reopens the audio output for the active playback. Succeeds without a
+    /// command when nothing is playing.
+    pub fn reload_audio_output(&self) -> Result<(), VeloxFfiError> {
+        self.inner.reload_audio_output().map_err(session_error)
+    }
+
+    /// Resumes playback; when ended, restarts from the beginning. After a
+    /// failure it retries.
     ///
-    /// Thread-safe; may be called from any thread. Blocks on bridge calls.
+    /// Thread-safe; does not wait for the player.
     pub fn play(&self) -> Result<(), VeloxFfiError> {
         self.inner.play().map_err(session_error)
     }
 
     /// Pauses playback and saves progress.
     ///
-    /// Thread-safe; may be called from any thread. Blocks on the bridge
-    /// property write.
+    /// Thread-safe; does not wait for the player.
     pub fn pause(&self) -> Result<(), VeloxFfiError> {
         self.inner.pause().map_err(session_error)
     }
 
-    /// Toggles play/pause. Thread-safe; blocks on bridge calls.
+    /// Toggles play/pause.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn toggle_play_pause(&self) -> Result<(), VeloxFfiError> {
         self.inner.toggle_play_pause().map_err(session_error)
     }
 
-    /// Seeks to an absolute position. Thread-safe; blocks on the bridge
-    /// command.
+    /// Seeks to an absolute position.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn seek_to(&self, position_ms: u64, mode: FfiSeekMode) -> Result<(), VeloxFfiError> {
         self.inner
             .seek_to(position_ms, mode.into())
             .map_err(session_error)
     }
 
-    /// Seeks relative to the current position. Thread-safe; blocks on the
-    /// bridge command.
+    /// Seeks relative to the current position.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn seek_relative(&self, delta_ms: i64, mode: FfiSeekMode) -> Result<(), VeloxFfiError> {
         self.inner
             .seek_relative(delta_ms, mode.into())
             .map_err(session_error)
     }
 
-    /// Sets playback speed (0.25-4.0). Thread-safe; blocks on the bridge
-    /// property write.
+    /// Sets playback speed (0.25-4.0).
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn set_speed(&self, speed: f64) -> Result<(), VeloxFfiError> {
         self.inner.set_speed(speed).map_err(session_error)
     }
 
-    /// Sets volume (0-130). Thread-safe; blocks on the bridge property write.
+    /// Sets volume (0-130).
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn set_volume(&self, volume: f64) -> Result<(), VeloxFfiError> {
         self.inner.set_volume(volume).map_err(session_error)
     }
 
-    /// Sets mute state. Thread-safe; blocks on the bridge property write.
+    /// Sets mute state.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn set_muted(&self, muted: bool) -> Result<(), VeloxFfiError> {
         self.inner.set_muted(muted).map_err(session_error)
     }
 
-    /// Selects an audio track by mpv track ID. Thread-safe; blocks on the
-    /// bridge property write.
+    /// Selects an audio track by mpv track ID.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn select_audio_track(&self, track_id: i64) -> Result<(), VeloxFfiError> {
         self.inner
             .select_audio_track(track_id)
@@ -1282,7 +1310,8 @@ impl FfiPlayerSession {
     }
 
     /// Selects the primary subtitle track, or disables subtitles with `None`.
-    /// Thread-safe; blocks on the bridge property write.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn select_subtitle_track(&self, track_id: Option<i64>) -> Result<(), VeloxFfiError> {
         self.inner
             .select_subtitle_track(track_id)
@@ -1290,47 +1319,51 @@ impl FfiPlayerSession {
     }
 
     /// Selects the secondary subtitle track, or disables it with `None`.
-    /// Thread-safe; blocks on the bridge property write.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn select_secondary_subtitle(&self, track_id: Option<i64>) -> Result<(), VeloxFfiError> {
         self.inner
             .select_secondary_subtitle(track_id)
             .map_err(session_error)
     }
 
-    /// Sets audio delay in milliseconds. Thread-safe; blocks on the bridge
-    /// property write.
+    /// Sets audio delay in milliseconds.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn set_audio_delay(&self, delay_ms: i64) -> Result<(), VeloxFfiError> {
         self.inner.set_audio_delay(delay_ms).map_err(session_error)
     }
 
-    /// Sets primary subtitle delay in milliseconds. Thread-safe; blocks on the
-    /// bridge property write.
+    /// Sets primary subtitle delay in milliseconds.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn set_subtitle_delay(&self, delay_ms: i64) -> Result<(), VeloxFfiError> {
         self.inner
             .set_subtitle_delay(delay_ms)
             .map_err(session_error)
     }
 
-    /// Seeks to the start of chapter `index` (0-based). Thread-safe; blocks on
-    /// the bridge command.
+    /// Seeks to the start of chapter `index` (0-based).
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn seek_to_chapter(&self, index: u32) -> Result<(), VeloxFfiError> {
         self.inner.seek_to_chapter(index).map_err(session_error)
     }
 
-    /// Applies an updated configuration using property writes. Thread-safe;
-    /// blocks on the bridge.
+    /// Applies an updated configuration using property writes.
+    ///
+    /// Thread-safe; does not wait for the player.
     pub fn update_config(&self, config: FfiPlayerConfig) -> Result<(), VeloxFfiError> {
         self.inner
             .update_config(config.into())
             .map_err(session_error)
     }
 
-    /// Retries the current source: asks the proxy to skip backoff and restart
-    /// its retry budget, and reloads from the preserved position if mpv has
-    /// already stopped.
+    /// Retries the current source: the proxy skips its backoff and restarts its
+    /// retry budget, and playback reloads from the preserved position if the player
+    /// has already stopped. At the end it plays from the start.
     ///
-    /// Thread-safe; may be called from any thread. Blocks on the proxy and the
-    /// native `load_file` only when a reload is required.
+    /// Thread-safe; does not block.
     pub fn retry(&self) -> Result<(), VeloxFfiError> {
         self.inner.retry().map_err(session_error)
     }
@@ -1347,9 +1380,10 @@ impl FfiPlayerSession {
         self.inner.on_background().map_err(session_error)
     }
 
-    /// Re-probes the proxy after returning to foreground and reloads at the
-    /// same position and paused state if the port changed. No-op for local
-    /// playback. Thread-safe; blocks on the probe and possible reload.
+    /// Checks the proxy after returning to the foreground and reloads at the same
+    /// position and paused state if the port changed. No-op for local playback.
+    ///
+    /// Thread-safe; does not block.
     pub fn on_foreground(&self) -> Result<(), VeloxFfiError> {
         self.inner.on_foreground().map_err(session_error)
     }
@@ -1360,11 +1394,16 @@ impl FfiPlayerSession {
         self.inner.on_network_changed();
     }
 
-    /// Stops playback, unregisters the proxy token, saves progress, and waits
-    /// up to two seconds for the final write. Thread-safe; blocks on the
-    /// bridge stop command.
+    /// Stops playback, clears the queue, and saves progress. Returns once the
+    /// progress has been written.
+    ///
+    /// Thread-safe.
     pub fn stop(&self) -> Result<(), VeloxFfiError> {
-        self.inner.stop().map_err(session_error)
+        self.inner.stop().map_err(session_error)?;
+        // So the progress is there to read as soon as this returns. Bounded by
+        // the flush timeout.
+        let _ = self.inner.flush();
+        Ok(())
     }
 
     /// Closes the session and stops background workers. Idempotent. Thread-safe;
@@ -1412,467 +1451,4 @@ impl FfiPlayerSession {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
-    use std::sync::Arc;
-
-    struct PanicOnceListener {
-        calls: AtomicUsize,
-    }
-
-    impl FfiPlayerListener for PanicOnceListener {
-        fn on_state_changed(&self, _state: FfiPlayerState) {
-            let call = self.calls.fetch_add(1, Ordering::SeqCst);
-            if call == 0 {
-                panic!("native listener failure");
-            }
-        }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
-        }
-    }
-
-    struct PanicBridge;
-
-    impl FfiMpvBridge for PanicBridge {
-        fn set_option(&self, _name: String, _value: String) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_string(&self, _name: String, _value: String) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_bool(&self, _name: String, _value: bool) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_double(&self, _name: String, _value: f64) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn command(&self, _args: Vec<String>) -> Result<(), VeloxFfiError> {
-            panic!("native bridge failure");
-        }
-        fn initialize(&self) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn observe_property(
-            &self,
-            _name: String,
-            _format: FfiPropertyFormat,
-        ) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn load_file(&self, _args: Vec<String>) -> Result<i64, VeloxFfiError> {
-            Ok(1)
-        }
-        fn get_property_string(&self, _name: String) -> Result<Option<String>, VeloxFfiError> {
-            Ok(None)
-        }
-    }
-
-    #[test]
-    fn listener_adapter_catches_panic_and_keeps_receiving() {
-        let listener = Arc::new(PanicOnceListener {
-            calls: AtomicUsize::new(0),
-        });
-        struct SharedListener(Arc<PanicOnceListener>);
-        impl FfiPlayerListener for SharedListener {
-            fn on_state_changed(&self, state: FfiPlayerState) {
-                self.0.on_state_changed(state);
-            }
-            fn on_position_changed(
-                &self,
-                position_ms: u64,
-                buffered_ms: Option<u64>,
-                open_id: u64,
-            ) {
-                self.0
-                    .on_position_changed(position_ms, buffered_ms, open_id);
-            }
-        }
-        let adapter = ListenerAdapter::new(Box::new(SharedListener(listener.clone())));
-        let state = PlayerState::default();
-        adapter.on_state_changed(&state);
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
-        while listener.calls.load(Ordering::SeqCst) < 1 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "first callback stalled"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        adapter.on_state_changed(&state);
-        while listener.calls.load(Ordering::SeqCst) < 2 {
-            assert!(
-                std::time::Instant::now() < deadline,
-                "listener stalled after panic"
-            );
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        assert_eq!(listener.calls.load(Ordering::SeqCst), 2);
-    }
-
-    #[test]
-    fn bridge_adapter_converts_callback_panic_to_error() {
-        let adapter = BridgeAdapter(Box::new(PanicBridge));
-        let error = adapter.command(&["stop".into()]).unwrap_err();
-        assert!(error.contains("panicked"), "error: {error}");
-    }
-
-    struct BasicBridge {
-        next_entry: AtomicUsize,
-    }
-
-    impl BasicBridge {
-        fn new() -> Self {
-            Self {
-                next_entry: AtomicUsize::new(1),
-            }
-        }
-    }
-
-    impl FfiMpvBridge for BasicBridge {
-        fn set_option(&self, _name: String, _value: String) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_string(&self, _name: String, _value: String) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_bool(&self, _name: String, _value: bool) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn set_property_double(&self, _name: String, _value: f64) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn command(&self, _args: Vec<String>) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn initialize(&self) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn observe_property(
-            &self,
-            _name: String,
-            _format: FfiPropertyFormat,
-        ) -> Result<(), VeloxFfiError> {
-            Ok(())
-        }
-        fn load_file(&self, _args: Vec<String>) -> Result<i64, VeloxFfiError> {
-            Ok(self.next_entry.fetch_add(1, Ordering::SeqCst) as i64)
-        }
-        fn get_property_string(&self, _name: String) -> Result<Option<String>, VeloxFfiError> {
-            Ok(None)
-        }
-    }
-
-    type SessionSlot = Arc<std::sync::Mutex<Option<Arc<FfiPlayerSession>>>>;
-    type ActionSender = std::sync::mpsc::Sender<(Result<(), String>, std::time::Duration)>;
-
-    struct ActionListener {
-        slot: SessionSlot,
-        action: &'static str,
-        fired: std::sync::atomic::AtomicBool,
-        tx: std::sync::Mutex<Option<ActionSender>>,
-    }
-
-    impl FfiPlayerListener for ActionListener {
-        fn on_state_changed(&self, _state: FfiPlayerState) {
-            if self.fired.swap(true, Ordering::SeqCst) {
-                return;
-            }
-            let session = self.slot.lock().unwrap().clone();
-            let tx = self.tx.lock().unwrap().take();
-            let (Some(session), Some(tx)) = (session, tx) else {
-                return;
-            };
-            let started = std::time::Instant::now();
-            let action = self.action;
-            let result = catch_unwind(AssertUnwindSafe(|| match action {
-                "stop" => session.stop(),
-                "open_local" => session
-                    .open_local(
-                        std::env::temp_dir()
-                            .join("velox-ffi-open-local.mkv")
-                            .to_string_lossy()
-                            .into_owned(),
-                        None,
-                        None,
-                        FfiStartAt::Beginning,
-                        false,
-                    )
-                    .map(|_| ()),
-                "retry" => session.retry(),
-                "shutdown" => session.shutdown(),
-                _ => unreachable!(),
-            }))
-            .map_err(|_| "panicked".to_string())
-            .and_then(|result| result.map_err(|error| error.to_string()));
-            let _ = tx.send((result, started.elapsed()));
-        }
-
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
-        }
-    }
-
-    fn run_callback_action(action: &'static str) {
-        let slot: SessionSlot = Arc::new(std::sync::Mutex::new(None));
-        let (tx, rx) = std::sync::mpsc::channel();
-        let listener = Box::new(ActionListener {
-            slot: slot.clone(),
-            action,
-            fired: std::sync::atomic::AtomicBool::new(false),
-            tx: std::sync::Mutex::new(Some(tx)),
-        });
-        let session = FfiPlayerSession::new(
-            default_player_config(FfiPlayerPlatform::Macos),
-            Box::new(BasicBridge::new()),
-            listener,
-            std::env::temp_dir()
-                .join(format!("velox-ffi-{}", std::process::id()))
-                .to_string_lossy()
-                .into_owned(),
-        )
-        .unwrap();
-        *slot.lock().unwrap() = Some(session.clone());
-        let worker_session = session.clone();
-        let (open_tx, open_rx) = std::sync::mpsc::channel();
-        let worker = std::thread::spawn(move || {
-            let result = worker_session.open_local(
-                std::env::temp_dir()
-                    .join("velox-ffi-a.mkv")
-                    .to_string_lossy()
-                    .into_owned(),
-                None,
-                None,
-                FfiStartAt::Beginning,
-                false,
-            );
-            let _ = open_tx.send(result);
-        });
-        let result = rx.recv_timeout(std::time::Duration::from_secs(3));
-        match result {
-            Ok((Ok(()), elapsed)) => {
-                assert!(
-                    elapsed < std::time::Duration::from_secs(1),
-                    "{action} took {elapsed:?}"
-                );
-            }
-            Ok((Err(error), _)) => panic!("{action} callback failed: {error}"),
-            Err(_) => {
-                let _ = session.shutdown();
-                let _ = worker;
-                panic!("{action} callback did not fire or return");
-            }
-        }
-        let _ = open_rx.recv_timeout(std::time::Duration::from_secs(1));
-        let _ = worker.join();
-        let _ = session.shutdown();
-    }
-
-    #[test]
-    fn callback_can_call_stop_open_local_retry_and_shutdown_without_deadlock() {
-        for action in ["stop", "open_local", "retry", "shutdown"] {
-            run_callback_action(action);
-        }
-    }
-
-    struct SlowListener {
-        entered: std::sync::Mutex<Option<std::sync::mpsc::Sender<()>>>,
-        release: std::sync::Mutex<bool>,
-        cv: std::sync::Condvar,
-        slow: std::sync::atomic::AtomicBool,
-    }
-
-    impl FfiPlayerListener for SlowListener {
-        fn on_state_changed(&self, _state: FfiPlayerState) {
-            if !self.slow.load(Ordering::SeqCst) {
-                return;
-            }
-            if let Some(tx) = self.entered.lock().unwrap().take() {
-                let _ = tx.send(());
-            }
-            let mut released = self.release.lock().unwrap();
-            while !*released {
-                released = self.cv.wait(released).unwrap();
-            }
-        }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
-        }
-    }
-
-    #[test]
-    fn blocked_native_callback_does_not_block_pause_or_property_change() {
-        let entered = std::sync::Mutex::new(None);
-        let (entered_tx, entered_rx) = std::sync::mpsc::channel();
-        *entered.lock().unwrap() = Some(entered_tx);
-        let listener = Arc::new(SlowListener {
-            entered,
-            release: std::sync::Mutex::new(false),
-            cv: std::sync::Condvar::new(),
-            slow: std::sync::atomic::AtomicBool::new(true),
-        });
-        struct SharedListener(Arc<SlowListener>);
-        impl FfiPlayerListener for SharedListener {
-            fn on_state_changed(&self, state: FfiPlayerState) {
-                self.0.on_state_changed(state);
-            }
-            fn on_position_changed(
-                &self,
-                position_ms: u64,
-                buffered_ms: Option<u64>,
-                open_id: u64,
-            ) {
-                self.0
-                    .on_position_changed(position_ms, buffered_ms, open_id);
-            }
-        }
-        let session = FfiPlayerSession::new(
-            default_player_config(FfiPlayerPlatform::Macos),
-            Box::new(BasicBridge::new()),
-            Box::new(SharedListener(listener.clone())),
-            std::env::temp_dir()
-                .join(format!("velox-ffi-slow-{}", std::process::id()))
-                .to_string_lossy()
-                .into_owned(),
-        )
-        .unwrap();
-        let trigger_session = session.clone();
-        let trigger = std::thread::spawn(move || {
-            let _ = trigger_session
-                .on_property_changed("volume".into(), FfiPropertyValue::Double(50.0));
-        });
-        entered_rx
-            .recv_timeout(std::time::Duration::from_secs(1))
-            .expect("callback did not start");
-
-        let measure =
-            |name: &'static str, call: &(dyn Fn() + Sync)| -> Option<std::time::Duration> {
-                let (tx, rx) = std::sync::mpsc::channel();
-                let start = std::time::Instant::now();
-                std::thread::scope(|scope| {
-                    scope.spawn(|| {
-                        call();
-                        let _ = tx.send(());
-                    });
-                    match rx.recv_timeout(std::time::Duration::from_millis(300)) {
-                        Ok(()) => Some(start.elapsed()),
-                        Err(_) => {
-                            eprintln!("{name} blocked on native callback");
-                            None
-                        }
-                    }
-                })
-            };
-        let pause = {
-            let s = session.clone();
-            measure("pause", &move || {
-                let _ = s.pause();
-            })
-        };
-        let prop = {
-            let s = session.clone();
-            measure("on_property_changed", &move || {
-                let _ = s.on_property_changed("time-pos".into(), FfiPropertyValue::Double(1.0));
-            })
-        };
-        *listener.release.lock().unwrap() = true;
-        listener.cv.notify_all();
-        let _ = trigger.join();
-        let _ = session.shutdown();
-        assert!(
-            pause.is_some(),
-            "pause blocked while native callback was stuck"
-        );
-        assert!(
-            prop.is_some(),
-            "on_property_changed blocked while native callback was stuck"
-        );
-    }
-
-    struct LastStateListener {
-        last: std::sync::Mutex<Option<FfiPlayerState>>,
-        cv: std::sync::Condvar,
-        calls: std::sync::atomic::AtomicUsize,
-    }
-
-    impl FfiPlayerListener for LastStateListener {
-        fn on_state_changed(&self, state: FfiPlayerState) {
-            *self.last.lock().unwrap() = Some(state);
-            self.calls.fetch_add(1, Ordering::SeqCst);
-            self.cv.notify_all();
-        }
-        fn on_position_changed(&self, _position_ms: u64, _buffered_ms: Option<u64>, _open_id: u64) {
-        }
-    }
-
-    #[test]
-    fn ten_thousand_state_changes_deliver_final_state() {
-        let listener = Arc::new(LastStateListener {
-            last: std::sync::Mutex::new(None),
-            cv: std::sync::Condvar::new(),
-            calls: std::sync::atomic::AtomicUsize::new(0),
-        });
-        struct Shared(Arc<LastStateListener>);
-        impl FfiPlayerListener for Shared {
-            fn on_state_changed(&self, state: FfiPlayerState) {
-                self.0.on_state_changed(state);
-            }
-            fn on_position_changed(
-                &self,
-                position_ms: u64,
-                buffered_ms: Option<u64>,
-                open_id: u64,
-            ) {
-                self.0
-                    .on_position_changed(position_ms, buffered_ms, open_id);
-            }
-        }
-        let session = FfiPlayerSession::new(
-            default_player_config(FfiPlayerPlatform::Macos),
-            Box::new(BasicBridge::new()),
-            Box::new(Shared(listener.clone())),
-            std::env::temp_dir()
-                .join(format!("velox-ffi-many-{}", std::process::id()))
-                .to_string_lossy()
-                .into_owned(),
-        )
-        .unwrap();
-        for index in 0..10_000 {
-            session
-                .on_property_changed(
-                    "volume".into(),
-                    FfiPropertyValue::Double((index % 100) as f64),
-                )
-                .unwrap();
-        }
-        let final_value = 99.0;
-        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let mut last = listener.last.lock().unwrap();
-        loop {
-            if last
-                .as_ref()
-                .is_some_and(|state| state.volume == final_value)
-            {
-                break;
-            }
-            let now = std::time::Instant::now();
-            if now >= deadline {
-                panic!(
-                    "final state not delivered: {:?}",
-                    last.as_ref().map(|s| s.volume)
-                );
-            }
-            let (guard, _) = listener
-                .cv
-                .wait_timeout(last, deadline.saturating_duration_since(now))
-                .unwrap();
-            last = guard;
-        }
-        drop(last);
-        let _ = session.shutdown();
-    }
-
-    #[test]
-    fn unexpected_callback_error_converts_to_ffi_error() {
-        fn assert_from<T: From<uniffi::UnexpectedUniFFICallbackError>>() {}
-        assert_from::<VeloxFfiError>();
-    }
-}
+mod tests;

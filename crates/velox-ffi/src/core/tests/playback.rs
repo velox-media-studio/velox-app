@@ -70,8 +70,8 @@ impl FfiMpvBridge for Player {
         loads.push(args);
         Ok(loads.len() as i64)
     }
-    fn get_property_string(&self, _: String) -> Result<Option<String>, VeloxFfiError> {
-        Ok(None)
+    fn get_property_string(&self, name: String) -> Result<Option<String>, VeloxFfiError> {
+        Ok((name == "time-pos").then(|| "120.000".into()))
     }
 }
 
@@ -142,11 +142,21 @@ impl Screen {
                 .on_event(FfiPlayerEvent::StartFile { entry_id })
                 .unwrap();
             session.on_event(FfiPlayerEvent::FileLoaded).unwrap();
-            for (name, value) in [("duration", 600.0), ("time-pos", 120.0)] {
+            session.on_event(FfiPlayerEvent::PlaybackRestart).unwrap();
+            let report = |name: &str, value: f64| {
                 session
                     .on_property_changed(name.into(), FfiPropertyValue::Double(value))
                     .unwrap();
+            };
+            report("duration", 600.0);
+            // The position counts once the player has answered for it.
+            let deadline = std::time::Instant::now() + Duration::from_secs(5);
+            while session.state().position_ms != 121_000 {
+                assert!(std::time::Instant::now() < deadline, "no position");
+                report("time-pos", 121.0);
+                std::thread::sleep(Duration::from_millis(1));
             }
+            report("time-pos", 120.0);
             session.flush().unwrap();
         });
     }
@@ -596,6 +606,10 @@ async fn a_later_operation_wins_over_a_slow_open() {
         match action {
             "core" => assert_eq!(result, Err(FfiSourceError::Closed)),
             _ => assert_eq!(result, Err(FfiSourceError::Cancelled), "{action}"),
+        }
+        // `open_local` returns before the player is told to load.
+        if action == "local" {
+            until("the local load", || !screen.player.urls().is_empty()).await;
         }
         let urls = screen.player.urls();
         match action {

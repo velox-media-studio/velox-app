@@ -299,7 +299,7 @@ impl PlayerConfig {
         opts.insert("keep-open-pause".into(), "no".into());
         opts.insert(
             "reset-on-next-file".into(),
-            "audio-delay,sub-delay,secondary-sid,aid,sid".into(),
+            "audio-delay,sub-delay,secondary-sid,aid,sid,vid".into(),
         );
 
         opts
