@@ -30,7 +30,7 @@ var package = Package(
             name: "VeloxPlayerLogic",
             path: "Sources/VeloxPlayer",
             sources: ["Scrub.swift", "SourceOpenTracker.swift", "PlayerGestures.swift", "PlayerRules.swift",
-                      "QueueListing.swift", "LoopRules.swift"],
+                      "QueueListing.swift", "SystemPauseRules.swift", "LoopRules.swift"],
             swiftSettings: swiftSettings
         ),
         .target(
@@ -53,7 +53,7 @@ var package = Package(
             exclude: ["AmbientToneTests.swift", "AppFolderAppleTests.swift", "CoreAppleTests.swift",
                       "PlayerBehaviorTests.swift", "SourcePlayAppleTests.swift", "LiveShareAppleTests.swift",
                       "ViewRuleTests.swift", "PlayQueueAppleTests.swift",
-                      "PlayerAdjustAppleTests.swift"],
+                      "SystemPlaybackTests.swift", "PlayerAdjustAppleTests.swift"],
             sources: ["AppFolderTests.swift", "NearbyTests.swift", "ArtworkDecodingTests.swift",
                       "ArtworkPipelineTests.swift", "FormattingTests.swift",
                       "LibraryDataRuleTests.swift", "LibraryPlaybackTests.swift",
@@ -62,7 +62,7 @@ var package = Package(
                       "SearchTests.swift", "SourceSetupTests.swift", "StatusBarClaimsTests.swift",
 
                       "PlayerGestureTests.swift", "PlayerRuleTests.swift", "PlayerTrackNameTests.swift",
-                      "WallRestTests.swift", "LoopRuleTests.swift"],
+                      "WallRestTests.swift", "SystemPauseTests.swift", "LoopRuleTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],
