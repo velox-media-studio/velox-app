@@ -277,6 +277,16 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
+    /// Pauses and waits for it, but never longer than `seconds`.
+    func pauseAndWait(seconds: Double) {
+        let done = DispatchSemaphore(value: 0)
+        controlQueue.async { [weak self] in
+            try? self?.session?.pause()
+            done.signal()
+        }
+        _ = done.wait(timeout: .now() + seconds)
+    }
+
     func togglePlayPause() {
         controlQueue.async { [weak self] in
             guard let self, let session = self.session else { return }

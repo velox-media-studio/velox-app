@@ -203,6 +203,31 @@ final class PlayerUITests: XCTestCase {
         XCTAssertEqual(button.frame.minY, frame.minY, accuracy: 1, "scrolled where it was")
     }
 
+    @MainActor
+    func test07LeavingPausesAndKeepsThePicture() throws {
+        let app = try play("-veloxKeepControls")
+        let button = element(app, "playerPlayPause")
+        XCTAssertTrue(wait(15) { self.seconds(app, "playerCurrentTime") >= 3 }, "running before leaving")
+        button.tap()
+        XCTAssertTrue(wait(5) { button.label == "播放" }, "the button pauses")
+        button.tap()
+        XCTAssertTrue(wait(5) { button.label == "暂停" }, "and plays")
+        sleep(1)
+        let before = seconds(app, "playerCurrentTime")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(wait(5) { button.exists && button.label == "播放" }, "paused, not \(button.label)")
+        sleep(3)
+        let after = seconds(app, "playerCurrentTime")
+        XCTAssertLessThanOrEqual(after, before + 2, "did not move while away or since")
+        shot("returned-paused")
+        button.tap()
+        let plays = wait(10) { self.seconds(app, "playerCurrentTime") >= after + 2 }
+        shot("returned-playing")
+        XCTAssertTrue(plays, "plays on: \(button.label) at \(seconds(app, "playerCurrentTime")), from \(after)")
+    }
+
     // MARK: - Helpers
 
     private func media(_ name: String) throws -> String {

@@ -1,6 +1,7 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "audio.busy" : {"extractionState": "manual", "localizations": {"en": {"stringUnit": {"state": "translated", "value": "Can't play while a call or another sound is active"}}, "zh-Hans": {"stringUnit": {"state": "translated", "value": "现在有电话或别的声音，暂时放不了"}}}},
     "audio.tracks" : {
       "extractionState" : "manual",
       "localizations" : {
