@@ -93,7 +93,7 @@ extension SampleData {
         case .series:
             return [.show(showID(forCase: configuration.caseName))]
         case .player:
-            return [.player(PlayerContext(title: "雾港", startMs: 4_360_000, qualityLabelKey: "detail.original", fileId: 1001))]
+            return [.player(PlayerContext(title: "雾港", startMs: 4_360_000, qualityLabelKey: "detail.original"))]
         case .library, .sources, .search, .settings:
             return []
         }

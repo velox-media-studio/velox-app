@@ -11,6 +11,8 @@ struct MovieDetailScreen: View {
     @State private var model: MovieDetailModel
     @State private var showQuality = false
     @State private var selectedVersionFileId: UInt64?
+    /// The version the user tapped, as opposed to the one the page starts on.
+    @State private var pickedVersionFileId: UInt64?
     @State private var selectedQualityId: String = "original"
     @State private var scrolledPastHero = false
     @State private var showError = false
@@ -214,6 +216,7 @@ struct MovieDetailScreen: View {
                 detail: detail,
                 showQuality: $showQuality,
                 selectedVersionFileId: $selectedVersionFileId,
+                pickedVersionFileId: $pickedVersionFileId,
                 selectedQualityId: $selectedQualityId,
                 scrolledPastHero: $scrolledPastHero,
                 moreActions: moreActions,
@@ -307,6 +310,7 @@ struct MovieDetailLoadedView: View {
     let detail: MovieDetail
     @Binding var showQuality: Bool
     @Binding var selectedVersionFileId: UInt64?
+    @Binding var pickedVersionFileId: UInt64?
     @Binding var selectedQualityId: String
     @Binding var scrolledPastHero: Bool
     let moreActions: LibraryMoreActions
@@ -1096,7 +1100,8 @@ struct MovieDetailLoadedView: View {
 
     private func play(_ version: MovieVersion, startMs: UInt64, fromStart: Bool = false) {
         onPlay(.movie(
-            detail, fileId: version.file.id, startMs: startMs, fromStart: fromStart,
+            detail, fileId: version.file.id, picked: pickedVersionFileId, startMs: startMs,
+            fromStart: fromStart,
             qualityLabelKey: selectedQuality.labelKey ?? "detail.original"
         ))
     }
@@ -1104,6 +1109,7 @@ struct MovieDetailLoadedView: View {
     private func select(_ version: MovieVersion) {
         guard version.available else { return }
         selectedVersionFileId = version.file.id
+        pickedVersionFileId = version.file.id
         let newQualities = version.qualities.isEmpty
             ? [MediaQuality(id: "original", bitrateMbps: 0, labelKey: nil, directPlay: true)]
             : version.qualities

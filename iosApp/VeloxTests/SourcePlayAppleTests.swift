@@ -20,11 +20,11 @@ struct SourcePlayAppleTests {
         defer { bench.remove() }
         let player = PlayerModel.shared
 
-        player.openSourceFile(bench.request("First"))
+        player.open(bench.request("First"))
         #expect(player.isConnecting)
         try await until("first plays") { player.status == .playing && player.position.positionMs > 0 }
         #expect(!player.isConnecting)
-        #expect(player.title == "First")
+        #expect(player.title == "First.mov")
         #expect((player.durationMs ?? 0) > 149_000)
 
         // Past the first minute, so that it counts as started.
@@ -38,13 +38,13 @@ struct SourcePlayAppleTests {
         let saved = try await bench.entry("First")
         #expect((saved.progress?.positionMs ?? 0) >= 74_000)
 
-        player.openSourceFile(bench.request("First"))
+        player.open(bench.request("First"))
         try await until("resumes") { player.status == .playing && player.position.positionMs > 0 }
         try await Task.sleep(for: .seconds(1))
         #expect(player.position.positionMs >= 74_000)
         await bench.close()
 
-        player.openSourceFile(bench.request("First", startAt: .beginning))
+        player.open(bench.request("First", startAt: .beginning))
         try await until("starts over") { player.status == .playing && player.position.positionMs > 0 }
         try await Task.sleep(for: .seconds(1))
         #expect(player.position.positionMs < 10_000)
@@ -62,17 +62,17 @@ struct SourcePlayAppleTests {
         defer { bench.remove() }
         let player = PlayerModel.shared
 
-        player.openSourceFile(bench.request("First"))
+        player.open(bench.request("First"))
         await bench.close()
         try await Task.sleep(for: .milliseconds(800))
         #expect(player.status == .idle)
         #expect(player.sourceFailure == nil && player.errorInfo == nil)
 
-        player.openSourceFile(bench.request("First"))
-        player.openSourceFile(bench.request("Second"))
+        player.open(bench.request("First"))
+        player.open(bench.request("Second"))
         try await until("second plays") { player.status == .playing && player.position.positionMs > 0 }
         try await Task.sleep(for: .milliseconds(500))
-        #expect(player.title == "Second")
+        #expect(player.title == "Second.mov")
         #expect(player.sourceFailure == nil)
         let path = await player.debugProperty("path")
         #expect(path?.hasSuffix("Second.mov") == true)
@@ -86,13 +86,13 @@ struct SourcePlayAppleTests {
         let player = PlayerModel.shared
 
         try FileManager.default.removeItem(at: bench.folder.appendingPathComponent("Second.mov"))
-        player.openSourceFile(bench.request("Second"))
+        player.open(bench.request("Second"))
         try await until("fails") { player.status == .error }
         let failure = try #require(player.sourceFailure)
         #expect(PlaybackProblem(SourceError(failure)) == .gone)
         await bench.close()
 
-        player.openSourceFile(bench.request("First"))
+        player.open(bench.request("First"))
         try await until("plays") { player.status == .playing }
         let setup = CoreSourceSetupClient(host: bench.host, willRemove: {
             await PlayerModel.shared.closeSourceFile(of: $0)
@@ -108,7 +108,7 @@ struct SourcePlayAppleTests {
         let player = PlayerModel.shared
         func cycle(_ count: Int) async throws {
             for round in 0..<count {
-                player.openSourceFile(bench.request("First", startAt: .beginning))
+                player.open(bench.request("First", startAt: .beginning))
                 // Every third one is given up while still connecting.
                 if round % 3 != 2 {
                     try await until("round \(round) plays") { player.status == .playing }
@@ -147,52 +147,43 @@ struct SourcePlayAppleTests {
         (0..<getdtablesize()).filter { fcntl($0, F_GETFD) != -1 }.count
     }
 
-    /// The library puts the player page up first and looks the file up after.
-    /// Nothing of an earlier open, and no spinner, may stay behind.
-    @Test func aLibraryLookupHandsThePlayerOverCleanly() async throws {
+    /// Something tapped over what is playing takes its place, and a title that
+    /// is not there leaves nothing of the earlier one behind.
+    @Test func aPlayFromTheLibraryHandsThePlayerOverCleanly() async throws {
         let bench = try await Bench(clips: ["First"], seconds: Self.clipSeconds)
         defer { bench.remove() }
         let player = PlayerModel.shared
-        let app = AppModel(
-            client: CoreLibraryClient(host: bench.host),
-            configuration: LaunchConfiguration(arguments: []), core: bench.host)
-        let playback = try #require(app.playback)
-        // A file of a folder gets its record when it is first played.
-        player.openSourceFile(bench.request("First"))
-        try await until("plays once") { player.status == .playing && player.position.positionMs > 0 }
-        await bench.close()
-        let listed = try await bench.entry("First").fileId
+        let app = bench.app()
         let good = PlayerContext(
-            title: "First", startMs: 0, qualityLabelKey: nil, fileId: try #require(listed))
-        let gone = PlayerContext(title: "Gone", startMs: 0, qualityLabelKey: nil, fileId: 999_999)
+            title: "First", startMs: 0, qualityLabelKey: nil,
+            target: .file(sourceId: bench.source, path: "First.mov", fileId: nil))
+        let gone = PlayerContext(
+            title: "Gone", startMs: 0, qualityLabelKey: nil,
+            target: .movie(movieId: 999_999, fileId: nil))
 
-        // Not found, after a film that was playing: its picture and state go at
-        // once, and the page ends in an error of its own.
         #expect(app.playLibrary(good))
         try await until("plays") { player.status == .playing && player.position.positionMs > 0 }
         #expect(app.playLibrary(gone))
-        #expect(player.status == .loading && player.sourceFile == nil && player.position.positionMs == 0)
-        await playback.finishLookup()
-        try await Task.sleep(for: .seconds(1))
-        #expect(player.status == .error && playback.problem == .gone)
-        #expect(player.sourceFile == nil && player.errorInfo == nil && player.sourceFailure == nil)
+        #expect(player.status == .loading && player.position.positionMs == 0 && player.title == "Gone")
+        try await until("fails") { player.status == .error }
+        let failure = try #require(player.sourceFailure)
+        #expect(PlaybackProblem(SourceError(failure)) == .gone)
+        #expect(player.sourceFile == nil && player.errorInfo == nil && player.queue == nil)
         #expect(await player.debugProperty("idle-active") == "yes")
 
-        // Closed while looking: the answer opens nothing.
+        // Closed while connecting: the answer opens nothing.
         app.dismissPlayer()
         #expect(app.playLibrary(good))
         app.dismissPlayer()
         try await Task.sleep(for: .seconds(1))
-        #expect(!app.playerPresented && player.status == .idle && player.sourceFile == nil)
-        #expect(playback.problem == nil)
+        #expect(!app.playerPresented && player.status == .idle && player.openRequest == nil)
 
-        // Something else tapped while looking: a file from outside, after which
-        // the failed lookup says nothing, and another title, which plays.
+        // A file from outside takes over, and another title over that.
         let outside = bench.folder.appendingPathComponent("missing.mov")
         #expect(app.playLibrary(gone))
         app.openLocalFile(outside)
         try await Task.sleep(for: .seconds(1))
-        #expect(playback.problem == nil && player.errorInfo?.category == .fileNotFound)
+        #expect(player.sourceFailure == nil && player.errorInfo?.category == .fileNotFound)
         app.dismissPlayer()
 
         #expect(app.playLibrary(gone))
@@ -200,7 +191,7 @@ struct SourcePlayAppleTests {
         try await until("the newer one plays") {
             player.status == .playing && player.position.positionMs > 0
         }
-        #expect(playback.problem == nil && player.errorInfo == nil && player.title == "First")
+        #expect(player.sourceFailure == nil && player.errorInfo == nil && player.title == "First.mov")
         app.dismissPlayer()
         await bench.close()
         await bench.shutDown()
@@ -220,7 +211,7 @@ struct SourcePlayAppleTests {
 
 /// A core of its own with one folder source, and the player's surface in a window.
 @MainActor
-private final class Bench {
+final class Bench {
     let root: URL
     let folder: URL
     let host: CoreHost
@@ -235,7 +226,7 @@ private final class Bench {
         folder = root.appendingPathComponent("clips", isDirectory: true)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in clips {
-            try await writeClip(to: folder.appendingPathComponent(name + ".mov"), seconds: seconds)
+            try await Self.write(name, in: folder, seconds: seconds)
         }
         host = CoreHost(
             settings: CoreSettings(
@@ -263,10 +254,51 @@ private final class Bench {
         PlayerModel.shared.library = { host.library(waitingUpTo: $0) }
     }
 
-    func request(_ name: String, startAt: SourcePlayStart = .resume) -> SourceFileRequest {
-        SourceFileRequest(
-            core: services.core, sourceId: source, path: name + ".mov", fileId: nil, title: name,
-            startAt: startAt)
+    private static func write(_ name: String, in folder: URL, seconds: Int) async throws {
+        let url = folder.appendingPathComponent(name + ".mov")
+        try FileManager.default.createDirectory(
+            at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try await writeClip(to: url, seconds: seconds)
+    }
+
+    func addClip(_ name: String, seconds: Int) async throws {
+        try await Self.write(name, in: folder, seconds: seconds)
+    }
+
+    /// Another folder source beside the first.
+    func addSource(_ name: String, clips: [String], seconds: Int) async throws -> UInt64 {
+        let url = root.appendingPathComponent(name, isDirectory: true)
+        for clip in clips { try await Self.write(clip, in: url, seconds: seconds) }
+        try await CoreSourcesClient(host: host).addLocalFolder(url)
+        return try #require(try await services.sources.list().map(\.id).first { $0 != source })
+    }
+
+    func app() -> AppModel {
+        AppModel(
+            client: CoreLibraryClient(host: host),
+            configuration: LaunchConfiguration(arguments: ["-uiLang", "en"]), core: host)
+    }
+
+    /// The show the scan found, once all three episodes have their files.
+    func episodes() async throws -> (ShowDetail, [EpisodeWithProgress]) {
+        let client = CoreLibraryClient(host: host)
+        for _ in 0..<300 {
+            if let item = try await client.fetchLibrary().first(where: { $0.mediaType == .show }) {
+                let detail = try await client.fetchShowDetail(id: item.id)
+                let episodes = detail.seasons.flatMap(\.episodes).filter { $0.fileId != nil }
+                if episodes.count == 3 { return (detail, episodes) }
+            }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        Issue.record("the scan found no show with three episodes")
+        throw CancellationError()
+    }
+
+    func request(_ name: String, startAt: SourcePlayStart = .resume) -> PlayRequest {
+        PlayRequest(
+            core: services.core,
+            target: .file(sourceId: source, path: name + ".mov", fileId: nil), startAt: startAt,
+            title: name + ".mov", file: PlayingSourceFile(sourceId: source, path: name + ".mov"))
     }
 
     func close() async {
