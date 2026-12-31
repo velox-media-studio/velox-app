@@ -18,12 +18,17 @@ struct PlayerPanel: View {
     let model: PlayerModel
     let page: PlayerPageState
     let kind: PlayerPanelKind
+    /// Zero makes it a column of the window rather than a sheet of glass.
     let radius: Double
+    /// Room above the title, under the window's buttons on the Mac.
+    let headerTop: Double
     let locale: Locale
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var secondSubtitle = false
     @State private var direction = 0.0
+    /// The rate the slider asked for and the player has not reported yet.
+    @State private var sentRate: Double?
 
     private var tabs: [PlayerPanelTab] {
         model.chapters.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
@@ -55,17 +60,24 @@ struct PlayerPanel: View {
             .scrollIndicators(.hidden)
         }
         .foregroundStyle(VeloxPalette.dark.text)
-        .background {
+        .background { backdrop }
+        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("playerPanel")
+    }
+
+    @ViewBuilder private var backdrop: some View {
+        if radius == 0 {
+            Color(hex: 0x18181B)
+                .overlay(alignment: .leading) { Color.white.opacity(0.14).frame(width: 1) }
+        } else {
             let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
             shape.fill(.ultraThinMaterial)
                 .overlay(shape.fill(Color(hex: 0x141418).opacity(0.72)))
                 .overlay(shape.strokeBorder(.white.opacity(0.17), lineWidth: 0.5))
                 .shadow(color: .black.opacity(0.24), radius: 20, y: 12)
         }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-        .dynamicTypeSize(...DynamicTypeSize.accessibility2)
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("playerPanel")
     }
 
     private var header: some View {
@@ -92,7 +104,7 @@ struct PlayerPanel: View {
         }
         .padding(.leading, 14)
         .padding(.trailing, 10)
-        .padding(.top, 12)
+        .padding(.top, headerTop)
         .padding(.bottom, 6)
     }
 
@@ -191,7 +203,8 @@ struct PlayerPanel: View {
                             .foregroundStyle(VeloxPalette.dark.dimText)
                             .frame(minWidth: 22, alignment: .trailing)
                         VStack(alignment: .leading, spacing: 1) {
-                            Text(verbatim: chapter.title ?? String(format: text("chapter"), Int64(index + 1)))
+                            Text(verbatim: ChapterMarks.name(
+                                number: index + 1, name: chapter.title, template: text("chapter")))
                                 .playerFont(15, weight: .medium)
                                 .foregroundStyle(current ? VeloxPalette.dark.lampText : VeloxPalette.dark.text)
                             Text(verbatim: VeloxFormat.clock(milliseconds: chapter.startMs))
@@ -228,10 +241,13 @@ struct PlayerPanel: View {
         .frame(maxWidth: .infinity)
         PlayerTrackSlider(
             value: (SpeedScale.position(of: rate) + 2) / 4, label: text("speed.slider"),
-            valueText: SpeedScale.label(rate), step: 0.05
+            valueText: SpeedScale.label(rate), step: 0.05, origin: 0.5
         ) { share in
-            model.setSpeed(SpeedScale.rate(at: share * 4 - 2))
+            guard let wanted = SpeedScale.change(toShare: share, from: model.speed, sent: sentRate) else { return }
+            sentRate = wanted
+            model.setSpeed(wanted)
         }
+        .onChange(of: model.speed) { _, _ in sentRate = nil }
         .accessibilityIdentifier("playerSpeedSlider")
         // Each doubling is as wide as the next.
         GeometryReader { geometry in

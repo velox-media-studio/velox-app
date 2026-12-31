@@ -45,6 +45,10 @@ final class PlayerPageState {
     private(set) var toast: String?
     private(set) var ripple: PlayerRipple?
     var pickingSubtitle = false
+    /// VoiceOver is on: the unlock button, once up, stays.
+    var assistive = false {
+        didSet { if locked, assistive != oldValue { revealUnlock() } }
+    }
 
     @ObservationIgnored private var hudTask: Task<Void, Never>?
     @ObservationIgnored private var toastTask: Task<Void, Never>?
@@ -120,7 +124,7 @@ final class PlayerPageState {
     func revealUnlock() {
         unlockVisible = true
         unlockTask?.cancel()
-        unlockTask = expire(after: 3) { $0.unlockVisible = false }
+        unlockTask = assistive ? nil : expire(after: 3) { $0.unlockVisible = false }
     }
 
     /// `stays` keeps it up while a finger is still down.

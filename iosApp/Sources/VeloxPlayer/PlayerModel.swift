@@ -14,8 +14,14 @@ import UIKit
 public final class PlayerPosition {
     public var positionMs: UInt64 = 0
     public var bufferedMs: UInt64?
-    var scrub = Scrub()
-    public var isScrubbing: Bool { scrub.targetMs != nil }
+    var scrub = Scrub() {
+        didSet {
+            let active = scrub.targetMs != nil
+            if active != isScrubbing { isScrubbing = active }
+        }
+    }
+    /// Stored, so that a view reading it is not drawn again with every move.
+    public private(set) var isScrubbing = false
     /// What the progress bar and the time beside it show.
     public var shownMs: UInt64 { scrub.targetMs ?? positionMs }
 

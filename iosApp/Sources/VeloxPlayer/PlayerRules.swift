@@ -53,6 +53,13 @@ public enum SpeedScale {
         return min(max(rate, range.lowerBound), range.upperBound)
     }
 
+    /// The rate to ask for with the slider at `share`, 0 to 1; nil when that is
+    /// what was asked for last, or what is playing.
+    public static func change(toShare share: Double, from current: Double, sent: Double?) -> Double? {
+        let wanted = rate(at: share * 4 - 2)
+        return abs(wanted - (sent ?? current)) < 0.001 ? nil : wanted
+    }
+
     public static func step(from rate: Double, up: Bool) -> Double {
         if up { return steps.first { $0 > rate + 0.001 } ?? range.upperBound }
         return steps.last { $0 < rate - 0.001 } ?? range.lowerBound
@@ -102,9 +109,19 @@ public enum ChapterMarks {
     /// call a chapter "Chapter 3", which the number already says.
     public static func title(number: Int, name: String?, template: String) -> String {
         let numbered = String(format: template, Int64(number))
-        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
-              !isJustNumber(name) else { return numbered }
+        guard let name = meaningful(name) else { return numbered }
         return "\(numbered) \(name)"
+    }
+
+    /// A row of the chapter list, which already shows the number beside it.
+    public static func name(number: Int, name: String?, template: String) -> String {
+        meaningful(name) ?? String(format: template, Int64(number))
+    }
+
+    private static func meaningful(_ name: String?) -> String? {
+        guard let name = name?.trimmingCharacters(in: .whitespaces), !name.isEmpty,
+              !isJustNumber(name) else { return nil }
+        return name
     }
 
     static func isJustNumber(_ name: String) -> Bool {
@@ -276,5 +293,60 @@ public struct PlayerStage: Equatable, Sendable {
             return PlayerStage(
                 scale: min(shown.width / picture.width, 1), offsetX: 0, offsetY: -taken / 2, cornerRadius: 0)
         }
+    }
+}
+
+// MARK: - Device
+
+/// A screen whose brightness can be set.
+@MainActor
+public protocol DimmableScreen: AnyObject {
+    var brightness: CGFloat { get set }
+}
+
+/// Keeps the screen it dimmed or lit and what that screen showed before, so that
+/// it can be put back when the page has no window to ask any more.
+@MainActor
+public struct BrightnessMemory {
+    private var changed: (screen: any DimmableScreen, before: CGFloat)?
+
+    public init() {}
+
+    public mutating func set(_ value: Double, on screen: any DimmableScreen) {
+        if changed?.screen !== screen {
+            restore()
+            changed = (screen, screen.brightness)
+        }
+        screen.brightness = CGFloat(value)
+    }
+
+    public mutating func restore() {
+        if let changed { changed.screen.brightness = changed.before }
+        changed = nil
+    }
+}
+
+/// One observer of one notification, never more: starting again replaces it.
+@MainActor
+public final class SingleObserver {
+    private let center: NotificationCenter
+    private var token: NSObjectProtocol?
+
+    public init(center: NotificationCenter = .default) {
+        self.center = center
+    }
+
+    public var isWatching: Bool { token != nil }
+
+    public func start(_ name: Notification.Name, _ handler: @escaping @MainActor () -> Void) {
+        stop()
+        token = center.addObserver(forName: name, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { handler() }
+        }
+    }
+
+    public func stop() {
+        if let token { center.removeObserver(token) }
+        token = nil
     }
 }

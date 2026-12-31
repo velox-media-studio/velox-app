@@ -630,6 +630,23 @@
         }
       }
     },
+    "surface" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Video"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "播放画面"
+          }
+        }
+      }
+    },
     "tab.audio" : {
       "extractionState" : "manual",
       "localizations" : {

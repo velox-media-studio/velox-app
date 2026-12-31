@@ -123,6 +123,9 @@ struct PlayerControls: View {
         }
     }
 
+    /// Only the phone has glass behind its round buttons.
+    private var isPhone: Bool { layout == .phoneSideways || layout == .phoneUpright }
+
     private var leading: Double { max(side, safe.leading) }
     private var trailing: Double { taken > 0 ? taken + 10 : max(side, safe.trailing) }
 
@@ -175,7 +178,7 @@ struct PlayerControls: View {
             PlayerIconButton(
                 icon: layout == .mac ? "chevron.left" : "xmark",
                 label: L10n.string("player.close", locale: locale), identifier: "playerClose",
-                glass: layout != .mac, action: onClose)
+                glass: isPhone, action: onClose)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: model.title ?? "")
                     .playerFont(16, weight: .semibold)
@@ -194,7 +197,7 @@ struct PlayerControls: View {
             if layout != .mac, showsTransport {
                 PlayerIconButton(
                     icon: "lock", label: L10n.string("lock", locale: locale, table: "Player"),
-                    identifier: "playerLock", glass: true
+                    identifier: "playerLock", glass: isPhone
                 ) { page.lock() }
             }
         }
@@ -204,12 +207,12 @@ struct PlayerControls: View {
         HStack(spacing: 56) {
             PlayerIconButton(
                 icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
-                identifier: "playerRewind10", size: 30, diameter: 64, glass: true
+                identifier: "playerRewind10", size: 30, diameter: 64, glass: isPhone
             ) { skip(-10_000) }
             PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true)
             PlayerIconButton(
                 icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
-                identifier: "playerForward30", size: 30, diameter: 64, glass: true
+                identifier: "playerForward30", size: 30, diameter: 64, glass: isPhone
             ) { skip(30_000) }
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -379,6 +382,8 @@ struct PlayerTrackSlider: View {
     let label: String
     let valueText: String
     let step: Double
+    /// Where the colour starts from: the left end, or a middle value.
+    var origin = 0.0
     let change: (Double) -> Void
 
     var body: some View {
@@ -386,7 +391,9 @@ struct PlayerTrackSlider: View {
             let length = max(geometry.size.width - 16, 1)
             ZStack(alignment: .leading) {
                 Capsule().fill(.white.opacity(0.2)).frame(height: 5)
-                Capsule().fill(VeloxPalette.dark.lamp).frame(width: 8 + length * value, height: 5)
+                Capsule().fill(VeloxPalette.dark.lamp)
+                    .frame(width: origin == 0 ? 8 + length * value : length * abs(value - origin), height: 5)
+                    .offset(x: origin == 0 ? 0 : 8 + length * min(value, origin))
                 Circle().fill(.white).frame(width: 16, height: 16)
                     .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
                     .offset(x: length * value)

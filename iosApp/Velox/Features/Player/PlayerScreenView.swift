@@ -58,6 +58,7 @@ struct PlayerScreenView: View {
             }
         }
         .onAppear(perform: appeared)
+        .onChange(of: voiceOver, initial: true) { _, on in page.assistive = on }
         .onDisappear(perform: left)
         .onChange(of: model.errorInfo) { _, _ in
             showErrorDetails = false
@@ -92,6 +93,10 @@ struct PlayerScreenView: View {
         }
         #if DEBUG
         .task(id: model.durationMs == nil) { holdScrubForScreenshot() }
+        .task(id: model.durationMs == nil) { await sweepForDrawCount() }
+        #if os(iOS)
+        .task { await probeBrightness() }
+        #endif
         #endif
         .task(id: HidingTimer(delay: hideDelay, interaction: page.interaction, visible: page.controlsVisible)) {
             await hideAfterDelay()
@@ -128,6 +133,13 @@ struct PlayerScreenView: View {
     }
 
     private func panelPlace(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> PanelPlace {
+        if kind == .mac {
+            // A column of the window: to its edge, from top to bottom.
+            let width = min(341.0, size.width)
+            return PanelPlace(
+                width: width, height: size.height, trailing: 0, top: 0, bottom: 0, radius: 0,
+                taken: .side(width))
+        }
         if kind == .phoneUpright {
             let height = (size.height * 0.6).rounded()
             return PanelPlace(
@@ -190,7 +202,7 @@ struct PlayerScreenView: View {
                 model: model, sourceName: sourceName,
                 top: max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
 
-            panel(kind, place: place)
+            panel(kind, place: place, headerTop: kind == .mac ? max(14, safe.top + 8) : 12)
 
             if page.locked, page.unlockVisible {
                 PlayerUnlockButton(page: page, locale: locale, bottom: max(28, safe.bottom + 8))
@@ -219,9 +231,10 @@ struct PlayerScreenView: View {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.78)
     }
 
-    @ViewBuilder private func panel(_ kind: PlayerLayoutKind, place: PanelPlace) -> some View {
+    @ViewBuilder private func panel(_ kind: PlayerLayoutKind, place: PanelPlace, headerTop: Double) -> some View {
         if let shown = page.panel {
-            PlayerPanel(model: model, page: page, kind: shown, radius: place.radius, locale: locale)
+            PlayerPanel(
+                model: model, page: page, kind: shown, radius: place.radius, headerTop: headerTop, locale: locale)
                 .frame(width: place.width, height: place.height)
                 .padding(.trailing, place.trailing)
                 .padding(.top, place.top)
@@ -240,8 +253,17 @@ struct PlayerScreenView: View {
         #if os(iOS)
         PlayerTouchSurface(context: gestureContext, perform: perform, key: press)
             .accessibilityElement()
+            .accessibilityLabel(Text(verbatim: text("surface")))
             .accessibilityIdentifier("playerSurface")
-            .accessibilityAction { page.controlsVisible ? page.hide() : page.show() }
+            .accessibilityAction {
+                if page.locked {
+                    page.revealUnlock()
+                } else if page.controlsVisible {
+                    page.hide()
+                } else {
+                    page.show()
+                }
+            }
         #else
         PlayerMouseSurface(
             click: {
@@ -431,7 +453,7 @@ struct PlayerScreenView: View {
 
     private func seek(to target: UInt64, offset: Int64) {
         model.scrubMoved(to: fraction(of: target))
-        page.show()
+        if !page.controlsVisible { page.show() }
         let sign = offset < 0 ? "-" : "+"
         page.flash(
             PlayerHUD(
@@ -448,7 +470,9 @@ struct PlayerScreenView: View {
 
     private var waiting: Bool {
         model.isDownloading || model.status == .loading || model.status == .buffering
-            || (model.isWaitingForData && model.connection != .ok)
+            // The connection first: waiting for data changes with every seek,
+            // and only matters here once the source is in trouble.
+            || (model.connection != .ok && model.isWaitingForData)
     }
 
     /// The source is gone and playback has stopped for want of data. Reads the
@@ -547,6 +571,7 @@ struct PlayerScreenView: View {
     private func appeared() {
         page.show()
         #if os(iOS)
+        levels.attach()
         StatusBarStyleStore.shared.playerStyle = .lightContent
         let video = model.video
         let known = PlayerRotation.isUpright(width: video.width, height: video.height, rotation: video.rotation)
@@ -557,7 +582,7 @@ struct PlayerScreenView: View {
     private func left() {
         model.layerHost.setStage(.full, picture: .zero, container: .zero, duration: 0)
         #if os(iOS)
-        levels.restore()
+        levels.detach()
         StatusBarStyleStore.shared.playerStyle = nil
         PlayerOrientation.shared.playerClosed()
         #endif
@@ -570,6 +595,41 @@ struct PlayerScreenView: View {
               let share = PlayerPageState.argumentValue("-veloxScrub").flatMap(Double.init) else { return }
         model.scrubMoved(to: share)
     }
+
+    /// `-veloxScrubSweep` drags along the progress bar, to count what is drawn
+    /// meanwhile with `-veloxBodyCount`.
+    private func sweepForDrawCount() async {
+        guard PlayerPageState.argument("-veloxScrubSweep"), model.durationMs != nil else { return }
+        try? await Task.sleep(for: .seconds(0.3))
+        PlayerDrawCount.note("sweepStart")
+        for step in 1...30 {
+            model.scrubMoved(to: Double(step) / 40)
+            try? await Task.sleep(for: .milliseconds(20))
+        }
+        PlayerDrawCount.note("sweepEnd")
+        model.scrubEnded(at: 0.75)
+    }
+
+    #if os(iOS)
+    /// `-veloxBrightnessProbe` changes the brightness, closes the page and
+    /// prints the screen's brightness before, during and after.
+    private func probeBrightness() async {
+        guard PlayerPageState.argument("-veloxBrightnessProbe") else { return }
+        try? await Task.sleep(for: .seconds(2))
+        guard let screen = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.screen
+        else { return }
+        NSLog("velox-brightness before %.3f", screen.brightness)
+        levels.setBrightness(0.9)
+        NSLog("velox-brightness changed %.3f", screen.brightness)
+        // Outlives the page.
+        Task {
+            try? await Task.sleep(for: .seconds(2))
+            NSLog("velox-brightness closed %.3f", screen.brightness)
+        }
+        try? await Task.sleep(for: .seconds(0.3))
+        close()
+    }
+    #endif
     #endif
 
     // MARK: - Waiting and failing

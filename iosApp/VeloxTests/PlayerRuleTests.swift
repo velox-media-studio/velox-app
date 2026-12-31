@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 #if canImport(VeloxPlayerLogic)
 @testable import VeloxPlayerLogic
@@ -153,5 +154,61 @@ struct PlayerRuleTests {
         // Upright: the width stays, the picture only moves up.
         let sheet = PlayerStage.beside(.bottom(480), width: 400, height: 800, aspect: 2, compact: true, rounded: true)
         #expect(sheet == PlayerStage(scale: 1, offsetX: 0, offsetY: -240, cornerRadius: 0))
+    }
+}
+
+@Suite("Fixes of the player page")
+struct PlayerFixTests {
+    @Test func theChapterListDropsNamesThatOnlyNumber() {
+        let names: [String?] = ["Chapter 3", "第 3 章", "", nil, "  Opening  "]
+        let shown = names.map { ChapterMarks.name(number: 3, name: $0, template: "章节 %lld") }
+        #expect(shown == ["章节 3", "章节 3", "章节 3", "章节 3", "Opening"])
+    }
+
+    @Test func aRestingSliderAsksForNothingAgain() {
+        // A drag that stays put, crosses 1× and stays put again; the player
+        // has not reported back yet.
+        var sent: Double?
+        var asked: [Double] = []
+        for share in [0.75, 0.75, 0.751, 0.5, 0.505, 0.5, 0.75] {
+            guard let rate = SpeedScale.change(toShare: share, from: 1, sent: sent) else { continue }
+            sent = rate
+            asked.append(rate)
+        }
+        #expect(asked == [2, 1, 2])
+        #expect(SpeedScale.change(toShare: 0.5, from: 1, sent: nil) == nil)
+    }
+
+    @MainActor private final class Screen: DimmableScreen {
+        var brightness: CGFloat = 0.4
+    }
+
+    @Test @MainActor func theScreenThatWasChangedIsPutBack() {
+        let screen = Screen()
+        var memory = BrightnessMemory()
+        memory.set(0.9, on: screen)
+        memory.set(0.2, on: screen)
+        #expect(screen.brightness == 0.2)
+        // Nothing hands the screen over again: the page has no window by now.
+        memory.restore()
+        #expect(screen.brightness == 0.4)
+        screen.brightness = 0.7
+        memory.restore()
+        #expect(screen.brightness == 0.7)
+    }
+
+    @Test @MainActor func watchingAgainLeavesOneObserver() {
+        let center = NotificationCenter()
+        let name = Notification.Name("turned")
+        let observer = SingleObserver(center: center)
+        var heard = 0
+        observer.start(name) { heard += 1 }
+        observer.start(name) { heard += 1 }
+        center.post(name: name, object: nil)
+        #expect(heard == 1)
+        observer.stop()
+        center.post(name: name, object: nil)
+        #expect(heard == 1)
+        #expect(!observer.isWatching)
     }
 }

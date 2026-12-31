@@ -150,25 +150,37 @@ final class PlayerTouchView: UIView {
     }
 }
 
+extension UIScreen: DimmableScreen {}
+
 /// Brightness and volume of the device. Brightness goes back to what it was
 /// when the page is left or the app goes to the background.
 @MainActor
 final class PlayerDeviceLevels {
     /// Holds the system's volume slider, out of sight. While it is in a window
-    /// the system shows no volume overlay of its own.
-    let volumeView = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
-    private var brightnessBefore: CGFloat?
-    private var observer: NSObjectProtocol?
+    /// the system shows no volume overlay of its own. Made when the page first
+    /// puts it up.
+    private(set) lazy var volumeView: MPVolumeView = {
+        PlayerDrawCount.note("volumeView")
+        let view = MPVolumeView(frame: CGRect(x: -2000, y: -2000, width: 100, height: 40))
+        view.alpha = 0.01
+        view.isUserInteractionEnabled = false
+        view.accessibilityElementsHidden = true
+        return view
+    }()
+    private var memory = BrightnessMemory()
+    private let background = SingleObserver()
 
-    init() {
-        volumeView.alpha = 0.01
-        volumeView.isUserInteractionEnabled = false
-        volumeView.accessibilityElementsHidden = true
-        observer = NotificationCenter.default.addObserver(
-            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated { self?.restore() }
+    /// The page is up.
+    func attach() {
+        background.start(UIApplication.didEnterBackgroundNotification) { [weak self] in
+            self?.restore()
         }
+    }
+
+    /// The page is gone.
+    func detach() {
+        background.stop()
+        restore()
     }
 
     private var screen: UIScreen? { volumeView.window?.windowScene?.screen }
@@ -177,13 +189,11 @@ final class PlayerDeviceLevels {
 
     func setBrightness(_ value: Double) {
         guard let screen else { return }
-        if brightnessBefore == nil { brightnessBefore = screen.brightness }
-        screen.brightness = CGFloat(value)
+        memory.set(value, on: screen)
     }
 
     func restore() {
-        if let brightnessBefore { screen?.brightness = brightnessBefore }
-        brightnessBefore = nil
+        memory.restore()
     }
 
     /// Nil where there is no system slider, as in the simulator.
@@ -226,7 +236,7 @@ final class PlayerOrientation {
     private(set) var mask: UIInterfaceOrientationMask?
     private var rotation = PlayerRotation()
     private var before: UIInterfaceOrientation?
-    private var observer: NSObjectProtocol?
+    private let turns = SingleObserver()
     private var release: Task<Void, Never>?
 
     private var isPhone: Bool { UIDevice.current.userInterfaceIdiom == .phone }
@@ -239,20 +249,21 @@ final class PlayerOrientation {
         if PlayerPageState.argument("-veloxNoRotate") { return }
         guard isPhone, let scene else { return }
         release?.cancel()
+        // Asked twice for one page: what was there before the first stays.
+        if turns.isWatching {
+            if let videoIsUpright { videoShape(isUpright: videoIsUpright) }
+            return
+        }
         rotation = PlayerRotation()
         rotation.videoIsUpright = videoIsUpright ?? false
         before = scene.effectiveGeometry.interfaceOrientation
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
-        observer = NotificationCenter.default.addObserver(
-            forName: UIDevice.orientationDidChangeNotification, object: nil, queue: .main
-        ) { [weak self] _ in
-            MainActor.assumeIsolated {
-                guard let self else { return }
-                let orientation = UIDevice.current.orientation
-                guard orientation.isLandscape || orientation.isPortrait else { return }
-                self.rotation.deviceTurned(sideways: orientation.isLandscape)
-                self.apply(turning: nil)
-            }
+        turns.start(UIDevice.orientationDidChangeNotification) { [weak self] in
+            guard let self else { return }
+            let orientation = UIDevice.current.orientation
+            guard orientation.isLandscape || orientation.isPortrait else { return }
+            self.rotation.deviceTurned(sideways: orientation.isLandscape)
+            self.apply(turning: nil)
         }
         apply(turning: rotation.allowed == .landscape ? .landscape : nil)
     }
@@ -271,8 +282,7 @@ final class PlayerOrientation {
 
     func playerClosed() {
         guard isPhone, before != nil else { return }
-        if let observer { NotificationCenter.default.removeObserver(observer) }
-        observer = nil
+        turns.stop()
         UIDevice.current.endGeneratingDeviceOrientationNotifications()
         mask = beforeMask
         update(turning: beforeMask)
