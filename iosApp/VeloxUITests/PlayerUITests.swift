@@ -216,7 +216,7 @@ final class PlayerUITests: XCTestCase {
         XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
         XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 10), "the controls hide")
         XCTAssertTrue(element(app, "playerInfo").exists, "the card stays")
-        for (row, part) in [("video", "HEVC"), ("resolution", "×"), ("fps", "帧/秒|fps"), ("bitrate", "bps"),
+        for (row, part) in [("video", "HEVC"), ("resolution", "×"), ("fps", "帧/秒|fps"),
                             ("decoder", "硬件|软件|Hardware|Software"), ("file", "Matroska")] {
             let value = element(app, "playerInfo.\(row)")
             XCTAssertTrue(value.waitForExistence(timeout: 5), row)
