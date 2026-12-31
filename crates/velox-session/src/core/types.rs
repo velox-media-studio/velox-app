@@ -307,8 +307,11 @@ pub enum Work<R> {
     MeasureFile {
         media: MediaId,
     },
-    /// Checks the proxy listener after returning to the foreground.
-    ProbeProxy,
+    /// Checks the proxy listener after returning to the foreground, and whether
+    /// the player's connection through `registration` went with an old one.
+    ProbeProxy {
+        registration: Option<RegistrationId>,
+    },
     /// Finds and prepares subtitles next to a local file.
     ScanLocalSubtitles {
         media: MediaId,

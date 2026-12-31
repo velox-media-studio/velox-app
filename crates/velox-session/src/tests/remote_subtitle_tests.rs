@@ -821,6 +821,8 @@ fn reload_continues_partially_downloaded_remote_subtitles_without_redownloading_
         .unwrap();
     let occupied = std::net::TcpListener::bind(old_addr).unwrap();
     env.session.on_foreground().unwrap();
+    env.session.test_settle();
+    assert_ne!(proxy.addr(), old_addr);
     drop(occupied);
     finish_open(&env, "Movie.mkv");
     assert_eq!(first_path, "Movie.zh.srt");

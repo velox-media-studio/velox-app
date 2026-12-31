@@ -474,7 +474,7 @@ impl World {
                     delivered_to_end,
                 })
             }
-            Work::ProbeProxy => JobResult::Probed {
+            Work::ProbeProxy { .. } => JobResult::Probed {
                 rebound: self.faults && luck.is_multiple_of(4),
             },
             Work::ScanLocalSubtitles { .. } => {

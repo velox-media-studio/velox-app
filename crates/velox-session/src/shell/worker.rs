@@ -269,7 +269,7 @@ fn kind_of(work: &Work<Handle>) -> WorkKind {
         Work::Prepare { .. } => WorkKind::Prepare,
         Work::CheckEnd { .. } => WorkKind::CheckEnd,
         Work::MeasureFile { .. } => WorkKind::Measure,
-        Work::ProbeProxy => WorkKind::Probe,
+        Work::ProbeProxy { .. } => WorkKind::Probe,
         Work::ScanLocalSubtitles { .. } => WorkKind::Scan,
         Work::ListCompanions { .. } => WorkKind::List,
         Work::DownloadCompanion { .. } => WorkKind::Download,

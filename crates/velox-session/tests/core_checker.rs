@@ -279,7 +279,7 @@ impl World {
                 healthy: true,
                 delivered_to_end: true,
             }),
-            Work::ProbeProxy => JobResult::Probed { rebound: false },
+            Work::ProbeProxy { .. } => JobResult::Probed { rebound: false },
             Work::ListCompanions { .. } => JobResult::Listed(vec![CompanionEntry {
                 path: "movie.en.srt".into(),
                 size: Some(10),

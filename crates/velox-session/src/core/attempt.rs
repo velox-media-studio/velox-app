@@ -783,6 +783,9 @@ impl<R: Clone> SessionCore<R> {
         };
         if attempt.end_check == Some(job) {
             attempt.end_check = None;
+            if result == (JobResult::Probed { rebound: true }) {
+                return self.on_proxy_rebound();
+            }
             let ended = match result {
                 JobResult::End(evidence) => evidence.healthy && evidence.delivered_to_end,
                 JobResult::Measured(bytes) => {
