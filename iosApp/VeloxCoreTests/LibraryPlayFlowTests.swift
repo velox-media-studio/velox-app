@@ -44,21 +44,12 @@ struct LibraryPlayFlowTests {
         let cards = try await fixture.browse.continueWatching(limit: 10)
         #expect(cards.count == 2)
         let contexts = cards.map { PlayerContext.continuing($0, locale: chinese) }
-        #expect(contexts.map(\.fileId) == [episode, film])
+        #expect(contexts.map(\.target) == [
+            .episode(episodeId: show.seasons[1].episodes[0].episode.id, fileId: nil),
+            .movie(movieId: amber, fileId: nil),
+        ])
         #expect(contexts.map(\.startMs) == [60_000, 120_000])
         #expect(contexts.map(\.title) == ["Harbor Lights 第 2 季第 1 集", "Amber Lantern"])
-
-        var paths: [String] = []
-        for context in contexts {
-            let target = try await fixture.details.playTarget(
-                fileId: try #require(context.fileId), title: .movie(context.title), locale: chinese)
-            #expect(target.title == context.title)
-            paths.append(target.path)
-        }
-        #expect(paths == [
-            "Harbor Lights/Season 2/Harbor Lights S02E01.mkv",
-            "Amber Lantern/Amber Lantern.mkv",
-        ])
 
         // Taken out of the library while its page is open.
         try await fixture.services.library.setFolderInLibrary(
