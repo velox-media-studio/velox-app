@@ -272,7 +272,10 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
             var yellow = 0
             for x in 0..<width {
                 let at = (y * width + x) * 4
-                if pixels[at] > 200, pixels[at + 1] > 200, pixels[at + 2] < 120 { yellow += 1 }
+                // By proportion: the controls dim the picture. The bar's warm
+                // white has too much blue to count.
+                let red = Int(pixels[at]), green = Int(pixels[at + 1]), blue = Int(pixels[at + 2])
+                if red > 110, green > 110, blue * 2 < red, abs(red - green) < 60 { yellow += 1 }
             }
             if yellow > 1 { return Double(height - 1 - y) }
         }
