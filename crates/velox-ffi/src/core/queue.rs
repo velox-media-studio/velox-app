@@ -1,7 +1,7 @@
 //! Playing a movie, an episode or a file of a source with the list around it,
 //! and what the UI reads and changes about that list.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex, Weak};
 
 use tokio_util::sync::CancellationToken;
@@ -13,7 +13,7 @@ use velox_protocol::path_segments;
 use velox_session::{
     BoxFuture, MediaResolver, PlayerSession, QueueContents, QueueItem, ResolvedMedia, SessionError,
 };
-use velox_sources::{FileCategory, FolderQuery};
+use velox_sources::{FileCategory, FolderCursor, FolderQuery, FolderSnapshot, SourceError};
 use velox_storage::{
     choose_playlist_file, natural_sort_key, FileProfile, PlaylistFile, PlaylistMovie, PlaylistShow,
     StorageError, VeloxDatabase,
@@ -480,7 +480,14 @@ fn plan_movie(
         .map_err(storage)?
         .ok_or(FfiSourceError::NotFound)?;
     let all: Vec<&PlaylistFile> = movie.files.iter().map(|(_, file)| file).collect();
-    let started = starting_file(&all, asked)?;
+    let mut started = starting_file(&all, asked)?;
+    // The usual choice can land on any part; a film not yet watched starts at
+    // its first.
+    if asked.is_none() && !all.iter().any(|file| file.watched || file.in_progress) {
+        if let Some(&first) = movie.parts(started.file_id).first() {
+            started = starting_file(&movie.part_files(first), None)?;
+        }
+    }
     let like = started.profile();
     let started_part = movie
         .files
@@ -617,6 +624,43 @@ fn queue_item(key: String, title: String, resolver: Arc<Entry>) -> QueueItem {
     }
 }
 
+/// Where the snapshots of a folder come from.
+trait Snapshots {
+    async fn next_snapshot(&mut self) -> Option<Result<FolderSnapshot, SourceError>>;
+}
+
+impl Snapshots for FolderCursor {
+    async fn next_snapshot(&mut self) -> Option<Result<FolderSnapshot, SourceError>> {
+        self.next().await
+    }
+}
+
+/// The videos, in name order, of the first complete snapshot that shows
+/// `current`. An earlier one can be a cached listing from before the file was
+/// there, so it is passed over.
+async fn videos_beside(
+    listing: &mut impl Snapshots,
+    current: &str,
+) -> Option<Vec<(String, Option<u64>)>> {
+    while let Some(snapshot) = listing.next_snapshot().await {
+        let snapshot = snapshot.ok()?;
+        if !snapshot.complete {
+            continue;
+        }
+        let mut videos: Vec<(String, Option<u64>)> = snapshot
+            .entries
+            .into_iter()
+            .filter(|entry| !entry.is_folder && entry.category == Some(FileCategory::Video))
+            .filter_map(|entry| Some((locator(&entry.path).ok()?, entry.file_id)))
+            .collect();
+        if videos.iter().any(|(path, _)| path == current) {
+            videos.sort_by_cached_key(|(path, _)| natural_sort_key(&file_name(path)));
+            return Some(videos);
+        }
+    }
+    None
+}
+
 /// The videos beside `current`, in name order. `None` when the folder cannot
 /// be listed or does not show the file being played.
 async fn folder_items(
@@ -631,21 +675,7 @@ async fn folder_items(
         .open_folder(source_id, folder, FolderQuery::default())
         .await
         .ok()?;
-    let entries = loop {
-        let snapshot = cursor.next().await?.ok()?;
-        if snapshot.complete {
-            break snapshot.entries;
-        }
-    };
-    let mut videos: Vec<(String, Option<u64>)> = entries
-        .into_iter()
-        .filter(|entry| !entry.is_folder && entry.category == Some(FileCategory::Video))
-        .filter_map(|entry| Some((locator(&entry.path).ok()?, entry.file_id)))
-        .collect();
-    videos.sort_by_cached_key(|(path, _)| natural_sort_key(&file_name(path)));
-    if !videos.iter().any(|(path, _)| path == current) {
-        return None;
-    }
+    let videos = videos_beside(&mut cursor, current).await?;
     let items = videos
         .into_iter()
         .map(|(path, file_id)| {
@@ -839,7 +869,7 @@ impl FfiPlayerSession {
     }
 
     /// Sets or clears the sleep timer. A timer of minutes starts counting now.
-    /// Zero minutes is refused. Like `set_queue_mode`.
+    /// Zero minutes pauses at once. Like `set_queue_mode`.
     pub fn set_sleep_timer(&self, timer: FfiSleepTimer) -> Result<(), VeloxFfiError> {
         self.inner
             .set_sleep_timer(timer.into())
@@ -928,12 +958,6 @@ fn describe(
         .into_iter()
         .map(|source| (source.id, source.available))
         .collect();
-    let episodes: HashMap<u64, usize> = show
-        .iter()
-        .flat_map(|show| show.episodes.iter().enumerate())
-        .map(|(index, episode)| (episode.episode_id, index))
-        .collect();
-
     let mut items = Vec::with_capacity(entries.len());
     let mut owners = Vec::with_capacity(entries.len());
     let mut resumable = Vec::new();
@@ -971,12 +995,14 @@ fn describe(
                     .cloned()
             };
             let mut file = None;
+            // Positions follow other versions, one lookup each, so an episode
+            // is only asked about when some version stopped part way.
+            let mut ask = true;
             match &entry.subject {
                 Subject::Episodes { ids } => {
                     let held: Vec<_> = ids
                         .iter()
-                        .filter_map(|id| episodes.get(id))
-                        .filter_map(|&index| show.as_ref().map(|show| &show.episodes[index]))
+                        .filter_map(|&id| show.as_ref()?.episode(id))
                         .collect();
                     if let (Some(show), Some(first)) = (&show, held.first()) {
                         file = pick(&show.entry_files(ids));
@@ -991,6 +1017,9 @@ fn describe(
                         described.watched = held
                             .iter()
                             .all(|episode| episode.files.iter().any(|file| file.watched));
+                        ask = held
+                            .iter()
+                            .any(|episode| episode.files.iter().any(|file| file.in_progress));
                         owner = Some(MediaRef::Episode(first.episode_id));
                     }
                 }
@@ -1026,7 +1055,9 @@ fn describe(
                     described.file_id = Some(file.file_id);
                     described.duration_ms = file.duration_ms;
                     described.source_available = file.source_available();
-                    resumable.push((items.len(), file.file_id));
+                    if ask {
+                        resumable.push((items.len(), file.file_id));
+                    }
                 }
                 // Nothing left that could play it.
                 None if !matches!(entry.subject, Subject::File { .. }) => {
@@ -1039,31 +1070,7 @@ fn describe(
         items.push(described);
     }
 
-    // Positions follow other versions, so only items with something saved on
-    // some version need the lookup.
-    let mut saved: HashSet<u64> = HashSet::new();
-    let played = |files: &[PlaylistFile]| files.iter().any(|file| file.played);
-    for episode in show.iter().flat_map(|show| &show.episodes) {
-        if played(&episode.files) {
-            saved.extend(episode.files.iter().map(|file| file.file_id));
-        }
-    }
-    if let Some(movie) = &movie {
-        if movie.files.iter().any(|(_, file)| file.played) {
-            saved.extend(movie.files.iter().map(|(_, file)| file.file_id));
-        }
-    }
-    saved.extend(
-        files
-            .values()
-            .filter(|file| file.played)
-            .map(|file| file.file_id),
-    );
-    let ask: Vec<u64> = resumable
-        .iter()
-        .map(|&(_, id)| id)
-        .filter(|id| saved.contains(id))
-        .collect();
+    let ask: Vec<u64> = resumable.iter().map(|&(_, id)| id).collect();
     let positions = db.playlist_positions(&ask)?;
     for (index, file_id) in resumable {
         items[index].position_ms = positions.get(&file_id).copied();
@@ -1082,4 +1089,76 @@ fn describe(
         open_id: contents.open_id,
         items,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::VecDeque;
+
+    use velox_sources::FolderEntry;
+
+    use super::*;
+
+    impl Snapshots for VecDeque<FolderSnapshot> {
+        async fn next_snapshot(&mut self) -> Option<Result<FolderSnapshot, SourceError>> {
+            self.pop_front().map(Ok)
+        }
+    }
+
+    fn snapshot(names: &[&str], stale: bool) -> FolderSnapshot {
+        let entries = names
+            .iter()
+            .map(|name| FolderEntry {
+                name: (*name).into(),
+                path: format!("Clips/{name}"),
+                is_folder: false,
+                category: Some(FileCategory::Video),
+                size_bytes: None,
+                modified_at_epoch_sec: None,
+                hidden: false,
+                in_library: None,
+                folder_kind: None,
+                pinned: false,
+                file_id: None,
+                title: None,
+                movie_id: None,
+                episode_id: None,
+                progress: None,
+                watched: false,
+                duration_ms: None,
+            })
+            .collect();
+        FolderSnapshot {
+            path: "Clips".into(),
+            entries,
+            complete: true,
+            hidden_other_count: 0,
+            read_at_epoch_sec: 0,
+            read_elapsed_ms: 0,
+            stale,
+            truncated: false,
+            refresh_error: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cached_listing_without_the_file_waits_for_the_fresh_one() {
+        let mut listing = VecDeque::from([
+            snapshot(&["b.mkv"], true),
+            snapshot(&["b.mkv", "a10.mkv", "a2.mkv"], false),
+        ]);
+        let videos = videos_beside(&mut listing, "Clips/a2.mkv").await;
+        let paths: Vec<String> = videos
+            .expect("the fresh listing")
+            .into_iter()
+            .map(|(path, _)| path)
+            .collect();
+        assert_eq!(paths, ["Clips/a2.mkv", "Clips/a10.mkv", "Clips/b.mkv"]);
+    }
+
+    #[tokio::test]
+    async fn a_listing_that_never_shows_the_file_is_given_up() {
+        let mut listing = VecDeque::from([snapshot(&["b.mkv"], true)]);
+        assert!(videos_beside(&mut listing, "Clips/a.mkv").await.is_none());
+    }
 }

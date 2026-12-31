@@ -1,10 +1,12 @@
 //! What a playlist is built from: a show's episodes, a movie's parts and the
 //! other videos beside it, and which file of each to play.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use velox_model::library::{ArtRef, ImageKind, MediaRef, ResolutionBucket, WATCHED_PERCENT};
+use velox_model::library::{
+    is_in_progress, ArtRef, ImageKind, MediaRef, ResolutionBucket, WATCHED_PERCENT,
+};
 
 use crate::progress::resume_position_on;
 use crate::selection::{choose_file, effective_bit_rate, FileCandidate};
@@ -20,8 +22,8 @@ pub struct PlaylistFile {
     pub duration_ms: Option<u64>,
     /// Whether this file has been watched.
     pub watched: bool,
-    /// Whether anything was saved for this file.
-    pub played: bool,
+    /// Whether this file stopped part way. Only then can any version resume.
+    pub in_progress: bool,
     candidate: FileCandidate,
 }
 
@@ -106,6 +108,10 @@ pub struct PlaylistShow {
     pub show_id: u64,
     pub title: String,
     pub episodes: Vec<PlaylistEpisode>,
+    /// Where each episode is in `episodes`.
+    places: HashMap<u64, usize>,
+    /// How many of these episodes each file holds.
+    holds: HashMap<u64, usize>,
 }
 
 impl PlaylistShow {
@@ -169,26 +175,29 @@ impl PlaylistShow {
         entries
     }
 
+    pub fn episode(&self, episode_id: u64) -> Option<&PlaylistEpisode> {
+        self.places
+            .get(&episode_id)
+            .map(|&index| &self.episodes[index])
+    }
+
     /// The files that play exactly the episodes of one entry.
     pub fn entry_files(&self, episode_ids: &[u64]) -> Vec<&PlaylistFile> {
-        let wanted: HashSet<u64> = episode_ids.iter().copied().collect();
-        let mut holds: HashMap<u64, usize> = HashMap::new();
-        for episode in &self.episodes {
-            for file in &episode.files {
-                *holds.entry(file.file_id).or_default() += 1;
-            }
+        let mut places: Vec<usize> = episode_ids
+            .iter()
+            .filter_map(|id| self.places.get(id).copied())
+            .collect();
+        if places.len() != episode_ids.len() {
+            return Vec::new();
         }
+        places.sort_unstable();
         let mut in_entry: HashMap<u64, usize> = HashMap::new();
         let mut files = Vec::new();
-        for episode in self
-            .episodes
-            .iter()
-            .filter(|episode| wanted.contains(&episode.episode_id))
-        {
-            for file in &episode.files {
+        for index in places {
+            for file in &self.episodes[index].files {
                 let count = in_entry.entry(file.file_id).or_default();
                 *count += 1;
-                if *count == wanted.len() && holds[&file.file_id] == wanted.len() {
+                if *count == episode_ids.len() && self.holds[&file.file_id] == episode_ids.len() {
                     files.push(file);
                 }
             }
@@ -265,7 +274,7 @@ fn file_from_row(row: &rusqlite::Row<'_>, first: usize) -> rusqlite::Result<Play
         folder: row.get(first + 3)?,
         duration_ms,
         watched,
-        played: updated.is_some(),
+        in_progress: is_in_progress(position.max(0) as u64, saved_duration.max(0) as u64),
         candidate: FileCandidate {
             file_id,
             available: row.get::<_, i64>(first + 10)? != 0,
@@ -358,10 +367,20 @@ impl VeloxDatabase {
                 episode.files.push(file_from_row(row, 4)?);
             }
         }
+        let mut places = HashMap::with_capacity(episodes.len());
+        let mut holds: HashMap<u64, usize> = HashMap::new();
+        for (index, episode) in episodes.iter().enumerate() {
+            places.insert(episode.episode_id, index);
+            for file in &episode.files {
+                *holds.entry(file.file_id).or_default() += 1;
+            }
+        }
         Ok(Some(PlaylistShow {
             show_id: show_id as u64,
             title,
             episodes,
+            places,
+            holds,
         }))
     }
 

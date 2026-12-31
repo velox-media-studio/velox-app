@@ -20,18 +20,26 @@ use crate::{
 pub(super) struct Player {
     /// Makes the player refuse the next loads.
     pub(super) refuse: Arc<AtomicBool>,
+    /// What the player says when asked whether it reached the end. A load
+    /// clears it.
+    pub(super) ended: Arc<AtomicBool>,
     loads: Arc<Mutex<Vec<Vec<String>>>>,
     commands: Arc<Mutex<Vec<Vec<String>>>>,
     open_ids: Arc<Mutex<Vec<u64>>>,
 }
 
 impl Player {
-    fn urls(&self) -> Vec<String> {
+    /// How many states the listener has been sent.
+    pub(super) fn pushes(&self) -> usize {
+        self.open_ids.lock().unwrap().len()
+    }
+
+    pub(super) fn urls(&self) -> Vec<String> {
         let loads = self.loads.lock().unwrap();
         loads.iter().map(|args| args[1].clone()).collect()
     }
 
-    fn last_options(&self) -> String {
+    pub(super) fn last_options(&self) -> String {
         let loads = self.loads.lock().unwrap();
         loads.last().expect("a load")[4].clone()
     }
@@ -68,9 +76,13 @@ impl FfiMpvBridge for Player {
         }
         let mut loads = self.loads.lock().unwrap();
         loads.push(args);
+        self.ended.store(false, Ordering::SeqCst);
         Ok(loads.len() as i64)
     }
     fn get_property_string(&self, name: String) -> Result<Option<String>, VeloxFfiError> {
+        if name == "eof-reached" && self.ended.load(Ordering::SeqCst) {
+            return Ok(Some("yes".into()));
+        }
         Ok((name == "time-pos").then(|| "120.000".into()))
     }
 }

@@ -178,8 +178,9 @@ impl PlayerSession {
         Ok(open_id)
     }
 
-    /// [`Self::open_pending`] for a whole queue. Returns as soon as the queue
-    /// is in place when `wait` is false.
+    /// [`Self::open_pending`] for a whole queue: returns the `open_id` once the
+    /// started item has been handed to the player, or the error that stopped
+    /// it.
     pub fn open_pending_queue(
         &self,
         pending: PendingOpen,
