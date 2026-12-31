@@ -15,6 +15,10 @@ use velox_protocol::{FileSystem, LocalFileSystem};
 
 /// Maximum text subtitle size accepted (20 MiB).
 pub const MAX_TEXT_SUBTITLE_BYTES: u64 = 20 * 1024 * 1024;
+/// Largest text subtitle read over the network (10 MiB).
+pub const MAX_NETWORK_TEXT_SUBTITLE_BYTES: u64 = 10 * 1024 * 1024;
+/// Largest single bitmap subtitle (128 MiB).
+pub const MAX_BITMAP_SUBTITLE_BYTES: u64 = 128 * 1024 * 1024;
 /// Subtitle cache directory budget (256 MiB).
 pub const MAX_SUBTITLE_CACHE_BYTES: u64 = 256 * 1024 * 1024;
 /// Maximum total size of automatically downloaded bitmap subtitles.
@@ -449,13 +453,27 @@ impl CompanionEntry {
     }
 }
 
-/// One companion subtitle skipped by automatic bitmap download limits.
+/// Why a companion subtitle was not downloaded by itself.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SkipReason {
+    /// A bitmap subtitle in a language the user did not ask for.
+    LanguageNotPreferred,
+    /// The bitmap subtitles of this video already take the automatic total.
+    OverDownloadLimit,
+    /// Larger than a single subtitle may be; asking for it fails too.
+    TooLarge,
+    /// Its download failed.
+    Failed,
+}
+
+/// One companion subtitle that was found and not downloaded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SkippedCompanionSubtitle {
     pub path: String,
     pub title: String,
     pub language: Option<String>,
     pub size_bytes: Option<u64>,
+    pub reason: SkipReason,
 }
 
 /// A companion subtitle matched by the pure filename rules.
@@ -464,6 +482,27 @@ pub struct CompanionMatch {
     /// Path relative to the video's directory using `/` separators.
     pub path: String,
     pub tags: SubtitleTagInfo,
+}
+
+/// Tells a read when playback needs the connection.
+#[derive(Clone)]
+pub struct ReadPace(tokio::sync::watch::Receiver<bool>);
+
+impl ReadPace {
+    pub(crate) fn new(held: tokio::sync::watch::Receiver<bool>) -> Self {
+        Self(held)
+    }
+
+    pub fn is_held(&self) -> bool {
+        *self.0.borrow()
+    }
+
+    /// Returns once the read may go on. Call it before each piece.
+    pub async fn wait(&self) {
+        let mut held = self.0.clone();
+        // A closed channel means the session is gone and with it the read.
+        let _ = held.wait_for(|held| !*held).await;
+    }
 }
 
 /// Lists names and reads files for network companion subtitle discovery.
@@ -493,6 +532,21 @@ pub trait CompanionProvider: Send + Sync {
     ) -> BoxFuture<'a, Result<Vec<u8>, SessionError>> {
         let _ = progress;
         self.read_file(path, max_bytes)
+    }
+
+    /// Like `read_file_with_progress`, standing aside while `pace` says so.
+    fn read_file_paced<'a>(
+        &'a self,
+        path: &'a str,
+        max_bytes: u64,
+        progress: Arc<dyn Fn(u64) + Send + Sync>,
+        pace: ReadPace,
+    ) -> BoxFuture<'a, Result<Vec<u8>, SessionError>> {
+        Box::pin(async move {
+            pace.wait().await;
+            self.read_file_with_progress(path, max_bytes, progress)
+                .await
+        })
     }
 }
 

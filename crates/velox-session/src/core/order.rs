@@ -3,7 +3,7 @@
 //! Nothing here knows about playback.
 
 use super::types::CommandError;
-use crate::queue::QueueStart;
+use crate::queue::{PlaysOnItsOwn, QueueStart};
 use std::collections::{HashSet, VecDeque};
 use std::hash::{BuildHasherDefault, Hasher};
 use velox_player::QueueMode;
@@ -36,10 +36,19 @@ type FastSet<T> = HashSet<T, BuildHasherDefault<FastHasher>>;
 pub(crate) trait Keyed {
     fn key(&self) -> &str;
 
-    /// Listed, but never started by itself.
-    fn manual(&self) -> bool {
-        false
+    fn plays_on_its_own(&self) -> PlaysOnItsOwn {
+        PlaysOnItsOwn::Always
     }
+}
+
+/// Whether playing in order goes on to the item.
+fn follows<T: Keyed>(item: &T) -> bool {
+    item.plays_on_its_own() == PlaysOnItsOwn::Always
+}
+
+/// Whether repeating the list and shuffle may start the item.
+fn shuffles<T: Keyed>(item: &T) -> bool {
+    item.plays_on_its_own() != PlaysOnItsOwn::Never
 }
 
 /// Items plus everything needed to walk them in the selected mode.
@@ -292,7 +301,7 @@ impl<T: Keyed> QueueOrder<T> {
         let mut keys: Vec<String> = self
             .items
             .iter()
-            .filter(|item| !item.manual())
+            .filter(|item| shuffles(*item))
             .map(|item| item.key())
             .filter(|key| Some(*key) != current.as_deref())
             .map(str::to_string)
@@ -321,7 +330,7 @@ impl<T: Keyed> QueueOrder<T> {
         let mut additions: Vec<String> = self
             .items
             .iter()
-            .filter(|item| !item.manual())
+            .filter(|item| shuffles(*item))
             .map(|item| item.key())
             .filter(|key| !self.played.contains(*key) && !listed.contains(key))
             .map(str::to_string)
@@ -337,7 +346,7 @@ impl<T: Keyed> QueueOrder<T> {
         let current = self.current.as_deref();
         self.items
             .iter()
-            .any(|item| !item.manual() && Some(item.key()) != current)
+            .any(|item| shuffles(item) && Some(item.key()) != current)
     }
 
     fn peek_shuffle_key(&mut self) -> Option<String> {
@@ -381,7 +390,8 @@ impl<T: Keyed> QueueOrder<T> {
     }
 
     /// The item playing on by itself goes to; the current one when it is the
-    /// only one to repeat. Items listed as manual are never picked.
+    /// only one to repeat. Which items it may be depends on the mode: see
+    /// `PlaysOnItsOwn`.
     pub fn peek_auto_key(&mut self) -> Option<String> {
         if self.mode == QueueMode::Shuffle {
             return self.peek_shuffle_key();
@@ -389,7 +399,7 @@ impl<T: Keyed> QueueOrder<T> {
         if self.mode != QueueMode::RepeatAll {
             return self.peek_next_key().filter(|key| {
                 let index = self.position_of(key);
-                index.is_some_and(|index| !self.items[index].manual())
+                index.is_some_and(|index| follows(&self.items[index]))
             });
         }
         let len = self.items.len();
@@ -399,7 +409,7 @@ impl<T: Keyed> QueueOrder<T> {
             (None, None) => {
                 let next = self.next_after_removal();
                 match next.filter(|_| len > 0) {
-                    Some(key) if self.item(&key).is_some_and(|item| !item.manual()) => {
+                    Some(key) if self.item(&key).is_some_and(shuffles) => {
                         return Some(key)
                     }
                     Some(key) => self.position_of(&key)?,
@@ -410,7 +420,7 @@ impl<T: Keyed> QueueOrder<T> {
         // Comes round to the current item last, which then repeats.
         (0..len)
             .map(|step| &self.items[(from + step) % len])
-            .find(|item| !item.manual())
+            .find(|item| shuffles(*item))
             .map(|item| item.key().to_string())
     }
 

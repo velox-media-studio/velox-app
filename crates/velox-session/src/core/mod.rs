@@ -97,6 +97,8 @@ pub struct SessionCore<R> {
     // Work outside the core that has not reported back.
     jobs: BTreeMap<JobId, JobRecord>,
     probe: Option<JobId>,
+    /// What the shell was last told about holding subtitle downloads.
+    subtitles_held: bool,
     sent: BTreeMap<CommandId, Sent>,
     refused_options: BTreeSet<String>,
     saves: Saves,
@@ -179,6 +181,7 @@ impl<R: Clone> SessionCore<R> {
             force_position: false,
             queue_view: None,
             closing: false,
+            subtitles_held: false,
             closed: false,
         }
     }
@@ -234,6 +237,7 @@ impl<R: Clone> SessionCore<R> {
         self.check_end_wait();
         self.check_waiting();
         self.pump_subtitles();
+        self.pace_subtitles();
         self.pump_prefetch();
         self.sync_player();
         self.answer_flushes();

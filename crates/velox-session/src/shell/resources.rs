@@ -8,6 +8,7 @@ use crate::core::types::{
 use crate::core::{Health, Resource, ScannedSubtitle};
 use crate::progress::ProgressStore;
 use crate::session::{ResolvedMedia, SessionError, SubtitleLocation};
+use crate::subtitles::ReadPace;
 use crate::subtitles::{
     prepare_local_subtitle_protected, prepare_subtitle_bytes_with_hint_protected,
     scan_companion_subtitles, write_subtitle_pair_protected, MAX_TEXT_SUBTITLE_BYTES,
@@ -500,17 +501,22 @@ pub(crate) fn read_provider_bytes(
     timeout: std::time::Duration,
     cancel: &CancellationToken,
     runtime: &tokio::runtime::Handle,
+    pace: ReadPace,
+    report: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<Vec<u8>, SessionError> {
     use velox_protocol::ProtocolError;
     runtime.block_on(async {
         let last_progress = Arc::new(Mutex::new(std::time::Instant::now()));
         let progress_last = Arc::clone(&last_progress);
-        let progress: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |_bytes| {
+        let read = Arc::new(AtomicU64::new(0));
+        let counted = Arc::clone(&read);
+        let progress: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |bytes| {
+            counted.store(bytes, Ordering::Relaxed);
             *progress_last
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = std::time::Instant::now();
         });
-        let future = provider.read_file_with_progress(path, max_bytes, progress);
+        let future = provider.read_file_paced(path, max_bytes, progress, pace.clone());
         tokio::pin!(future);
         let stall_timeout = if max_bytes > 20 * 1024 * 1024 {
             let sized = std::time::Duration::from_secs_f64(max_bytes as f64 / (1024.0 * 1024.0));
@@ -518,12 +524,20 @@ pub(crate) fn read_provider_bytes(
         } else {
             timeout
         };
+        let mut since_report = tokio::time::interval(std::time::Duration::from_millis(200));
+        let mut stall = std::pin::pin!(tokio::time::sleep(stall_timeout));
         loop {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => return Err(SessionError::Cancelled),
                 result = &mut future => return result,
-                _ = tokio::time::sleep(stall_timeout) => {
+                _ = since_report.tick() => report(read.load(Ordering::Relaxed)),
+                _ = &mut stall => {
+                    stall.as_mut().reset(tokio::time::Instant::now() + stall_timeout);
+                    // Standing aside for playback is not a stall.
+                    if pace.is_held() {
+                        continue;
+                    }
                     let elapsed = last_progress
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())

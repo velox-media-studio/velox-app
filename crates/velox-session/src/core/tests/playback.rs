@@ -959,11 +959,15 @@ fn a_seek_while_paused_is_saved_when_no_end_shows_up() {
 }
 
 fn queue_item(key: &str, file_id: u64, manual: bool) -> CoreItem<u32> {
+    let plays_on_its_own = match manual {
+        true => crate::PlaysOnItsOwn::Never,
+        false => crate::PlaysOnItsOwn::Always,
+    };
     CoreItem {
         key: key.into(),
         title: key.into(),
         file_id: Some(file_id),
-        manual,
+        plays_on_its_own,
         source: 0,
     }
 }

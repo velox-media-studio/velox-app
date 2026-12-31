@@ -4,7 +4,7 @@
 use super::order::Keyed;
 use super::props::Prop;
 use crate::progress::ProgressSample;
-use crate::queue::QueueStart;
+use crate::queue::{PlaysOnItsOwn, QueueStart};
 use crate::session::StartAt;
 use crate::subtitles::{CompanionEntry, SubtitleTagInfo};
 use std::path::PathBuf;
@@ -83,7 +83,7 @@ pub struct CoreItem<R> {
     pub title: String,
     pub file_id: Option<u64>,
     /// The item before it does not go on to it by itself.
-    pub manual: bool,
+    pub plays_on_its_own: PlaysOnItsOwn,
     pub source: R,
 }
 
@@ -92,8 +92,8 @@ impl<R> Keyed for CoreItem<R> {
         &self.key
     }
 
-    fn manual(&self) -> bool {
-        self.manual
+    fn plays_on_its_own(&self) -> PlaysOnItsOwn {
+        self.plays_on_its_own
     }
 }
 
@@ -180,6 +180,9 @@ pub enum Command<R> {
         select: bool,
     },
     /// Downloads a companion subtitle that the automatic limits skipped.
+    CancelCompanionDownload {
+        path: String,
+    },
     DownloadCompanion {
         request: RequestId,
         path: String,
@@ -263,6 +266,8 @@ pub enum Input<R> {
 pub enum Work<R> {
     Resolve {
         source: R,
+        /// A retry: connect again instead of using what is there.
+        again: bool,
     },
     /// Registers a source or duplicates a descriptor, and reads the saved
     /// position of `resume` when present.
@@ -504,6 +509,9 @@ pub enum Effect<R> {
         open_id: u64,
     },
     Release(Resource),
+    /// Playback needs the connection, or no longer does: subtitle downloads
+    /// wait while this is true.
+    HoldSubtitles(bool),
     /// Skip the backoff of a registered source and announce its health again.
     RetrySource(RegistrationId),
     /// Drops opaque handles outside the lock.

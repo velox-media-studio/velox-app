@@ -248,7 +248,7 @@ impl World {
     fn finish_job(&mut self, job: JobId, work: Work<u64>) {
         let result = match work {
             Work::MeasureFile { .. } => JobResult::Measured(None),
-            Work::Resolve { source } => {
+            Work::Resolve { source, .. } => {
                 let media = self.fresh();
                 self.media.insert(media, source);
                 JobResult::Resolved(Resolved {
@@ -899,7 +899,11 @@ fn item(n: u64) -> CoreItem<u64> {
         key: format!("k{n}"),
         title: format!("t{n}"),
         file_id: Some(n),
-        manual: false,
+        plays_on_its_own: match n {
+            3 => velox_session::PlaysOnItsOwn::WhenRepeatingOrShuffling,
+            4 => velox_session::PlaysOnItsOwn::Never,
+            _ => velox_session::PlaysOnItsOwn::Always,
+        },
         source: n,
     }
 }
@@ -956,6 +960,13 @@ fn history(seed: u64, log: &mut Vec<String>) -> Result<(), String> {
             }),
             13 => Some(Command::Retry),
             14 => Some(Command::Background),
+            19 => Some(Command::DownloadCompanion {
+                request: RequestId(1_000 + step),
+                path: "movie.en.srt".into(),
+            }),
+            20 => Some(Command::CancelCompanionDownload {
+                path: "movie.en.srt".into(),
+            }),
             _ => None,
         };
         if let Some(command) = command {

@@ -393,8 +393,8 @@ impl World {
             })
         };
         Ok(match work {
-            Work::Resolve { source } if unlucky || source == UNRESOLVABLE => error(),
-            Work::Resolve { source } => {
+            Work::Resolve { source, .. } if unlucky || source == UNRESOLVABLE => error(),
+            Work::Resolve { source, .. } => {
                 let media = MediaId(self.id());
                 self.own(Resource::Media(media));
                 self.medias.insert(media, source);
@@ -597,6 +597,7 @@ impl World {
                 return Err(format!("{effect:?} after the session closed"));
             }
             match effect {
+                Effect::HoldSubtitles(_) => {}
                 Effect::Player { id, command } => {
                     self.check_player_command(&command)?;
                     self.oracle.sending(&command);
@@ -681,7 +682,7 @@ pub fn item(key: &str, source: u32) -> CoreItem<u32> {
         key: key.into(),
         title: key.into(),
         file_id: facts(source).0.file_id,
-        manual: false,
+        plays_on_its_own: crate::PlaysOnItsOwn::Always,
         source,
     }
 }

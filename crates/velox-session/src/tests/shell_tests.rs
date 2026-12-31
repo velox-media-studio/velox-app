@@ -1206,7 +1206,11 @@ fn fifty_retries_of_a_hanging_source_release_every_read_and_subscription() {
                 error_code: -13,
             })
             .unwrap();
+        let loads = env.bridge.load_count();
         env.session.retry().unwrap();
+        assert!(wait_until(Duration::from_secs(10), || {
+            env.bridge.load_count() > loads
+        }));
         finish_open(&env, "remote.mkv");
         assert_eq!(env.session.test_proxy_count(), 1);
         assert_eq!(env.session.test_health_subscriptions(), 1);

@@ -3,8 +3,9 @@
 
 use crate::subtitles::{
     is_subtitle_folder_name, language_rank, match_companion_subtitles_limited, preferred_language,
-    split_relative_path, CompanionEntry, SkippedCompanionSubtitle, SubtitleTagInfo,
-    MAX_AUTO_BITMAP_SUBTITLE_BYTES,
+    split_relative_path, CompanionEntry, SkipReason, SkippedCompanionSubtitle, SubtitleTagInfo,
+    MAX_AUTO_BITMAP_SUBTITLE_BYTES, MAX_BITMAP_SUBTITLE_BYTES, MAX_NETWORK_TEXT_SUBTITLE_BYTES,
+    MAX_SUBTITLE_PAIR_BYTES,
 };
 
 /// What ranking needs to know about one subtitle.
@@ -108,8 +109,19 @@ impl RemoteCandidate {
         }
     }
 
-    /// Entry shown when the automatic limits skipped this subtitle.
-    pub fn skipped(&self) -> SkippedCompanionSubtitle {
+    /// Largest size a download of this subtitle may have.
+    pub fn size_limit(&self) -> u64 {
+        if is_index(&self.path) {
+            MAX_SUBTITLE_PAIR_BYTES
+        } else if self.bitmap {
+            MAX_BITMAP_SUBTITLE_BYTES
+        } else {
+            MAX_NETWORK_TEXT_SUBTITLE_BYTES
+        }
+    }
+
+    /// Entry shown when this subtitle was not downloaded by itself.
+    pub fn skipped(&self, reason: SkipReason) -> SkippedCompanionSubtitle {
         let title = if self.tags.description.trim().is_empty() {
             stem(split_relative_path(&self.path).1).to_string()
         } else {
@@ -120,6 +132,7 @@ impl RemoteCandidate {
             title,
             language: self.tags.language.clone(),
             size_bytes: self.size,
+            reason,
         }
     }
 }
@@ -214,7 +227,7 @@ pub(crate) fn rank_remote(
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Fetch {
     AlreadyHave,
-    Skip,
+    Skip(SkipReason),
     Download {
         /// Compete for automatic selection.
         auto: bool,
@@ -245,20 +258,26 @@ impl Budget {
             self.auto_claimed |= candidate.eligible_auto;
             return Fetch::AlreadyHave;
         }
+        let limit = candidate.size_limit();
+        if candidate.size.is_some_and(|size| size > limit) {
+            return Fetch::Skip(SkipReason::TooLarge);
+        }
         if !candidate.bitmap {
             return Fetch::Download {
                 auto,
-                byte_cap: None,
+                byte_cap: Some(limit),
             };
         }
         let left = MAX_AUTO_BITMAP_SUBTITLE_BYTES.saturating_sub(self.bitmap_bytes);
-        let wanted = auto || candidate.preferred;
-        if !wanted || left == 0 || candidate.size.is_some_and(|size| size > left) {
-            return Fetch::Skip;
+        if !(auto || candidate.preferred) {
+            return Fetch::Skip(SkipReason::LanguageNotPreferred);
+        }
+        if left == 0 || candidate.size.is_some_and(|size| size > left) {
+            return Fetch::Skip(SkipReason::OverDownloadLimit);
         }
         Fetch::Download {
             auto,
-            byte_cap: Some(left),
+            byte_cap: Some(left.min(limit)),
         }
     }
 
