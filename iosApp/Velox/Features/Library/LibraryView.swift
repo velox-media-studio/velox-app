@@ -32,9 +32,9 @@ struct LibraryView: View {
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
+    @AppStorage(PosterBadgeChoice.key) private var posterBadges = PosterBadgeChoice.off
     #if DEBUG
     @Environment(AppModel.self) private var app
-    @AppStorage(PosterBadgeChoice.key) private var posterBadges = PosterBadgeChoice.off
     @State private var stagedSample = false
     #endif
     @ScaledMetric(relativeTo: .body) private var captionLine: CGFloat = 20
