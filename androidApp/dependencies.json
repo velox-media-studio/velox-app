@@ -381,6 +381,14 @@
         "bytes": 3149
       },
       {
+        "coordinate": "dev.zacsweers.metro:runtime-jvm:1.6.1",
+        "filename": "runtime-jvm-1.6.1.jar",
+        "official_url": "https://repo1.maven.org/maven2/dev/zacsweers/metro/runtime-jvm/1.6.1/runtime-jvm-1.6.1.jar",
+        "packaging": "jar",
+        "sha256": "4524db419f5233e4bb2bf33fb89ffc2d0c037a3bb41665e6f2821ab369035fbb",
+        "size": 161542
+      },
+      {
         "coordinate": "net.java.dev.jna:jna:5.15.0",
         "official_url": "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.15.0/jna-5.15.0.aar",
         "sha256": "3ca530b982fa7a31f060fc532c986a92beade90ce605c8df20a18a8b9ce85f8b"
@@ -428,6 +436,14 @@
         "official_url": "https://dl.google.com/dl/android/maven2/com/android/tools/r8/9.6.3/r8-9.6.3.jar",
         "sha256": "1b6a1ae2e088c7821256c71e1e5df7b0d0b1e4ed397bede779bfe116754895ac",
         "bytes": 21410657
+      },
+      {
+        "coordinate": "dev.zacsweers.metro:compiler:1.6.1",
+        "filename": "compiler-1.6.1.jar",
+        "official_url": "https://repo1.maven.org/maven2/dev/zacsweers/metro/compiler/1.6.1/compiler-1.6.1.jar",
+        "packaging": "jar",
+        "sha256": "d203f6f6e4a8e9ddb4fbc27572211a598c4005c2a0859c22fc9ae97aee6c8ef7",
+        "size": 6305416
       },
       {
         "coordinate": "org.jetbrains.intellij.deps:trove4j:1.0.20200330",

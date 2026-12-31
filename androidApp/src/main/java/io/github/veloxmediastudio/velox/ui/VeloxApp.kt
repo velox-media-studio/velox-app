@@ -56,6 +56,7 @@ import androidx.navigation3.runtime.entryProvider
 import androidx.navigation3.runtime.rememberNavBackStack
 import androidx.navigation3.ui.LocalNavAnimatedContentScope
 import androidx.navigation3.ui.NavDisplay
+import dev.zacsweers.metro.createGraphFactory
 import io.github.veloxmediastudio.velox.R
 import io.github.veloxmediastudio.velox.core.CoreHostState
 import io.github.veloxmediastudio.velox.core.CoreOpenFailure
@@ -72,6 +73,7 @@ import io.github.veloxmediastudio.velox.data.model.SearchSection
 import io.github.veloxmediastudio.velox.data.model.ShowDetail
 import io.github.veloxmediastudio.velox.data.model.SourceItem
 import io.github.veloxmediastudio.velox.data.model.SourceKind
+import io.github.veloxmediastudio.velox.di.VeloxGraph
 import io.github.veloxmediastudio.velox.ui.components.LocalArtworkPipeline
 import io.github.veloxmediastudio.velox.ui.screens.AddSourceSheet
 import io.github.veloxmediastudio.velox.ui.screens.ContinueAccessoryBar
@@ -181,7 +183,9 @@ fun VeloxApp(
     onExit: () -> Unit,
 ) {
     val context = LocalContext.current
-    val app = remember(launch) { AppModel(context, launch) }
+    val app = remember(launch) {
+        createGraphFactory<VeloxGraph.Factory>().create(context.applicationContext, launch).appModel
+    }
 
     DisposableEffect(app) {
         app.start()
