@@ -162,3 +162,18 @@ async fn a_rejected_login_is_not_tried_again() {
     assert_eq!(link.calls.load(Ordering::SeqCst), 1);
     assert!(matches!(buffer.health(), SourceHealth::Failed { .. }));
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_link_too_slow_for_a_whole_chunk_still_moves_forward() {
+    // At 10 KiB/s a whole chunk takes longer than the silence limit, so the
+    // requests have to get smaller.
+    let link = Arc::new(Link::new(2 * CHUNK, 10 * 1024));
+    let buffer = ReadAheadBuffer::new(link.clone(), ReadAheadConfig::default());
+    let mut got = Vec::new();
+    while got.len() < link.data.len() {
+        let step = buffer.read_range(got.len() as u64, CHUNK).await.unwrap();
+        got.extend_from_slice(&step);
+    }
+    assert_eq!(got, link.data);
+    assert!(buffer.stats().timeouts >= 1, "the first request was too big");
+}

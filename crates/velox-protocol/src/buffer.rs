@@ -10,7 +10,7 @@ use tokio::sync::{watch, Notify, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-const MIN_REQUEST_BYTES: usize = 256 * 1024;
+const MIN_REQUEST_BYTES: usize = 64 * 1024;
 const RECOVERY_SUCCESSES: u32 = 2;
 const PASSTHROUGH_HEALTH_KEY: u64 = u64::MAX;
 /// Reads that someone is waiting for may run beside a full window.
@@ -761,13 +761,10 @@ impl ReadAheadBuffer {
 
     fn update_window(&self, chunk_idx: u64) {
         let ahead = self.window(chunk_idx);
-        // Nothing more is sent for a position nobody is at any more.
-        let kept: Vec<u64> = lock(&self.inner.runs).iter().map(|run| run.at).collect();
+        // Only what lies just ahead of this reader is still wanted: reads not
+        // sent yet for any other position are dropped.
         let reach = self.inner.config.prefetch_chunks as u64;
-        let wanted = |idx: u64| {
-            kept.first()
-                .is_some_and(|at| idx >= *at && idx <= at.saturating_add(reach))
-        };
+        let wanted = |idx: u64| idx >= chunk_idx && idx <= chunk_idx.saturating_add(reach);
         let stale: Vec<Arc<Flight>> = {
             let map = lock(&self.inner.flights);
             map.iter()
