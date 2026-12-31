@@ -229,9 +229,15 @@ struct PlayerControls: View {
         var icon: String
         var text: String
         var identifier: String
-        var kind: PlayerPanelKind
-        var isOn: Bool
+        var run: Run
+        var isOn = false
         var showsText = true
+        var isEnabled = true
+    }
+
+    private enum Run {
+        case open(PlayerPanelKind)
+        case now(@MainActor () -> Void)
     }
 
     private var actionList: [Action] {
@@ -245,21 +251,35 @@ struct PlayerControls: View {
             subtitles = false
             audio = false
         }
-        return [
+        var list = [
             Action(
                 icon: "captions.bubble", text: text("subtitlesAndAudio"), identifier: "playerSubtitlesAudio",
-                kind: .tabs(.subtitles), isOn: subtitles),
+                run: .open(.tabs(.subtitles)), isOn: subtitles),
             Action(
                 icon: "gauge.with.needle",
                 text: String(format: text("speed.button"), SpeedScale.label(model.speed)),
-                identifier: "playerSpeed", kind: .speed, isOn: page.panel == .speed),
+                identifier: "playerSpeed", run: .open(.speed), isOn: page.panel == .speed),
             Action(
                 icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
-                kind: .tabs(.audio), isOn: audio, showsText: layout == .phoneUpright),
+                run: .open(.tabs(.audio)), isOn: audio, showsText: layout == .phoneUpright),
         ]
+        if model.hasList {
+            // Stays when nothing follows, so that the others keep their places.
+            list.insert(
+                Action(
+                    icon: "forward.end.fill", text: model.nextTitle(locale), identifier: "playerNext",
+                    run: .now { model.next() }, isEnabled: model.queue?.hasNext == true),
+                at: 1)
+        }
+        return list
     }
 
-    @ViewBuilder private var actions: some View {
+    private var actions: some View {
+        // A folder's list arrives after the file has started.
+        rows.animation(.easeInOut(duration: 0.25), value: model.hasList)
+    }
+
+    @ViewBuilder private var rows: some View {
         switch layout {
         case .phoneUpright:
             HStack(alignment: .top, spacing: 0) {
@@ -287,7 +307,10 @@ struct PlayerControls: View {
                 ) { skip(30_000) }
                 PlayerVolumeControl(model: model, locale: locale)
                 Spacer(minLength: 8)
-                ForEach(actionList, id: \.identifier) { wide($0) }
+                ViewThatFits(in: .horizontal) {
+                    row(words: true)
+                    row(words: false)
+                }
                 #if os(macOS)
                 PlayerIconButton(
                     icon: "arrow.up.left.and.arrow.down.right",
@@ -336,14 +359,20 @@ struct PlayerControls: View {
 
     private func button<Label: View>(_ action: Action, @ViewBuilder label: () -> Label) -> some View {
         Button {
-            page.open(action.kind)
+            switch action.run {
+            case .open(let kind): page.open(kind)
+            case .now(let perform):
+                perform()
+                page.show()
+            }
         } label: {
             label()
-                .foregroundStyle(.white)
+                .foregroundStyle(.white.opacity(action.isEnabled ? 1 : 0.35))
                 .background(action.isOn ? Color.white.opacity(0.17) : .clear, in: Capsule())
                 .contentShape(Capsule())
         }
         .buttonStyle(PlayerPressStyle())
+        .disabled(!action.isEnabled)
         .accessibilityLabel(Text(verbatim: action.text))
         .accessibilityAddTraits(action.isOn ? .isSelected : [])
         .accessibilityIdentifier(action.identifier)

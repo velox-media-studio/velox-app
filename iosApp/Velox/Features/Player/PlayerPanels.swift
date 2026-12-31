@@ -33,12 +33,18 @@ struct PlayerPanel: View {
     @ScaledMetric private var presetWidth = 46.0
 
     private var tabs: [PlayerPanelTab] {
-        model.chapters.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
+        model.listSections.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
     }
 
-    /// The next item may have no chapters while their tab is open.
+    /// The next item may have nothing to list while that tab is open.
     private var shownKind: PlayerPanelKind {
-        kind == .tabs(.chapters) && model.chapters.isEmpty ? .tabs(.subtitles) : kind
+        kind == .tabs(.list) && model.listSections.isEmpty ? .tabs(.subtitles) : kind
+    }
+
+    /// The half the list tab shows: the one asked for, or the only one there is.
+    private var section: PlaylistSection {
+        let sections = model.listSections
+        return sections.contains(page.listSection) ? page.listSection : sections.first ?? .chapters
     }
 
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
@@ -47,24 +53,30 @@ struct PlayerPanel: View {
         let _ = PlayerDrawCount.note("panel")
         VStack(spacing: 0) {
             header
-            ScrollView {
-                VStack(alignment: .leading, spacing: 8) {
-                    switch shownKind {
-                    case .speed: speed
-                    case .tabs(.audio): audio
-                    case .tabs(.subtitles): subtitles
-                    case .tabs(.chapters): chapters
+            if shownKind == .tabs(.list), section == .playlist {
+                PlayerPlaylist(model: model, locale: locale) { sectionPicker }
+                    .id(kind)
+                    .transition(entrance)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 8) {
+                        switch shownKind {
+                        case .speed: speed
+                        case .tabs(.audio): audio
+                        case .tabs(.subtitles): subtitles
+                        case .tabs(.list):
+                            sectionPicker
+                            chapters
+                        }
                     }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 4)
+                    .padding(.bottom, 18)
+                    .id(kind)
+                    .transition(entrance)
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 4)
-                .padding(.bottom, 18)
-                .id(kind)
-                .transition(reduceMotion ? .opacity : .asymmetric(
-                    insertion: .offset(x: 34 * direction, y: direction == 0 ? 16 : 0).combined(with: .opacity),
-                    removal: .identity))
+                .scrollIndicators(.hidden)
             }
-            .scrollIndicators(.hidden)
         }
         .foregroundStyle(VeloxPalette.dark.text)
         .background { backdrop }
@@ -72,6 +84,26 @@ struct PlayerPanel: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playerPanel")
+    }
+
+    private var entrance: AnyTransition {
+        reduceMotion ? .opacity : .asymmetric(
+            insertion: .offset(x: 34 * direction, y: direction == 0 ? 16 : 0).combined(with: .opacity),
+            removal: .identity)
+    }
+
+    /// Only with both a playlist and chapters is there anything to pick.
+    @ViewBuilder private var sectionPicker: some View {
+        let sections = model.listSections
+        if sections.count > 1 {
+            PlayerSegments(
+                titles: sections.map { text(PlaylistRules.sectionKey($0)) },
+                identifiers: sections.map { "playerSection-\($0)" },
+                selected: sections.firstIndex(of: section) ?? 0
+            ) { index in
+                page.listSection = sections[index]
+            }
+        }
     }
 
     @ViewBuilder private var backdrop: some View {
@@ -91,7 +123,8 @@ struct PlayerPanel: View {
         HStack(spacing: 6) {
             if case .tabs(let selected) = shownKind {
                 PlayerSegments(
-                    titles: tabs.map { text($0.titleKey) }, identifiers: tabs.map { "playerTab-\($0)" },
+                    titles: tabs.map { text($0 == .list ? PlaylistRules.tabKey(model.listSections) : $0.titleKey) },
+                    identifiers: tabs.map { "playerTab-\($0)" },
                     selected: tabs.firstIndex(of: selected) ?? 0
                 ) { index in
                     direction = Double((index - (tabs.firstIndex(of: selected) ?? 0)).signum())

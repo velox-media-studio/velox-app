@@ -203,7 +203,8 @@ struct PlayerScreenView: View {
                     .accessibilityHidden(true)
             }
 
-            status(stalled: stalled)
+            // Waiting is said in the middle of what the panel leaves free.
+            status(stalled: stalled, covered: covered(kind, place: place))
 
             chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
 
@@ -234,6 +235,13 @@ struct PlayerScreenView: View {
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
             model.layerHost.setStage(new.stage, picture: new.picture, container: new.size, duration: duration)
         }
+    }
+
+    private func covered(_ kind: PlayerLayoutKind, place: PanelPlace) -> EdgeInsets {
+        guard page.panel != nil else { return EdgeInsets() }
+        return kind == .phoneUpright
+            ? EdgeInsets(top: 0, leading: 0, bottom: place.height + place.bottom, trailing: 0)
+            : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: place.width + place.trailing)
     }
 
     private var panelAnimation: Animation {
@@ -403,6 +411,13 @@ struct PlayerScreenView: View {
         default:
             break
         }
+        if command == .next {
+            if model.hasList, model.queue?.hasNext == true {
+                model.next()
+                page.show()
+            }
+            return
+        }
         guard !showsError else { return }
         switch command {
         case .playPause:
@@ -436,7 +451,7 @@ struct PlayerScreenView: View {
         case .previousFrame: page.stepFrame(model, backward: true, locale: locale)
         case .nextFrame: page.stepFrame(model, backward: false, locale: locale)
         case .loop: page.pressLoop(model, .cycle, locale: locale)
-        case .closePanel, .exitFullscreen, .fullscreen:
+        case .next, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
     }
@@ -682,9 +697,9 @@ struct PlayerScreenView: View {
             .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    @ViewBuilder private func status(stalled: Bool) -> some View {
+    @ViewBuilder private func status(stalled: Bool, covered: EdgeInsets) -> some View {
         if model.isDownloading {
-            downloadingPage
+            downloadingPage(covered: covered)
         } else if showsError {
             if let problem = sourceProblem {
                 let file = model.sourceFile
@@ -696,7 +711,7 @@ struct PlayerScreenView: View {
         } else if stalled {
             PlayerNoticePage(
                 title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
-                titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText"
+                titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText", covered: covered
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
             } extra: {
@@ -708,13 +723,14 @@ struct PlayerScreenView: View {
             PlayerSpinner(text: model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))
+                .padding(covered)
                 .allowsHitTesting(false)
         }
     }
 
-    private var downloadingPage: some View {
+    private func downloadingPage(covered: EdgeInsets) -> some View {
         PlayerNoticePage(title: L10n.string("player.downloading", locale: locale), message: nil,
-                         titleIdentifier: "playerDownloadingTitle") {
+                         titleIdentifier: "playerDownloadingTitle", covered: covered) {
             ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
         } extra: {
             Button(L10n.string("player.cancel", locale: locale)) {
@@ -748,6 +764,7 @@ struct PlayerScreenView: View {
                     .buttonStyle(PlayerPageButtonStyle())
                     .accessibilityIdentifier("playerErrorClose")
                 if problem.canRetry { retryButton(retry) }
+                nextButton
             }
             .padding(.top, 10)
         }
@@ -768,6 +785,18 @@ struct PlayerScreenView: View {
         }
         .buttonStyle(PlayerPageButtonStyle(main: true))
         .accessibilityIdentifier("playerRetry")
+    }
+
+    /// Past an item of a list that does not open.
+    @ViewBuilder private var nextButton: some View {
+        if model.hasList, model.queue?.hasNext == true {
+            Button(model.nextTitle(locale)) {
+                model.next()
+                page.show()
+            }
+            .buttonStyle(PlayerPageButtonStyle())
+            .accessibilityIdentifier("playerErrorNext")
+        }
     }
 
     private var errorPage: some View {
@@ -801,6 +830,7 @@ struct PlayerScreenView: View {
                         .accessibilityIdentifier("playerErrorDetails")
                 }
                 retryButton { model.retry() }
+                nextButton
             }
             .padding(.top, 10)
         }

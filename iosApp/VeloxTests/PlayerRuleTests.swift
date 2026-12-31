@@ -126,8 +126,8 @@ struct PlayerRuleTests {
         #expect(command(.right) == .forward)
         #expect(command(.up) == .volumeUp)
         #expect(command(.down) == .volumeDown)
-        #expect(["m", "F", "s", "[", "]", "o", "x"].map { command(.character($0)) }
-            == [.mute, .fullscreen, .nextSubtitle, .slower, .faster, .togglePanel, nil])
+        #expect(["m", "F", "s", "[", "]", "o", "N", "x"].map { command(.character($0)) }
+            == [.mute, .fullscreen, .nextSubtitle, .slower, .faster, .togglePanel, .next, nil])
         #expect(command(.escape, panel: true, fullscreen: true) == .closePanel)
         #expect(command(.escape, fullscreen: true) == .exitFullscreen)
         #expect(command(.escape) == nil)

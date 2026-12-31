@@ -78,9 +78,19 @@ extension PlayerModel {
         engine?.perform { try? $0.jumpTo(key: key) }
     }
 
-    /// `index` counts in the list after taking the item out.
-    public func moveQueueItem(_ key: String, to index: Int) {
-        engine?.perform { try? $0.moveQueueItem(key: key, index: UInt32(max(0, index))) }
+    /// `index` counts in the list after taking the item out. `done` hears
+    /// whether the core took the move.
+    public func moveQueueItem(_ key: String, to index: Int, done: (@MainActor @Sendable (Bool) -> Void)? = nil) {
+        guard let engine else {
+            done?(false)
+            return
+        }
+        engine.perform { session in
+            let moved = (try? session.moveQueueItem(key: key, index: UInt32(max(0, index)))) != nil
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { done?(moved) }
+            }
+        }
     }
 
     public func removeQueueItem(_ key: String) {
