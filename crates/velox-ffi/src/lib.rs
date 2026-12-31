@@ -14,6 +14,7 @@ use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleL
 uniffi::setup_scaffolding!();
 
 mod library;
+mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
 #[path = "core/mod.rs"]
 mod native_core;

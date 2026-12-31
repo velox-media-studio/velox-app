@@ -287,6 +287,31 @@ async fn an_episode_opens_the_whole_show_and_keeps_the_picked_version() {
     assert!(!list.items[0].source_available);
 }
 
+/// Records `files` as copies of one film.
+fn make_movie(core: &FfiCore, files: &[u64], title: &str, tmdb_id: u64) -> u64 {
+    let scrape = MovieScrape {
+        title: title.into(),
+        original_title: None,
+        sort_title: None,
+        year: Some(2021),
+        overview: None,
+        runtime_ms: None,
+        rating: None,
+        genres: Vec::new(),
+        tmdb_id: Some(tmdb_id),
+        imdb_id: None,
+        people: Vec::new(),
+        images: Vec::new(),
+    };
+    core.shared
+        .db
+        .write_movie_match(files, &scrape, MatchOrigin::Auto)
+        .expect("movie")
+        .item
+        .expect("movie item")
+        .id
+}
+
 /// A film in two parts with one more video beside it.
 async fn split_film(app: &App, core: &Arc<FfiCore>) -> (u64, Vec<u64>) {
     let names = ["K/part1.mkv", "K/part2.mkv", "K/making of.mkv"];
@@ -295,27 +320,8 @@ async fn split_film(app: &App, core: &Arc<FfiCore>) -> (u64, Vec<u64>) {
     for &id in &ids {
         probe(core, id, 1080);
     }
-    let scrape = MovieScrape {
-        title: "Paper Kite".into(),
-        original_title: None,
-        sort_title: None,
-        year: Some(2021),
-        overview: None,
-        runtime_ms: None,
-        rating: None,
-        genres: Vec::new(),
-        tmdb_id: Some(9_002),
-        imdb_id: None,
-        people: Vec::new(),
-        images: Vec::new(),
-    };
+    let movie = make_movie(core, &ids[..2], "Paper Kite", 9_002);
     let db = &core.shared.db;
-    let movie = db
-        .write_movie_match(&ids[..2], &scrape, MatchOrigin::Auto)
-        .expect("movie")
-        .item
-        .expect("movie item")
-        .id;
     db.set_movie_file_part(ids[0], movie, 1).expect("part 1");
     db.set_movie_file_part(ids[1], movie, 2).expect("part 2");
     (movie, ids)
@@ -335,8 +341,9 @@ async fn parts_follow_each_other_and_an_extra_waits_to_be_picked() {
     open(&screen, &core, target).await.unwrap();
     assert!(loads(&screen, 1).await.ends_with("part1.mkv"));
     let list = contents(&screen, &core).await;
-    let own: Vec<bool> = list.items.iter().map(|i| i.plays_on_its_own).collect();
-    assert_eq!(own, [true, true, false]);
+    let own: Vec<_> = list.items.iter().map(|i| i.plays_on_its_own).collect();
+    use FfiPlaysOnItsOwn::{Always, Never};
+    assert_eq!(own, [Always, Always, Never]);
     let part = |number| FfiQueueItemKind::Movie {
         title: "Paper Kite".into(),
         part: Some(number),
@@ -360,6 +367,63 @@ async fn parts_follow_each_other_and_an_extra_waits_to_be_picked() {
 
     screen.session.next().unwrap();
     assert!(loads(&screen, 3).await.ends_with("making of.mkv"));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn another_film_in_the_folder_waits_for_repeat_or_shuffle_and_extras_wait_to_be_picked() {
+    let app = App::new();
+    let core = app.open().await;
+    let names = [
+        "K/alpha.mkv",
+        "K/alpha-trailer.mkv",
+        "K/behind the scenes.mkv",
+        "K/harbor.mkv",
+        "K/loose clip.mkv",
+    ];
+    let phone = add_phone(&app, &core, &names).await;
+    let ids = register(&core, phone, &names);
+    for &id in &ids {
+        probe(&core, id, 1080);
+    }
+    let movie = make_movie(&core, &ids[..1], "Paper Kite", 9_002);
+    make_movie(&core, &ids[3..4], "Glass Harbor", 9_003);
+    let screen = Screen::new(&app, &core);
+    let target = FfiPlayTarget::Movie {
+        movie_id: movie,
+        file_id: None,
+    };
+
+    open(&screen, &core, target.clone()).await.unwrap();
+    assert!(loads(&screen, 1).await.ends_with("alpha.mkv"));
+    let list = contents(&screen, &core).await;
+    let own: Vec<_> = list.items.iter().map(|i| i.plays_on_its_own).collect();
+    use FfiPlaysOnItsOwn::{Always, Never, WhenRepeatingOrShuffling as Rounds};
+    assert_eq!(own, [Always, Never, Never, Rounds, Rounds]);
+    assert_eq!(
+        list.items[3].kind,
+        FfiQueueItemKind::Movie {
+            title: "Glass Harbor".into(),
+            part: None
+        }
+    );
+    finish(&screen);
+    until("playing in order stops", || queue(&screen).finished).await;
+    assert!(queue(&screen).has_next);
+
+    screen.session.set_queue_mode(FfiQueueMode::RepeatAll).unwrap();
+    open(&screen, &core, target).await.unwrap();
+    for (count, name) in [
+        (2, "alpha.mkv"),
+        (3, "harbor.mkv"),
+        (4, "loose clip.mkv"),
+        (5, "alpha.mkv"),
+    ] {
+        let url = loads(&screen, count).await.replace("%20", " ");
+        assert!(url.ends_with(name), "load {count}: {url}");
+        if count < 5 {
+            finish(&screen);
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

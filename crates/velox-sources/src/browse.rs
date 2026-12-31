@@ -472,6 +472,19 @@ pub(crate) struct OpenFolderParams {
     pub map_error: ErrorMapper,
 }
 
+/// What search remembers of a listed entry: the folders and videos a browser
+/// shows.
+pub(crate) fn browsed_entry(entry: &DirEntry) -> Option<BrowsedEntry> {
+    let shown = !entry.hidden.unwrap_or(false)
+        && !entry.name.starts_with('.')
+        && (entry_is_displayed_folder(entry) || velox_scan::media::is_video_entry(entry));
+    shown.then(|| BrowsedEntry {
+        name: entry.name.clone(),
+        is_dir: entry.kind == EntryKind::Directory,
+        size_bytes: entry.size.unwrap_or(0),
+    })
+}
+
 /// Lets search find what this listing showed. Runs on its own, so browsing
 /// never waits for the database.
 fn record_for_search(
@@ -483,18 +496,7 @@ fn record_for_search(
 ) {
     let path = path.to_string();
     tokio::task::spawn_blocking(move || {
-        let entries: Vec<BrowsedEntry> = raw
-            .iter()
-            .filter(|entry| !entry.hidden.unwrap_or(false) && !entry.name.starts_with('.'))
-            .filter(|entry| {
-                entry_is_displayed_folder(entry) || velox_scan::media::is_video_entry(entry)
-            })
-            .map(|entry| BrowsedEntry {
-                name: entry.name.clone(),
-                is_dir: entry.kind == EntryKind::Directory,
-                size_bytes: entry.size.unwrap_or(0),
-            })
-            .collect();
+        let entries: Vec<BrowsedEntry> = raw.iter().filter_map(browsed_entry).collect();
         if let Err(error) = db.record_browsed_folder(source_id, &path, &entries, complete) {
             tracing::warn!(%error, "browsed folder was not recorded for search");
         }

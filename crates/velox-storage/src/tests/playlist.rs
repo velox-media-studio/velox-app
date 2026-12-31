@@ -255,15 +255,19 @@ fn a_split_movie_lists_its_parts_and_the_extras_beside_it() {
     assert_eq!(ids(&movie.part_files(None)), vec![5]);
 
     let extras = db.playlist_extras(1, 1, "kite").unwrap();
-    let extras: Vec<u64> = extras.iter().map(|file| file.file_id).collect();
-    assert_eq!(extras, vec![9, 8], "natural order of names");
+    let listed = |extras: &[(PlaylistFile, Option<u64>)]| {
+        let ids = extras.iter().map(|(file, movie)| (file.file_id, *movie));
+        ids.collect::<Vec<_>>()
+    };
+    assert_eq!(listed(&extras), [(9, None), (8, None)], "natural order of names");
 
-    // Another film in the folder: nothing there is this one's extra.
+    // Another film in the folder is listed with its movie.
     db.write_conn()
         .unwrap()
         .execute_batch(&movie_file(9, 2, "NULL"))
         .unwrap();
-    assert!(db.playlist_extras(1, 1, "kite").unwrap().is_empty());
+    let extras = db.playlist_extras(1, 1, "kite").unwrap();
+    assert_eq!(listed(&extras), [(9, Some(2)), (8, None)]);
 }
 
 #[test]

@@ -3,6 +3,7 @@
 //!
 //! See `docs/design/native-core.md`.
 
+mod companions;
 mod connect;
 mod cursor;
 mod errors;

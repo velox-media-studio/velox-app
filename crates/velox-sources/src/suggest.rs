@@ -2,9 +2,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
-use velox_model::library::{AttachmentKind, FolderKind};
+use velox_model::library::{AttachmentKind, BrowsedEntry, FolderKind};
 use velox_protocol::{DirEntry, EntryKind, FileSystem};
 
+use crate::browse::browsed_entry;
 use crate::clock::Clock;
 use crate::connect::map_protocol_error;
 use crate::error::SourceError;
@@ -41,6 +42,18 @@ pub struct SuggestedFolder {
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub struct FolderSuggestions {
     pub items: Vec<SuggestedFolder>,
+    pub complete: bool,
+    /// What the folders looked into hold, for search once the source is saved.
+    #[serde(skip)]
+    pub(crate) listed: Vec<ListedFolder>,
+}
+
+/// The folders and videos seen in one folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct ListedFolder {
+    pub path: String,
+    pub entries: Vec<BrowsedEntry>,
+    /// Whether the listing reached its end.
     pub complete: bool,
 }
 
@@ -248,11 +261,15 @@ struct Inspection {
     photo_count: u64,
     locked: bool,
     failed: bool,
+    seen: Vec<BrowsedEntry>,
+    seen_all: bool,
 }
 
 impl Inspection {
     fn empty() -> Self {
         Self {
+            seen: Vec::new(),
+            seen_all: false,
             folders: Vec::new(),
             subfolder_count: 0,
             video_count: 0,
@@ -317,7 +334,8 @@ async fn inspect_folder(
     loop {
         let next = tokio::select! {
             _ = clock.sleep_until(deadline) => {
-                return (Inspection::failed(), true);
+                let seen = result.seen;
+                return (Inspection { seen, ..Inspection::failed() }, true);
             }
             next = listing.next_batch() => next,
         };
@@ -327,6 +345,7 @@ async fn inspect_folder(
                     if entry.name == "." || entry.name == ".." {
                         continue;
                     }
+                    result.seen.extend(browsed_entry(&entry));
                     if entry.kind == EntryKind::Directory {
                         if velox_scan::media::is_hidden_or_system_folder(&entry) {
                             continue;
@@ -354,6 +373,7 @@ async fn inspect_folder(
             None => break,
         }
     }
+    result.seen_all = true;
     (result, false)
 }
 
@@ -751,5 +771,21 @@ pub(crate) async fn suggest_folders_with_options(
         }
     }
     let complete = !budget_exhausted && !failed;
-    FolderSuggestions { items, complete }
+    let listed = nodes
+        .into_iter()
+        .filter_map(|node| {
+            let inspection = node.inspection?;
+            let looked = inspection.seen_all || !inspection.seen.is_empty();
+            looked.then_some(ListedFolder {
+                path: node.path,
+                entries: inspection.seen,
+                complete: inspection.seen_all,
+            })
+        })
+        .collect();
+    FolderSuggestions {
+        items,
+        complete,
+        listed,
+    }
 }

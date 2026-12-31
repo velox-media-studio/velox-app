@@ -499,6 +499,43 @@ impl SourceManager {
         .await
     }
 
+    /// What a folder holds, for looking around a file known to be in it.
+    ///
+    /// A kept listing answers without asking the source, unless it is cut
+    /// short or lacks `holding`, a name the folder has to show. Otherwise the
+    /// folder is read, once. No entry is asked about by itself.
+    pub async fn folder_entries(
+        &self,
+        source_id: u64,
+        path: &str,
+        holding: Option<&str>,
+    ) -> Result<Vec<velox_protocol::DirEntry>, SourceError> {
+        let runtime = self.inner.runtime_entry(source_id);
+        self.inner.ensure_active(&runtime).await?;
+        let kept = match &self.inner.cache {
+            Some(cache) => cache.load_raw(source_id, path).await,
+            None => None,
+        };
+        if let Some(kept) = kept {
+            let shows =
+                holding.is_none_or(|name| kept.entries.iter().any(|entry| entry.name == name));
+            if shows && !kept.truncated {
+                return Ok(kept.entries);
+            }
+        }
+        if self.inner.runtime_blocked(&runtime) {
+            return Err(SourceError::WrongPassword);
+        }
+        let failed = |error| self.map_protocol_for_source(source_id, error);
+        let fs = self.file_system(source_id);
+        let mut listing = fs.list(path).await.map_err(failed)?;
+        let mut entries = Vec::new();
+        while let Some(batch) = listing.next_batch().await {
+            entries.extend(batch.map_err(failed)?);
+        }
+        Ok(entries)
+    }
+
     pub async fn summarize(
         &self,
         source_id: u64,
@@ -542,7 +579,7 @@ impl SourceManager {
         let fs = self.file_system(source_id);
         let root_name =
             crate::suggest::source_root_name(&shared.parsed, shared.real_path.as_deref());
-        Ok(crate::suggest::suggest_folders_with_options(
+        let mut found = crate::suggest::suggest_folders_with_options(
             fs,
             is_smb_server,
             Arc::clone(&self.inner.clock),
@@ -550,7 +587,10 @@ impl SourceManager {
             false,
             root_name,
         )
-        .await)
+        .await;
+        let listed = std::mem::take(&mut found.listed);
+        crate::connect::record_listed(Arc::clone(&self.inner.db), source_id, listed).await;
+        Ok(found)
     }
 
     pub async fn open_media(
