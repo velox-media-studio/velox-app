@@ -20,7 +20,7 @@ extension SharedPlayerTests.SourcePlayAppleTests {
             while !condition() {
                 guard Date() < deadline else {
                     let player = PlayerModel.shared
-                    Issue.record("timed out: \(what), status \(player.status), at \(player.position.positionMs)")
+                    Issue.record("timed out: \(what), status \(player.status), at \(player.position.positionMs), error \(String(describing: player.errorInfo)), source \(String(describing: player.sourceFailure)), connection \(player.connection)")
                     throw CancellationError()
                 }
                 try await Task.sleep(for: .milliseconds(20))
@@ -79,6 +79,22 @@ extension SharedPlayerTests.SourcePlayAppleTests {
             }
             #expect(turns >= 2, "turns: \(turns)")
             #expect(furthest < b + 700, "ran on to \(furthest)")
+
+            // Cleared just before B, where the player has stopped decoding.
+            for round in 0..<4 {
+                if player.loopEndMs == nil {
+                    try await seek(2_000)
+                    _ = await press(.a)
+                    try await seek(4_000)
+                    #expect(await press(.b) == .looping)
+                    try await until("round \(round)") { player.loopEndMs != nil }
+                    player.play()
+                }
+                try await until("close to B") { (3_600..<3_900).contains(player.position.positionMs) }
+                #expect(await press(.clear) == .cleared)
+                try await until("goes on past B \(round)") { player.position.positionMs > 4_600 }
+                #expect(player.status == .playing && player.errorInfo == nil)
+            }
 
             // Twice at once: B goes first, and the second press sees no loop.
             #expect(await press(.clear) == .cleared)

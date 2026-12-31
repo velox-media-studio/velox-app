@@ -32,6 +32,12 @@ extension PlayerModel {
                     case .clear: try session.clearLoop()
                     }
                 }
+                // Close before B the player has already stopped there, and
+                // taking B away then looks to the core like a file cut short.
+                // A seek to where it is makes it read on.
+                if let oldEnd = old.end, new.end == nil, state.positionMs < oldEnd {
+                    try session.seekTo(positionMs: state.positionMs, mode: .exact)
+                }
             } catch {
                 outcome = .unavailable
             }
