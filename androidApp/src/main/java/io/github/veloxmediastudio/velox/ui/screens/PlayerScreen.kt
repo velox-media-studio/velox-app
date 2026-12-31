@@ -16,8 +16,10 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,10 +37,13 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import io.github.veloxmediastudio.velox.ui.components.AspectRatio
 import io.github.veloxmediastudio.velox.ui.components.Audiotrack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
@@ -51,14 +56,18 @@ import io.github.veloxmediastudio.velox.ui.components.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import io.github.veloxmediastudio.velox.ui.components.Replay
 import io.github.veloxmediastudio.velox.ui.components.Replay10
+import io.github.veloxmediastudio.velox.ui.components.RotateRight
 import io.github.veloxmediastudio.velox.ui.components.SkipNext
 import io.github.veloxmediastudio.velox.ui.components.SkipPrevious
 import io.github.veloxmediastudio.velox.ui.components.Speed
 import io.github.veloxmediastudio.velox.ui.components.Subtitles
+import io.github.veloxmediastudio.velox.ui.components.Tune
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -81,6 +90,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
@@ -91,6 +101,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.veloxmediastudio.velox.R
+import io.github.veloxmediastudio.velox.player.PictureAspect
+import io.github.veloxmediastudio.velox.player.PictureDeinterlace
+import io.github.veloxmediastudio.velox.player.PictureFit
+import io.github.veloxmediastudio.velox.player.PictureRules
+import io.github.veloxmediastudio.velox.player.PictureSettings
 import io.github.veloxmediastudio.velox.player.PlayerChromeConditions
 import io.github.veloxmediastudio.velox.player.PlayerController
 import io.github.veloxmediastudio.velox.player.PlayerGestureMachine
@@ -115,7 +130,7 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 
-private enum class PlayerPanelTab { Audio, Subtitles, Chapters, Speed }
+private enum class PlayerPanelTab { Picture, Audio, Subtitles, Chapters, Speed }
 
 private fun Context.findActivity(): Activity? {
     var ctx: Context? = this
@@ -334,7 +349,8 @@ fun PlayerScreen(
                 modifier = Modifier.fillMaxSize(),
             )
 
-            // Gesture surface layer
+            // Gesture surface layer (single-finger gestures + 2-finger pinch-to-fill/fit)
+            val screenShowsHdr = LocalConfiguration.current.isScreenHdr
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -362,8 +378,34 @@ fun PlayerScreen(
                             if (gestureMachine.nextDeadlineSec != null) gestureDeadlineSignal++
 
                             var released = false
+                            var pinching = false
+                            var pinchZoom = 1f
+                            var pinchFired = false
                             while (!released) {
                                 val event = awaitPointerEvent()
+                                val pressedCount = event.changes.count { it.pressed }
+                                if (pressedCount >= 2) {
+                                    if (!pinching) {
+                                        pinching = true
+                                        pinchZoom = 1f
+                                        pinchFired = false
+                                        gestureMachine.cancel().forEach(::dispatchGestureAction)
+                                    }
+                                    if (!latestLocked && !pinchFired) {
+                                        pinchZoom *= event.calculateZoom()
+                                        PictureRules.pinched(pinchZoom)?.let { targetFit ->
+                                            pinchFired = true
+                                            controller.setFit(targetFit)
+                                            hudText = context.getString(fitLabelRes(targetFit))
+                                        }
+                                    }
+                                    event.changes.forEach { it.consume() }
+                                    continue
+                                }
+                                if (pinching) {
+                                    if (pressedCount == 0) released = true
+                                    continue
+                                }
                                 val change = event.changes.firstOrNull { it.id == down.id }
                                 val tSec = System.nanoTime() / 1_000_000_000.0
                                 if (change == null) {
@@ -427,8 +469,10 @@ fun PlayerScreen(
                 }
             }
 
-            // Loading / Reconnecting center spinner
-            if ((ui.isLoading || ui.isReconnecting) && ui.errorMessage == null && !ui.nativeMissing) {
+            val showingControls = controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null
+
+            // Standalone center spinner only when controls are hidden (when visible, Play button renders busy state inline)
+            if ((ui.isLoading || ui.isReconnecting) && ui.errorMessage == null && !ui.nativeMissing && !showingControls) {
                 Column(
                     modifier = Modifier.align(Alignment.Center),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -468,7 +512,7 @@ fun PlayerScreen(
             }
 
             // Main Controls Overlay
-            if (controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null) {
+            if (showingControls) {
                 val scrimBrush = remember {
                     Brush.verticalGradient(
                         0f to Color.Black.copy(alpha = 0.65f),
@@ -518,7 +562,7 @@ fun PlayerScreen(
                         )
                     }
 
-                    // Center Transport
+                    // Center Transport (keeps middle Play button tappable while buffering)
                     Row(
                         modifier = Modifier.align(Alignment.Center),
                         verticalAlignment = Alignment.CenterVertically,
@@ -545,16 +589,25 @@ fun PlayerScreen(
                                 .clickable(role = Role.Button, onClick = controller::togglePlayPause),
                             contentAlignment = Alignment.Center,
                         ) {
-                            Icon(
-                                imageVector = when {
-                                    ui.isEnded -> Icons.Default.Replay
-                                    ui.paused || ui.status == FfiPlaybackStatus.IDLE -> Icons.Default.PlayArrow
-                                    else -> Icons.Default.Pause
-                                },
-                                contentDescription = stringResource(R.string.cd_play),
-                                tint = Color.Black,
-                                modifier = Modifier.size(34.dp),
-                            )
+                            if (ui.isLoading || ui.isReconnecting) {
+                                CircularProgressIndicator(
+                                    color = Color.Black,
+                                    trackColor = Color.Black.copy(alpha = 0.18f),
+                                    strokeWidth = 3.dp,
+                                    modifier = Modifier.size(30.dp),
+                                )
+                            } else {
+                                Icon(
+                                    imageVector = when {
+                                        ui.isEnded -> Icons.Default.Replay
+                                        ui.paused || ui.status == FfiPlaybackStatus.IDLE -> Icons.Default.PlayArrow
+                                        else -> Icons.Default.Pause
+                                    },
+                                    contentDescription = stringResource(R.string.cd_play),
+                                    tint = Color.Black,
+                                    modifier = Modifier.size(34.dp),
+                                )
+                            }
                         }
                         CircleIconButton(
                             icon = Icons.Default.Forward30,
@@ -577,8 +630,13 @@ fun PlayerScreen(
                         gestureSeekMs = gestureSeekMs,
                         chapterStarts = chapterStarts,
                         hasChapters = ui.chapters.isNotEmpty(),
+                        fit = ui.picture.general.fit,
                         speed = ui.speed,
                         openPanel = openPanel,
+                        onCycleFit = {
+                            val next = controller.cycleFit()
+                            hudText = context.getString(fitLabelRes(next))
+                        },
                         onTogglePanel = { tab -> openPanel = if (openPanel == tab) null else tab },
                         modifier = Modifier
                             .align(Alignment.BottomStart)
@@ -589,13 +647,22 @@ fun PlayerScreen(
                 }
             }
 
-            // Side Panel Drawer (Audio / Subtitles / Chapters / Speed)
+            // Side Panel Drawer (Picture / Audio / Subtitles / Chapters / Speed)
             openPanel?.let { panel ->
                 PlayerPanelDrawer(
                     tab = panel,
                     ui = ui,
+                    screenShowsHdr = screenShowsHdr,
                     onSelectTab = { openPanel = it },
                     onDismiss = { openPanel = null },
+                    onSetFit = controller::setFit,
+                    onSetAspect = controller::setAspect,
+                    onRotate = { controller.rotateClockwise() },
+                    onUpdateColour = controller::updateColour,
+                    onResetColour = controller::resetColour,
+                    onSetHdrPassthrough = controller::setHdrPassthrough,
+                    onSetDeinterlace = controller::setDeinterlace,
+                    onSetHardwareDecoding = controller::setHardwareDecoding,
                     onSelectAudio = controller::selectAudioTrack,
                     onAudioDelay = controller::setAudioDelay,
                     onSelectPrimarySub = controller::selectSubtitleTrack,
@@ -667,14 +734,22 @@ fun PlayerScreen(
     }
 }
 
+private fun fitLabelRes(fit: PictureFit): Int = when (fit) {
+    PictureFit.Fit -> R.string.player_fit_fit
+    PictureFit.Fill -> R.string.player_fit_fill
+    PictureFit.Stretch -> R.string.player_fit_stretch
+}
+
 @Composable
 private fun PlayerBottomTimelineSection(
     controller: PlayerController,
     gestureSeekMs: Long?,
     chapterStarts: List<Long>,
     hasChapters: Boolean,
+    fit: PictureFit,
     speed: Double,
     openPanel: PlayerPanelTab?,
+    onCycleFit: () -> Unit,
     onTogglePanel: (PlayerPanelTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -701,7 +776,22 @@ private fun PlayerBottomTimelineSection(
                 color = Color.White.copy(alpha = 0.85f),
                 style = VeloxType.micro,
             )
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                PlayerPanelChip(
+                    icon = Icons.Default.AspectRatio,
+                    label = stringResource(fitLabelRes(fit)),
+                    active = false,
+                    onClick = onCycleFit,
+                )
+                PlayerPanelChip(
+                    icon = Icons.Default.Tune,
+                    label = stringResource(R.string.player_tab_picture),
+                    active = openPanel == PlayerPanelTab.Picture,
+                    onClick = { onTogglePanel(PlayerPanelTab.Picture) },
+                )
                 PlayerPanelChip(
                     icon = Icons.Default.Audiotrack,
                     label = stringResource(R.string.player_audio),
@@ -841,8 +931,17 @@ private fun PlayerPanelChip(
 private fun PlayerPanelDrawer(
     tab: PlayerPanelTab,
     ui: PlayerUiState,
+    screenShowsHdr: Boolean,
     onSelectTab: (PlayerPanelTab) -> Unit,
     onDismiss: () -> Unit,
+    onSetFit: (PictureFit) -> Unit,
+    onSetAspect: (PictureAspect) -> Unit,
+    onRotate: () -> Unit,
+    onUpdateColour: ((io.github.veloxmediastudio.velox.player.PictureGeneral) -> io.github.veloxmediastudio.velox.player.PictureGeneral) -> Unit,
+    onResetColour: () -> Unit,
+    onSetHdrPassthrough: (Boolean) -> Unit,
+    onSetDeinterlace: (PictureDeinterlace) -> Unit,
+    onSetHardwareDecoding: (Boolean) -> Unit,
     onSelectAudio: (Long) -> Unit,
     onAudioDelay: (Long) -> Unit,
     onSelectPrimarySub: (Long?) -> Unit,
@@ -859,12 +958,13 @@ private fun PlayerPanelDrawer(
 
     GlassCard(
         strong = true,
-        modifier = modifier.widthIn(min = 280.dp, max = 360.dp).fillMaxHeight(0.86f),
+        modifier = modifier.widthIn(min = 290.dp, max = 370.dp).fillMaxHeight(0.86f),
     ) {
         Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when (tab) {
+                        PlayerPanelTab.Picture -> stringResource(R.string.player_tab_picture)
                         PlayerPanelTab.Audio -> stringResource(R.string.player_audio)
                         PlayerPanelTab.Subtitles -> stringResource(R.string.player_subtitles)
                         PlayerPanelTab.Chapters -> stringResource(R.string.player_chapters)
@@ -883,6 +983,21 @@ private fun PlayerPanelDrawer(
             }
 
             when (tab) {
+                PlayerPanelTab.Picture -> {
+                    PicturePanelContent(
+                        picture = ui.picture,
+                        screenShowsHdr = screenShowsHdr,
+                        onSetFit = onSetFit,
+                        onSetAspect = onSetAspect,
+                        onRotate = onRotate,
+                        onUpdateColour = onUpdateColour,
+                        onResetColour = onResetColour,
+                        onSetHdrPassthrough = onSetHdrPassthrough,
+                        onSetDeinterlace = onSetDeinterlace,
+                        onSetHardwareDecoding = onSetHardwareDecoding,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
                 PlayerPanelTab.Audio -> {
                     DelayStepperRow(
                         label = stringResource(R.string.player_audio_delay),
@@ -1089,6 +1204,243 @@ private fun TrackChoiceRow(
         if (selected) {
             Icon(Icons.Default.Check, null, tint = colors.lp, modifier = Modifier.size(18.dp))
         }
+    }
+}
+
+@Composable
+private fun PicturePanelContent(
+    picture: PictureSettings,
+    screenShowsHdr: Boolean,
+    onSetFit: (PictureFit) -> Unit,
+    onSetAspect: (PictureAspect) -> Unit,
+    onRotate: () -> Unit,
+    onUpdateColour: ((io.github.veloxmediastudio.velox.player.PictureGeneral) -> io.github.veloxmediastudio.velox.player.PictureGeneral) -> Unit,
+    onResetColour: () -> Unit,
+    onSetHdrPassthrough: (Boolean) -> Unit,
+    onSetDeinterlace: (PictureDeinterlace) -> Unit,
+    onSetHardwareDecoding: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalVeloxColors.current
+    val general = picture.general
+    val shape = picture.shape
+
+    Column(
+        modifier = modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(14.dp),
+    ) {
+        // 1. Fit segmented bar
+        PictureSegmentedRow(
+            options = listOf(
+                PictureFit.Fit to stringResource(R.string.player_fit_fit),
+                PictureFit.Fill to stringResource(R.string.player_fit_fill),
+                PictureFit.Stretch to stringResource(R.string.player_fit_stretch),
+            ),
+            selected = general.fit,
+            onSelect = onSetFit,
+        )
+
+        // 2. Aspect ratio pills + Rotate button
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(stringResource(R.string.player_aspect), color = colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val aspects = listOf(
+                    PictureAspect.Auto to stringResource(R.string.player_aspect_auto),
+                    PictureAspect.Wide to "16:9",
+                    PictureAspect.Classic to "4:3",
+                    PictureAspect.Cinema to "21:9",
+                    PictureAspect.Flat to "1.85",
+                )
+                for ((aspect, label) in aspects) {
+                    val selected = shape.aspect == aspect
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(VeloxRadii.pill))
+                            .background(if (selected) colors.lp else colors.g)
+                            .clickable(role = Role.Button) { onSetAspect(aspect) }
+                            .padding(horizontal = 11.dp, vertical = 6.dp),
+                    ) {
+                        Text(
+                            text = label,
+                            color = if (selected) colors.knob else colors.tx,
+                            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                    .background(colors.g)
+                    .clickable(role = Role.Button, onClick = onRotate)
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(Icons.Default.RotateRight, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.player_rotate), color = colors.tx, style = VeloxType.small, modifier = Modifier.weight(1f))
+                Text(
+                    text = stringResource(R.string.player_degrees, shape.normalizedRotation),
+                    color = if (shape.normalizedRotation != 0) colors.lp else colors.t2,
+                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+        }
+
+        // 3. Colour sliders + Reset
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.player_colour),
+                    color = colors.t2,
+                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = stringResource(R.string.player_reset),
+                    color = if (general.hasColourChanges) colors.lp else colors.t3,
+                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier
+                        .clickable(enabled = general.hasColourChanges, onClick = onResetColour)
+                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                )
+            }
+            PictureColourSlider(stringResource(R.string.player_brightness), general.brightness) { v ->
+                onUpdateColour { it.copy(brightness = v) }
+            }
+            PictureColourSlider(stringResource(R.string.player_contrast), general.contrast) { v ->
+                onUpdateColour { it.copy(contrast = v) }
+            }
+            PictureColourSlider(stringResource(R.string.player_saturation), general.saturation) { v ->
+                onUpdateColour { it.copy(saturation = v) }
+            }
+            PictureColourSlider(stringResource(R.string.player_gamma), general.gamma) { v ->
+                onUpdateColour { it.copy(gamma = v) }
+            }
+            PictureColourSlider(stringResource(R.string.player_hue), general.hue) { v ->
+                onUpdateColour { it.copy(hue = v) }
+            }
+        }
+
+        // 4. Decoding card (HDR output, Deinterlace, Hardware decoding)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.player_decoding), color = colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
+            if (screenShowsHdr) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(stringResource(R.string.player_hdr), color = colors.t2, style = VeloxType.micro)
+                    PictureSegmentedRow(
+                        options = listOf(
+                            true to stringResource(R.string.player_hdr_direct),
+                            false to stringResource(R.string.player_hdr_sdr),
+                        ),
+                        selected = general.hdrPassthrough,
+                        onSelect = onSetHdrPassthrough,
+                    )
+                }
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(stringResource(R.string.player_deinterlace), color = colors.t2, style = VeloxType.micro)
+                PictureSegmentedRow(
+                    options = listOf(
+                        PictureDeinterlace.Auto to stringResource(R.string.player_deinterlace_auto),
+                        PictureDeinterlace.On to stringResource(R.string.player_deinterlace_on),
+                        PictureDeinterlace.Off to stringResource(R.string.player_deinterlace_off),
+                    ),
+                    selected = general.deinterlace,
+                    onSelect = onSetDeinterlace,
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                    .background(colors.g)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.player_hardware), color = colors.tx, style = VeloxType.small)
+                    Text(stringResource(R.string.player_hardware_note), color = colors.t2, style = VeloxType.micro)
+                }
+                Switch(
+                    checked = general.hardwareDecoding,
+                    onCheckedChange = onSetHardwareDecoding,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.knob,
+                        checkedTrackColor = colors.lp,
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun <T> PictureSegmentedRow(
+    options: List<Pair<T, String>>,
+    selected: T,
+    onSelect: (T) -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(VeloxRadii.pill))
+            .background(colors.g)
+            .padding(3.dp),
+    ) {
+        for ((value, label) in options) {
+            val isSelected = value == selected
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                    .background(if (isSelected) colors.lp else Color.Transparent)
+                    .clickable(role = Role.Button) { onSelect(value) }
+                    .padding(vertical = 7.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = label,
+                    color = if (isSelected) colors.knob else colors.tx,
+                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                    maxLines = 1,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureColourSlider(
+    label: String,
+    value: Int,
+    onChange: (Int) -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    Column {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(label, color = colors.tx, style = VeloxType.micro, modifier = Modifier.weight(1f))
+            Text(
+                text = if (value > 0) "+$value" else value.toString(),
+                color = if (value != 0) colors.lp else colors.t2,
+                style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+            )
+        }
+        Slider(
+            value = value.toFloat(),
+            onValueChange = { raw ->
+                val snapped = PictureRules.snapColour(raw.roundToInt())
+                if (snapped != value) onChange(snapped)
+            },
+            valueRange = PictureRules.MIN_COLOUR.toFloat()..PictureRules.MAX_COLOUR.toFloat(),
+            colors = SliderDefaults.colors(thumbColor = colors.lp, activeTrackColor = colors.lp),
+        )
     }
 }
 
