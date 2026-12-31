@@ -243,13 +243,13 @@ struct PlayerControls: View {
     private var actionList: [Action] {
         func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
         let subtitles: Bool
-        let audio: Bool
+        let settings: Bool
         if case .tabs(let tab) = page.panel {
             subtitles = tab == .subtitles
-            audio = tab != .subtitles
+            settings = tab != .subtitles
         } else {
             subtitles = false
-            audio = false
+            settings = false
         }
         var list = [
             Action(
@@ -261,8 +261,17 @@ struct PlayerControls: View {
                 identifier: "playerSpeed", run: .open(.speed), isOn: page.panel == .speed),
             Action(
                 icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
-                run: .open(.tabs(.audio)), isOn: audio, showsText: layout == .phoneUpright),
+                run: .open(.tabs(.picture)), isOn: settings, showsText: layout == .phoneUpright),
         ]
+        // The upright phone has no room for it, and the Mac none in the design.
+        if layout == .phoneSideways || layout == .pad {
+            let fit = model.picture.general.fit
+            list.insert(
+                Action(
+                    icon: "aspectratio", text: text("picture.fit.\(fit.rawValue)"), identifier: "playerFit",
+                    run: .now { page.cycleFit(model, locale: locale) }),
+                at: 2)
+        }
         if model.hasList {
             // Stays when nothing follows, so that the others keep their places.
             list.insert(
@@ -413,6 +422,9 @@ struct PlayerTrackSlider: View {
     let step: Double
     /// Where the colour starts from: the left end, or a middle value.
     var origin = 0.0
+    /// How far a finger goes before the value follows; more leaves a swipe up
+    /// or down to the list the slider is in.
+    var minimumDrag = 0.0
     let change: (Double) -> Void
 
     var body: some View {
@@ -429,7 +441,10 @@ struct PlayerTrackSlider: View {
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+            .gesture(DragGesture(minimumDistance: minimumDrag).onChanged { drag in
+                // In a list, a swipe up or down is the list's.
+                let across = abs(drag.translation.width) >= abs(drag.translation.height)
+                guard minimumDrag == 0 || across else { return }
                 change(min(max((drag.location.x - 8) / length, 0), 1))
             })
         }

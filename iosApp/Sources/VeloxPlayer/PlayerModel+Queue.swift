@@ -11,16 +11,30 @@ public struct PlayRequest: Sendable {
     public let title: String
     /// Where the file is expected to be, to name it if the list never opens.
     public let file: PlayingSourceFile?
+    /// The show of an episode asked for, known before the list is read.
+    public let showTitle: String?
 
     public init(
         core: FfiCore, target: FfiPlayTarget, startAt: SourcePlayStart = .resume, title: String,
-        file: PlayingSourceFile? = nil
+        file: PlayingSourceFile? = nil, showTitle: String? = nil
     ) {
         self.core = core
         self.target = target
         self.startAt = startAt
         self.title = title
         self.file = file
+        self.showTitle = showTitle
+    }
+
+    /// What the asked item's shape is remembered under; nil when only the
+    /// list can tell.
+    var pictureKey: String? {
+        switch target {
+        case .movie(let movieId, _): PictureRules.memoryKey(queueKey: "movie:\(movieId)", show: nil)
+        case .episode: PictureRules.showKey(showTitle)
+        case .file(let sourceId, let path, _):
+            PictureRules.memoryKey(queueKey: "file:\(sourceId):\(path)", show: nil)
+        }
     }
 }
 
@@ -140,6 +154,7 @@ extension PlayerModel {
             if currentItem?.key != listing.current?.key { currentItem = listing.current }
             readQueue(ticket)
         }
+        followPicture()
         return queue.closeRequested && before?.closeRequested != true
     }
 
@@ -173,5 +188,6 @@ extension PlayerModel {
         queueItems = listing.items
         currentItem = listing.current
         nameCurrentItem()
+        followPicture()
     }
 }

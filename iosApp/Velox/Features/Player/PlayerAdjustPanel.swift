@@ -36,20 +36,20 @@ struct PlayerAdjustSections: View {
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
 
     var body: some View {
-        card {
-            row(text("frame.title")) {
+        PlayerCard {
+            PlayerRow(title: text("frame.title")) {
                 frameButton(backward: true)
                 frameButton(backward: false)
             }
-            Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5).padding(.leading, 14)
-            row(text("loop.title")) {
+            PlayerLine()
+            PlayerRow(title: text("loop.title")) {
                 let a = model.loopStartMs
                 let b = model.loopEndMs
-                pill(point("A", at: a, unset: "loop.setA"), lit: a != nil, identifier: "playerLoopA") {
+                PlayerPill(title: point("A", at: a, unset: "loop.setA"), lit: a != nil, identifier: "playerLoopA") {
                     page.pressLoop(model, .a, locale: locale)
                 }
                 .disabled(!model.canLoop)
-                pill(point("B", at: b, unset: "loop.setB"), lit: b != nil, identifier: "playerLoopB") {
+                PlayerPill(title: point("B", at: b, unset: "loop.setB"), lit: b != nil, identifier: "playerLoopB") {
                     page.pressLoop(model, .b, locale: locale)
                 }
                 .disabled(!model.canLoop)
@@ -69,8 +69,8 @@ struct PlayerAdjustSections: View {
     }
 
     private func frameButton(backward: Bool) -> some View {
-        pill(
-            text(backward ? "frame.previous" : "frame.next"), lit: false,
+        PlayerPill(
+            title: text(backward ? "frame.previous" : "frame.next"), lit: false,
             identifier: backward ? "playerPreviousFrame" : "playerNextFrame"
         ) {
             page.stepFrame(model, backward: backward, locale: locale)
@@ -94,68 +94,6 @@ struct PlayerAdjustSections: View {
         .accessibilityLabel(Text(verbatim: text("loop.clear")))
         .accessibilityIdentifier("playerLoopClear")
     }
-
-    /// The buttons go under the name when the two do not fit side by side.
-    private func row<Buttons: View>(_ title: String, @ViewBuilder buttons: () -> Buttons) -> some View {
-        let name = Text(verbatim: title).playerFont(14)
-        let group = buttons()
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 6) {
-                name.fixedSize()
-                Spacer(minLength: 8)
-                group
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                name.padding(.top, 8)
-                FlowLayout(spacing: 6) { group }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
-    }
-
-    private func pill(
-        _ title: String, lit: Bool, identifier: String, action: @escaping () -> Void
-    ) -> some View {
-        PlayerPill(title: title, lit: lit, identifier: identifier, action: action)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0, content: content)
-            .background(.white.opacity(0.07))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-}
-
-/// A capsule button of the panel, 44 points to the touch.
-private struct PlayerPill: View {
-    let title: String
-    let lit: Bool
-    let identifier: String
-    let action: () -> Void
-    @Environment(\.isEnabled) private var isEnabled
-
-    var body: some View {
-        Button(action: action) {
-            Text(verbatim: title)
-                .playerFont(14, weight: .medium)
-                .monospacedDigit()
-                .multilineTextAlignment(.center)
-                .foregroundStyle(lit ? Color(hex: 0x17181B) : VeloxPalette.dark.text)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 6)
-                .frame(minWidth: 46, minHeight: 36)
-                .background(lit ? VeloxPalette.dark.text : .white.opacity(0.11), in: Capsule())
-                .frame(minHeight: 44)
-                .contentShape(Rectangle())
-        }
-        .buttonStyle(PlayerPressStyle())
-        .opacity(isEnabled ? 1 : 0.4)
-        .accessibilityAddTraits(lit ? .isSelected : [])
-        .accessibilityIdentifier(identifier)
-    }
 }
 
 /// The sleep timer and what happens at the end. Only a list has them.
@@ -173,20 +111,7 @@ private struct PlayerListEndSections: View {
 
     var body: some View {
         let timer = model.queue?.sleepTimer ?? .off
-        ViewThatFits(in: .horizontal) {
-            HStack {
-                heading(text("sleep.title")).fixedSize()
-                Spacer(minLength: 8)
-                remaining(timer)
-            }
-            VStack(alignment: .leading, spacing: 2) {
-                heading(text("sleep.title"))
-                remaining(timer)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 6)
-        .padding(.top, 8)
+        PlayerHeading(title: text("sleep.title")) { remaining(timer) }
         // Time passing sends no state. This lives only while the panel is up.
         .task(id: counting(timer)) {
             while counting(timer), !Task.isCancelled {
@@ -217,9 +142,7 @@ private struct PlayerListEndSections: View {
         .padding(.vertical, 4)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.white.opacity(0.07), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-        heading(text("after.title"))
-            .padding(.horizontal, 6)
-            .padding(.top, 8)
+        PlayerHeading(text("after.title"))
         after
     }
 
@@ -261,11 +184,5 @@ private struct PlayerListEndSections: View {
                 .fixedSize()
                 .accessibilityIdentifier("playerSleepLeft")
         }
-    }
-
-    private func heading(_ title: String) -> some View {
-        Text(verbatim: title)
-            .playerFont(13, weight: .semibold)
-            .foregroundStyle(VeloxPalette.dark.dimText)
     }
 }

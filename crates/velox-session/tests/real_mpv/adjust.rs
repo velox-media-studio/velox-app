@@ -184,7 +184,7 @@ fn real_settings_are_accepted_and_read_back() {
     wait_property(session, "keepaspect", "no");
     wait_number(session, "video-rotate", 0.0);
     wait_number(session, "panscan", 0.0);
-    wait_property(session, "deinterlace", "no");
+    wait_property(session, "deinterlace", "auto");
     wait_property(session, "target-colorspace-hint", "yes");
 
     let style = SubtitleStyle {

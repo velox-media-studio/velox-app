@@ -20,9 +20,9 @@ pub enum VideoFit {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Deinterlace {
     /// Only material marked as interlaced.
+    #[default]
     Auto,
     On,
-    #[default]
     Off,
 }
 
@@ -57,7 +57,7 @@ impl Default for PictureSettings {
             gamma: 0,
             hue: 0,
             hdr_passthrough: true,
-            deinterlace: Deinterlace::Off,
+            deinterlace: Deinterlace::Auto,
             hardware_decoding: true,
         }
     }
