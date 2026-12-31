@@ -50,6 +50,7 @@ enum CoreBootstrap {
             onChange: {
                 Task { @MainActor in
                     created.networkChanged()
+                    PlayerModel.shared.systemChanged(.networkChanged)
                     Artwork.pipeline.retryFailed()
                 }
             }
@@ -83,6 +84,7 @@ enum CoreBootstrap {
             _ = NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated {
                     host.setForeground(foreground)
+                    PlayerModel.shared.systemChanged(foreground ? .foreground : .background)
                     // What changed while the app was away.
                     if foreground { _ = Task { await appFolder?.check() } }
                 }
