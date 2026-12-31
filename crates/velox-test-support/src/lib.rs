@@ -3,7 +3,9 @@
 mod cpu_time;
 mod fs;
 mod http;
+mod scratch;
 
 pub use cpu_time::*;
 pub use fs::*;
 pub use http::*;
+pub use scratch::*;

@@ -1816,8 +1816,9 @@ fn sort_key_pinyin_and_trigger_sync() {
         )
         .expect("stored sort fields");
     assert_eq!(sort_key, "luochaoxingqiu");
-    assert_eq!(full, "luochaoxingqiu");
-    assert_eq!(initials, "lcxq");
+    // The likely spelling comes first, the other readings after it.
+    assert_eq!(full.split('\u{1f}').next(), Some("luochaoxingqiu"));
+    assert_eq!(initials.split('\u{1f}').next(), Some("lcxq"));
 
     let show = db
         .test_write_show_scrape(&show_scrape("Trigger Show", Some(7950)))
@@ -1887,4 +1888,41 @@ fn rescrape_preserves_custom_sort_title() {
         )
         .expect("sort key");
     assert_eq!(stored_key, "my custom sort");
+}
+
+#[test]
+fn the_library_filter_finds_a_title_by_any_reading() {
+    let db = VeloxDatabase::open(":memory:").expect("open");
+    let source = create_source(&db, "films");
+    let files = [
+        scanned("long/night.mkv", file_meta(100)),
+        scanned("trip/walker.mkv", file_meta(100)),
+    ];
+    let batch = scan_files(&db, source.id, &files);
+    for (file, title) in batch.new_file_ids.iter().zip(["长夜行", "旅人"]) {
+        db.test_write_movie_scrape(&[*file], &movie_scrape(title, None))
+            .expect("movie");
+    }
+    for (keyword, total) in [
+        ("changye", 1),
+        ("zhangye", 1),
+        ("zyx", 1),
+        ("lvren", 1),
+        ("lüren", 1),
+        ("luren", 0),
+        // A match still has to start a spelling.
+        ("yexing", 0),
+    ] {
+        let page = db
+            .get_library_page(&LibraryQuery {
+                filter: LibraryFilter {
+                    keyword: Some(keyword.to_string()),
+                    ..Default::default()
+                },
+                limit: 10,
+                ..Default::default()
+            })
+            .expect("page");
+        assert_eq!(page.total, total, "{keyword}");
+    }
 }
