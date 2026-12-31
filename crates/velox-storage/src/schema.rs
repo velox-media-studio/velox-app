@@ -5,7 +5,8 @@ use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
 pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
 
 /// True until the first release. While it is true, version 1 is edited in place
-/// and a database built from different statements is set aside and replaced.
+/// and a database built from different statements is replaced; see
+/// `set_aside`.
 ///
 /// Set it to `false` with the first release and never back: from then on a
 /// database holds a user's library, and every schema change needs a new version
