@@ -343,6 +343,12 @@ struct PlayerOpenIdentityTests {
         #endif
         #expect(await wait { !model.position.isScrubbing })
         #expect(await wait { abs(Int64(model.position.positionMs) - 15_000) < 200 })
+        // Back again, or the player stays held for the tests after this one.
+        #if os(iOS)
+        NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)
+        #else
+        NotificationCenter.default.post(name: NSApplication.didUnhideNotification, object: NSApp)
+        #endif
 
         model.scrubMoved(to: 0.2)
         await close()

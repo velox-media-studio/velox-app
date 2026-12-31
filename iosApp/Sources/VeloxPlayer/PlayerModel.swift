@@ -123,6 +123,11 @@ public final class PlayerModel {
     /// The list asks for the player to be closed, as its settings say.
     @ObservationIgnored public var onCloseRequested: (@MainActor () -> Void)?
     private var sourceOpens = SourceOpenTracker()
+    @ObservationIgnored var system = SystemPauseRules()
+    /// Grows when a press of play was refused because other sound is on.
+    public internal(set) var cannotPlayCount = 0
+    /// Grows each time the app comes back to the screen.
+    public internal(set) var returnCount = 0
     private var pendingSeekTargetMs: UInt64?
 
     // Security-scoped access bookkeeping (test-visible).
@@ -155,6 +160,9 @@ public final class PlayerModel {
         _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scrubCancelled() }
         }
+        #if os(iOS)
+        observeSystem()
+        #endif
     }
 
     // MARK: - Opening and closing files
@@ -167,6 +175,7 @@ public final class PlayerModel {
             failOpen("Only local files are supported.")
             return
         }
+        systemEvent(.mediaChanged)
         openTask?.cancel()
         releaseSecurityScope()
         generation &+= 1
@@ -234,6 +243,7 @@ public final class PlayerModel {
     /// Plays a target with the list around it. Connecting can take long;
     /// `close` and every later open make this one have no effect.
     public func open(_ request: PlayRequest, paused: Bool = false) {
+        systemEvent(.mediaChanged)
         openTask?.cancel()
         openTask = nil
         releaseSecurityScope()
@@ -307,6 +317,7 @@ public final class PlayerModel {
     /// Playback moved to another item of the list: nothing about the one before
     /// stays on screen.
     func itemChanged() {
+        systemEvent(.mediaChanged)
         cancelPendingFastSeek()
         pendingSeekTargetMs = nil
         position.reset()
@@ -379,6 +390,7 @@ public final class PlayerModel {
     /// mpv session and metal layer stay alive for the next open.
     /// `completion` runs once playback has stopped and progress is saved.
     public func close(then completion: (@MainActor () -> Void)? = nil) {
+        systemEvent(.mediaChanged)
         sourceOpens.close()
         forgetSource()
         needsRefreshAfterClose = false
@@ -650,6 +662,7 @@ public final class PlayerModel {
             position.positionMs = snapshot.positionMs
             position.bufferedMs = snapshot.bufferedMs
         }
+        holdIfStoppedBySystem()
         // Last: closing takes all of the above away again.
         if closing { onCloseRequested?() }
     }
@@ -665,22 +678,22 @@ public final class PlayerModel {
 
     public func play() {
         if status == .error { retry(); return }
-        engine?.play()
+        systemEvent(.userPlay)
     }
 
     public func pause() {
-        engine?.pause()
+        systemEvent(.userPause)
     }
 
     public func togglePlayPause() {
         if status == .ended {
-            engine?.play()
+            play()
         } else if status == .error {
             retry()
         } else if paused {
-            engine?.play()
+            play()
         } else {
-            engine?.pause()
+            pause()
         }
     }
 
