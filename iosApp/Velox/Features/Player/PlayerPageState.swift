@@ -1,7 +1,7 @@
 import SwiftUI
 import VeloxPlayer
 
-enum PlayerPanelTab: Int, CaseIterable {
+nonisolated enum PlayerPanelTab: Int, CaseIterable {
     case picture, audio, subtitles, list
 
     var titleKey: String {
@@ -14,7 +14,7 @@ enum PlayerPanelTab: Int, CaseIterable {
     }
 }
 
-enum PlayerPanelKind: Hashable {
+nonisolated enum PlayerPanelKind: Hashable {
     case tabs(PlayerPanelTab)
     case speed
 }
@@ -39,7 +39,20 @@ final class PlayerPageState {
     var controlsVisible = true
     /// Grows with every touch of a control, which restarts the hiding timer.
     private(set) var interaction = 0
-    var panel: PlayerPanelKind?
+    /// The panel and the file information: one of them at most.
+    private var side = PlayerSideSurfaces<PlayerPanelKind>(info: PlayerPageState.argument("-veloxInfo"))
+    var panel: PlayerPanelKind? {
+        get { side.panel }
+        set { side.setPanel(newValue) }
+    }
+    /// The card stays while the controls hide.
+    var infoOpen: Bool {
+        get { side.info }
+        set { side.setInfo(newValue) }
+    }
+    /// The buffering line is up, which says what the spinner's words would.
+    var sayingNetwork = false
+    let scrub = PlayerScrubState()
     /// The half of the list tab last looked at.
     var listSection = PlaylistSection.playlist
     private(set) var locked = false
@@ -109,6 +122,11 @@ final class PlayerPageState {
         show()
     }
 
+    func toggleInfo() {
+        infoOpen.toggle()
+        show()
+    }
+
     func closePanel() {
         panel = nil
         show()
@@ -123,6 +141,7 @@ final class PlayerPageState {
 
     func lock() {
         panel = nil
+        infoOpen = false
         locked = true
         controlsVisible = false
         revealUnlock()

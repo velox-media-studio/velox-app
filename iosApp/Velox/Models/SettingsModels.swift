@@ -18,7 +18,8 @@ nonisolated struct EmptyImageCacheClient: ImageCacheClient {
 
 #if DEBUG
 actor SampleImageCacheClient: ImageCacheClient {
-    private var bytes: UInt64 = 1_200_000_000
+    private var bytes: UInt64
+    init(bytes: UInt64 = 1_200_000_000) { self.bytes = bytes }
     func size() async throws -> UInt64 { bytes }
     func clear() async throws { bytes = 0 }
 }
@@ -44,6 +45,29 @@ final class AppearancePreference {
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         choice = defaults.string(forKey: Self.key).flatMap(AppearanceChoice.init) ?? .system
+    }
+}
+
+// MARK: - Seek bar pictures
+
+/// Whether a drag on the progress bar shows pictures. Remembered across launches.
+@MainActor
+@Observable
+final class ScrubPicturePreference {
+    static let key = "scrubPictures"
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored var onChange: ((Bool) -> Void)?
+
+    var isOn: Bool {
+        didSet {
+            defaults.set(isOn, forKey: Self.key)
+            onChange?(isOn)
+        }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        isOn = defaults.object(forKey: Self.key) as? Bool ?? true
     }
 }
 

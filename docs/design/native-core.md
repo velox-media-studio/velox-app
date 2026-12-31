@@ -392,5 +392,6 @@ without them, or with another version, answers `Unsupported` and nothing else
 changes. On Apple platforms the symbols have to be exported by the app or a
 framework it links; an archive member nobody references is not linked in.
 
-The apps get `set_preview_listener`, `preview_at`, `preview_end`,
-`set_preview_policy`, `preview_cache_size` and `clear_preview_cache`.
+The apps get `set_preview_listener`, `preview_at`, `preview_end` and
+`set_preview_policy` on the player, and `preview_cache_size(cache_dir)` and
+`clear_preview_cache(cache_dir)` without one, so a settings page can use them.

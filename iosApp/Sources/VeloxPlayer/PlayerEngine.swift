@@ -62,17 +62,25 @@ final class PlayerEngine: @unchecked Sendable {
     private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?
     private var destroyed = false
+    private var slowestRead = SlowestReadHold()
+    private let previewListener: PreviewListenerProxy?
+    private var previewPolicy: FfiPreviewPolicy
+    private let wantedPicture = LatestValue<UInt64>()
 
     init(
         layerPointer: Int64,
         cacheDirectory: String,
         library: PlayerLibraryProvider? = nil,
+        previewListener: PreviewListenerProxy? = nil,
+        previewPolicy: FfiPreviewPolicy = FfiPreviewPolicy(),
         onState: @escaping @Sendable (PlayerSnapshot) -> Void,
         onPosition: @escaping @Sendable (UInt64, UInt64?, UInt64) -> Void
     ) {
         self.layerPointer = layerPointer
         self.cacheDirectory = cacheDirectory
         self.library = library
+        self.previewListener = previewListener
+        self.previewPolicy = previewPolicy
         self.onState = onState
         self.onPosition = onPosition
     }
@@ -131,6 +139,9 @@ final class PlayerEngine: @unchecked Sendable {
         // Start reading mpv events only after the Rust session exists; queued
         // events and property changes are then delivered in order.
         bridge.startEventLoop(session: session)
+        // A playback library without the frame functions says so per drag.
+        session.setPreviewPolicy(policy: previewPolicy)
+        try? session.setPreviewListener(listener: previewListener)
         self.bridge = bridge
         self.listener = listener
         self.session = session
@@ -177,6 +188,7 @@ final class PlayerEngine: @unchecked Sendable {
             guard let self else { completion(nil, "Player session unavailable."); return }
             do {
                 let session = try self.preparedSession()
+                self.slowestRead.reset()
                 // Before the file, so that no frame shows any other way.
                 try? session.setPicture(picture: picture)
                 try? session.setSound(sound: sound)
@@ -216,6 +228,7 @@ final class PlayerEngine: @unchecked Sendable {
             } catch {
                 return completion(.failure(.Other))
             }
+            self.slowestRead.reset()
             try? session.setPicture(picture: picture)
             try? session.setSound(sound: sound)
             try? session.setSubtitleStyle(style: style)
@@ -248,11 +261,53 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
+    /// The core's counts of what was read from the source. Every reader goes
+    /// through here: reading starts the longest read over, and the playback
+    /// record is owed that. Only called on `controlQueue`, from `perform`.
+    func sourceStats(_ session: FfiPlayerSession) -> SourceReadStats {
+        let stats = session.sourceReadStats()
+        slowestRead.note(stats.slowestMs)
+        return stats
+    }
+
+    /// The same for the playback record, with the longest read since its last one.
+    func recordStats(_ session: FfiPlayerSession) -> SourceReadStats {
+        var stats = session.sourceReadStats()
+        stats.slowestMs = slowestRead.take(stats.slowestMs)
+        return stats
+    }
+
+    /// The bytes read from the source, in turn like `perform`, but answering
+    /// also when there is no session.
+    func askSourceBytes(_ answer: @escaping @Sendable (UInt64?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session else { return answer(nil) }
+            answer(sourceStats(session).bytesRead)
+        }
+    }
+
     /// Runs `command` on the session, in turn with everything else asked of it.
     func perform(_ command: @escaping @Sendable (FfiPlayerSession) -> Void) {
         controlQueue.async { [weak self] in
             guard let session = self?.session else { return }
             command(session)
+        }
+    }
+
+    /// Only the newest place waits, however fast the finger moves.
+    func previewAt(_ milliseconds: UInt64) {
+        guard wantedPicture.put(milliseconds) else { return }
+        controlQueue.async { [weak self] in
+            guard let self, let wanted = self.wantedPicture.take() else { return }
+            self.session?.previewAt(positionMs: wanted)
+        }
+    }
+
+    /// Also for a session made later.
+    func setPreviewPolicy(_ policy: FfiPreviewPolicy) {
+        controlQueue.async { [weak self] in
+            self?.previewPolicy = policy
+            self?.session?.setPreviewPolicy(policy: policy)
         }
     }
 

@@ -132,7 +132,7 @@ final class PlaybackRecorder {
         engine.perform { [line, link, totals] session in
             var line = line
             var link = link
-            let stats = session.sourceReadStats()
+            let stats = engine.recordStats(session)
             let grown = totals.grown(
                 [stats.bytesRead, stats.requests, stats.timeouts, stats.reconnects,
                  stats.reconnectMs, stats.wastedBytes],

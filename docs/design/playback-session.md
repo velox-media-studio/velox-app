@@ -524,7 +524,15 @@ session. `default_picture_settings`, `default_sound_settings`,
 | `step_frame_forward` / `backward` | one frame; pauses first |
 | `next_subtitle_line` / `previous_subtitle_line` | jumps between lines; does nothing without a subtitle |
 | `set_loop_start` / `set_loop_end` / `clear_loop` | loops once both ends are set; cleared with the file, kept over a retry |
-| `playback_details` | codec, size, bit rate, HDR type, decoder, dropped frames, file size, and the quality badges of the picture and the current audio track; read it once a second; what the player does not report is empty |
+| `playback_details` | codec, size, bit rate, HDR type, whether the screen gets HDR, decoder, dropped frames, file size, and the quality badges of the picture and the current audio track; read it once a second; what the player does not report is empty |
+
+`video.hdr` is the format of the file. `video.output_is_hdr` is what is handed
+to the screen now: true for PQ or HLG, false for anything else (tone mapped or an
+SDR file), empty before the first frame is drawn and with software drawing. It
+does not say whether the screen can show HDR; the app asks the system. The player
+announces a new picture setup before the output format may be settled, so poll
+`playback_details` rather than wait for a change notice, and not on the main
+thread.
 
 `hdr_passthrough` and `hardware_decoding` are the same settings as in the
 player config, so changing the config changes them too.
@@ -667,3 +675,10 @@ Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
 Audio only, not seekable, unknown duration and server transcoding answer
 `Unavailable`. Nothing marks media as transcoded yet.
+
+## Hiding subtitles for a while
+
+`set_subtitles_hidden` turns `sub-visibility` and `secondary-sub-visibility`
+off, for a seek bar drag or a notice that would cover them. The selected tracks
+stay and nothing is saved. A load (change of item, reconnect) and a stop show
+them again.

@@ -16,6 +16,8 @@ private final class PlayerScratch {
     var usesSystemVolume = false
     var pointer: CGPoint?
     var pointerSeen = Date.distantPast
+    /// The width the touch gestures measure against.
+    var width = 1.0
 }
 
 /// The playback page. Uses the shared single `CAMetalLayer` owned by the model;
@@ -29,6 +31,7 @@ struct PlayerScreenView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var model = PlayerModel.shared
     @State private var page = PlayerPageState()
+    @State private var details = PlayerDetailsStore()
     @State private var scratch = PlayerScratch()
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
@@ -79,6 +82,7 @@ struct PlayerScreenView: View {
         .onChange(of: showsError) { _, failed in
             if failed {
                 page.panel = nil
+                page.infoOpen = false
                 page.unlock()
             }
         }
@@ -110,7 +114,10 @@ struct PlayerScreenView: View {
         }
         #if DEBUG
         .task(id: model.durationMs == nil) { await holdScrubForScreenshot() }
-        .task(id: model.durationMs == nil) { await sweepForDrawCount() }
+        .task(id: model.durationMs == nil) {
+            await sweepForDrawCount()
+            await timePreviews()
+        }
         #if os(iOS)
         .task { await probeBrightness() }
         #endif
@@ -238,10 +245,12 @@ struct PlayerScreenView: View {
         let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil)
         let side = page.panel != nil && tall == nil
         let stalled = isStalled
-        let words = UprightWords.of(model.currentItem, title: model.title, marks: headline, locale: locale)
+        let words = UprightWords.of(model.currentItem, title: model.title, marked: model.hasMovingPicture, locale: locale)
         let frame = tall?.layer ?? CGRect(origin: .zero, size: size)
         let headerBottom = UprightLayout.headerBottom(safeTop: safe.top)
         let belowHeader = kind == .phoneUpright ? headerBottom + 8 : nil
+        let dragging = page.scrub.active && model.position.isScrubbing
+        let pictureRect = tall?.picture ?? drawnPicture(stage, size: size)
         return ZStack {
             Color.black
             PlayerSurface(host: model.layerHost)
@@ -249,6 +258,13 @@ struct PlayerScreenView: View {
                 .position(x: frame.midX, y: frame.midY)
             // The one video layer still holds the previous film's last frame.
             if showsNothingYet { Color.black }
+            if let landing = page.scrub.landing {
+                PlayerLandingPicture(model: model, scrub: page.scrub, landing: landing, rect: pictureRect)
+                    .id(landing.id)
+            }
+            Color.black.opacity(dragging ? 0.4 : 0)
+                .allowsHitTesting(false)
+                .animation(.easeInOut(duration: 0.2), value: dragging)
             input
             if page.panel != nil {
                 Color.clear
@@ -273,9 +289,17 @@ struct PlayerScreenView: View {
                 kind, tall: tall != nil, safe: safe, taken: side ? place.width + place.trailing : 0,
                 stalled: stalled, words: words, shade: shade(kind, tall: tall, size: size, safe: safe))
 
+            PlayerScrubPreview(
+                model: model, scrub: page.scrub, kind: kind, size: size, pictureRect: pictureRect, locale: locale)
+
             PlayerLostBanner(
                 model: model, sourceName: sourceName,
                 top: belowHeader ?? max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
+
+            PlayerInfoLayer(
+                model: model, page: page, store: details, layout: infoLayout(kind), size: size, safe: safe,
+                headerTop: headerTop(kind, safe: safe), covered: showsError || stalled || model.isDownloading,
+                locale: locale)
 
             panel(
                 kind, place: place, sheet: sheet(kind, size: size, safe: safe),
@@ -295,8 +319,30 @@ struct PlayerScreenView: View {
             #endif
         }
         .frame(width: size.width, height: size.height)
+        .coordinateSpace(.named(playerSpace))
+        .onChange(of: SubtitleHiding(
+            hide: dragging || stalled || (page.infoOpen && infoLayout(kind).cardHidesSubtitles),
+            status: model.status, connection: model.connection
+        )) { old, new in
+            if new.hide || old.hide { model.setSubtitlesHidden(new.hide) }
+        }
+        .onChange(of: model.awaitingSeekPicture) { _, waiting in
+            if !waiting { page.scrub.landing = nil }
+        }
+        .onChange(of: model.queue?.currentKey) { page.scrub.landing = nil }
         .animation(panelAnimation, value: page.panel != nil)
         .animation(.easeInOut(duration: 0.2), value: page.unlockVisible)
+        .animation(.easeInOut(duration: 0.2), value: page.infoOpen)
+        .overlayPreferenceValue(PlayerSpinnerAnchor.self) { spinner in
+            PlayerNetworkLine(
+                model: model, page: page, spinner: spinner, below: kind == .phoneUpright, stalled: stalled,
+                locale: locale)
+        }
+        // Read only while the badges or the card can be seen.
+        .modifier(PlayerDetailsWatch(
+            model: model, store: details,
+            watching: !showsError && !page.locked
+                && (page.infoOpen || chromeShown(upright: tall != nil))))
         .onChange(of: stage, initial: true) { old, new in
             // A new size is a new screen shape, which moves on its own.
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
@@ -307,6 +353,19 @@ struct PlayerScreenView: View {
                 belowPicture: place.below, pictureOnTop: place.onTop, scalePercent: place.scale,
                 minLift: place.minLift)
         }
+    }
+
+    private struct SubtitleHiding: Equatable {
+        var hide: Bool
+        // A new load shows them again, so it is said again.
+        var status: PlayerPlaybackStatus
+        var connection: PlayerConnection
+    }
+
+    private func drawnPicture(_ key: StageKey, size: CGSize) -> CGRect {
+        PreviewPlacement.drawn(
+            picture: key.picture, window: size, fit: model.picture.general.fit,
+            scale: key.stage.scale, offsetX: key.stage.offsetX, offsetY: key.stage.offsetY)
     }
 
     private struct SubtitlePlace: Equatable {
@@ -449,7 +508,8 @@ struct PlayerScreenView: View {
     #if os(iOS)
     private var gestureContext: @MainActor (Double, Double) -> PlayerGestureMachine.Context {
         { width, height in
-            PlayerGestureMachine.Context(
+            scratch.width = width
+            return PlayerGestureMachine.Context(
                 width: width, height: height, durationMs: showsError ? 0 : model.durationMs ?? 0,
                 positionMs: model.position.shownMs, rate: model.speed, controlsVisible: controlsShown,
                 locked: page.locked)
@@ -478,14 +538,13 @@ struct PlayerScreenView: View {
                 model.setSpeed(restore)
                 page.clearHUD()
             case .seekMoved(let target, let offset):
-                seek(to: target, offset: offset)
-            case .seekEnded(let target):
-                model.scrubEnded(at: fraction(of: target))
-                page.clearHUD()
+                page.scrub.swipeMoved(targetMs: target, offsetMs: offset, width: scratch.width, model: model)
+                if !page.controlsVisible { page.show() }
+            case .seekEnded:
+                page.scrub.released(model: model)
                 page.show()
             case .seekCancelled:
-                model.scrubCancelled()
-                page.clearHUD()
+                page.scrub.cancelled(model: model)
             case .brightnessBegan:
                 scratch.brightness = levels.brightness ?? 0.5
             case .brightness(let delta):
@@ -516,10 +575,9 @@ struct PlayerScreenView: View {
         guard !showsError else { return }
         if abs(y) > abs(x) {
             changeVolume(by: y * 0.3)
-        } else if x != 0, let duration = model.durationMs, duration > 0 {
+        } else if x != 0 {
             let width = max(NSApp.keyWindow?.frame.width ?? 1000, 1)
-            let span = min(Double(duration) * 0.4, 600_000)
-            model.skip(by: Int64(x / width * span))
+            page.scrub.scrolled(dx: x, width: width, model: model)
             page.show()
         }
     }
@@ -544,11 +602,15 @@ struct PlayerScreenView: View {
 
     private func press(_ key: PlayerKey) {
         guard !page.locked,
-              let command = PlayerCommand.of(key, panelOpen: page.panel != nil, fullscreen: fullscreen)
+              let command = PlayerCommand.of(
+                key, panelOpen: page.panel != nil, infoOpen: page.infoOpen, fullscreen: fullscreen)
         else { return }
         switch command {
         case .closePanel:
             page.closePanel()
+            return
+        case .closeInfo:
+            page.infoOpen = false
             return
         case .exitFullscreen, .fullscreen:
             #if os(macOS)
@@ -598,7 +660,8 @@ struct PlayerScreenView: View {
         case .previousFrame: page.stepFrame(model, backward: true, locale: locale)
         case .nextFrame: page.stepFrame(model, backward: false, locale: locale)
         case .loop: page.pressLoop(model, .cycle, locale: locale)
-        case .next, .closePanel, .exitFullscreen, .fullscreen:
+        case .toggleInfo: page.toggleInfo()
+        case .next, .closeInfo, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
     }
@@ -619,22 +682,6 @@ struct PlayerScreenView: View {
     private func volumeHUD(_ share: Double) -> PlayerHUD {
         PlayerHUD(
             icon: share == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill", text: percent(share), level: share)
-    }
-
-    private func fraction(of milliseconds: UInt64) -> Double {
-        guard let duration = model.durationMs, duration > 0 else { return 0 }
-        return min(Double(milliseconds) / Double(duration), 1)
-    }
-
-    private func seek(to target: UInt64, offset: Int64) {
-        model.scrubMoved(to: fraction(of: target))
-        if !page.controlsVisible { page.show() }
-        let sign = offset < 0 ? "-" : "+"
-        page.flash(
-            PlayerHUD(
-                icon: offset < 0 ? "backward.fill" : "forward.fill",
-                text: "\(VeloxFormat.clock(milliseconds: target))  \(sign)\(VeloxFormat.clock(milliseconds: UInt64(abs(offset))))"),
-            stays: true)
     }
 
     // MARK: - Controls
@@ -712,6 +759,7 @@ struct PlayerScreenView: View {
     /// buffers. Not while the progress bar is dragged.
     private func showsKeys(_ kind: PlayerLayoutKind, tall: Bool, taken: Bool, stalled: Bool) -> Bool {
         chromeShown(upright: tall) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            && !(page.infoOpen && infoLayout(kind).cardHidesMiddleKeys)
             // Under the progress bar of an upright phone, the time bubble is clear of them.
             && (kind == .phoneUpright || !model.position.isScrubbing)
     }
@@ -732,7 +780,7 @@ struct PlayerScreenView: View {
             }
             if shown {
                 PlayerControls(
-                    model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
+                    model: model, page: page, layout: kind, safe: safe, taken: taken, details: details,
                     words: words, showsTransport: transport,
                     showsKeys: showsKeys(kind, tall: tall, taken: taken > 0, stalled: stalled),
                     busy: waiting && spinning, onClose: close, locale: locale)
@@ -741,19 +789,23 @@ struct PlayerScreenView: View {
         .animation(.easeInOut(duration: 0.2), value: shown)
     }
 
-    private var headline: String? {
-        let media = model.tracks.first { $0.id == model.activeAudioTrackId && $0.type == .audio }
-            .map { PlayerTrackNames.Track($0).media }
-        let format: HdrFormat? = switch model.video.hdr {
-        case .hdr10: .hdr10
-        case .hdr10Plus: .hdr10Plus
-        case .hlg: .hlg
-        case .dolbyVision: .dolbyVision
-        case .sdr: nil
+    private func infoLayout(_ kind: PlayerLayoutKind) -> PlayerInfoPlace.Layout {
+        switch kind {
+        case .phoneSideways: .phoneSideways
+        case .phoneUpright: .phoneUpright
+        case .pad: .pad
+        case .mac: .mac
         }
-        return PlayerTrackNames.headline(
-            width: model.video.width, height: model.video.height, hdr: format,
-            atmos: media.map(PlayerTrackNames.saysAtmos) ?? false, locale: locale)
+    }
+
+    /// Where the title bar starts, as `PlayerControls` has it.
+    private func headerTop(_ kind: PlayerLayoutKind, safe: EdgeInsets) -> Double {
+        switch kind {
+        case .phoneSideways: max(14, safe.top)
+        case .phoneUpright: UprightLayout.topInset(safe: safe.top)
+        case .pad: max(36, safe.top + 8)
+        case .mac: max(24, safe.top + 8)
+        }
     }
 
     private func close() {
@@ -774,6 +826,8 @@ struct PlayerScreenView: View {
     }
 
     private func left() {
+        page.scrub.cancelled(model: model)
+        model.setSubtitlesHidden(false)
         model.layerHost.setStage(.full, picture: .zero, container: .zero, duration: 0)
         model.placeSubtitles(belowPicture: false, pictureOnTop: false, scalePercent: 100)
         #if os(iOS)
@@ -791,9 +845,15 @@ struct PlayerScreenView: View {
         // Taken up again for a while: a page still turning drops the drag along
         // with the bar it replaces.
         for _ in 0..<4 {
-            model.scrubMoved(to: share)
+            holdBar(at: share)
             try? await Task.sleep(for: .seconds(1))
         }
+    }
+
+    private func holdBar(at share: Double) {
+        let bar = page.scrub.bar
+        let length = max(bar.width - 12, 1)
+        page.scrub.barMoved(x: share * length, lift: 0, length: length, finger: nil, model: model)
     }
 
     /// `-veloxScrubSweep` drags along the progress bar, to count what is drawn
@@ -803,11 +863,46 @@ struct PlayerScreenView: View {
         try? await Task.sleep(for: .seconds(0.3))
         PlayerDrawCount.note("sweepStart")
         for step in 1...30 {
-            model.scrubMoved(to: Double(step) / 40)
+            holdBar(at: Double(step) / 40)
             try? await Task.sleep(for: .milliseconds(20))
         }
         PlayerDrawCount.note("sweepEnd")
-        model.scrubEnded(at: 0.75)
+        page.scrub.released(model: model)
+    }
+
+    /// `-veloxPreviewTiming` asks for pictures all over the film, one after
+    /// another, and prints how long each took to reach the page.
+    private func timePreviews() async {
+        guard PlayerPageState.argument("-veloxPreviewTiming"), let duration = model.durationMs else { return }
+        try? await Task.sleep(for: .seconds(1))
+        let clock = ContinuousClock()
+        var times: [Double] = []
+        var missed = 0
+        model.previewBegan()
+        for step in 0..<60 {
+            // Far apart, and back and forth, as a quick drag goes.
+            let share = Double((step * 37) % 101) / 101
+            let before = model.preview.picture
+            let start = clock.now
+            model.previewMoved(to: UInt64(share * Double(duration)))
+            while model.preview.picture === before, clock.now - start < .seconds(2) {
+                try? await Task.sleep(for: .milliseconds(1))
+            }
+            if model.preview.picture === before {
+                missed += 1
+            } else {
+                let taken = (clock.now - start).components
+                times.append(Double(taken.seconds) * 1000 + Double(taken.attoseconds) / 1e15)
+            }
+            try? await Task.sleep(for: .milliseconds(150))
+        }
+        model.previewEnded()
+        times.sort()
+        guard !times.isEmpty else { return NSLog("velox-preview-timing none, missed %d", missed) }
+        NSLog(
+            "velox-preview-timing n=%d median=%.1f p95=%.1f max=%.1f missed=%d",
+            times.count, times[times.count / 2], times[min(times.count * 95 / 100, times.count - 1)],
+            times[times.count - 1], missed)
     }
 
     #if os(iOS)
@@ -863,6 +958,10 @@ struct PlayerScreenView: View {
 
     private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
 
+    private var lostTitle: String {
+        String(format: text("lost.title"), PlayerInfoText.spaced(sourceName, in: locale))
+    }
+
     private var sourceName: String {
         model.sourceFile
             .flatMap { app?.sources.store.state.source($0.sourceId) }
@@ -884,7 +983,7 @@ struct PlayerScreenView: View {
             }
         } else if stalled, let picture {
             PlayerUprightLost(
-                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                title: lostTitle, message: text("lost.text"),
                 picture: picture, bottom: bottom
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
@@ -893,7 +992,7 @@ struct PlayerScreenView: View {
             .accessibilityIdentifier("playerLost")
         } else if stalled {
             PlayerNoticePage(
-                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                title: lostTitle, message: text("lost.text"),
                 titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText", covered: covered
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
@@ -903,7 +1002,7 @@ struct PlayerScreenView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playerLost")
         } else if waiting, spinning, !keys {
-            PlayerSpinner(text: model.isConnecting
+            PlayerSpinner(text: page.sayingNetwork ? nil : model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))
                 .padding(covered)

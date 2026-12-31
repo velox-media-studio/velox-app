@@ -4,10 +4,11 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsCategory: String, CaseIterable {
-    case appearance, library, sources, about
+    case playback, appearance, library, sources, about
 
     var icon: String {
         switch self {
+        case .playback: "play.circle"
         case .appearance: "sun.max"
         case .library: "square.grid.2x2"
         case .sources: "folder"
@@ -25,7 +26,7 @@ struct SettingsStart {
     var action: String?
 
     #if DEBUG
-    /// `-uiSettings home|sources|appearance|library|about|source[:id]` and, for
+    /// `-uiSettings home|sources|playback|appearance|library|about|source[:id]` and, for
     /// a source, `connection|folders|certificate|remove`.
     static func fromLaunch() -> SettingsStart {
         var start = SettingsStart()
@@ -108,6 +109,7 @@ private struct SettingsPhoneView: View {
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("settingsSources")
             }
+            PlaybackSection()
             AppearanceSection()
             LibrarySection()
             AboutSection()
@@ -241,6 +243,7 @@ private struct SettingsSplitView: View {
                         .padding(.bottom, 10)
                         .accessibilityAddTraits(.isHeader)
                     SettingsSourceList { source = $0 }
+                case .playback: PlaybackSection(top: 0)
                 case .appearance: AppearanceSection(top: 0)
                 case .library: LibrarySection(top: 0)
                 case .about: AboutSection(top: 0)
@@ -251,6 +254,27 @@ private struct SettingsSplitView: View {
 }
 
 // MARK: - Sections
+
+struct PlaybackSection: View {
+    var top: CGFloat = 26
+    @Environment(AppModel.self) private var app
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        @Bindable var pictures = app.scrubPictures
+        SettingsGroup(title: strings("playback"), top: top) {
+            SettingsRow(title: strings("playback.preview"), detail: strings("playback.preview.detail")) {
+                Toggle(isOn: $pictures.isOn) {
+                    Text(verbatim: strings("playback.preview"))
+                }
+                .labelsHidden()
+                .toggleStyle(.switch)
+                .accessibilityIdentifier("settingsScrubPictures")
+            }
+        }
+    }
+}
 
 struct AppearanceSection: View {
     var top: CGFloat = 26
@@ -287,6 +311,9 @@ struct LibrarySection: View {
     @State private var size: UInt64?
     @State private var confirming = SettingsStart.initial.action == "cache"
     @State private var failed = false
+    @State private var previewSize: UInt64?
+    @State private var confirmingPreviews = SettingsStart.initial.action == "previews"
+    @State private var previewsFailed = false
     @AppStorage(PosterBadgeChoice.key) private var posterBadges = PosterBadgeChoice.off
 
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
@@ -318,6 +345,15 @@ struct LibrarySection: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settingsCache")
+            Button {
+                confirmingPreviews = true
+            } label: {
+                SettingsRow(title: strings("previews"), detail: previewsFailed ? strings("toast.failed") : nil) {
+                    SettingsValue(text: previewSize.map(strings.cacheSize) ?? "")
+                }
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsPreviews")
         }
         .task { size = try? await app.imageCache.size() }
         .alert(strings("cache.clear.title"), isPresented: $confirming) {
@@ -335,6 +371,23 @@ struct LibrarySection: View {
             }
         } message: {
             Text(verbatim: strings("cache.clear.text"))
+        }
+        .task { previewSize = try? await app.previewCache.size() }
+        .alert(strings("previews.clear.title"), isPresented: $confirmingPreviews) {
+            Button(strings("cancel"), role: .cancel) {}
+            Button(strings("cache.clear.confirm"), role: .destructive) {
+                Task {
+                    do {
+                        try await app.previewCache.clear()
+                        previewsFailed = false
+                    } catch {
+                        previewsFailed = true
+                    }
+                    previewSize = try? await app.previewCache.size()
+                }
+            }
+        } message: {
+            Text(verbatim: strings("previews.clear.text"))
         }
     }
 }

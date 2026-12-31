@@ -46,7 +46,10 @@ enum CoreBootstrap {
         }
         network = NetworkWatcher(
             onMetered: { metered in
-                Task { @MainActor in created.setNetworkMetered(metered) }
+                Task { @MainActor in
+                    created.setNetworkMetered(metered)
+                    PlayerModel.shared.setNetworkMetered(metered)
+                }
             },
             onChange: {
                 Task { @MainActor in

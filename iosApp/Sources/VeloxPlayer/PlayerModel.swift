@@ -72,6 +72,7 @@ public final class PlayerModel {
     public static let shared = PlayerModel()
 
     public let position = PlayerPosition()
+    public let preview = PlayerPreview()
     public let layerHost = PlayerLayerHost()
 
     public private(set) var status: PlayerPlaybackStatus = .idle
@@ -129,6 +130,14 @@ public final class PlayerModel {
     /// Grows each time the app comes back to the screen.
     public internal(set) var returnCount = 0
     private var pendingSeekTargetMs: UInt64?
+    /// The seek that ended a drag, until its picture is on screen.
+    @ObservationIgnored private var seekLanding: SeekLanding? {
+        didSet {
+            let waiting = seekLanding != nil
+            if waiting != awaitingSeekPicture { awaitingSeekPicture = waiting }
+        }
+    }
+    public private(set) var awaitingSeekPicture = false
 
     // Security-scoped access bookkeeping (test-visible).
     public private(set) var securityScopeStarts = 0
@@ -139,12 +148,10 @@ public final class PlayerModel {
     /// Set at launch, before the first file is opened.
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
-    private var pendingFastSeekMs: UInt64?
-    var playsOverNetwork = false
+    public internal(set) var playsOverNetwork = false
     var networkChanges = 0
-    /// Seeks sent while a drag is still going on.
-    private(set) var debugDragSeeks = 0
-    private var fastSeekWorkItem: DispatchWorkItem?
+    /// Seeks sent because a drag ended.
+    private(set) var debugScrubSeeks = 0
     private var generation = 0
     private var openGate = PlayerOpenGate()
     private var displayTitle: String?
@@ -164,6 +171,7 @@ public final class PlayerModel {
         _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scrubCancelled() }
         }
+        observePreviewConditions()
         #if os(iOS)
         observeSystem()
         #endif
@@ -198,7 +206,6 @@ public final class PlayerModel {
         usePictureKey(PictureRules.localKey(path: url.path))
         didDispatchOpen = false
         pendingSeekTargetMs = nil
-        cancelPendingFastSeek()
         prepareLoadingState(title: displayTitle)
         self.paused = paused
 
@@ -273,7 +280,6 @@ public final class PlayerModel {
         displayTitle = request.title
         didDispatchOpen = false
         pendingSeekTargetMs = nil
-        cancelPendingFastSeek()
         prepareLoadingState(title: request.title)
         self.paused = paused
         sourceFailure = nil
@@ -343,9 +349,10 @@ public final class PlayerModel {
     /// stays on screen.
     func itemChanged() {
         systemEvent(.mediaChanged)
-        cancelPendingFastSeek()
         pendingSeekTargetMs = nil
         position.reset()
+        preview.follow(nil)
+        seekLanding = nil
         chapters = []
         currentChapter = nil
         errorInfo = nil
@@ -377,6 +384,8 @@ public final class PlayerModel {
         subtitleDelayMs = 0
         hwdecActive = nil
         position.reset()
+        preview.follow(nil)
+        seekLanding = nil
     }
 
     private func dispatchOpen(url: URL, generation: Int, startAtMs: UInt64?, paused: Bool) {
@@ -430,8 +439,9 @@ public final class PlayerModel {
         displayTitle = nil
         didDispatchOpen = false
         pendingSeekTargetMs = nil
-        cancelPendingFastSeek()
         position.reset()
+        preview.follow(nil)
+        seekLanding = nil
         status = .idle
         connection = .ok
         title = nil
@@ -467,6 +477,8 @@ public final class PlayerModel {
         releaseSecurityScope()
         currentURL = nil
         position.reset()
+        preview.follow(nil)
+        seekLanding = nil
         status = .idle
         openGate.reset()
         errorInfo = nil
@@ -506,6 +518,8 @@ public final class PlayerModel {
             layerPointer: layerHost.layerPointer,
             cacheDirectory: cacheDirectory,
             library: library,
+            previewListener: previewListener(),
+            previewPolicy: startingPreviewPolicy(),
             onState: { [weak self] snapshot in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
@@ -516,7 +530,7 @@ public final class PlayerModel {
             onPosition: { [weak self] positionMs, bufferedMs, openId in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
-                        guard let self, self.hasMedia, !self.position.isScrubbing,
+                        guard let self, self.hasMedia,
                               self.openGate.openId == openId else { return }
                         self.debugCallbackCount += 1
                         self.position.positionMs = positionMs
@@ -529,7 +543,8 @@ public final class PlayerModel {
         return created
     }
 
-    private static func cacheDirectory() -> String {
+    /// Where the session keeps its files, the seek bar pictures among them.
+    public static func cacheDirectory() -> String {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let dir = base.appendingPathComponent("VeloxPlayer", isDirectory: true)
@@ -649,7 +664,6 @@ public final class PlayerModel {
         if status == .error || status == .idle { dropScrub() }
         if durationMs != snapshot.durationMs {
             position.scrub.durationChanged(snapshot.durationMs)
-            if !position.isScrubbing { cancelPendingFastSeek() }
         }
         if openRequest != nil {
             nameCurrentItem()
@@ -662,6 +676,7 @@ public final class PlayerModel {
         paused = snapshot.paused
         seeking = snapshot.seeking
         playsOverNetwork = snapshot.overNetwork
+        followPreview(openId: snapshot.openId)
         seekable = snapshot.seekable
         speed = snapshot.speed
         volume = snapshot.volume
@@ -687,10 +702,13 @@ public final class PlayerModel {
         } else if snapshot.status != .error {
             errorInfo = nil
         }
-        if !position.isScrubbing {
-            position.positionMs = snapshot.positionMs
-            position.bufferedMs = snapshot.bufferedMs
+        if var landing = seekLanding {
+            let over = status == .ended || status == .error || status == .idle
+            seekLanding = landing.landed(seeking: snapshot.seeking, positionMs: snapshot.positionMs, over: over)
+                ? nil : landing
         }
+        position.positionMs = snapshot.positionMs
+        position.bufferedMs = snapshot.bufferedMs
         holdIfStoppedBySystem()
         // Last: closing takes all of the above away again.
         if closing { onCloseRequested?() }
@@ -734,37 +752,11 @@ public final class PlayerModel {
         engine?.seekExact(to: target)
     }
 
-    /// A finger is on the progress bar, `fraction` of the way along. On a local
-    /// file the player follows with fast seeks: intermediate targets are
-    /// coalesced and only the newest one is sent. On a network source every
-    /// seek asks for new data, faster than a slow link can deliver it, so the
-    /// picture plays on until the finger rests.
+    /// A drag moved to `fraction` of the film. Only what the bar shows changes:
+    /// playback goes on until the finger is lifted.
     public func scrubMoved(to fraction: Double) {
-        guard hasMedia, status != .error,
-              let target = position.scrub.move(to: fraction, durationMs: durationMs) else { return }
-        if playsOverNetwork {
-            // The wait starts again with every move to another place.
-            guard target != pendingFastSeekMs else { return }
-            cancelPendingFastSeek()
-            pendingFastSeekMs = target
-            scheduleFastSeek(after: Self.dragRestMs)
-            return
-        }
-        pendingFastSeekMs = target
-        guard fastSeekWorkItem == nil else { return }
-        scheduleFastSeek(after: 30)
-    }
-
-    private static let dragRestMs = 400
-
-    private func scheduleFastSeek(after milliseconds: Int) {
-        let item = DispatchWorkItem { [weak self] in
-            MainActor.assumeIsolated {
-                self?.flushFastSeek()
-            }
-        }
-        fastSeekWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: item)
+        guard hasMedia, status != .error else { return }
+        _ = position.scrub.move(to: fraction, durationMs: durationMs)
     }
 
     /// The finger was lifted: one frame-exact seek to where it was.
@@ -773,43 +765,22 @@ public final class PlayerModel {
         finishScrub(at: target)
     }
 
-    /// The drag stopped without being lifted; also safe to call when there is none.
+    /// The drag leads nowhere: it was let go where it began, or the system took
+    /// it away. Also safe to call when there is none.
     public func scrubCancelled() {
-        guard let target = position.scrub.cancel() else { return }
-        finishScrub(at: target)
+        _ = position.scrub.cancel()
     }
 
     private func finishScrub(at target: UInt64) {
-        cancelPendingFastSeek()
+        debugScrubSeeks += 1
         position.positionMs = target
         pendingSeekTargetMs = target
+        seekLanding = SeekLanding(targetMs: target)
         engine?.seekExact(to: target)
     }
 
     private func dropScrub() {
         position.scrub.drop()
-        cancelPendingFastSeek()
-    }
-
-    private func flushFastSeek() {
-        fastSeekWorkItem = nil
-        guard let target = pendingFastSeekMs else { return }
-        // One at a time over a network: the next waits for this one to land.
-        if playsOverNetwork, seeking {
-            scheduleFastSeek(after: 100)
-            return
-        }
-        pendingFastSeekMs = nil
-        debugDragSeeks += 1
-        pendingSeekTargetMs = target
-        position.positionMs = target
-        engine?.seek(to: target, mode: .fast)
-    }
-
-    private func cancelPendingFastSeek() {
-        pendingFastSeekMs = nil
-        fastSeekWorkItem?.cancel()
-        fastSeekWorkItem = nil
     }
 
     public func skip(by milliseconds: Int64) {
@@ -817,6 +788,7 @@ public final class PlayerModel {
         let target = current.addingReportingOverflow(milliseconds).partialValue
         let clamped = Self.clampSkipTarget(target: target, durationMs: durationMs)
         position.positionMs = clamped
+        seekLanding = nil
         engine?.seekRelative(deltaMs: Int64(clamped) - current, mode: .exact)
     }
 
@@ -858,6 +830,7 @@ public final class PlayerModel {
     }
 
     public func seekToChapter(_ index: UInt32) {
+        seekLanding = nil
         engine?.seekToChapter(index)
     }
 
