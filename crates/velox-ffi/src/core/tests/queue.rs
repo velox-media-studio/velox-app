@@ -61,6 +61,10 @@ fn probe(core: &FfiCore, file_id: u64, height: u32) {
         bit_rate_bps: None,
         has_atmos: false,
         tracks: Vec::new(),
+        frame_rate_milli: None,
+        has_hdr10_plus: false,
+        best_audio: None,
+        best_audio_channels: None,
     };
     core.shared
         .db

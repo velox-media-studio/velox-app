@@ -84,6 +84,9 @@ fn platform_defaults_cover_all_platforms() {
         let opts = cfg.to_mpv_options();
         assert_eq!(opts.get("vo").map(String::as_str), Some("gpu-next"));
         assert_eq!(opts.get("cache").map(String::as_str), Some("auto"));
+        assert_eq!(opts.get("deinterlace").map(String::as_str), Some("auto"));
+        let picture = crate::PictureSettings::default().properties();
+        assert!(picture.contains(&("deinterlace", "auto".to_string())));
         assert_eq!(opts.get("keep-open").map(String::as_str), Some("yes"));
         assert_eq!(opts.get("keep-open-pause").map(String::as_str), Some("no"));
         assert_eq!(

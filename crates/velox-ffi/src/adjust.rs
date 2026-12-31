@@ -2,6 +2,7 @@
 //! what is playing.
 
 use super::{session_error, FfiHdrType, FfiPlayerSession, VeloxFfiError};
+use crate::quality::add_recorded_hdr10_plus;
 use velox_player::{
     AudioDetails, Deinterlace, PictureSettings, PlaybackDetails, SoundSettings, SubtitleBackground,
     SubtitlePlacement, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
@@ -120,6 +121,9 @@ pub struct FfiPlaybackDetails {
     pub audio: Option<FfiAudioDetails>,
     pub container: Option<String>,
     pub file_size: Option<u64>,
+    /// Of the picture and the current audio track, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<crate::quality::FfiQualityBadge>,
 }
 
 /// The centre frequencies of the equalizer, in the order of its gains.
@@ -219,7 +223,12 @@ impl FfiPlayerSession {
 
     /// What is playing right now. Cheap enough to call once a second.
     pub fn playback_details(&self) -> FfiPlaybackDetails {
-        self.inner.playback_details().into()
+        let mut details: FfiPlaybackDetails = self.inner.playback_details().into();
+        add_recorded_hdr10_plus(&mut details.badges, || {
+            let (library, file_id) = (self.library.as_ref()?, self.inner.current_file_id()?);
+            library.quality_badges(file_id).ok()
+        });
+        details
     }
 }
 
@@ -392,6 +401,7 @@ impl From<AudioDetails> for FfiAudioDetails {
 impl From<PlaybackDetails> for FfiPlaybackDetails {
     fn from(value: PlaybackDetails) -> Self {
         Self {
+            badges: crate::quality::playing_badges(&value),
             video: value.video.map(Into::into),
             audio: value.audio.map(Into::into),
             container: value.container,

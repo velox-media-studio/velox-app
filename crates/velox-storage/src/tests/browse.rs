@@ -89,6 +89,7 @@ fn page(db: &VeloxDatabase, filter: LibraryFilter) -> LibraryPage {
             direction: SortDirection::Asc,
             limit: 200,
             offset: 0,
+            poster_badges: false,
         },
         NOW,
     )
@@ -249,6 +250,7 @@ fn long_unwatched_stacks_with_filters_and_pages() {
                 direction: SortDirection::Asc,
                 limit: 2,
                 offset: 2,
+                poster_badges: false,
             },
             NOW,
         )

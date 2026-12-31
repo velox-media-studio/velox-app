@@ -2,10 +2,11 @@ import SwiftUI
 import VeloxPlayer
 
 enum PlayerPanelTab: Int, CaseIterable {
-    case audio, subtitles, list
+    case picture, audio, subtitles, list
 
     var titleKey: String {
         switch self {
+        case .picture: "tab.picture"
         case .audio: "tab.audio"
         case .subtitles: "tab.subtitles"
         case .list: "tab.list"
@@ -82,6 +83,7 @@ final class PlayerPageState {
 
     init() {
         switch Self.argumentValue("-veloxPanel") {
+        case "picture": panel = .tabs(.picture)
         case "audio": panel = .tabs(.audio)
         case "subtitles": panel = .tabs(.subtitles)
         case "list": panel = .tabs(.list)

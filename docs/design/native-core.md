@@ -284,9 +284,29 @@ source is left until it comes online again or five minutes pass. A file that
 cannot be understood is not tried again until its size or modification time
 changes.
 
+A file outside the media library is read only after it has been played, so
+that its badges stop going by its name. It waits until nothing is playing from
+its source and the network is not metered. A server's file is asked for when
+playback lets go of it; a local one at once.
+
 A file that meets such errors three times is set aside, so that it is not tried
 over and over. It gets another chance after the next scan, when its source comes
 online again, or when a page asks for it.
+
+## Quality badges
+
+The core makes one ordered list of badges; an app only draws it: resolution,
+dynamic range, sound, channels, then frame rate from 48 fps up. Lists carry it
+as `badges` on movie versions, file details, episodes, show details and folder
+videos. It comes from the file's header once that has been read, and from its
+name until then or when it cannot be read.
+
+`LibraryQuery.posterBadges` is off by default. When on, each card carries only
+8K or 4K and the dynamic range: the best available file of a movie, or of all
+episodes of a show.
+
+`playbackDetails().badges` describes what is playing, so its sound is the
+current audio track, not the best one in the file.
 
 ## Cancelling
 

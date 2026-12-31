@@ -31,6 +31,7 @@ var package = Package(
             path: "Sources/VeloxPlayer",
             sources: [
                 "LoopRules.swift",
+                "PictureRules.swift",
                 "PlaybackPacing.swift",
                 "PlayerErrors.swift",
                 "PlayerGestures.swift",
@@ -52,7 +53,7 @@ var package = Package(
             path: ".",
             exclude: [
                 "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
-                "Velox/App", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
+                "Velox/App", "Velox/AppIcon.icon", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
                 ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
             ] + catalogs + (coreLibrary == nil ? coreSources : []),
             sources: ["Velox/Models", "Velox/Support"] + (coreLibrary == nil ? [] : coreSources),
@@ -69,6 +70,7 @@ var package = Package(
                 "CoreAppleTests.swift",
                 "LiveShareAppleTests.swift",
                 "PlayerAdjustAppleTests.swift",
+                "PlayerPictureAppleTests.swift",
                 "PlayQueueAppleTests.swift",
                 "PlayerBehaviorTests.swift",
                 "SourcePlayAppleTests.swift",
@@ -85,6 +87,7 @@ var package = Package(
                 "LoopRuleTests.swift",
                 "ModelLoadingTests.swift",
                 "NearbyTests.swift",
+                "PictureRuleTests.swift",
                 "PlaybackPacingTests.swift",
                 "PlayerGestureTests.swift",
                 "PlayerLifecycleTests.swift",

@@ -18,6 +18,7 @@ mod reader;
 mod rm;
 
 use velox_model::library::{FileProbe, FileTrack, TrackKind};
+use velox_model::quality::{is_commentary_title, AudioKind};
 use velox_model::HdrFormat;
 use velox_protocol::ProtocolError;
 
@@ -221,6 +222,8 @@ pub(crate) struct TrackInfo {
     pub hdr: Option<HdrFormat>,
     pub has_atmos: bool,
     pub is_cover: bool,
+    pub frame_rate_milli: Option<u32>,
+    pub has_hdr10_plus: bool,
 }
 
 impl TrackInfo {
@@ -239,6 +242,8 @@ impl TrackInfo {
             hdr: None,
             has_atmos: false,
             is_cover: false,
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
         }
     }
 
@@ -271,6 +276,36 @@ pub(crate) struct ProbeData {
 }
 
 impl ProbeData {
+    /// The best sound that is not a commentary, and its channels. Without a
+    /// format worth naming, the channels of the default track.
+    fn best_audio(&self) -> (Option<AudioKind>, Option<u32>) {
+        let speaks = |t: &&TrackInfo| {
+            t.kind == TrackKind::Audio && !t.title.as_deref().is_some_and(is_commentary_title)
+        };
+        let best = self
+            .tracks
+            .iter()
+            .filter(speaks)
+            .filter_map(|t| {
+                let profile = if t.has_atmos {
+                    Some("Atmos")
+                } else {
+                    t.profile.as_deref()
+                };
+                AudioKind::classify(t.codec.as_deref(), profile).map(|kind| (kind, t.channels))
+            })
+            .max();
+        if let Some((kind, channels)) = best {
+            return (Some(kind), channels);
+        }
+        let default = self
+            .default_audio
+            .and_then(|i| self.tracks.get(i))
+            .filter(speaks)
+            .or_else(|| self.tracks.iter().find(speaks));
+        (None, default.and_then(|t| t.channels))
+    }
+
     pub(crate) fn finish(&mut self, file_size: u64) -> FileProbe {
         if self.primary_video.is_none() {
             self.primary_video = self
@@ -324,6 +359,10 @@ impl ProbeData {
             audio_channels: None,
             bit_rate_bps: None,
             has_atmos: false,
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
             tracks: file_tracks,
         };
 
@@ -333,6 +372,11 @@ impl ProbeData {
                 file.width = t.width;
                 file.height = t.height;
                 file.hdr_format = t.hdr;
+                file.has_hdr10_plus = t.has_hdr10_plus || t.hdr == Some(HdrFormat::Hdr10Plus);
+                // A header claiming more than this is not describing video.
+                file.frame_rate_milli = t
+                    .frame_rate_milli
+                    .filter(|milli| (1_000..=1_000_000).contains(milli));
             }
         }
         if let Some(i) = self.default_audio {
@@ -345,6 +389,8 @@ impl ProbeData {
             .tracks
             .iter()
             .any(|t| t.kind == TrackKind::Audio && t.has_atmos);
+
+        (file.best_audio, file.best_audio_channels) = self.best_audio();
 
         if let Some(ms) = file.duration_ms {
             if ms > 0 {

@@ -117,6 +117,10 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
                     let height =
                         i32::from_le_bytes([s.format[8], s.format[9], s.format[10], s.format[11]]);
                     track.width = Some(width.unsigned_abs());
+                    if s.scale > 0 {
+                        let milli = u64::from(s.rate) * 1000 / u64::from(s.scale);
+                        track.frame_rate_milli = u32::try_from(milli).ok();
+                    }
                     track.height = Some(height.unsigned_abs());
                     let compression = [s.format[16], s.format[17], s.format[18], s.format[19]];
                     let handler = [s.handler[0], s.handler[1], s.handler[2], s.handler[3]];

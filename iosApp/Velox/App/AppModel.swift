@@ -63,6 +63,7 @@ final class AppModel {
         #endif
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
+        PlayerModel.shared.pictureStore = PictureStore(defaults: SourcesSession.debugDefaults(configuration))
         #else
         appearance = AppearancePreference(defaults: .standard)
         #endif
@@ -126,7 +127,8 @@ final class AppModel {
         PlayerModel.shared.open(PlayRequest(
             core: services.core, target: FfiPlayTarget(target),
             startAt: context.fromStart ? .beginning : .resume, title: context.title,
-            file: context.file.map { PlayingSourceFile(sourceId: $0.sourceId, path: $0.path) }))
+            file: context.file.map { PlayingSourceFile(sourceId: $0.sourceId, path: $0.path) },
+            showTitle: context.showTitle))
         return true
     }
 

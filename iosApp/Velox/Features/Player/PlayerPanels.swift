@@ -33,7 +33,7 @@ struct PlayerPanel: View {
     @ScaledMetric private var presetWidth = 46.0
 
     private var tabs: [PlayerPanelTab] {
-        model.listSections.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
+        model.listSections.isEmpty ? [.picture, .audio, .subtitles] : PlayerPanelTab.allCases
     }
 
     /// The next item may have nothing to list while that tab is open.
@@ -62,6 +62,7 @@ struct PlayerPanel: View {
                     VStack(alignment: .leading, spacing: 8) {
                         switch shownKind {
                         case .speed: speed
+                        case .tabs(.picture): PlayerPicturePanel(model: model, locale: locale)
                         case .tabs(.audio): audio
                         case .tabs(.subtitles): subtitles
                         case .tabs(.list):
@@ -152,10 +153,10 @@ struct PlayerPanel: View {
 
     @ViewBuilder private var audio: some View {
         let tracks = model.tracks.filter { $0.type == .audio }
-        heading(text("audio.tracks"))
-        card {
+        PlayerHeading(text("audio.tracks"))
+        PlayerCard {
             ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                if index > 0 { line }
+                if index > 0 { PlayerLine() }
                 let row = PlayerTrackNames.audio(.init(track), locale: locale)
                 choice(row.name, row.detail, chosen: model.activeAudioTrackId == track.id) {
                     model.selectAudioTrack(track.id)
@@ -163,7 +164,7 @@ struct PlayerPanel: View {
                 .accessibilityIdentifier("playerAudioTrack")
             }
         }
-        card {
+        PlayerCard {
             delay(text("delay.audio"), milliseconds: model.audioDelayMs, identifier: "playerAudioDelay") {
                 model.setAudioDelay($0)
             }
@@ -185,16 +186,16 @@ struct PlayerPanel: View {
         let chosen = secondSubtitle ? model.secondarySubtitleTrackId : model.activeSubtitleTrackId
         // The same track cannot show twice.
         let offered = secondSubtitle ? tracks.filter { $0.id != model.activeSubtitleTrackId } : tracks
-        card {
+        PlayerCard {
             ForEach(offered) { track in
                 let row = PlayerTrackNames.subtitle(.init(track), locale: locale)
                 choice(row.name, row.detail, chosen: chosen == track.id) { select(track.id) }
                     .accessibilityIdentifier("playerSubtitleTrack")
-                line
+                PlayerLine()
             }
             choice(text("sub.off"), "", chosen: chosen == nil) { select(nil) }
                 .accessibilityIdentifier("playerSubtitleOff")
-            line
+            PlayerLine()
             Button {
                 page.pickingSubtitle = true
             } label: {
@@ -211,7 +212,7 @@ struct PlayerPanel: View {
             .accessibilityIdentifier("playerAddSubtitle")
         }
         if !secondSubtitle {
-            card {
+            PlayerCard {
                 delay(text("delay.subtitle"), milliseconds: model.subtitleDelayMs, identifier: "playerSubtitleDelay") {
                     model.setSubtitleDelay($0)
                 }
@@ -230,9 +231,9 @@ struct PlayerPanel: View {
     // MARK: - Chapters
 
     private var chapters: some View {
-        card {
+        PlayerCard {
             ForEach(Array(model.chapters.enumerated()), id: \.offset) { index, chapter in
-                if index > 0 { line }
+                if index > 0 { PlayerLine() }
                 let current = model.currentChapter.map(Int.init) == index
                 Button {
                     model.seekToChapter(UInt32(index))
@@ -327,24 +328,6 @@ struct PlayerPanel: View {
 
     // MARK: - Parts
 
-    private func heading(_ title: String) -> some View {
-        Text(verbatim: title)
-            .playerFont(13, weight: .semibold)
-            .foregroundStyle(VeloxPalette.dark.dimText)
-            .padding(.horizontal, 6)
-            .padding(.top, 8)
-    }
-
-    private func card<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        VStack(spacing: 0, content: content)
-            .background(.white.opacity(0.07))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
-    }
-
-    private var line: some View {
-        Rectangle().fill(.white.opacity(0.10)).frame(height: 0.5).padding(.leading, 14)
-    }
-
     private func choice(_ name: String, _ detail: String, chosen: Bool, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 10) {
@@ -378,75 +361,19 @@ struct PlayerPanel: View {
         HStack(spacing: 0) {
             Text(verbatim: title).playerFont(14)
             Spacer(minLength: 4)
-            stepper("minus", String(format: text("delay.less"), title), identifier + "Less") { set(milliseconds - 100) }
+            PlayerStepper(
+                icon: "minus", label: String(format: text("delay.less"), title), identifier: identifier + "Less"
+            ) { set(milliseconds - 100) }
             Text(verbatim: String(format: text("delay.value"), playerDelayText(milliseconds: milliseconds)))
                 .playerFont(14, weight: .medium).monospacedDigit()
                 .frame(minWidth: 62)
                 .accessibilityIdentifier(identifier)
-            stepper("plus", String(format: text("delay.more"), title), identifier + "More") { set(milliseconds + 100) }
+            PlayerStepper(
+                icon: "plus", label: String(format: text("delay.more"), title), identifier: identifier + "More"
+            ) { set(milliseconds + 100) }
         }
         .padding(.leading, 14)
         .padding(.trailing, 6)
         .padding(.vertical, 2)
-    }
-
-    private func stepper(_ icon: String, _ label: String, _ identifier: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .frame(width: 34, height: 34)
-                .background(.white.opacity(0.15), in: Circle())
-                .frame(width: 44, height: 44)
-                .contentShape(Circle())
-        }
-        .buttonStyle(PlayerPressStyle())
-        .buttonRepeatBehavior(.enabled)
-        .accessibilityLabel(Text(verbatim: label))
-        .accessibilityIdentifier(identifier)
-    }
-}
-
-/// The design's segmented row, with the lit part sliding to the chosen one.
-struct PlayerSegments: View {
-    let titles: [String]
-    let identifiers: [String]
-    let selected: Int
-    let select: (Int) -> Void
-
-    @Namespace private var space
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    var body: some View {
-        HStack(spacing: 0) {
-            ForEach(Array(titles.enumerated()), id: \.offset) { index, title in
-                Button {
-                    select(index)
-                } label: {
-                    Text(verbatim: title)
-                        .playerFont(14, weight: .medium)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                        .foregroundStyle(index == selected ? VeloxPalette.dark.text : VeloxPalette.dark.secondaryText)
-                        .frame(maxWidth: .infinity, minHeight: 44)
-                        .background {
-                            if index == selected {
-                                let lit = RoundedRectangle(cornerRadius: 11, style: .continuous)
-                                    .fill(.white.opacity(0.2))
-                                if reduceMotion {
-                                    lit.transition(.opacity)
-                                } else {
-                                    lit.matchedGeometryEffect(id: "lit", in: space)
-                                }
-                            }
-                        }
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(PlayerPressStyle())
-                .accessibilityAddTraits(index == selected ? .isSelected : [])
-                .accessibilityIdentifier(identifiers[index])
-            }
-        }
-        .padding(3)
-        .background(.white.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }

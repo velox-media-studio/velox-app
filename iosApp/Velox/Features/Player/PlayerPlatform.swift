@@ -52,6 +52,8 @@ final class PlayerTouchView: UIView {
 
     private var machine = PlayerGestureMachine()
     private var finger: UITouch?
+    /// The other finger of a pinch.
+    private var second: UITouch?
     private var timer: Timer?
 
     override init(frame: CGRect) {
@@ -77,6 +79,7 @@ final class PlayerTouchView: UIView {
     /// A swipe, a hold or a run of double taps ends with the item it began on.
     private func forgetTouch() {
         finger = nil
+        second = nil
         timer?.invalidate()
         let actions = machine.cancel()
         machine = PlayerGestureMachine()
@@ -88,6 +91,7 @@ final class PlayerTouchView: UIView {
 
     @objc private func leftScreen() {
         finger = nil
+        second = nil
         stop()
     }
 
@@ -102,24 +106,44 @@ final class PlayerTouchView: UIView {
         becomeFirstResponder()
         for touch in touches {
             guard let context = makeContext?(bounds.width, bounds.height) else { return }
-            finger = finger ?? touch
+            if finger == nil {
+                finger = touch
+            } else if second == nil {
+                second = touch
+            } else {
+                continue
+            }
             deliver(machine.down(point(touch), at: now, context: context))
+            if touch === second, let distance { machine.pinchBegan(distance: distance) }
         }
     }
 
+    private var distance: Double? {
+        guard let finger, let second else { return nil }
+        let one = point(finger), other = point(second)
+        return hypot(one.x - other.x, one.y - other.y)
+    }
+
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let distance { deliver(machine.pinchMoved(distance: distance)) }
         guard let finger, touches.contains(finger) else { return }
         deliver(machine.move(point(finger), at: now))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let second, touches.contains(second) {
+            self.second = nil
+            machine.pinchEnded()
+        }
         guard let finger, touches.contains(finger) else { return }
         self.finger = nil
+        machine.pinchEnded()
         deliver(machine.up(point(finger), at: now))
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
         finger = nil
+        second = nil
         deliver(machine.cancel())
     }
 

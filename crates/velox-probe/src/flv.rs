@@ -24,6 +24,7 @@ struct Meta {
     audio_codec_id: Option<u32>,
     stereo: Option<bool>,
     language: Option<String>,
+    frame_rate_milli: Option<u32>,
 }
 
 #[derive(Default, Clone)]
@@ -191,6 +192,7 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
                     info.profile = v.profile;
                     info.width = v.width.or(meta.width);
                     info.height = v.height.or(meta.height);
+                    info.frame_rate_milli = meta.frame_rate_milli;
                     data.tracks.push(info);
                 }
             }
@@ -483,6 +485,7 @@ fn apply_meta_number(meta: &mut Meta, key: &str, v: f64) {
         "duration" => meta.duration = Some(v),
         "width" if v > 0.0 => meta.width = Some(v as u32),
         "height" if v > 0.0 => meta.height = Some(v as u32),
+        "framerate" if v > 0.0 => meta.frame_rate_milli = Some((v * 1000.0).round() as u32),
         "videocodecid" if v >= 0.0 => meta.video_codec_id = Some(v as u32),
         "audiocodecid" if v >= 0.0 => meta.audio_codec_id = Some(v as u32),
         _ => {}

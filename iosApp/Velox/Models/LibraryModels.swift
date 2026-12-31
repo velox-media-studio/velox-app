@@ -315,6 +315,8 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var fromStart = false
     /// Whether the picture is taller than wide, where the library knows.
     var videoIsUpright: Bool? = nil
+    /// The show of an episode.
+    var showTitle: String? = nil
 }
 
 nonisolated struct LibraryMoreActions: OptionSet, Sendable {

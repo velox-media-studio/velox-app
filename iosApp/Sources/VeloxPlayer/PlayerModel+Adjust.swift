@@ -1,9 +1,113 @@
-// Calls that adjust what is playing: the A-B loop and single frames. Each one
+// Calls that adjust what is playing: the picture, the A-B loop and single frames. Each one
 // goes to the player's queue, so nothing is waited for on the main thread.
 import Foundation
 @preconcurrency import VeloxCoreBindings
 
+extension FfiPictureSettings {
+    init(_ choice: PictureChoice) {
+        let general = choice.general
+        let fit: FfiVideoFit = switch general.fit {
+        case .fit: .fit
+        case .fill: .fill
+        case .stretch: .stretch
+        }
+        let deinterlace: FfiDeinterlace = switch general.deinterlace {
+        case .auto: .auto
+        case .on: .on
+        case .off: .off
+        }
+        self.init(
+            fit: fit, aspect: choice.shape.aspect.ratio, rotation: UInt32(choice.shape.rotation),
+            brightness: Int32(general.brightness), contrast: Int32(general.contrast),
+            saturation: Int32(general.saturation), gamma: Int32(general.gamma), hue: Int32(general.hue),
+            hdrPassthrough: general.hdrPassthrough, deinterlace: deinterlace,
+            hardwareDecoding: general.hardwareDecoding)
+    }
+}
+
+extension PictureChoice {
+    init(_ settings: FfiPictureSettings) {
+        self.init()
+        general.fit = switch settings.fit {
+        case .fit: .fit
+        case .fill: .fill
+        case .stretch: .stretch
+        }
+        general.deinterlace = switch settings.deinterlace {
+        case .auto: .auto
+        case .on: .on
+        case .off: .off
+        }
+        general.brightness = Int(settings.brightness)
+        general.contrast = Int(settings.contrast)
+        general.saturation = Int(settings.saturation)
+        general.gamma = Int(settings.gamma)
+        general.hue = Int(settings.hue)
+        general.hdrPassthrough = settings.hdrPassthrough
+        general.hardwareDecoding = settings.hardwareDecoding
+        shape = PictureShape(aspect: PictureAspect(ratio: settings.aspect), rotation: Int(settings.rotation))
+    }
+}
+
 extension PlayerModel {
+    /// Changes the picture, remembers it and sends the whole group.
+    public func setPicture(_ change: (inout PictureChoice) -> Void) {
+        var wanted = picture
+        change(&wanted)
+        guard wanted != picture else { return }
+        let reshaped = wanted.shape != picture.shape
+        picture = wanted
+        pictureStore.general = wanted.general
+        if reshaped, let pictureKey { pictureStore.setShape(wanted.shape, for: pictureKey) }
+        sendPicture()
+    }
+
+    /// Takes what is remembered for another item.
+    func usePictureKey(_ key: String?) {
+        pictureKey = key
+        picture = pictureStore.choice(for: key)
+    }
+
+    /// The list moved on, or has now told what its episodes belong to.
+    func followPicture() {
+        guard openRequest != nil, let current = queue?.currentKey else { return }
+        if case .episode(let show, _, _, _, _) = queueItems.first(where: { $0.key == current })?.kind {
+            listShow = show
+        }
+        let key = PictureRules.memoryKey(queueKey: current, show: listShow)
+        guard key != pictureKey else { return }
+        let before = picture
+        // Set by hand while the show was still unknown.
+        if pictureKey == nil, let key, picture.shape != PictureShape() {
+            pictureKey = key
+            pictureStore.setShape(picture.shape, for: key)
+            return
+        }
+        usePictureKey(key)
+        if picture != before { sendPicture() }
+    }
+
+    private func sendPicture() {
+        let settings = FfiPictureSettings(picture)
+        engine?.perform { [weak self] session in
+            do {
+                try session.setPicture(picture: settings)
+            } catch {
+                // Refused: show what the player still has.
+                let kept = session.state().picture
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated { self?.takePicture(PictureChoice(kept)) }
+                }
+            }
+        }
+    }
+
+    private func takePicture(_ kept: PictureChoice) {
+        picture = kept
+        pictureStore.general = kept.general
+        if let pictureKey { pictureStore.setShape(kept.shape, for: pictureKey) }
+    }
+
     /// Whether points can be set and frames stepped back.
     public var canLoop: Bool {
         seekable && durationMs != nil && status != .loading && status != .error && status != .idle
