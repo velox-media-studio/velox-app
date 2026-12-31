@@ -53,18 +53,78 @@ struct SourceOpenTrackerTests {
         #expect(opens.finished(ticket, .cancelled) == .report)
     }
 
-    @Test func openingAgainStartsWherePlaybackGot() {
-        var opens = SourceOpenTracker()
-        _ = opens.begin()
-        #expect(opens.restart(.resume) == .resume)
-        #expect(opens.restart(.beginning) == .beginning)
-        opens.reached(0)
-        #expect(opens.restart(.beginning) == .beginning)
-        opens.reached(42_000)
-        #expect(opens.restart(.beginning) == .position(42_000))
-        // Another file starts from what is asked again.
-        _ = opens.begin()
-        #expect(opens.restart(.resume) == .resume)
+}
+
+/// A list is read apart from the player's state, so its answers come late.
+@Suite("Following the list")
+struct QueueListingTests {
+    private func listing() -> QueueListing<String> {
+        QueueListing { String($0.prefix(1)) }
+    }
+
+    @Test func itIsReadWhenTheListOrTheOpenChanges() throws {
+        var list = listing()
+        let result1 = list.read()
+        #expect(result1 == nil)
+        let result2 = list.state(openId: 1, revision: 1, currentKey: "a")
+        let first = try #require(result2)
+        let result3 = list.state(openId: 1, revision: 1, currentKey: "a")
+        #expect(result3 == nil)
+        let result4 = list.state(openId: 1, revision: 2, currentKey: "a")
+        let second = try #require(result4)
+        #expect(second > first)
+        let result5 = list.state(openId: 2, revision: 2, currentKey: "a")
+        #expect(result5 != nil)
+    }
+
+    @Test func onlyTheNewestAnswerCounts() throws {
+        var list = listing()
+        let result6 = list.state(openId: 1, revision: 1, currentKey: "a")
+        let old = try #require(result6)
+        let result7 = list.read()
+        let new = try #require(result7)
+        let result8 = list.answer(["a old"], openId: 1, ticket: old)
+        #expect(!result8)
+        #expect(list.items.isEmpty)
+        let result9 = list.answer(["a new"], openId: 1, ticket: new)
+        #expect(result9)
+        #expect(list.current == "a new")
+    }
+
+    @Test func anAnswerAboutAnotherOpenIsDropped() throws {
+        var list = listing()
+        let result10 = list.state(openId: 2, revision: 1, currentKey: "a")
+        let ticket = try #require(result10)
+        let result11 = list.answer(["a of the list before"], openId: 1, ticket: ticket)
+        #expect(!result11)
+        #expect(list.current == nil)
+        list.reset()
+        let result12 = list.answer(["a"], openId: 2, ticket: ticket)
+        #expect(!result12)
+        #expect(list.current == nil)
+    }
+
+    @Test func theItemBeforeStaysUntilTheNewKeyIsInTheList() throws {
+        var list = listing()
+        let result13 = list.state(openId: 1, revision: 1, currentKey: "a")
+        let ticket = try #require(result13)
+        list.answer(["a one", "b two"], openId: 1, ticket: ticket)
+        _ = list.state(openId: 1, revision: 1, currentKey: "b")
+        #expect(list.current == "b two")
+        let result14 = list.state(openId: 1, revision: 2, currentKey: "c")
+        let grown = try #require(result14)
+        #expect(list.current == "b two")
+        list.answer(["a one", "b two", "c three"], openId: 1, ticket: grown)
+        #expect(list.current == "c three")
+    }
+
+    @Test func aNewListStartsEmpty() throws {
+        var list = listing()
+        let result15 = list.state(openId: 1, revision: 1, currentKey: "a")
+        let ticket = try #require(result15)
+        list.answer(["a one"], openId: 1, ticket: ticket)
+        _ = list.state(openId: 2, revision: 1, currentKey: "a")
+        #expect(list.current == nil && list.items.isEmpty)
     }
 }
 

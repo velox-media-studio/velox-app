@@ -168,6 +168,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var currentChapter: UInt32?
     var video = PlayerVideoInfo()
     var secondarySubtitleTrackId: Int64?
+    var queue: FfiQueueState?
+    var openError: FfiOpenError?
 
     init() {}
 
@@ -254,5 +256,7 @@ struct PlayerSnapshot: Sendable, Equatable {
         case .dolbyVision: video.hdr = .dolbyVision
         }
         secondarySubtitleTrackId = state.secondarySubtitleTrackId
+        queue = state.queue
+        openError = state.openError
     }
 }

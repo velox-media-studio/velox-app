@@ -6,7 +6,7 @@ final class ScreenshotUITests: XCTestCase {
     private func shoot(_ name: String, arguments: [String], orientation: UIDeviceOrientation? = nil, after: ((XCUIApplication) -> Void)? = nil) {
         XCUIDevice.shared.orientation = orientation ?? .portrait
         let app = XCUIApplication()
-        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-uiLang", "zh-Hans"] + arguments
+        app.launchArguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-uiLang", "zh-Hans", "-flatGlass"] + arguments
         app.launch()
         sleep(2)
         if let after {

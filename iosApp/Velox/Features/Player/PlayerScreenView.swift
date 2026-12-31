@@ -1,6 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 import VeloxPlayer
+@preconcurrency import VeloxCoreBindings
 #if os(iOS)
 import UIKit
 #else
@@ -63,6 +64,13 @@ struct PlayerScreenView: View {
         .onChange(of: model.errorInfo) { _, _ in
             showErrorDetails = false
             copiedErrorDetail = false
+        }
+        .onChange(of: model.queue?.currentKey) { old, new in
+            // The model clears its own state for the next item; this is the page's.
+            guard old != nil, new != nil else { return }
+            showErrorDetails = false
+            copiedErrorDetail = false
+            page.itemChanged()
         }
         .onChange(of: showsError) { _, failed in
             if failed {
@@ -251,7 +259,8 @@ struct PlayerScreenView: View {
 
     private var input: some View {
         #if os(iOS)
-        PlayerTouchSurface(context: gestureContext, perform: perform, key: press)
+        PlayerTouchSurface(
+            item: model.queue?.currentKey, context: gestureContext, perform: perform, key: press)
             .accessibilityElement()
             .accessibilityLabel(Text(verbatim: text("surface")))
             .accessibilityIdentifier("playerSurface")
@@ -575,7 +584,7 @@ struct PlayerScreenView: View {
         StatusBarStyleStore.shared.playerStyle = .lightContent
         let video = model.video
         let known = PlayerRotation.isUpright(width: video.width, height: video.height, rotation: video.rotation)
-        PlayerOrientation.shared.playerOpened(videoIsUpright: known ?? app?.playback?.knownUpright)
+        PlayerOrientation.shared.playerOpened(videoIsUpright: known ?? app?.knownUpright)
         #endif
     }
 
@@ -640,7 +649,8 @@ struct PlayerScreenView: View {
 
     /// A file of a source that had loaded and then failed.
     private var brokeWhilePlaying: Bool {
-        model.sourceFile != nil && model.sourceFailure == nil && model.status == .error
+        model.sourceFile != nil && model.sourceFailure == nil && model.openError == nil
+            && model.status == .error
     }
 
     /// The player only knows that the stream broke; the source knows why.
@@ -656,6 +666,7 @@ struct PlayerScreenView: View {
 
     private var sourceProblem: PlaybackProblem? {
         if let failure = model.sourceFailure { return PlaybackProblem(SourceError(failure)) }
+        if let error = model.openError { return PlaybackProblem(error.category) }
         return sourceError.flatMap(PlaybackProblem.init)
     }
 
@@ -671,12 +682,10 @@ struct PlayerScreenView: View {
         if model.isDownloading {
             downloadingPage
         } else if showsError {
-            if let playback = app?.playback, let problem = playback.problem {
-                // The file was never found, so there is no source to name.
-                sourceErrorPage(problem, source: "", name: model.title ?? "") { playback.retry() }
-            } else if let file = model.sourceFile, let problem = sourceProblem {
-                let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
-                sourceErrorPage(problem, source: sourceName, name: name) { model.retry() }
+            if let problem = sourceProblem {
+                let file = model.sourceFile
+                let name = file?.path.split(separator: "/").last.map(String.init) ?? model.title ?? ""
+                sourceErrorPage(problem, source: file == nil ? "" : sourceName, name: name) { model.retry() }
             } else {
                 errorPage
             }
@@ -765,7 +774,7 @@ struct PlayerScreenView: View {
             errorMark
         } extra: {
             // A source's detail would show the address the file streams from.
-            let detail = model.sourceFile == nil ? model.errorInfo?.detail ?? "" : ""
+            let detail = model.openRequest == nil ? model.errorInfo?.detail ?? "" : ""
             if !detail.isEmpty, showErrorDetails {
                 Text(verbatim: detail)
                     .playerFont(12)

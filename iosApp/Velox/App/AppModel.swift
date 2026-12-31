@@ -2,12 +2,15 @@ import Foundation
 import SwiftUI
 import Observation
 import VeloxPlayer
+@preconcurrency import VeloxCoreBindings
 
 @MainActor
 @Observable
 final class AppModel {
     let client: any LibraryClient
     let browse: any LibraryBrowseClient
+    /// The search page's text and results, kept while other tabs are on screen.
+    let search: SearchModel
     /// Shared by the library page and the bar above the tabs.
     let library: LibraryBrowseStore
     let configuration: LaunchConfiguration
@@ -16,10 +19,9 @@ final class AppModel {
     /// Sheets of adding or changing a source that are on screen.
     var openSourceSheets = 0
     let sources: SourcesSession
+    /// Whether the library knows the picture being opened to be taller than wide.
+    private(set) var knownUpright: Bool?
     private let core: CoreHost?
-    /// Finds what to hand the player when something in the library is played.
-    /// Nil on sample screens.
-    private(set) var playback: LibraryPlayback?
     /// Whether this build cannot look titles up online.
     let missingMetadataKey: Bool
     let appearance: AppearancePreference
@@ -30,6 +32,7 @@ final class AppModel {
         configuration: LaunchConfiguration,
         initialLibraryPath: [LibraryRoute] = [],
         browse: any LibraryBrowseClient = EmptyLibraryBrowseClient(),
+        search: any SearchClient = EmptySearchClient(),
         core: CoreHost? = CoreBootstrap.host
     ) {
         self.client = client
@@ -50,6 +53,15 @@ final class AppModel {
                 Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String) == nil
         sources = .forLaunch(configuration, browse: browse, core: core)
         #if DEBUG
+        // Sample screens never touch what the user searched for.
+        let preview = core == nil ? UserDefaults(suiteName: "velox.search.preview") : nil
+        preview?.removePersistentDomain(forName: "velox.search.preview")
+        self.search = SearchModel(client: search, defaults: preview ?? SourcesSession.debugDefaults(configuration))
+        if core == nil { SampleSearchClient.stage(self.search, caseName: configuration.caseName) }
+        #else
+        self.search = SearchModel(client: search)
+        #endif
+        #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         #else
         appearance = AppearancePreference(defaults: .standard)
@@ -65,12 +77,9 @@ final class AppModel {
             #endif
         }
         sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }
-        if core != nil, let titles = client as? CoreLibraryClient {
-            let locale = configuration.locale
-            playback = LibraryPlayback(page: self) { fileId, title in
-                try await titles.playTarget(fileId: fileId, title: .movie(title), locale: locale)
-            }
-        }
+        let locale = configuration.locale
+        PlayerModel.shared.nameItem = { PlayTitle.name(of: $0, locale: locale) }
+        PlayerModel.shared.onCloseRequested = { [weak self] in self?.dismissPlayer() }
         #if DEBUG
         if PlayerSelfTest.runFromLaunchArgumentsIfRequested() {
             self.playerPresented = true
@@ -97,41 +106,40 @@ final class AppModel {
     }
 
     func openLocalFile(_ url: URL) {
-        playback?.cancel()
+        knownUpright = nil
         playerPresented = true
         PlayerModel.shared.open(url: url)
     }
 
     /// Plays a file of a source. False without a core, as on sample screens.
     func play(_ request: SourcePlayRequest) -> Bool {
-        // The file was listed by the core, so it is open by now.
-        guard let core, case .ready(let services) = core.state else { return false }
-        playback?.cancel()
-        playerPresented = true
-        PlayerModel.shared.openSourceFile(SourceFileRequest(
-            core: services.core,
-            sourceId: request.folder.sourceId,
-            path: request.file.path,
-            fileId: request.file.fileId,
-            title: request.file.title ?? request.file.name,
-            startAt: request.resume ? .resume : .beginning
-        ))
-        return true
+        start(request.playerContext)
     }
 
     /// Plays something from the library. False without a core, as on sample
     /// screens.
     func playLibrary(_ context: PlayerContext) -> Bool {
-        guard let playback else { return false }
-        playback.play(context)
+        start(context)
+    }
+
+    /// Everything on screen was listed by the core, so it is open by now.
+    private func start(_ context: PlayerContext) -> Bool {
+        guard let core, case .ready(let services) = core.state, let target = context.target else {
+            return false
+        }
+        knownUpright = context.videoIsUpright
+        playerPresented = true
+        PlayerModel.shared.open(PlayRequest(
+            core: services.core, target: FfiPlayTarget(target),
+            startAt: context.fromStart ? .beginning : .resume, title: context.title,
+            file: context.file.map { PlayingSourceFile(sourceId: $0.sourceId, path: $0.path) }))
         return true
     }
 
     func dismissPlayer() {
         playerPresented = false
-        playback?.cancel()
         // Read the folder and the library again once the progress is saved.
-        guard PlayerModel.shared.sourceFile != nil else { return PlayerModel.shared.close() }
+        guard PlayerModel.shared.needsRefreshAfterClose else { return PlayerModel.shared.close() }
         let store = sources.store
         let library = library
         PlayerModel.shared.close {
@@ -143,8 +151,7 @@ final class AppModel {
     }
 
     private func stopPlaying(source: UInt64) async {
-        guard PlayerModel.shared.sourceFile?.sourceId == source else { return }
-        playback?.cancel()
+        guard PlayerModel.shared.playsFrom(source: source) else { return }
         playerPresented = false
         await PlayerModel.shared.closeSourceFile(of: source)
     }
@@ -167,28 +174,5 @@ final class AppModel {
 
     var dynamicTypeSizeOverride: DynamicTypeSize? {
         configuration.dynamicTypeSize
-    }
-}
-
-extension AppModel: LibraryPlayerPage {
-    func prepare(title: String) {
-        playerPresented = true
-        PlayerModel.shared.prepare(title: title)
-    }
-
-    func open(_ target: LibraryPlayTarget, fromStart: Bool) {
-        guard let core, case .ready(let services) = core.state else { return failed() }
-        PlayerModel.shared.openSourceFile(SourceFileRequest(
-            core: services.core,
-            sourceId: target.sourceId,
-            path: target.path,
-            fileId: target.fileId,
-            title: target.title,
-            startAt: fromStart ? .beginning : .resume
-        ))
-    }
-
-    func failed() {
-        PlayerModel.shared.failPreparing()
     }
 }

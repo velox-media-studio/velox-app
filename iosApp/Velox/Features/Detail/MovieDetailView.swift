@@ -11,6 +11,8 @@ struct MovieDetailScreen: View {
     @State private var model: MovieDetailModel
     @State private var showQuality = false
     @State private var selectedVersionFileId: UInt64?
+    /// The version the user tapped, as opposed to the one the page starts on.
+    @State private var pickedVersionFileId: UInt64?
     @State private var selectedQualityId: String = "original"
     @State private var scrolledPastHero = false
     @State private var showError = false
@@ -43,29 +45,10 @@ struct MovieDetailScreen: View {
     private var isCompact: Bool { sizeClass == .compact }
     private var schemePalette: VeloxPalette { .palette(for: colorScheme) }
 
-    private var backButtonLabel: some View {
-        Button {
-            dismiss()
-        } label: {
-            ZStack {
-                if backButtonUsesDarkScrim {
-                    Circle().fill(Color(hex: 0x0A0A0C).opacity(0.42))
-                }
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(backButtonColor)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            #if os(iOS)
-            .offset(x: veloxBackButtonLeadingOffset(isCompact: isCompact))
-            #endif
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("a11y.back"))
-        .accessibilityIdentifier("backButton")
+    private var backButton: VeloxBackButton {
+        VeloxBackButton(
+            color: backButtonColor, darkScrim: backButtonUsesDarkScrim, isCompact: isCompact
+        ) { dismiss() }
     }
 
     private var loadedDetail: MovieDetail? {
@@ -91,16 +74,7 @@ struct MovieDetailScreen: View {
             .navigationTitle("")
             .navigationBarBackButtonHidden(true)
             .toolbar {
-                #if os(iOS)
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                }
-                #else
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                #endif
+                VeloxBackToolbarItem(button: backButton)
             }
             #if os(iOS)
             .background {
@@ -214,6 +188,7 @@ struct MovieDetailScreen: View {
                 detail: detail,
                 showQuality: $showQuality,
                 selectedVersionFileId: $selectedVersionFileId,
+                pickedVersionFileId: $pickedVersionFileId,
                 selectedQualityId: $selectedQualityId,
                 scrolledPastHero: $scrolledPastHero,
                 moreActions: moreActions,
@@ -307,6 +282,7 @@ struct MovieDetailLoadedView: View {
     let detail: MovieDetail
     @Binding var showQuality: Bool
     @Binding var selectedVersionFileId: UInt64?
+    @Binding var pickedVersionFileId: UInt64?
     @Binding var selectedQualityId: String
     @Binding var scrolledPastHero: Bool
     let moreActions: LibraryMoreActions
@@ -1096,7 +1072,8 @@ struct MovieDetailLoadedView: View {
 
     private func play(_ version: MovieVersion, startMs: UInt64, fromStart: Bool = false) {
         onPlay(.movie(
-            detail, fileId: version.file.id, startMs: startMs, fromStart: fromStart,
+            detail, fileId: version.file.id, picked: pickedVersionFileId, startMs: startMs,
+            fromStart: fromStart,
             qualityLabelKey: selectedQuality.labelKey ?? "detail.original"
         ))
     }
@@ -1104,6 +1081,7 @@ struct MovieDetailLoadedView: View {
     private func select(_ version: MovieVersion) {
         guard version.available else { return }
         selectedVersionFileId = version.file.id
+        pickedVersionFileId = version.file.id
         let newQualities = version.qualities.isEmpty
             ? [MediaQuality(id: "original", bitrateMbps: 0, labelKey: nil, directPlay: true)]
             : version.qualities

@@ -9,12 +9,17 @@ import UIKit
 nonisolated struct SourcePlayRequest: Sendable, Hashable {
     var folder: FolderRef
     var file: FolderEntry
-    /// The other videos of the folder, in the order on screen.
-    var others: [FolderEntry]
     /// Continue where it stopped, or start from the beginning.
     var resume: Bool
 
     var startMs: UInt64 { resume ? file.resumeMs ?? 0 : 0 }
+
+    var playerContext: PlayerContext {
+        PlayerContext(
+            title: file.name, startMs: startMs, qualityLabelKey: "detail.original",
+            target: .file(sourceId: folder.sourceId, path: file.path, fileId: file.fileId),
+            file: PlayFileHint(sourceId: folder.sourceId, path: file.path), fromStart: !resume)
+    }
 }
 
 /// What a folder page keeps between visits: its content, the selected row and
@@ -171,8 +176,7 @@ final class SourcesSession {
     func play(_ entry: FolderEntry, in model: FolderModel, resume: Bool) {
         guard entry.isPlayable else { return show("toast.cannotPlay") }
         guard !model.isOffline else { return show("toast.offline") }
-        let others = model.entries.filter { $0.isPlayable && $0.path != entry.path }
-        onPlay(SourcePlayRequest(folder: model.folder, file: entry, others: others, resume: resume))
+        onPlay(SourcePlayRequest(folder: model.folder, file: entry, resume: resume))
     }
 
     func playAll(_ folder: FolderRef) {
@@ -183,10 +187,43 @@ final class SourcesSession {
             case .offline, .temporarilyUnavailable: return show("toast.offline")
             default: return show("toast.failed")
             }
-            let videos = snapshot.entries.filter(\.isPlayable)
-            guard let first = videos.first else { return show("toast.cannotPlay") }
-            onPlay(SourcePlayRequest(folder: folder, file: first, others: Array(videos.dropFirst()), resume: true))
+            // Read by name, whatever order the page shows: the list plays by name.
+            guard let first = snapshot.entries.first(where: \.isPlayable) else {
+                return show("toast.cannotPlay")
+            }
+            onPlay(SourcePlayRequest(folder: folder, file: first, resume: true))
         }
+    }
+
+    /// The folder a found file or folder is in.
+    static func parent(of file: SearchFile) -> FolderRef {
+        FolderRef(sourceId: file.sourceId, path: file.path.split(separator: "/").dropLast().joined(separator: "/"))
+    }
+
+    /// Plays a video found by search as a tap in its folder would. Returns
+    /// what to say when it cannot.
+    func playFound(_ file: SearchFile) async -> String? {
+        guard file.available else { return strings("toast.offline") }
+        let folder = Self.parent(of: file)
+        let listing = client.openFolder(folder, order: order, showAll: false)
+        defer { listing.cancel() }
+        do {
+            while let snapshot = try await listing.next() {
+                guard let entry = snapshot.entries.first(where: { $0.path == file.path }) else { continue }
+                guard entry.isPlayable else { return strings("toast.cannotPlay") }
+                onPlay(SourcePlayRequest(folder: folder, file: entry, resume: true))
+                return nil
+            }
+        } catch {
+            return strings("toast.failed")
+        }
+        return strings("toast.failed")
+    }
+
+    /// Opens the folder of a found file with the file selected.
+    func show(_ file: SearchFile) {
+        open(Self.parent(of: file))
+        cameFrom = file.path
     }
 
     private func read(_ folder: FolderRef) async -> FolderSnapshot? {

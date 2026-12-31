@@ -117,10 +117,4 @@ extension SourcesSession {
 
 extension SourcePlayRequest: Identifiable {
     var id: String { "\(folder.sourceId)/\(file.path)" }
-
-    var playerContext: PlayerContext {
-        PlayerContext(
-            title: file.title ?? file.name, startMs: startMs, qualityLabelKey: "detail.original", fileId: file.fileId
-        )
-    }
 }

@@ -307,7 +307,9 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var title: String
     var startMs: UInt64
     var qualityLabelKey: String?
-    var fileId: UInt64? = nil
+    /// What to hand the player; nil on sample screens.
+    var target: PlayTarget? = nil
+    var file: PlayFileHint? = nil
     var localFilePath: String? = nil
     /// Start at the beginning, whatever was watched before.
     var fromStart = false

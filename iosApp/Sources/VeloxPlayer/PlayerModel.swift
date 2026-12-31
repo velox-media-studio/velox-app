@@ -62,28 +62,6 @@ struct PlayerOpenGate {
     }
 }
 
-/// A file of a source, as it was asked for.
-public struct SourceFileRequest: Sendable {
-    public let core: FfiCore
-    public let sourceId: UInt64
-    public let path: String
-    public let fileId: UInt64?
-    public let title: String
-    public let startAt: SourcePlayStart
-
-    public init(
-        core: FfiCore, sourceId: UInt64, path: String, fileId: UInt64?, title: String,
-        startAt: SourcePlayStart = .resume
-    ) {
-        self.core = core
-        self.sourceId = sourceId
-        self.path = path
-        self.fileId = fileId
-        self.title = title
-        self.startAt = startAt
-    }
-}
-
 /// Main-actor playback model wrapping the shared single engine/session/layer.
 /// The real player screen (and future prototype screens) should talk to this
 /// model only; all blocking session calls are funneled through `PlayerEngine`'s
@@ -98,7 +76,7 @@ public final class PlayerModel {
 
     public private(set) var status: PlayerPlaybackStatus = .idle
     public private(set) var connection: PlayerConnection = .ok
-    public private(set) var title: String?
+    public internal(set) var title: String?
     public private(set) var durationMs: UInt64?
     public private(set) var paused = false
     public private(set) var seeking = false
@@ -123,12 +101,27 @@ public final class PlayerModel {
     public private(set) var isShutDown = false
     public private(set) var debugCallbackCount = 0
     public private(set) var debugSeekCompletions = 0
-    /// The file of a source that is open or being opened; nil for local files.
-    public private(set) var sourceFile: SourceFileRequest?
+    /// What was asked for from a source or the library; nil for local files.
+    public private(set) var openRequest: PlayRequest?
     /// The source is being reached and nothing is loaded yet.
     public private(set) var isConnecting = false
     /// Why the source file did not open.
     public private(set) var sourceFailure: FfiSourceError?
+    /// Something of a source or the library has played since the page opened,
+    /// so what is shown of them is out of date.
+    public private(set) var needsRefreshAfterClose = false
+    /// The list being played: nil for a local file.
+    public internal(set) var queue: FfiQueueState?
+    public internal(set) var queueItems: [FfiQueueItem] = []
+    /// The item playing, kept while a new list is being read.
+    public internal(set) var currentItem: FfiQueueItem?
+    /// Why the current item of the list could not be found or reached.
+    public internal(set) var openError: FfiOpenError?
+    @ObservationIgnored var listing = QueueListing<FfiQueueItem> { $0.key }
+    /// Names an item of the list in the app's language. Set at launch.
+    @ObservationIgnored public var nameItem: (@MainActor (FfiQueueItemKind) -> String)?
+    /// The list asks for the player to be closed, as its settings say.
+    @ObservationIgnored public var onCloseRequested: (@MainActor () -> Void)?
     private var sourceOpens = SourceOpenTracker()
     private var pendingSeekTargetMs: UInt64?
 
@@ -137,7 +130,7 @@ public final class PlayerModel {
     public private(set) var securityScopeStops = 0
 
     private let filePrepareQueue = SerialWorkQueue(label: "velox-file-prepare")
-    private var engine: PlayerEngine?
+    private(set) var engine: PlayerEngine?
     /// Set at launch, before the first file is opened.
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
@@ -236,45 +229,45 @@ public final class PlayerModel {
         open(url: URL(fileURLWithPath: path), title: title, startAtMs: startAtMs, paused: paused)
     }
 
-    // MARK: - Files of a source
+    // MARK: - Sources and the library
 
-    /// Plays a file of a source. Connecting can take long; `close` and every
-    /// later open make this one have no effect.
-    public func openSourceFile(_ file: SourceFileRequest, paused: Bool = false) {
+    /// Plays a target with the list around it. Connecting can take long;
+    /// `close` and every later open make this one have no effect.
+    public func open(_ request: PlayRequest, paused: Bool = false) {
         openTask?.cancel()
         openTask = nil
         releaseSecurityScope()
         generation &+= 1
         currentURL = nil
-        currentFileId = file.fileId
-        displayTitle = file.title
+        currentFileId = nil
+        displayTitle = request.title
         didDispatchOpen = false
         pendingSeekTargetMs = nil
         cancelPendingFastSeek()
-        prepareLoadingState(title: file.title)
+        prepareLoadingState(title: request.title)
         self.paused = paused
         sourceFailure = nil
-        sourceFile = file
+        openRequest = request
+        needsRefreshAfterClose = true
         isConnecting = true
         let ticket = sourceOpens.begin()
-        dispatchSourceOpen(file, ticket: ticket, startAt: file.startAt, paused: paused)
+        // What was playing stops now, so that its list cannot go on meanwhile.
+        ensureEngine().stop()
+        dispatchSourceOpen(request, ticket: ticket, paused: paused)
     }
 
-    private func dispatchSourceOpen(
-        _ file: SourceFileRequest, ticket: Int, startAt: SourcePlayStart, paused: Bool
-    ) {
-        ensureEngine().openSource(file, startAt: startAt, paused: paused) { [weak self] result in
+    private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
+        ensureEngine().openTarget(request, paused: paused) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
-                    self?.finishSourceOpen(result, file: file, ticket: ticket, startAt: startAt, paused: paused)
+                    self?.finishSourceOpen(result, request: request, ticket: ticket, paused: paused)
                 }
             }
         }
     }
 
     private func finishSourceOpen(
-        _ result: Result<UInt64, FfiSourceError>, file: SourceFileRequest, ticket: Int,
-        startAt: SourcePlayStart, paused: Bool
+        _ result: Result<UInt64, FfiSourceError>, request: PlayRequest, ticket: Int, paused: Bool
     ) {
         let outcome: SourceOpenTracker.Outcome
         switch result {
@@ -296,7 +289,7 @@ public final class PlayerModel {
             status = .error
             if case .failure(let error) = result { sourceFailure = error }
         case .reopen:
-            dispatchSourceOpen(file, ticket: ticket, startAt: startAt, paused: paused)
+            dispatchSourceOpen(request, ticket: ticket, paused: paused)
         case .stop:
             engine?.stop()
         case .ignore:
@@ -305,30 +298,25 @@ public final class PlayerModel {
     }
 
     private func forgetSource() {
-        sourceFile = nil
+        openRequest = nil
         sourceFailure = nil
         isConnecting = false
+        forgetQueue()
     }
 
-    /// Stops and lets go of a file of this source; returns once the player no
-    /// longer reads from it.
-    public func closeSourceFile(of sourceId: UInt64) async {
-        guard sourceFile?.sourceId == sourceId else { return }
-        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
-            close { continuation.resume() }
-        }
+    /// Playback moved to another item of the list: nothing about the one before
+    /// stays on screen.
+    func itemChanged() {
+        cancelPendingFastSeek()
+        pendingSeekTargetMs = nil
+        position.reset()
+        chapters = []
+        currentChapter = nil
+        errorInfo = nil
     }
 
-    /// Puts the player page up under `title` while the file is still being
-    /// looked for.
-    public func prepare(title: String) {
-        close()
-        prepareLoadingState(title: title)
-    }
-
-    /// The file given to `prepare(title:)` cannot be played.
-    public func failPreparing() {
-        status = .error
+    func sleepRemaining(_ milliseconds: UInt64?) {
+        queue?.sleepRemainingMs = milliseconds
     }
 
     private func prepareLoadingState(title: String?) {
@@ -347,6 +335,7 @@ public final class PlayerModel {
         clearDetails()
         errorInfo = nil
         openGate.reset()
+        forgetQueue()
         isDownloading = false
         audioDelayMs = 0
         subtitleDelayMs = 0
@@ -392,6 +381,7 @@ public final class PlayerModel {
     public func close(then completion: (@MainActor () -> Void)? = nil) {
         sourceOpens.close()
         forgetSource()
+        needsRefreshAfterClose = false
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -489,7 +479,6 @@ public final class PlayerModel {
                     MainActor.assumeIsolated {
                         guard let self, self.hasMedia, !self.position.isScrubbing,
                               self.openGate.openId == openId else { return }
-                        if self.status == .playing { self.sourceOpens.reached(positionMs) }
                         self.debugCallbackCount += 1
                         self.position.positionMs = positionMs
                         self.position.bufferedMs = bufferedMs
@@ -606,6 +595,7 @@ public final class PlayerModel {
     func apply(_ snapshot: PlayerSnapshot) {
         guard hasMedia, let snapshot = openGate.admit(snapshot) else { return }
         debugCallbackCount += 1
+        let closing = followQueue(snapshot)
         if let target = pendingSeekTargetMs,
            !snapshot.seeking,
            abs(Int64(snapshot.positionMs) - Int64(target)) <= 200 {
@@ -621,7 +611,9 @@ public final class PlayerModel {
             position.scrub.durationChanged(snapshot.durationMs)
             if !position.isScrubbing { cancelPendingFastSeek() }
         }
-        if let snapshotTitle = snapshot.title, !snapshotTitle.isEmpty {
+        if openRequest != nil {
+            nameCurrentItem()
+        } else if let snapshotTitle = snapshot.title, !snapshotTitle.isEmpty {
             title = snapshotTitle
         } else if title == nil {
             title = displayTitle
@@ -645,7 +637,7 @@ public final class PlayerModel {
         if let message = snapshot.errorMessage, snapshot.status == .error {
             // With the source gone the player only says that loading failed,
             // which would read as a damaged file.
-            let sourceGone = sourceFile != nil && connection != .ok
+            let sourceGone = openRequest != nil && connection != .ok
             errorInfo = PlayerErrorClassifier.presentation(
                 kind: sourceGone ? nil : snapshot.errorKind,
                 code: sourceGone ? 0 : snapshot.errorCode,
@@ -658,9 +650,8 @@ public final class PlayerModel {
             position.positionMs = snapshot.positionMs
             position.bufferedMs = snapshot.bufferedMs
         }
-        if snapshot.status == .playing || snapshot.status == .paused, snapshot.positionMs > 0 {
-            sourceOpens.reached(snapshot.positionMs)
-        }
+        // Last: closing takes all of the above away again.
+        if closing { onCloseRequested?() }
     }
 
     /// Nothing moves until more of the file arrives.
@@ -668,7 +659,7 @@ public final class PlayerModel {
         status == .loading || status == .buffering || (seeking && status != .error)
     }
 
-    private var hasMedia: Bool { currentURL != nil || sourceFile != nil }
+    private var hasMedia: Bool { currentURL != nil || openRequest != nil }
 
     // MARK: - Playback controls
 
@@ -810,16 +801,14 @@ public final class PlayerModel {
         // The session reloads only after a failure or at the end; anywhere else
         // it does nothing, and the page must not switch to loading.
         guard status == .error || status == .ended else { return }
-        // A source is reached again from the start: reloading what the session
-        // holds would keep the old connection.
-        if status == .error, let file = sourceFile {
-            let start = sourceOpens.restart(file.startAt)
-            openSourceFile(SourceFileRequest(
-                core: file.core, sourceId: file.sourceId, path: file.path, fileId: file.fileId,
-                title: file.title, startAt: start))
+        // A list that never opened is asked for again. One that did keeps its
+        // order, settings and place, so the session reloads it.
+        if let request = openRequest, !didDispatchOpen {
+            open(request)
             return
         }
         errorInfo = nil
+        openError = nil
         if didDispatchOpen, let engine {
             status = .loading
             let generation = self.generation

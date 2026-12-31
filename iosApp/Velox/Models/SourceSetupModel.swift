@@ -137,6 +137,10 @@ final class SourceSetupModel {
     @ObservationIgnored private(set) var summaryTasks: [Task<Void, Never>] = []
     @ObservationIgnored private(set) var browseTask: Task<Void, Never>?
     @ObservationIgnored private(set) var saveTask: Task<Void, Never>?
+    /// The server that was tapped before its address was known.
+    private(set) var awaitedNearby: NearbyServer?
+    /// The listed server the form was filled from.
+    @ObservationIgnored private var pickedNearby: NearbyServer?
     @ObservationIgnored private var nearbyTask: Task<Void, Never>?
     @ObservationIgnored private var searchTimer: Task<Void, Never>?
 
@@ -158,6 +162,7 @@ final class SourceSetupModel {
                 self.nearbyDenied = found.denied
                 self.nearby = found.servers.filter { SourceSetupRules.networkKinds.contains($0.kind) }
                 if found.denied || !self.nearby.isEmpty { self.searching = false }
+                self.openAwaited()
             }
             self?.searching = false
         }
@@ -182,11 +187,22 @@ final class SourceSetupModel {
     }
 
     func chooseNetworkShare() {
+        awaitedNearby = nil
+        pickedNearby = nil
         focusesUsername = false
         page = .form
     }
 
+    /// The form for a found server. One without an address yet is looked up
+    /// right away, and its form opens when the answer comes.
     func choose(_ server: NearbyServer) {
+        guard !server.address.isEmpty else {
+            awaitedNearby = server
+            client.resolveNearbyNow(server.id)
+            return
+        }
+        awaitedNearby = nil
+        pickedNearby = server
         kind = server.kind
         address = server.address
         prefilledAddress = server.address
@@ -195,6 +211,20 @@ final class SourceSetupModel {
         problem = nil
         focusesUsername = true
         page = .form
+    }
+
+    /// Something else was started from the first page.
+    func stopAwaitingNearby() {
+        awaitedNearby = nil
+    }
+
+    private func openAwaited() {
+        guard page == .choose, let awaited = awaitedNearby,
+              let server = nearby.first(where: {
+                  !$0.address.isEmpty && $0.kind == awaited.kind && $0.name == awaited.name
+              })
+        else { return }
+        choose(server)
     }
 
     // MARK: - Form
@@ -361,6 +391,11 @@ final class SourceSetupModel {
 
     /// What the source is called: the server's suggestion, else its host.
     var sourceName: String {
+        // Still the server that was picked from the list: it goes by its name.
+        if let picked = pickedNearby, picked.kind == kind,
+           picked.address == SourceSetupRules.trimmed(address) {
+            return picked.name
+        }
         if let name = info?.suggestedName, !name.isEmpty { return name }
         return SourceSetupRules.host(of: info?.canonicalAddress ?? address)
     }
@@ -616,6 +651,7 @@ final class SourceSetupModel {
 
     /// Stops all work. Safe to call more than once.
     func discard() {
+        awaitedNearby = nil
         cancelConnect()
         dropConnection()
         nearbyTask?.cancel()

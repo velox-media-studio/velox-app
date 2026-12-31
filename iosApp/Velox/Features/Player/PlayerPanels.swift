@@ -34,6 +34,11 @@ struct PlayerPanel: View {
         model.chapters.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
     }
 
+    /// The next item may have no chapters while their tab is open.
+    private var shownKind: PlayerPanelKind {
+        kind == .tabs(.chapters) && model.chapters.isEmpty ? .tabs(.subtitles) : kind
+    }
+
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
 
     var body: some View {
@@ -42,7 +47,7 @@ struct PlayerPanel: View {
             header
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    switch kind {
+                    switch shownKind {
                     case .speed: speed
                     case .tabs(.audio): audio
                     case .tabs(.subtitles): subtitles
@@ -82,7 +87,7 @@ struct PlayerPanel: View {
 
     private var header: some View {
         HStack(spacing: 6) {
-            if case .tabs(let selected) = kind {
+            if case .tabs(let selected) = shownKind {
                 PlayerSegments(
                     titles: tabs.map { text($0.titleKey) }, identifiers: tabs.map { "playerTab-\($0)" },
                     selected: tabs.firstIndex(of: selected) ?? 0

@@ -1,3 +1,6 @@
+// The Mac app never uses the gesture machine, so the linker leaves it out of the
+// app the Xcode tests run in. `swift test` and the iOS tests still run these.
+#if canImport(VeloxPlayerLogic) || !os(macOS)
 import Testing
 #if canImport(VeloxPlayerLogic)
 @testable import VeloxPlayerLogic
@@ -183,3 +186,4 @@ struct PlayerGestureTests {
         #expect(machine.move(Point(x: 600, y: 200), at: 1.1) == [])
     }
 }
+#endif

@@ -11,6 +11,8 @@ import AppKit
 /// Feeds touches and hardware keys to the page. The meaning of a touch is
 /// worked out by `PlayerGestureMachine`.
 struct PlayerTouchSurface: UIViewRepresentable {
+    /// The item of the list playing; a touch does not carry over to another.
+    let item: String?
     let context: @MainActor (Double, Double) -> PlayerGestureMachine.Context
     let perform: @MainActor ([PlayerGestureMachine.Action]) -> Void
     let key: @MainActor (PlayerKey) -> Void
@@ -29,6 +31,7 @@ struct PlayerTouchSurface: UIViewRepresentable {
         view.makeContext = context
         view.perform = perform
         view.key = key
+        view.item = item
     }
 
     static func dismantleUIView(_ view: PlayerTouchView, coordinator _: ()) {
@@ -40,6 +43,12 @@ final class PlayerTouchView: UIView {
     var makeContext: (@MainActor (Double, Double) -> PlayerGestureMachine.Context)?
     var perform: (@MainActor ([PlayerGestureMachine.Action]) -> Void)?
     var key: (@MainActor (PlayerKey) -> Void)?
+
+    var item: String? {
+        didSet {
+            if let oldValue, let item, oldValue != item { forgetTouch() }
+        }
+    }
 
     private var machine = PlayerGestureMachine()
     private var finger: UITouch?
@@ -63,6 +72,18 @@ final class PlayerTouchView: UIView {
     func stop() {
         timer?.invalidate()
         deliver(machine.cancel())
+    }
+
+    /// A swipe, a hold or a run of double taps ends with the item it began on.
+    private func forgetTouch() {
+        finger = nil
+        timer?.invalidate()
+        let actions = machine.cancel()
+        machine = PlayerGestureMachine()
+        // Not while SwiftUI is updating its views.
+        Task { [weak self] in
+            if !actions.isEmpty { self?.perform?(actions) }
+        }
     }
 
     @objc private func leftScreen() {

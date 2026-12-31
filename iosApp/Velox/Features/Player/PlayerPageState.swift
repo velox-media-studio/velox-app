@@ -107,6 +107,13 @@ final class PlayerPageState {
         show()
     }
 
+    /// The next item of the list took over: what was said about the last one goes.
+    func itemChanged() {
+        clearHUD()
+        rippleTask?.cancel()
+        ripple = nil
+    }
+
     func lock() {
         panel = nil
         locked = true

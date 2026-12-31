@@ -7,6 +7,8 @@ struct SeriesDetailScreen: View {
     let onPlay: (PlayerContext) -> Void
     let client: any LibraryClient
     let browse: any LibraryBrowseClient
+    /// The episode to open the page at, as picked in search.
+    let focusEpisode: UInt64?
     @State private var model: ShowDetailModel
     @State private var showError = false
     @State private var showFileInfo = false
@@ -18,6 +20,7 @@ struct SeriesDetailScreen: View {
 
     init(
         showId: UInt64,
+        focusEpisode: UInt64? = nil,
         client: any LibraryClient,
         browse: any LibraryBrowseClient,
         zoomNamespace: Namespace.ID,
@@ -25,6 +28,7 @@ struct SeriesDetailScreen: View {
         onPlay: @escaping (PlayerContext) -> Void
     ) {
         self.showId = showId
+        self.focusEpisode = focusEpisode
         self.client = client
         self.browse = browse
         self.zoomNamespace = zoomNamespace
@@ -79,7 +83,7 @@ struct SeriesDetailScreen: View {
                 .navigationTitle("")
                 .inlineNavigationTitle()
                 #if os(iOS)
-                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
                 .preferredColorScheme(colorScheme)
                 #endif
                 .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
@@ -90,7 +94,7 @@ struct SeriesDetailScreen: View {
             .navigationTitle("")
             .inlineNavigationTitle()
             #if os(iOS)
-            .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+            .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
             .preferredColorScheme(colorScheme)
             #endif
             .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
@@ -99,12 +103,13 @@ struct SeriesDetailScreen: View {
                 .navigationTitle("")
                 .inlineNavigationTitle()
                 #if os(iOS)
-                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
                 .preferredColorScheme(colorScheme)
                 #endif
                 .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
         case .loaded(let detail):
             SeriesDetailLoadedView(
+                focusEpisode: focusEpisode,
                 detail: detail,
                 isCompact: isCompact,
                 colorScheme: colorScheme,
@@ -176,6 +181,7 @@ struct SeriesDetailScreen: View {
 }
 
 struct SeriesDetailLoadedView: View {
+    let focusEpisode: UInt64?
     let detail: ShowDetail
     let isCompact: Bool
     let colorScheme: ColorScheme
@@ -199,7 +205,11 @@ struct SeriesDetailLoadedView: View {
     @State private var gone: Set<ImageRef> = []
     @Environment(\.displayScale) private var displayScale
 
+    /// The episode lit for a moment after the page opened at it.
+    @State private var flashed: UInt64?
+
     init(
+        focusEpisode: UInt64? = nil,
         detail: ShowDetail,
         isCompact: Bool,
         colorScheme: ColorScheme,
@@ -209,6 +219,7 @@ struct SeriesDetailLoadedView: View {
         onReconnect: @escaping () -> Void,
         onOpenFileInfo: @escaping () -> Void
     ) {
+        self.focusEpisode = focusEpisode
         self.detail = detail
         self.isCompact = isCompact
         self.colorScheme = colorScheme
@@ -217,7 +228,8 @@ struct SeriesDetailLoadedView: View {
         self.onSetWatched = onSetWatched
         self.onReconnect = onReconnect
         self.onOpenFileInfo = onOpenFileInfo
-        _selectedSeasonId = State(initialValue: SeasonSelection.resolved(current: nil, in: detail))
+        let focused = detail.seasons.first { $0.episodes.contains { $0.episode.id == focusEpisode } }
+        _selectedSeasonId = State(initialValue: focused?.season.id ?? SeasonSelection.resolved(current: nil, in: detail))
     }
 
     private var isLightPhone: Bool { isCompact && colorScheme == .light }
@@ -294,6 +306,14 @@ struct SeriesDetailLoadedView: View {
             }
         }
         .veloxToast(message: $toastMessage, palette: palette)
+        .environment(\.flashedEpisode, flashed)
+        .task {
+            guard let focusEpisode else { return }
+            try? await Task.sleep(for: .milliseconds(450))
+            withAnimation(reduceMotion ? nil : .easeIn(duration: 0.2)) { flashed = focusEpisode }
+            try? await Task.sleep(for: .milliseconds(1800))
+            withAnimation(reduceMotion ? nil : .easeOut(duration: 0.6)) { flashed = nil }
+        }
         .onChange(of: detail.seasons.map(\.season.id)) { _, _ in
             selectedSeasonId = SeasonSelection.resolved(current: selectedSeasonId, in: detail)
         }
@@ -315,16 +335,7 @@ struct SeriesDetailLoadedView: View {
         }
         #endif
         .toolbar {
-            #if os(iOS)
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-            }
-            #else
-            ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-            #endif
+            VeloxBackToolbarItem(button: backButton)
             if isCompact && showNavTitle {
                 ToolbarItem(placement: .principal) {
                     Text(verbatim: detail.show.title)
@@ -363,29 +374,10 @@ struct SeriesDetailLoadedView: View {
         }
     }
 
-    private var backButtonLabel: some View {
-        Button {
-            dismiss()
-        } label: {
-            ZStack {
-                if backButtonUsesDarkScrim {
-                    Circle().fill(Color(hex: 0x0A0A0C).opacity(0.42))
-                }
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(backButtonColor)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            #if os(iOS)
-            .offset(x: veloxBackButtonLeadingOffset(isCompact: isCompact))
-            #endif
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("a11y.back"))
-        .accessibilityIdentifier("backButton")
+    private var backButton: VeloxBackButton {
+        VeloxBackButton(
+            color: backButtonColor, darkScrim: backButtonUsesDarkScrim, isCompact: isCompact
+        ) { dismiss() }
     }
 
     private func seasonName(_ season: SeasonDetail) -> String {
@@ -472,6 +464,11 @@ struct SeriesDetailLoadedView: View {
                     }
                     .modifier(ScrollEdgeEffectModifier(active: false))
                     .modifier(HeroTopIgnoreModifier(ignores: hasBackdrop))
+                    .task {
+                        guard let focusEpisode else { return }
+                        try? await Task.sleep(for: .milliseconds(350))
+                        proxy.scrollTo(focusEpisode, anchor: .center)
+                    }
                     .onChange(of: seasonJumpToken) { _, _ in
                         if reduceMotion {
                             proxy.scrollTo("episodeJumpAnchor", anchor: .top)
@@ -631,7 +628,8 @@ struct SeriesDetailLoadedView: View {
     #if os(macOS)
     private func macScrollableSeriesLayout(size: CGSize, palette panelPalette: VeloxPalette) -> some View {
         let heroHeight: CGFloat = min(440, max(320, size.height * 0.55))
-        return ScrollView {
+        return ScrollViewReader { proxy in
+        ScrollView {
             VStack(alignment: .leading, spacing: 0) {
                 leftPanel(height: heroHeight, width: size.width, wide: false, palette: panelPalette)
                 VStack(alignment: .leading, spacing: 0) {
@@ -654,6 +652,12 @@ struct SeriesDetailLoadedView: View {
         }
         .scrollIndicators(.automatic)
         .defaultScrollAnchor(.top)
+        .task {
+            guard let focusEpisode else { return }
+            try? await Task.sleep(for: .milliseconds(350))
+            proxy.scrollTo(focusEpisode, anchor: .center)
+        }
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
     #endif
@@ -720,7 +724,7 @@ struct SeriesDetailLoadedView: View {
                 showBackdrop: backdrop,
                 palette: regPalette,
                 compact: false,
-                currentEpisodeId: currentEpisode(in: selectedSeason)?.episode.id,
+                currentEpisodeId: focusEpisode ?? currentEpisode(in: selectedSeason)?.episode.id,
                 scrollCoordinateSpace: "episodeScrollPad",
                 autoScroll: true,
                 leadingInset: leadingInset,
@@ -1204,12 +1208,17 @@ struct EpisodeList<Header: View>: View {
     }
 }
 
+extension EnvironmentValues {
+    @Entry var flashedEpisode: UInt64? = nil
+}
+
 struct EpisodeRow: View {
     let item: EpisodeWithProgress
     let showBackdrop: ImageRef?
     let palette: VeloxPalette
     let compact: Bool
     let onPlay: () -> Void
+    @Environment(\.flashedEpisode) private var flashedEpisode
     @Environment(\.locale) private var locale
     @Environment(\.displayScale) private var displayScale
 
@@ -1258,6 +1267,11 @@ struct EpisodeRow: View {
             }
             .padding(.vertical, 10)
             .frame(maxWidth: .infinity, alignment: .leading)
+            .background {
+                RoundedRectangle(cornerRadius: VeloxRadius.card, style: .continuous)
+                    .fill(palette.lamp.opacity(flashedEpisode == item.episode.id ? 0.2 : 0))
+                    .padding(.horizontal, -8)
+            }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
