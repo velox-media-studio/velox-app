@@ -190,6 +190,8 @@ public final class PlayerModel {
         }
         currentURL = url
         currentFileId = fileId
+        listShow = nil
+        usePictureKey(PictureRules.localKey(path: url.path))
         didDispatchOpen = false
         pendingSeekTargetMs = nil
         cancelPendingFastSeek()
@@ -209,6 +211,9 @@ public final class PlayerModel {
         openTask = Task { [weak self] in
             guard let self else { return }
             do {
+                #if DEBUG
+                try await Self.holdOpenForTesting()
+                #endif
                 try await self.waitForCloudDownload(url: url, generation: currentGeneration)
                 guard self.generation == currentGeneration, !Task.isCancelled else { return }
                 self.isDownloading = false
@@ -234,6 +239,17 @@ public final class PlayerModel {
         }
     }
 
+    #if DEBUG
+    /// `-veloxSlowOpen <seconds>`: a UI test makes a local file load slowly.
+    private static func holdOpenForTesting() async throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-veloxSlowOpen"), arguments.indices.contains(index + 1),
+              let seconds = Double(arguments[index + 1])
+        else { return }
+        try await Task.sleep(for: .seconds(seconds))
+    }
+    #endif
+
     public func open(path: String, title: String? = nil, startAtMs: UInt64? = nil, paused: Bool = false) {
         open(url: URL(fileURLWithPath: path), title: title, startAtMs: startAtMs, paused: paused)
     }
@@ -258,6 +274,8 @@ public final class PlayerModel {
         self.paused = paused
         sourceFailure = nil
         openRequest = request
+        listShow = request.showTitle
+        usePictureKey(request.pictureKey)
         needsRefreshAfterClose = true
         isConnecting = true
         let ticket = sourceOpens.begin()
@@ -267,7 +285,7 @@ public final class PlayerModel {
     }
 
     private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
-        ensureEngine().openTarget(request, paused: paused) { [weak self] result in
+        ensureEngine().openTarget(request, paused: paused, picture: FfiPictureSettings(picture)) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     self?.finishSourceOpen(result, request: request, ticket: ticket, paused: paused)
@@ -364,7 +382,8 @@ public final class PlayerModel {
             startAt = currentFileId == nil ? .beginning : .resume
         }
         engine.open(
-            path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId
+            path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId,
+            picture: FfiPictureSettings(picture)
         ) { [weak self] openId, error in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -841,6 +860,16 @@ public final class PlayerModel {
     }
 
     // MARK: - The picture, the second subtitle and added subtitle files
+
+    /// What the picture panel shows, which is what the player has been sent.
+    public internal(set) var picture = PictureChoice()
+    @ObservationIgnored public var pictureStore = PictureStore() {
+        didSet { picture = pictureStore.choice(for: pictureKey) }
+    }
+    /// What the shape of the item playing is remembered under.
+    @ObservationIgnored var pictureKey: String?
+    /// The show of a list of episodes, for items not read yet.
+    @ObservationIgnored var listShow: String?
 
     public private(set) var video = PlayerVideoInfo()
     public private(set) var secondarySubtitleTrackId: Int64?

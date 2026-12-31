@@ -162,6 +162,7 @@ pub(crate) async fn probe(
             match kind {
                 TrackKind::Video => {
                     let nals = annexb_nals(&payload);
+                    info.frame_rate_milli = crate::mpegps::sequence_frame_rate_milli(&payload);
                     match s.codec.as_str() {
                         "h264" => {
                             if let Some(sps) = spi_h264_sps_from_nals(&nals) {
@@ -173,6 +174,7 @@ pub(crate) async fn probe(
                             if let Some(sps) = finfo.sps {
                                 apply_sps(&mut info, sps);
                             }
+                            info.has_hdr10_plus |= finfo.hdr10plus;
                             if finfo.hdr10plus && info.hdr != Some(HdrFormat::DolbyVision) {
                                 info.hdr = Some(HdrFormat::Hdr10Plus);
                             }
@@ -269,6 +271,7 @@ fn apply_sps(info: &mut TrackInfo, sps: VideoSps) {
     if info.hdr.is_none() {
         info.hdr = hdr_from_transfer(sps.transfer);
     }
+    info.frame_rate_milli = info.frame_rate_milli.or(sps.frame_rate_milli);
 }
 
 fn hdr_from_transfer(t: Option<u8>) -> Option<HdrFormat> {

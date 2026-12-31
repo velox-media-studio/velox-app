@@ -96,6 +96,7 @@ pub(crate) struct VideoSps {
     pub height: Option<u32>,
     pub profile: Option<String>,
     pub transfer: Option<u8>,
+    pub frame_rate_milli: Option<u32>,
 }
 
 fn h264_profile_name(profile_idc: u8, constraints: u8) -> String {
@@ -155,6 +156,40 @@ fn skip_h264_scaling_list(br: &mut BitReader<'_>, size: usize) -> Option<()> {
         };
     }
     Some(())
+}
+
+/// The VUI from its chroma location flag on, up to the timing fields.
+fn h264_vui_rate(br: &mut BitReader<'_>) -> Option<u32> {
+    if br.read_bit()? != 0 {
+        br.read_ue()?;
+        br.read_ue()?;
+    }
+    if br.read_bit()? == 0 {
+        return None;
+    }
+    let units = u64::from(br.read_bits(32)?) * 2;
+    let scale = u64::from(br.read_bits(32)?);
+    u32::try_from((scale * 1000).checked_div(units)?).ok()
+}
+
+fn hevc_vui_rate(br: &mut BitReader<'_>) -> Option<u32> {
+    if br.read_bit()? != 0 {
+        br.read_ue()?;
+        br.read_ue()?;
+    }
+    // Neutral chroma, field sequence, frame field info.
+    br.skip_bits(3)?;
+    if br.read_bit()? != 0 {
+        for _ in 0..4 {
+            br.read_ue()?;
+        }
+    }
+    if br.read_bit()? == 0 {
+        return None;
+    }
+    let units = u64::from(br.read_bits(32)?);
+    let scale = u64::from(br.read_bits(32)?);
+    u32::try_from((scale * 1000).checked_div(units)?).ok()
 }
 
 pub(crate) fn parse_h264_sps(nal: &[u8]) -> Option<VideoSps> {
@@ -281,11 +316,14 @@ pub(crate) fn parse_h264_sps(nal: &[u8]) -> Option<VideoSps> {
             }
         }
     }
+    // Two ticks make one frame in H.264.
+    let frame_rate_milli = (vui != 0).then(|| h264_vui_rate(&mut br)).flatten();
     Some(VideoSps {
         width: Some(width),
         height: Some(height),
         profile: Some(h264_profile_name(profile_idc, constraints)),
         transfer,
+        frame_rate_milli,
     })
 }
 
@@ -525,6 +563,7 @@ pub(crate) fn parse_hevc_sps(nal: &[u8]) -> Option<VideoSps> {
         height: Some(height),
         profile: Some(hevc_profile_name(general_profile_idc, bit_depth)),
         transfer,
+        frame_rate_milli: (vui_present != 0).then(|| hevc_vui_rate(&mut br)).flatten(),
     })
 }
 

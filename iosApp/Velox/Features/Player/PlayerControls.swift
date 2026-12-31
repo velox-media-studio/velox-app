@@ -67,6 +67,20 @@ struct PlayerIconButton: View {
     }
 }
 
+/// A spinner drawn by SwiftUI alone. With the system's `ProgressView`, a UIKit
+/// view, on the middle button, taps went through to the picture.
+private struct PlayerButtonSpinner: View {
+    var body: some View {
+        TimelineView(.animation) { context in
+            Circle()
+                .trim(from: 0, to: 0.7)
+                .stroke(VeloxPalette.dark.lamp, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
+        }
+        .frame(width: 30, height: 30)
+    }
+}
+
 /// Play, pause or replay; reads nothing that changes while the film runs.
 struct PlayerPlayButton: View {
     let model: PlayerModel
@@ -75,6 +89,8 @@ struct PlayerPlayButton: View {
     var size: Double
     var diameter: Double
     var filled = false
+    /// Buffering: a spinner stands in for the symbol; the button still works.
+    var busy = false
 
     var body: some View {
         let ended = model.status == .ended
@@ -82,10 +98,16 @@ struct PlayerPlayButton: View {
             if ended { model.play() } else { model.togglePlayPause() }
             page.show()
         } label: {
-            Image(systemName: ended ? "arrow.counterclockwise" : model.paused ? "play.fill" : "pause.fill")
-                .font(.system(size: size, weight: .semibold))
-                .contentTransition(.symbolEffect(.replace))
-                .foregroundStyle(.white)
+            Group {
+                if busy {
+                    PlayerButtonSpinner()
+                } else {
+                    Image(systemName: ended ? "arrow.counterclockwise" : model.paused ? "play.fill" : "pause.fill")
+                        .font(.system(size: size, weight: .semibold))
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(.white)
+                }
+            }
                 .frame(width: diameter, height: diameter)
                 .background {
                     if filled { Circle().fill(.ultraThinMaterial).overlay(Circle().fill(.white.opacity(0.08))) }
@@ -95,6 +117,7 @@ struct PlayerPlayButton: View {
         .buttonStyle(PlayerPressStyle())
         .accessibilityLabel(Text(verbatim: L10n.string(
             ended ? "player.replay" : model.paused ? "player.play" : "player.pause", locale: locale)))
+        .accessibilityValue(Text(verbatim: busy ? L10n.string("player.loading", locale: locale) : ""))
         .accessibilityIdentifier("playerPlayPause")
     }
 }
@@ -109,7 +132,9 @@ struct PlayerControls: View {
     let taken: Double
     let headline: String?
     let showsTransport: Bool
-    /// The spinner has the middle of the screen.
+    /// The three keys in the middle are up.
+    let showsKeys: Bool
+    /// Waited for long enough to show a spinner.
     let busy: Bool
     let onClose: () -> Void
     let locale: Locale
@@ -150,10 +175,11 @@ struct PlayerControls: View {
     var body: some View {
         let _ = PlayerDrawCount.note("controls")
         ZStack {
-            if showsTransport, taken == 0, layout != .mac {
+            // Left out rather than made transparent: after a spell at opacity 0
+            // the middle key went on passing taps through to the picture.
+            if showsKeys {
                 transport
                     .offset(y: layout == .pad ? -5 : -17)
-                    .opacity(busy || model.position.isScrubbing ? 0 : 1)
             }
             VStack(spacing: 0) {
                 header
@@ -209,7 +235,7 @@ struct PlayerControls: View {
                 icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
                 identifier: "playerRewind10", size: 30, diameter: 64, glass: isPhone
             ) { skip(-10_000) }
-            PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true)
+            PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true, busy: busy)
             PlayerIconButton(
                 icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
                 identifier: "playerForward30", size: 30, diameter: 64, glass: isPhone
@@ -243,13 +269,13 @@ struct PlayerControls: View {
     private var actionList: [Action] {
         func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
         let subtitles: Bool
-        let audio: Bool
+        let settings: Bool
         if case .tabs(let tab) = page.panel {
             subtitles = tab == .subtitles
-            audio = tab != .subtitles
+            settings = tab != .subtitles
         } else {
             subtitles = false
-            audio = false
+            settings = false
         }
         var list = [
             Action(
@@ -261,8 +287,17 @@ struct PlayerControls: View {
                 identifier: "playerSpeed", run: .open(.speed), isOn: page.panel == .speed),
             Action(
                 icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
-                run: .open(.tabs(.audio)), isOn: audio, showsText: layout == .phoneUpright),
+                run: .open(.tabs(.picture)), isOn: settings, showsText: layout == .phoneUpright),
         ]
+        // The upright phone has no room for it, and the Mac none in the design.
+        if layout == .phoneSideways || layout == .pad {
+            let fit = model.picture.general.fit
+            list.insert(
+                Action(
+                    icon: "aspectratio", text: text("picture.fit.\(fit.rawValue)"), identifier: "playerFit",
+                    run: .now { page.cycleFit(model, locale: locale) }),
+                at: 2)
+        }
         if model.hasList {
             // Stays when nothing follows, so that the others keep their places.
             list.insert(
@@ -413,6 +448,9 @@ struct PlayerTrackSlider: View {
     let step: Double
     /// Where the colour starts from: the left end, or a middle value.
     var origin = 0.0
+    /// How far a finger goes before the value follows; more leaves a swipe up
+    /// or down to the list the slider is in.
+    var minimumDrag = 0.0
     let change: (Double) -> Void
 
     var body: some View {
@@ -429,7 +467,10 @@ struct PlayerTrackSlider: View {
             }
             .frame(maxHeight: .infinity)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+            .gesture(DragGesture(minimumDistance: minimumDrag).onChanged { drag in
+                // In a list, a swipe up or down is the list's.
+                let across = abs(drag.translation.width) >= abs(drag.translation.height)
+                guard minimumDrag == 0 || across else { return }
                 change(min(max((drag.location.x - 8) / length, 0), 1))
             })
         }

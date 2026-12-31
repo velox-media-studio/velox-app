@@ -457,6 +457,18 @@ pub(crate) fn apply_probe_on(
         probe.bit_rate_bps.map(|v| v as i64),
         probe.has_atmos as i64,
     );
+    let new_quality = (
+        probe.frame_rate_milli.map(i64::from),
+        i64::from(probe.has_hdr10_plus),
+        probe.best_audio.map(|kind| kind.as_str().to_string()),
+        probe.best_audio_channels.map(i64::from),
+    );
+    let old_quality: (Option<i64>, i64, Option<String>, Option<i64>) = tx.query_row(
+        "SELECT frame_rate_milli, has_hdr10_plus, best_audio, best_audio_channels
+         FROM files WHERE id = ?1",
+        params![file_id as i64],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
     let old_values = (
         old.0,
         old.1,
@@ -468,13 +480,18 @@ pub(crate) fn apply_probe_on(
         old.7,
         old.8,
     );
-    let changed = old.9 != 1 || new_values != old_values || new_tracks != old_tracks;
+    let changed = old.9 != 1
+        || new_values != old_values
+        || new_quality != old_quality
+        || new_tracks != old_tracks;
     if changed {
         tx.execute(
             "UPDATE files SET
                 duration_ms = ?1, width = ?2, height = ?3, video_codec = ?4,
                 hdr_format = ?5, audio_codec = ?6, audio_channels = ?7,
-                bit_rate_bps = ?8, has_atmos = ?9, probed = 1
+                bit_rate_bps = ?8, has_atmos = ?9, probed = 1,
+                frame_rate_milli = ?11, has_hdr10_plus = ?12, best_audio = ?13,
+                best_audio_channels = ?14
              WHERE id = ?10",
             params![
                 new_values.0,
@@ -487,6 +504,10 @@ pub(crate) fn apply_probe_on(
                 new_values.7,
                 new_values.8,
                 file_id as i64,
+                new_quality.0,
+                new_quality.1,
+                new_quality.2,
+                new_quality.3,
             ],
         )?;
         replace_tracks_on(tx, file_id, &new_tracks)?;
@@ -1198,6 +1219,8 @@ impl VeloxDatabase {
                         video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
                         audio_channels = NULL, bit_rate_bps = NULL,
                         has_atmos = 0, probed = 0,
+                        frame_rate_milli = NULL, has_hdr10_plus = 0,
+                        best_audio = NULL, best_audio_channels = NULL,
                         first_seen_at_epoch_sec = ?5,
                         missing_since_epoch_sec = NULL, seen_in_scan = 1,
                         in_library = ?6
@@ -1231,7 +1254,8 @@ impl VeloxDatabase {
                         duration_ms = NULL, width = NULL, height = NULL,
                         video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
                         audio_channels = NULL, bit_rate_bps = NULL, has_atmos = 0,
-                        probed = 0,
+                        probed = 0, frame_rate_milli = NULL, has_hdr10_plus = 0,
+                        best_audio = NULL, best_audio_channels = NULL,
                         missing_since_epoch_sec = NULL, seen_in_scan = 1,
                         in_library = ?5
                      WHERE id = ?6",

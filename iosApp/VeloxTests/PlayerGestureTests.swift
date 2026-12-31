@@ -36,6 +36,60 @@ struct PlayerGestureTests {
         return (moved, machine.up(to, at: 0.2))
     }
 
+    private func secondFinger(_ machine: inout Machine, at time: Double, _ context: Machine.Context) -> [Machine.Action] {
+        let actions = machine.down(Point(x: 500, y: 200), at: time, context: context)
+        machine.pinchBegan(distance: 100)
+        return actions
+    }
+
+    @Test func spreadingTwoFingersFillsOnce() {
+        var machine = Machine()
+        _ = machine.down(Point(x: 400, y: 200), at: 0, context: page())
+        #expect(secondFinger(&machine, at: 0.05, page()) == [])
+        #expect(machine.pinchMoved(distance: 110) == [])
+        #expect(machine.pinchMoved(distance: 120) == [.pinch(.fill)])
+        #expect(machine.pinchMoved(distance: 60) == [])
+        #expect(machine.up(Point(x: 300, y: 200), at: 0.3) == [])
+        #expect(machine.tick(at: 2) == [])
+    }
+
+    @Test func drawingThemTogetherFits() {
+        var machine = Machine()
+        _ = machine.down(Point(x: 400, y: 200), at: 0, context: page())
+        _ = secondFinger(&machine, at: 0.05, page())
+        #expect(machine.pinchMoved(distance: 80) == [.pinch(.fit)])
+    }
+
+    @Test func aSecondFingerEndsTheSwipeAndTheHold() {
+        var seeking = Machine()
+        _ = seeking.down(Point(x: 400, y: 200), at: 0, context: page())
+        _ = seeking.move(Point(x: 500, y: 200), at: 0.1)
+        #expect(secondFinger(&seeking, at: 0.2, page()) == [.seekCancelled])
+        #expect(seeking.move(Point(x: 600, y: 200), at: 0.3) == [])
+        #expect(seeking.up(Point(x: 600, y: 200), at: 0.4) == [])
+
+        var holding = Machine()
+        _ = holding.down(Point(x: 400, y: 200), at: 0, context: page(rate: 1.5))
+        _ = holding.tick(at: 0.5)
+        #expect(secondFinger(&holding, at: 0.6, page()) == [.holdEnded(restore: 1.5)])
+    }
+
+    @Test func aSecondFingerIsNoDoubleTap() {
+        var machine = Machine()
+        _ = tap(&machine, x: 400, at: 0, page())
+        _ = machine.down(Point(x: 400, y: 200), at: 0.1, context: page())
+        _ = secondFinger(&machine, at: 0.12, page())
+        #expect(machine.up(Point(x: 400, y: 200), at: 0.15) == [])
+        #expect(machine.tick(at: 2) == [])
+    }
+
+    @Test func aLockedPageTakesNoPinch() {
+        var machine = Machine()
+        _ = machine.down(Point(x: 400, y: 200), at: 0, context: page(locked: true))
+        _ = secondFinger(&machine, at: 0.05, page(locked: true))
+        #expect(machine.pinchMoved(distance: 200) == [])
+    }
+
     @Test func aTapShowsHiddenControlsAtOnce() {
         var machine = Machine()
         #expect(tap(&machine, x: 400, at: 0, page(controls: false)) == [.showControls])

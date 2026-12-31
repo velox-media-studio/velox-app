@@ -323,6 +323,7 @@ async fn library_total(core: &FfiCore) -> u64 {
             direction: crate::library::FfiSortDirection::Asc,
             limit: 100,
             offset: 0,
+            poster_badges: false,
         })
         .await
         .expect("library page")

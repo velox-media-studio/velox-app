@@ -171,6 +171,11 @@ impl PlayerSession {
         self.inner.wait_player_quiet();
     }
 
+    /// The library record of what is open, if it has one. Non-blocking.
+    pub fn current_file_id(&self) -> Option<u64> {
+        self.inner.current_file_id()
+    }
+
     /// Returns the current state snapshot. Non-blocking.
     pub fn state(&self) -> PlayerState {
         self.inner.state()

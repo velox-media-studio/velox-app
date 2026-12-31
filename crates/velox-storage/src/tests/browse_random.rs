@@ -412,6 +412,7 @@ fn compare(db: &VeloxDatabase, model: &Model, rng: &mut Rng, step: &str) {
                     direction,
                     limit,
                     offset: start,
+                    poster_badges: false,
                 },
                 NOW,
             )

@@ -74,6 +74,7 @@ enum Message {
     Scan(u64, ScanActivity),
     Forget(u64),
     Request(Vec<u64>),
+    Played(u64),
     PlayingChanged,
     Written { files: Vec<u64>, stale: bool },
 }
@@ -169,6 +170,7 @@ impl MediaInfoReader {
             sources: HashMap::new(),
             removed: HashSet::new(),
             requests: VecDeque::new(),
+            played: VecDeque::new(),
             jobs: JoinSet::new(),
             running: HashMap::new(),
             unwritten: HashSet::new(),
@@ -212,6 +214,12 @@ impl MediaInfoReader {
     /// read. They go ahead of those asked for earlier.
     pub fn request(&self, file_ids: Vec<u64>) {
         self.send(Message::Request(file_ids));
+    }
+
+    /// Like [`Self::request`] for a file that is being played, which is read
+    /// even when it is outside the media library.
+    pub fn request_played(&self, file_id: u64) {
+        self.send(Message::Played(file_id));
     }
 
     /// Stops every read. Returns at once.
@@ -309,6 +317,8 @@ struct Scheduler {
     removed: HashSet<u64>,
     /// Asked for and not started, first to be read first.
     requests: VecDeque<MediaInfoTarget>,
+    /// Played files outside the library. They wait until reading is free.
+    played: VecDeque<MediaInfoTarget>,
     jobs: JoinSet<Outcome>,
     running: HashMap<Id, Job>,
     /// Read but not saved yet, so not to be picked again.
@@ -379,9 +389,11 @@ impl Scheduler {
                 self.removed.insert(source_id);
                 // `schedule` stops what is still being read from it.
                 self.requests.retain(|t| t.source_id != source_id);
+                self.played.retain(|t| t.source_id != source_id);
                 self.sources.remove(&source_id);
             }
             Message::Request(file_ids) => self.request(file_ids).await,
+            Message::Played(file_id) => self.queue_played(file_id).await,
             // The next `schedule` looks at the new state.
             Message::PlayingChanged => {}
             Message::Written { files, stale } => {
@@ -425,6 +437,23 @@ impl Scheduler {
             .ok()
             .and_then(Result::ok)
             .unwrap_or_default()
+    }
+
+    async fn queue_played(&mut self, file_id: u64) {
+        if self.is_taken(file_id) {
+            return;
+        }
+        let db = Arc::clone(&self.db);
+        let targets = tokio::task::spawn_blocking(move || db.played_media_info_targets(&[file_id]))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .unwrap_or_default();
+        self.played.retain(|t| t.file_id != file_id);
+        for target in targets {
+            self.played.push_front(target);
+        }
+        self.played.truncate(MAX_REQUESTS);
     }
 
     async fn request(&mut self, mut file_ids: Vec<u64>) {
@@ -554,6 +583,16 @@ impl Scheduler {
                 .position(|t| self.has_room(t.source_id, true));
             if let Some(target) = asked.and_then(|index| self.requests.remove(index)) {
                 self.start(target, true);
+                continue;
+            }
+            // Played files give way like any other: not while their source
+            // is playing or held back.
+            let played = self
+                .played
+                .iter()
+                .position(|t| self.has_room(t.source_id, false));
+            if let Some(target) = played.and_then(|index| self.played.remove(index)) {
+                self.start(target, false);
             } else if !self.start_next().await {
                 return;
             }

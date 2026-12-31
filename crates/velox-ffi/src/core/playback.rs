@@ -7,6 +7,7 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio_util::sync::CancellationToken;
+use velox_library::PlayingSource;
 use velox_protocol::{path_segments, MediaSource, ProtocolError};
 use velox_session::{
     BoxFuture, MediaHold, MediaLocation, MediaResolver, PlayingMark, PreviewIdentity,
@@ -243,6 +244,8 @@ pub(super) enum Media {
         /// From the source root; empty at the root.
         folder: String,
         filename: String,
+        /// The record, once prepared.
+        file_id: Option<u64>,
     },
 }
 
@@ -262,11 +265,18 @@ impl Media {
                 source,
                 folder,
                 filename,
+                file_id,
             } => {
                 let companions = SourceCompanions::new(core, source_id, folder, filename.clone());
                 let images = core.images.clone();
-                let mark: PlayingMark =
-                    Box::new(move || Box::new(images.playing_source(source_id)) as MediaHold);
+                let core = Arc::downgrade(core);
+                let mark: PlayingMark = Box::new(move || {
+                    Box::new(ReadAfterPlaying {
+                        core: core.clone(),
+                        file_id,
+                        _playing: images.playing_source(source_id),
+                    }) as MediaHold
+                });
                 let location = MediaLocation::Source {
                     source,
                     filename: filename.clone(),
@@ -275,6 +285,21 @@ impl Media {
                     .with_playing_mark(mark)
                     .with_subtitle_provider(Arc::new(companions))
             }
+        }
+    }
+}
+
+/// Held while a server's file is playing; asks for its header when let go.
+struct ReadAfterPlaying {
+    core: Weak<CoreShared>,
+    file_id: Option<u64>,
+    _playing: PlayingSource,
+}
+
+impl Drop for ReadAfterPlaying {
+    fn drop(&mut self) {
+        if let (Some(core), Some(file_id)) = (self.core.upgrade(), self.file_id) {
+            core.media_info.request_played(file_id);
         }
     }
 }
@@ -314,6 +339,7 @@ pub(super) async fn prepare(
                 source,
                 folder,
                 filename,
+                file_id: None,
             };
             (stream, None)
         }
@@ -322,6 +348,17 @@ pub(super) async fn prepare(
         Some(file_id) => Some(file_id),
         None => file_record(core, source_id, &locator, &media, facts).await,
     };
+    // Badges of a file that has been played go by its header, not its name.
+    let mut media = media;
+    match &mut media {
+        // Read from a server: asked for once playback lets go of it.
+        Media::Stream { file_id: kept, .. } => *kept = file_id,
+        Media::Local(_) => {
+            if let Some(file_id) = file_id {
+                core.media_info.request_played(file_id);
+            }
+        }
+    }
     Ok((media, file_id))
 }
 

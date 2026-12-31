@@ -125,7 +125,7 @@ pub(crate) fn find_release_start(text: &str) -> Option<usize> {
     find_release_start_with(hdr, misc, text, true)
 }
 
-fn detect_resolution(text: &str) -> Option<String> {
+pub(crate) fn detect_resolution(text: &str) -> Option<String> {
     static RES: OnceLock<Regex> = OnceLock::new();
     static RES_X: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
@@ -153,7 +153,7 @@ fn token_boundaries_ok(text: &str, start: usize, end: usize) -> bool {
     prev_ok && next_ok
 }
 
-fn detect_hdr_formats(text: &str) -> Vec<HdrFormat> {
+pub(crate) fn detect_hdr_formats(text: &str) -> Vec<HdrFormat> {
     if !text
         .bytes()
         .any(|b| matches!(b, b'H' | b'h' | b'D' | b'd' | b'V' | b'v'))
@@ -251,7 +251,7 @@ fn detect_video_codec(text: &str) -> Option<String> {
     Some(normalized.to_owned())
 }
 
-fn detect_audio_tracks(text: &str) -> Vec<String> {
+pub(crate) fn detect_audio_tracks(text: &str) -> Vec<String> {
     static AUDIO: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &AUDIO,

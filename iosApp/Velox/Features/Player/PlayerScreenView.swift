@@ -82,10 +82,15 @@ struct PlayerScreenView: View {
         .onChange(of: model.status == .ended) { _, ended in
             if ended, !page.locked { page.show() }
         }
-        .onChange(of: model.video) { _, video in
+        // Not on a change of rotation alone: turning the picture leaves the
+        // phone as it is.
+        .onChange(of: VideoSize(
+            item: model.queue?.currentKey, width: model.video.width, height: model.video.height)
+        ) { _, _ in
             #if os(iOS)
             if let upright = PlayerRotation.isUpright(
-                width: video.width, height: video.height, rotation: video.rotation) {
+                width: model.video.width, height: model.video.height,
+                rotation: model.video.rotation - Int32(model.picture.shape.rotation)) {
                 PlayerOrientation.shared.videoShape(isUpright: upright)
             }
             #endif
@@ -110,6 +115,12 @@ struct PlayerScreenView: View {
         .task(id: HidingTimer(delay: hideDelay, interaction: page.interaction, visible: page.controlsVisible)) {
             await hideAfterDelay()
         }
+    }
+
+    private struct VideoSize: Equatable {
+        var item: String?
+        var width: UInt32
+        var height: UInt32
     }
 
     private static let subtitleTypes = ["srt", "ass", "ssa", "vtt", "sub", "sup"]
@@ -172,7 +183,9 @@ struct PlayerScreenView: View {
     }
 
     private func stageKey(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> StageKey {
-        let aspect = model.video.aspect ?? 16.0 / 9
+        let aspect = PictureRules.shownAspect(
+            file: model.video.aspect ?? 16.0 / 9, turnedOnSide: abs(model.video.rotation % 180) == 90,
+            choice: model.picture, window: size.height > 0 ? size.width / size.height : 0)
         let panel: PlayerStage.Panel = page.panel == nil ? .none : panelPlace(kind, size: size, safe: safe).taken
         let fitted = PlayerStage.fitted(width: size.width, height: size.height, aspect: aspect)
         return StageKey(
@@ -204,7 +217,9 @@ struct PlayerScreenView: View {
             }
 
             // Waiting is said in the middle of what the panel leaves free.
-            status(stalled: stalled, covered: covered(kind, place: place))
+            status(
+                stalled: stalled, keys: showsKeys(kind, taken: side, stalled: stalled),
+                covered: covered(kind, place: place))
 
             chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
 
@@ -361,6 +376,8 @@ struct PlayerScreenView: View {
                 page.flash(volumeHUD(value))
             case .revealUnlock:
                 page.revealUnlock()
+            case .pinch(let fit):
+                if !showsError { page.setFit(fit, model, locale: locale) }
             }
         }
     }
@@ -497,7 +514,11 @@ struct PlayerScreenView: View {
     }
 
     private var waiting: Bool {
-        model.isDownloading || model.status == .loading || model.status == .buffering
+        #if DEBUG
+        // Buffering with a picture, which a local file does not stay in.
+        if PlayerPageState.argument("-veloxFakeBuffering"), model.durationMs != nil { return true }
+        #endif
+        return model.isDownloading || model.status == .loading || model.status == .buffering
             // The connection first: waiting for data changes with every seek,
             // and only matters here once the source is in trouble.
             || (model.connection != .ok && model.isWaitingForData)
@@ -548,12 +569,27 @@ struct PlayerScreenView: View {
         #endif
     }
 
+    private func chromeShown(_ kind: PlayerLayoutKind) -> Bool {
+        // Held upright, the panel covers the lower part; the controls give way.
+        controlsShown && !(kind == .phoneUpright && page.panel != nil)
+    }
+
+    private func hasTransport(stalled: Bool) -> Bool {
+        !showsError && !stalled && !model.isDownloading
+    }
+
+    /// Rewind, play and forward: once there is a picture, and also while it
+    /// buffers. Not while the progress bar is dragged.
+    private func showsKeys(_ kind: PlayerLayoutKind, taken: Bool, stalled: Bool) -> Bool {
+        chromeShown(kind) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            && !model.position.isScrubbing
+    }
+
     @ViewBuilder private func chrome(
         _ kind: PlayerLayoutKind, safe: EdgeInsets, taken: Double, stalled: Bool
     ) -> some View {
-        // Held upright, the panel covers the lower part; the controls give way.
-        let shown = controlsShown && !(kind == .phoneUpright && page.panel != nil)
-        let transport = !showsError && !stalled && !model.isDownloading
+        let shown = chromeShown(kind)
+        let transport = hasTransport(stalled: stalled)
         ZStack {
             if shown, taken == 0 {
                 LinearGradient(
@@ -569,7 +605,8 @@ struct PlayerScreenView: View {
             if shown {
                 PlayerControls(
                     model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
-                    showsTransport: transport, busy: waiting && spinning, onClose: close, locale: locale)
+                    showsTransport: transport, showsKeys: showsKeys(kind, taken: taken > 0, stalled: stalled),
+                    busy: waiting && spinning, onClose: close, locale: locale)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: shown)
@@ -697,7 +734,7 @@ struct PlayerScreenView: View {
             .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    @ViewBuilder private func status(stalled: Bool, covered: EdgeInsets) -> some View {
+    @ViewBuilder private func status(stalled: Bool, keys: Bool, covered: EdgeInsets) -> some View {
         if model.isDownloading {
             downloadingPage(covered: covered)
         } else if showsError {
@@ -719,7 +756,7 @@ struct PlayerScreenView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playerLost")
-        } else if waiting, spinning {
+        } else if waiting, spinning, !keys {
             PlayerSpinner(text: model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))

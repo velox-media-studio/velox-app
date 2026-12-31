@@ -9,6 +9,7 @@ use tokio_util::sync::CancellationToken;
 use velox_model::library::{
     AttachmentKind, BrowsedEntry, FolderFile, FolderKind, LibraryFolderRule, PlayState,
 };
+use velox_model::quality::QualityFacts;
 use velox_protocol::{DirEntry, EntryKind, FileSystem, ProtocolError};
 use velox_storage::{natural_sort_key, VeloxDatabase};
 
@@ -82,6 +83,8 @@ pub struct FolderEntry {
     pub progress: Option<PlayState>,
     pub watched: bool,
     pub duration_ms: Option<u64>,
+    /// What the header of a known file said; `None` until it has been read.
+    pub quality: Option<QualityFacts>,
 }
 
 /// Why refreshing a stale folder snapshot failed.
@@ -351,6 +354,7 @@ fn build_snapshot(
                 progress: None,
                 watched: false,
                 duration_ms: None,
+                quality: None,
             });
             continue;
         }
@@ -402,6 +406,7 @@ fn build_snapshot(
             progress,
             watched,
             duration_ms,
+            quality: db_file.and_then(|file| file.quality),
         });
     }
 

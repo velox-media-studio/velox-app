@@ -3,6 +3,7 @@ pub mod matching;
 pub mod naming;
 pub mod nfo;
 pub mod parser;
+pub mod quality;
 pub mod tmdb;
 
 pub use artwork::{
@@ -23,6 +24,7 @@ pub use nfo::{
     NfoRootKind,
 };
 pub use parser::{parse_media_filename, ParsedFilename};
+pub use quality::{file_badges, quality_from_name};
 pub use tmdb::{
     image_url_for_width, SeasonScrapeBundle, TmdbClient, TmdbConfig, TmdbError, TmdbSearchResult,
     TMDB_ATTRIBUTION,

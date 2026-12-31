@@ -259,6 +259,11 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
+    /// The library record of the open being worked on or playing.
+    pub fn current_file_id(&self) -> Option<u64> {
+        self.attempt.as_ref()?.origin.file_id
+    }
+
     /// The state shown to the user. Reflects every accepted command at once.
     pub fn state(&self) -> PlayerState {
         self.derive()

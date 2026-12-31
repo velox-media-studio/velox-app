@@ -30,14 +30,7 @@ fn platform_defaults_cover_all_platforms() {
     assert_eq!(ios.get("terminal").map(String::as_str), Some("no"));
     assert_eq!(ios.get("idle").map(String::as_str), Some("yes"));
     assert_eq!(ios.get("force-window").map(String::as_str), Some("yes"));
-    assert_eq!(
-        ios.get("sub-font").map(String::as_str),
-        Some(if cfg!(target_env = "sim") {
-            "Hiragino Sans"
-        } else {
-            "PingFang SC"
-        })
-    );
+    assert_eq!(ios.get("sub-font").map(String::as_str), Some("PingFang SC"));
 
     let mac = platform_defaults(PlayerPlatform::Macos);
     assert_eq!(mac.get("ao").map(String::as_str), Some("coreaudio"));
@@ -84,6 +77,9 @@ fn platform_defaults_cover_all_platforms() {
         let opts = cfg.to_mpv_options();
         assert_eq!(opts.get("vo").map(String::as_str), Some("gpu-next"));
         assert_eq!(opts.get("cache").map(String::as_str), Some("auto"));
+        assert_eq!(opts.get("deinterlace").map(String::as_str), Some("auto"));
+        let picture = crate::PictureSettings::default().properties();
+        assert!(picture.contains(&("deinterlace", "auto".to_string())));
         assert_eq!(opts.get("keep-open").map(String::as_str), Some("yes"));
         assert_eq!(opts.get("keep-open-pause").map(String::as_str), Some("no"));
         assert_eq!(

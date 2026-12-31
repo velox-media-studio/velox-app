@@ -1241,7 +1241,7 @@ private fun EpisodeRow(
             modifier = Modifier
                 .width(if (isPhone) 132.dp else 190.dp)
                 .aspectRatio(16f / 9f)
-                .alpha(if (available) 1f else 0.4f)
+                .then(if (available) Modifier else Modifier.alpha(0.4f))
                 .clip(RoundedCornerShape(VeloxRadii.thumb)),
         ) {
             if (artKey != null) {

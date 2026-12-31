@@ -196,8 +196,8 @@ fun SettingsScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(Icons.Default.Add, null, tint = colors.lp, modifier = Modifier.size(20.dp))
-                                Text(stringResource(R.string.src_add_source), color = colors.lp, style = VeloxType.body)
+                                Icon(Icons.Default.Add, null, tint = colors.lpt, modifier = Modifier.size(20.dp))
+                                Text(stringResource(R.string.src_add_source), color = colors.lpt, style = VeloxType.body)
                             }
                         }
                     }
@@ -320,7 +320,7 @@ fun SourceDetailScreen(
                             }
                             Text(
                                 text = btnText,
-                                color = colors.lp,
+                                color = colors.lpt,
                                 style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                                 modifier = Modifier.clickable(onClick = btnAction),
                             )
@@ -389,7 +389,7 @@ fun SourceDetailScreen(
                                     .padding(horizontal = 16.dp, vertical = 14.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(stringResource(R.string.src_detail_change_folders), color = colors.lp, style = VeloxType.body, modifier = Modifier.weight(1f))
+                                Text(stringResource(R.string.src_detail_change_folders), color = colors.lpt, style = VeloxType.body, modifier = Modifier.weight(1f))
                                 Icon(Icons.Default.ChevronRight, null, tint = colors.t3, modifier = Modifier.size(18.dp))
                             }
                         }
