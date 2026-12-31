@@ -207,7 +207,30 @@ final class PlayerUITests: XCTestCase {
     }
 
     @MainActor
-    func test07NextAndTheList() throws {
+    func test07LeavingPausesAndKeepsThePicture() throws {
+        let app = try play("-veloxKeepControls")
+        let button = element(app, "playerPlayPause")
+        // Two taps on the picture above the middle button: play or pause.
+        let picture = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.25))
+        XCTAssertTrue(wait(30) { self.seconds(app, "playerCurrentTime") >= 3 }, "running before leaving")
+        XCTAssertEqual(button.label, "暂停")
+        let before = seconds(app, "playerCurrentTime")
+        XCUIDevice.shared.press(.home)
+        sleep(3)
+        app.activate()
+        XCTAssertTrue(wait(5) { button.exists && button.label == "播放" }, "paused, not \(button.label)")
+        sleep(3)
+        let after = seconds(app, "playerCurrentTime")
+        XCTAssertLessThanOrEqual(after, before + 2, "did not move while away or since")
+        shot("returned-paused")
+        picture.doubleTap()
+        let plays = wait(10) { self.seconds(app, "playerCurrentTime") >= after + 2 }
+        shot("returned-playing")
+        XCTAssertTrue(plays, "plays on: \(button.label) at \(seconds(app, "playerCurrentTime")), from \(after)")
+    }
+
+    @MainActor
+    func test08NextAndTheList() throws {
         try XCTSkipIf(environment["VELOX_LIST"] == nil, "no clips in the app's folder")
         let app = openClip("clip-01.mp4")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }

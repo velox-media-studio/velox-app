@@ -58,6 +58,7 @@ struct PlayerScreenView: View {
                 if !added { page.say(text("sub.addFailed")) }
             }
         }
+        .modifier(PlayerSystemEvents(model: model, page: page, cannotPlay: text("audio.busy")))
         .onAppear(perform: appeared)
         .onChange(of: voiceOver, initial: true) { _, on in page.assistive = on }
         .onDisappear(perform: left)
