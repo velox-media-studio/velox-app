@@ -182,4 +182,10 @@ struct PlayerInfoRuleTests {
         #expect(!PlayerPicture.moving(tracksRead: true, albumArt: [true]))
         #expect(PlayerPicture.moving(tracksRead: true, albumArt: [true, false]))
     }
+
+    @Test func theOpenCardClearsWhatItWouldCoverOnAPhone() {
+        let layouts: [PlayerInfoPlace.Layout] = [.phoneSideways, .phoneUpright, .pad, .mac]
+        #expect(layouts.map(\.cardHidesSubtitles) == [true, true, false, false])
+        #expect(layouts.map(\.cardHidesMiddleKeys) == [true, false, false, false])
+    }
 }

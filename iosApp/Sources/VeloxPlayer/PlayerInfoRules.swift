@@ -177,7 +177,14 @@ public struct PlayerInfoPlace: Equatable, Sendable {
     public var maxHeight: Double
     public var twoColumns: Bool
 
-    public enum Layout: Sendable { case phoneSideways, phoneUpright, pad, mac }
+    public enum Layout: Sendable {
+        case phoneSideways, phoneUpright, pad, mac
+
+        /// On a phone the open card leaves no room for subtitles.
+        public var cardHidesSubtitles: Bool { self == .phoneSideways || self == .phoneUpright }
+        /// Held sideways it also lies over the three middle keys.
+        public var cardHidesMiddleKeys: Bool { self == .phoneSideways }
+    }
 
     /// `headerTop` is where the title bar starts; `safeLeading` the lower limit
     /// of a sideways phone's margin.

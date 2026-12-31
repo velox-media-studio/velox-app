@@ -32,6 +32,13 @@ final class PlayerInfoUITests: XCTestCase {
             XCTAssertTrue(value.waitForExistence(timeout: 5), row)
             XCTAssertNotNil(value.label.range(of: part, options: .regularExpression), "\(row): \(value.label)")
         }
+        // On a phone held sideways the middle keys make way for the card.
+        let rewind = element(app, "playerRewind10")
+        XCTAssertTrue(isPad ? rewind.exists : rewind.waitForNonExistence(timeout: 3))
+        element(app, "playerInfoClose").tap()
+        XCTAssertTrue(rewind.waitForExistence(timeout: 5))
+        tags.tap()
+        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
         // A panel and the card are never both open.
         element(app, "playerSubtitlesAudio").tap()
         XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))

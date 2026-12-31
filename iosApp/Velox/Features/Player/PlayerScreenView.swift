@@ -321,7 +321,8 @@ struct PlayerScreenView: View {
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(playerSpace))
         .onChange(of: SubtitleHiding(
-            hide: dragging || stalled, status: model.status, connection: model.connection
+            hide: dragging || stalled || (page.infoOpen && infoLayout(kind).cardHidesSubtitles),
+            status: model.status, connection: model.connection
         )) { old, new in
             if new.hide || old.hide { model.setSubtitlesHidden(new.hide) }
         }
@@ -701,6 +702,7 @@ struct PlayerScreenView: View {
     /// buffers. Not while the progress bar is dragged.
     private func showsKeys(_ kind: PlayerLayoutKind, tall: Bool, taken: Bool, stalled: Bool) -> Bool {
         chromeShown(upright: tall) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            && !(page.infoOpen && infoLayout(kind).cardHidesMiddleKeys)
             // Under the progress bar of an upright phone, the time bubble is clear of them.
             && (kind == .phoneUpright || !model.position.isScrubbing)
     }
