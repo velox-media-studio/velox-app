@@ -133,6 +133,49 @@ nonisolated struct PlaybackRecordLine: Codable, Equatable, Sendable {
     /// Values read from the player, under the player's own names.
     var player: [String: String] = [:]
     var bitDepth: Int?
+    var link: LinkRecord?
+}
+
+/// How the data arrived since the line before: numbers and states only.
+nonisolated struct LinkRecord: Codable, Equatable, Sendable {
+    var status = ""
+    var connection = ""
+    var seeking = false
+    var background = false
+    var networkChanges = 0
+    var bytesRead: UInt64 = 0
+    var requests: UInt64 = 0
+    var slowestMs: UInt64 = 0
+    var timeouts: UInt64 = 0
+    var reconnects: UInt64 = 0
+    var reconnectMs: UInt64 = 0
+    var wastedBytes: UInt64 = 0
+
+    /// Something was read, waited for or lost.
+    var sawActivity: Bool {
+        networkChanges > 0 || requests > 0 || bytesRead > 0 || timeouts > 0 || reconnects > 0
+    }
+}
+
+/// The source's counters run on from the open; a line wants what they grew by.
+/// Used only on the player's queue.
+nonisolated final class LinkTotals: @unchecked Sendable {
+    private var opened: UInt64?
+    private var previous: [UInt64] = []
+
+    /// `totals` in a fixed order; a counter that went back started over.
+    func grown(_ totals: [UInt64], openId: UInt64) -> [UInt64] {
+        if opened != openId {
+            opened = openId
+            previous = []
+        }
+        let before = previous
+        previous = totals
+        return totals.enumerated().map { index, total in
+            let old = index < before.count ? before[index] : 0
+            return total >= old ? total - old : total
+        }
+    }
 }
 
 nonisolated enum PlaybackRecordRules {

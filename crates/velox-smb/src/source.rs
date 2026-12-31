@@ -2,22 +2,40 @@ use bytes::Bytes;
 use futures_util::future::try_join_all;
 use smb2::pack::FileTime;
 use smb2::FileReader;
-use std::sync::Arc;
-use tokio::sync::Mutex;
-use tokio::time::timeout;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
+use std::time::Duration;
+use tokio::sync::{watch, Mutex};
+use tokio::time::{timeout, Instant};
 use velox_protocol::source::BoxFuture;
 use velox_protocol::{MediaSource, ProtocolError};
 
 use crate::config::SmbConfig;
 use crate::error::{map_smb_error, ErrorPhase};
-use crate::pool::{LiveHandle, SlotLease};
+use crate::pool::{Live, LiveHandle, SlotLease};
 
 /// Maximum number of SMB READ requests sent at once for one logical read.
 pub(crate) const MAX_PARALLEL_READS: usize = 4;
+/// Reads worth having outstanding on one file.
+const WINDOW_READS: usize = 16;
+/// Silence after which a second connection is tried beside the first.
+const HEDGE_AFTER: Duration = Duration::from_secs(3);
+/// The same, once a slow server has shown it can be silent for longer.
+const HEDGE_AFTER_MOST: Duration = Duration::from_secs(12);
+/// Silence that makes a connection suspect right after a network change.
+const HEDGE_AFTER_CHANGE: Duration = Duration::from_secs(1);
+const DIAL_LIMIT: Duration = Duration::from_secs(5);
+const HEDGE_PAUSE: Duration = Duration::from_secs(3);
+/// A read ends after this many time limits without data, even while new
+/// connections are still accepted.
+const SILENCE_CEILING: u32 = 6;
+const WATCH_TICK: Duration = Duration::from_millis(200);
 
 pub(crate) enum ReadFailure {
     Smb(smb2::Error),
     Short,
+    /// Nothing arrived for the whole time limit and no new connection could be made.
+    Silent,
 }
 
 /// Splits a logical read into requests no larger than the server's read cap.
@@ -77,6 +95,127 @@ pub(crate) async fn read_all_with_reader(
     .await
 }
 
+type Read = Result<Vec<u8>, (Vec<u8>, ReadFailure)>;
+
+/// How the connection under a file has been doing.
+struct Link {
+    last_data: StdMutex<Instant>,
+    hedge_after: StdMutex<Duration>,
+    next_hedge: StdMutex<Instant>,
+    hedging: AtomicBool,
+    changed_network: AtomicBool,
+    unreachable: AtomicBool,
+    /// Counts the connections adopted while reads were waiting.
+    moved: watch::Sender<u64>,
+    reconnects: AtomicU64,
+    reconnect_ms: AtomicU64,
+}
+
+impl Link {
+    fn new() -> Self {
+        Self {
+            last_data: StdMutex::new(Instant::now()),
+            hedge_after: StdMutex::new(HEDGE_AFTER),
+            next_hedge: StdMutex::new(Instant::now()),
+            hedging: AtomicBool::new(false),
+            changed_network: AtomicBool::new(false),
+            unreachable: AtomicBool::new(false),
+            moved: watch::channel(0).0,
+            reconnects: AtomicU64::new(0),
+            reconnect_ms: AtomicU64::new(0),
+        }
+    }
+
+    fn heard(&self) {
+        *locked(&self.last_data) = Instant::now();
+        self.unreachable.store(false, Ordering::SeqCst);
+        self.changed_network.store(false, Ordering::SeqCst);
+    }
+
+    fn reconnected(&self, since: Instant) {
+        self.reconnects.fetch_add(1, Ordering::Relaxed);
+        self.reconnect_ms
+            .fetch_add(since.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// How long a read begun at `waiting_since` has gone without any data.
+    fn quiet(&self, waiting_since: Instant) -> Duration {
+        locked(&self.last_data).max(waiting_since).elapsed()
+    }
+
+    /// Claims the one hedge a file may have, if the silence calls for it.
+    ///
+    /// `unproven_most` bounds the wait only while no hedge has turned out to be
+    /// needless: early enough to know by the time limit. A server that has
+    /// shown it can be silent for longer is not asked twice that soon.
+    fn start_hedge(&self, waiting_since: Instant, unproven_most: Duration) -> Option<Hedging<'_>> {
+        let quiet = self.quiet(waiting_since);
+        let learned = *locked(&self.hedge_after);
+        let limit = if self.changed_network.load(Ordering::SeqCst) {
+            HEDGE_AFTER_CHANGE
+        } else if learned == HEDGE_AFTER {
+            learned.min(unproven_most)
+        } else {
+            learned
+        };
+        if quiet < limit || Instant::now() < *locked(&self.next_hedge) {
+            return None;
+        }
+        // Built only when the claim succeeds: dropping one releases it.
+        (!self.hedging.swap(true, Ordering::SeqCst)).then(|| Hedging(self))
+    }
+}
+
+/// Held while a second connection is being tried; also releases on drop.
+struct Hedging<'a>(&'a Link);
+
+impl Drop for Hedging<'_> {
+    fn drop(&mut self) {
+        *locked(&self.0.next_hedge) = Instant::now() + HEDGE_PAUSE;
+        self.0.hedging.store(false, Ordering::SeqCst);
+    }
+}
+
+fn locked<T>(mutex: &StdMutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What a hedge brought back: a working connection with the bytes it read.
+struct Hedged {
+    live: Arc<Live>,
+    reader: Arc<FileReader>,
+    data: Vec<u8>,
+}
+
+/// Why a second connection brought nothing back.
+enum Miss {
+    /// Not reached, or still silent: worth waiting and trying again.
+    NotYet,
+    /// The server answered, and the answer is no.
+    Refused,
+}
+
+impl Miss {
+    fn from_error(error: &ProtocolError) -> Self {
+        if is_connection_error(error) {
+            Self::NotYet
+        } else {
+            Self::Refused
+        }
+    }
+}
+
+/// Whether a read failed only because nothing came back in time.
+fn is_silence(failure: &ReadFailure) -> bool {
+    matches!(
+        failure,
+        ReadFailure::Silent
+            | ReadFailure::Smb(smb2::Error::Timeout | smb2::Error::ServerUnresponsive { .. })
+    )
+}
+
 struct SourceState {
     reader: Option<Arc<FileReader>>,
     generation: u64,
@@ -98,6 +237,7 @@ struct SourceInner {
     mime: String,
     state: Mutex<SourceState>,
     reopen_lock: Mutex<()>,
+    link: Link,
 }
 
 impl SmbMediaSource {
@@ -129,6 +269,7 @@ impl SmbMediaSource {
                 mime,
                 state: Mutex::new(state),
                 reopen_lock: Mutex::new(()),
+                link: Link::new(),
             }),
         }
     }
@@ -147,6 +288,32 @@ impl MediaSource for SmbMediaSource {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move { inner.read_at(offset, len).await })
     }
+
+    fn max_parallel_reads(&self) -> usize {
+        WINDOW_READS
+    }
+
+    fn silence_limit(&self) -> Option<Duration> {
+        Some(self.inner.config.timeout * SILENCE_CEILING)
+    }
+
+    fn is_unreachable(&self) -> bool {
+        self.inner.link.unreachable.load(Ordering::SeqCst)
+    }
+
+    fn network_changed(&self) {
+        let link = &self.inner.link;
+        link.changed_network.store(true, Ordering::SeqCst);
+        *locked(&link.next_hedge) = Instant::now();
+    }
+
+    fn reconnects(&self) -> (u64, Duration) {
+        let link = &self.inner.link;
+        (
+            link.reconnects.load(Ordering::Relaxed),
+            Duration::from_millis(link.reconnect_ms.load(Ordering::Relaxed)),
+        )
+    }
 }
 
 impl SourceInner {
@@ -155,33 +322,187 @@ impl SourceInner {
             return Ok(Bytes::new());
         }
         let to_read = (len as u64).min(self.size - offset) as usize;
-        let (reader, generation, max_read) = self.ensure_reader().await?;
-        let attempt = timeout(
-            self.config.timeout,
-            read_all_with_reader(&reader, max_read, offset, to_read),
-        )
-        .await;
-        match attempt {
-            Err(_) => Err(ProtocolError::Timeout(self.config.timeout)),
-            Ok(Ok(data)) => Ok(Bytes::from(data)),
-            Ok(Err((data, failure))) => {
-                let is_short = matches!(failure, ReadFailure::Short);
-                let mapped = match failure {
-                    ReadFailure::Short => ProtocolError::Interrupted("short read from SMB".into()),
-                    ReadFailure::Smb(err) => {
-                        map_smb_error(err, ErrorPhase::Read, self.config.timeout)
+        let mut retried = false;
+        loop {
+            let (reader, generation, max_read) = self.ensure_reader().await?;
+            let (data, failure) = match self.watched_read(reader, max_read, offset, to_read).await {
+                Ok(data) => return Ok(Bytes::from(data)),
+                Err(failed) => failed,
+            };
+            let is_short = matches!(failure, ReadFailure::Short);
+            let mapped = match failure {
+                ReadFailure::Short => ProtocolError::Interrupted("short read from SMB".into()),
+                ReadFailure::Smb(err) => map_smb_error(err, ErrorPhase::Read, self.config.timeout),
+                ReadFailure::Silent => ProtocolError::Timeout(self.config.timeout),
+            };
+            let lost = is_connection_error(&mapped);
+            if lost || is_short {
+                self.mark_stale(generation).await;
+            }
+            if !data.is_empty() {
+                return Ok(Bytes::from(data));
+            }
+            // One lost connection is not worth telling anyone about.
+            // A time-out has already had its time, and is not asked again here.
+            if lost && !is_short && !retried && !matches!(mapped, ProtocolError::Timeout(_)) {
+                retried = true;
+                continue;
+            }
+            return Err(mapped);
+        }
+    }
+
+    /// Reads through `reader` for as long as it takes. There is no limit on the
+    /// total time: a slow link gets there in the end. Silence brings in a
+    /// second connection, and whichever delivers first is used. When that one
+    /// cannot be made either, the read gives up after the configured time.
+    async fn watched_read(
+        &self,
+        reader: Arc<FileReader>,
+        max_read: u32,
+        offset: u64,
+        len: usize,
+    ) -> Read {
+        let since = Instant::now();
+        let mut moved = self.link.moved.subscribe();
+        let first = read_all_with_reader(&reader, max_read, offset, len);
+        tokio::pin!(first);
+        let mut first_failed = None;
+        let mut newer: Option<BoxFuture<'_, Read>> = None;
+        let mut hedge: Option<BoxFuture<'_, Result<Hedged, Miss>>> = None;
+        let mut tick = tokio::time::interval(WATCH_TICK);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut first, if first_failed.is_none() => match result {
+                    Ok(data) => {
+                        self.link.heard();
+                        if hedge.is_some() {
+                            // Silent for a while but alive after all.
+                            let mut after = locked(&self.link.hedge_after);
+                            *after = (*after * 2).min(HEDGE_AFTER_MOST);
+                        }
+                        return Ok(data);
                     }
-                };
-                if is_connection_error(&mapped) || is_short {
-                    self.mark_stale(generation).await;
+                    // A second connection on its way gets its turn first, and
+                    // silence is no answer: the server may only be slow.
+                    Err(failed)
+                        if newer.is_none() && hedge.is_none() && !is_silence(&failed.1) =>
+                    {
+                        return Err(failed)
+                    }
+                    Err(failed) => first_failed = Some(failed),
+                },
+                result = pending_or(&mut newer) => match result {
+                    Ok(data) => {
+                        self.link.heard();
+                        return Ok(data);
+                    }
+                    Err(failed) => match first_failed.take() {
+                        Some(earlier) => return Err(earlier),
+                        None => {
+                            newer = None;
+                            drop(failed);
+                        }
+                    },
+                },
+                found = pending_or(&mut hedge) => {
+                    hedge = None;
+                    match found {
+                        Ok(found) => {
+                            self.link.heard();
+                            *locked(&self.link.hedge_after) = HEDGE_AFTER;
+                            self.adopt(found.live, found.reader, since).await;
+                            return Ok(found.data);
+                        }
+                        Err(Miss::Refused) if newer.is_none() => {
+                            if let Some(failed) = first_failed.take() {
+                                return Err(failed);
+                            }
+                        }
+                        // The tick below says how long to keep trying.
+                        Err(_) => {}
+                    }
                 }
-                if !data.is_empty() {
-                    Ok(Bytes::from(data))
-                } else {
-                    Err(mapped)
+                changed = moved.changed() => {
+                    if changed.is_ok() {
+                        if let Ok((reader, _, max_read)) = self.ensure_reader().await {
+                            newer = Some(Box::pin(async move {
+                                read_all_with_reader(&reader, max_read, offset, len).await
+                            }));
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    // By silence, never by how long the read has taken in all.
+                    let quiet = self.link.quiet(since);
+                    let gone = self.link.unreachable.load(Ordering::SeqCst)
+                        && quiet >= self.config.timeout;
+                    if gone || quiet >= self.config.timeout * SILENCE_CEILING {
+                        let silent = (Vec::new(), ReadFailure::Silent);
+                        return Err(first_failed.take().unwrap_or(silent));
+                    }
+                    if hedge.is_none() && newer.is_none() {
+                        let half = self.config.timeout / 2;
+                        if let Some(claim) = self.link.start_hedge(since, half) {
+                            hedge = Some(Box::pin(self.hedged_read(claim, offset, len)));
+                        }
+                    }
                 }
             }
         }
+    }
+
+    async fn hedged_read(
+        &self,
+        _claim: Hedging<'_>,
+        offset: u64,
+        len: usize,
+    ) -> Result<Hedged, Miss> {
+        // Only a failure to connect and sign in says the server cannot be
+        // reached. Past that a disk may be spinning up: slow is not gone, and
+        // the silence ceiling of the read is the only limit.
+        let limit = DIAL_LIMIT.min(self.config.timeout / 2);
+        let live = match timeout(limit, self.lease.dial()).await {
+            Ok(Ok(live)) => live,
+            Ok(Err(error)) if !is_connection_error(&error) => return Err(Miss::Refused),
+            _ => {
+                self.link.unreachable.store(true, Ordering::SeqCst);
+                return Err(Miss::NotYet);
+            }
+        };
+        self.link.unreachable.store(false, Ordering::SeqCst);
+        let map = |err| map_smb_error(err, ErrorPhase::Read, self.config.timeout);
+        let tree = Arc::new(live.tree.clone());
+        let reader = tree
+            .open_file_reader(live.conn.clone(), &self.rel_path)
+            .await
+            .map_err(|err| Miss::from_error(&map(err)))?;
+        let info = reader.info();
+        if info.is_directory || info.size != self.size || info.modified != self.modified {
+            return Err(Miss::Refused);
+        }
+        let reader = Arc::new(reader);
+        let data = read_all_with_reader(&reader, live.max_read, offset, len)
+            .await
+            .map_err(|(_, failure)| match failure {
+                ReadFailure::Smb(err) => Miss::from_error(&map(err)),
+                ReadFailure::Short | ReadFailure::Silent => Miss::NotYet,
+            })?;
+        Ok(Hedged { live, reader, data })
+    }
+
+    async fn adopt(&self, live: Arc<Live>, reader: Arc<FileReader>, since: Instant) {
+        let generation = self.lease.adopt(&live).await;
+        {
+            let mut state = self.state.lock().await;
+            state.reader = Some(reader);
+            state.generation = generation;
+            state.max_read = live.max_read;
+            state.needs_reopen = false;
+        }
+        self.link.reconnected(since);
+        self.link.moved.send_modify(|count| *count += 1);
     }
 
     async fn mark_stale(&self, generation: u64) {
@@ -221,10 +542,13 @@ impl SourceInner {
             let state = self.state.lock().await;
             state.generation
         };
+        let since = Instant::now();
         let live = self.lease.reconnect(failed_generation).await?;
         let tree = Arc::new(live.tree.clone());
+        // The library ends this at the time limit on a connection that has
+        // stopped answering; a slow disk behind a live one gets longer.
         let opened = timeout(
-            self.config.timeout,
+            self.config.timeout * SILENCE_CEILING,
             tree.open_file_reader(live.conn.clone(), &self.rel_path),
         )
         .await;
@@ -273,7 +597,15 @@ impl SourceInner {
             state.max_read = live.max_read;
             state.needs_reopen = false;
         }
+        self.link.reconnected(since);
         Ok((reader, live.generation, live.max_read))
+    }
+}
+
+async fn pending_or<T>(future: &mut Option<BoxFuture<'_, T>>) -> T {
+    match future {
+        Some(future) => future.await,
+        None => std::future::pending().await,
     }
 }
 
@@ -288,6 +620,40 @@ fn is_connection_error(err: &ProtocolError) -> bool {
 mod tests {
     use super::*;
     use velox_protocol::ErrorCategory;
+
+    /// A link that has been quiet for `quiet`, having learned `learned`.
+    fn quiet_link(quiet: Duration, learned: Duration) -> (Link, Instant) {
+        let link = Link::new();
+        let since = Instant::now() - quiet;
+        *locked(&link.last_data) = since;
+        *locked(&link.hedge_after) = learned;
+        (link, since)
+    }
+
+    #[test]
+    fn only_one_second_connection_is_tried_at_a_time() {
+        let (link, since) = quiet_link(Duration::from_secs(8), HEDGE_AFTER);
+        let most = Duration::from_secs(5);
+        let held = link.start_hedge(since, most);
+        assert!(held.is_some());
+        // Other reads of the same file ask while it is still on its way.
+        for _ in 0..3 {
+            *locked(&link.next_hedge) = Instant::now();
+            assert!(link.start_hedge(since, most).is_none());
+        }
+    }
+
+    #[test]
+    fn a_server_that_proved_slow_is_not_asked_twice_as_soon() {
+        let most = Duration::from_secs(5);
+        let (link, since) = quiet_link(Duration::from_secs(8), HEDGE_AFTER_MOST);
+        assert!(link.start_hedge(since, most).is_none());
+        let (link, since) = quiet_link(Duration::from_secs(13), HEDGE_AFTER_MOST);
+        assert!(link.start_hedge(since, most).is_some());
+        // Nothing learned yet: early enough to know by the time limit.
+        let (link, since) = quiet_link(Duration::from_secs(2), HEDGE_AFTER);
+        assert!(link.start_hedge(since, Duration::from_secs(1)).is_some());
+    }
 
     #[test]
     fn splits_large_reads_at_server_limit() {
