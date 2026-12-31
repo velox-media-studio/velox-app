@@ -358,6 +358,83 @@ fn real_loop_goes_around_three_times() {
     assert!(wraps(session, Duration::from_secs(6)).0 >= 2);
 }
 
+/// Pictures only, 5 a second: the player is done decoding at the loop end when
+/// it shows the last frame before it.
+fn silent_video(dir: &TestDir) -> PathBuf {
+    let path = dir.path().join("silent.mp4");
+    ffmpeg(&[
+        "-f",
+        "lavfi",
+        "-i",
+        "testsrc=size=320x180:rate=5:duration=12",
+        "-c:v",
+        "libx264",
+        "-preset",
+        "ultrafast",
+        "-g",
+        "5",
+        "-pix_fmt",
+        "yuv420p",
+        path.to_str().unwrap(),
+    ]);
+    path
+}
+
+fn go_around_once(session: &PlayerSession) {
+    let mut last = session.state().position_ms;
+    wait(session, "wrap", |s| {
+        let now = s.state().position_ms;
+        let wrapped = now + 800 < last;
+        last = now;
+        wrapped
+    });
+}
+
+#[test]
+fn real_loop_cleared_close_to_its_end_plays_on() {
+    let Some((dir, harness)) = start("adjust-loop-clear") else {
+        return;
+    };
+    let session = harness.session();
+    open(session, silent_video(&dir), 320, false);
+    // Milliseconds before B, and whether to pause there first.
+    for (lead, paused) in [
+        (400, false),
+        (200, false),
+        (200, false),
+        (200, true),
+        (200, true),
+    ] {
+        seek_paused(session, 3_000);
+        session.set_loop_start(3_000).expect("A");
+        session.set_loop_end(6_000).expect("B");
+        session.play().expect("play");
+        go_around_once(session);
+        wait(session, "close to B", |s| {
+            s.state().position_ms + lead >= 6_000
+        });
+        if paused {
+            session.pause().expect("pause");
+            wait(session, "paused", |s| s.state().paused);
+        }
+        session.clear_loop().expect("clear");
+        if paused {
+            session.play().expect("play");
+        }
+        wait(session, "past the old end", |s| {
+            let state = s.state();
+            assert_eq!(
+                state.status,
+                PlaybackStatus::Playing,
+                "{lead} {paused}: at {}",
+                state.position_ms
+            );
+            state.position_ms > 7_000
+        });
+        assert!(session.state().position_ms < 9_000);
+    }
+}
+
 #[test]
 fn real_hardware_decoding_switches_without_losing_the_position() {
     let Some((dir, harness)) = start("adjust-hwdec") else {

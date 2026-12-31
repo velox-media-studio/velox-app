@@ -4,7 +4,7 @@
 use super::{session_error, FfiHdrType, FfiPlayerSession, VeloxFfiError};
 use velox_player::{
     AudioDetails, Deinterlace, PictureSettings, PlaybackDetails, SoundSettings, SubtitleBackground,
-    SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
+    SubtitlePlacement, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
 };
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -73,6 +73,15 @@ pub struct FfiSubtitleStyle {
     pub background: FfiSubtitleBackground,
 }
 
+/// Where text subtitles go, as the layout asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct FfiSubtitlePlacement {
+    /// Put the picture at the top and let text subtitles use the bar below it.
+    pub below_picture: bool,
+    /// 50 to 400, on top of the style's own size.
+    pub scale_percent: u32,
+}
+
 /// Fields the player does not report are `None`.
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct FfiVideoDetails {
@@ -133,6 +142,11 @@ pub fn default_subtitle_style() -> FfiSubtitleStyle {
 }
 
 #[uniffi::export]
+pub fn default_subtitle_placement() -> FfiSubtitlePlacement {
+    SubtitlePlacement::default().into()
+}
+
+#[uniffi::export]
 impl FfiPlayerSession {
     /// Applies the picture settings; they stay for later files.
     ///
@@ -151,6 +165,17 @@ impl FfiPlayerSession {
     pub fn set_subtitle_style(&self, style: FfiSubtitleStyle) -> Result<(), VeloxFfiError> {
         self.inner
             .set_subtitle_style(style.into())
+            .map_err(session_error)
+    }
+
+    /// Moves text subtitles below the picture and resizes them. Takes effect
+    /// at once, also while paused, and stays for later files.
+    pub fn set_subtitle_placement(
+        &self,
+        placement: FfiSubtitlePlacement,
+    ) -> Result<(), VeloxFfiError> {
+        self.inner
+            .set_subtitle_placement(placement.into())
             .map_err(session_error)
     }
 
@@ -306,6 +331,24 @@ impl From<FfiSubtitleStyle> for SubtitleStyle {
                 FfiSubtitleBackground::Translucent => SubtitleBackground::Translucent,
                 FfiSubtitleBackground::Black => SubtitleBackground::Black,
             },
+        }
+    }
+}
+
+impl From<SubtitlePlacement> for FfiSubtitlePlacement {
+    fn from(value: SubtitlePlacement) -> Self {
+        Self {
+            below_picture: value.below_picture,
+            scale_percent: value.scale_percent,
+        }
+    }
+}
+
+impl From<FfiSubtitlePlacement> for SubtitlePlacement {
+    fn from(value: FfiSubtitlePlacement) -> Self {
+        Self {
+            below_picture: value.below_picture,
+            scale_percent: value.scale_percent,
         }
     }
 }

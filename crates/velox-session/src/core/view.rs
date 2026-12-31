@@ -74,6 +74,7 @@ impl<R: Clone> SessionCore<R> {
             picture: self.picture_settings(),
             sound: self.adjust.sound.clone(),
             subtitle_style: self.adjust.style.clone(),
+            subtitle_placement: self.adjust.placement,
             queue: self.queue_view.clone().map(|mut queue| {
                 queue.sleep_timer = self.sleep.timer;
                 queue.sleep_remaining_ms = self.sleep.shown_ms;

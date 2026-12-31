@@ -520,6 +520,7 @@ session. `default_picture_settings`, `default_sound_settings`,
 | `set_picture` | fit / fill / stretch, aspect, rotation on top of the file's own, brightness, contrast, saturation, gamma, hue (-50 to 50), HDR passthrough, deinterlace, hardware decoding |
 | `set_sound` | boost 100-200 %, night mode, ten equalizer bands (-12 to 12 dB) |
 | `set_subtitle_style` | font, size 60-180 %, lift 0-100, colour, outline 0-6, background |
+| `set_subtitle_placement` | text subtitles below the picture, and an extra size of 50-400 % |
 | `step_frame_forward` / `backward` | one frame; pauses first |
 | `next_subtitle_line` / `previous_subtitle_line` | jumps between lines; does nothing without a subtitle |
 | `set_loop_start` / `set_loop_end` / `clear_loop` | loops once both ends are set; cleared with the file, kept over a retry |
@@ -538,6 +539,16 @@ clip.
 Text subtitles always stay inside the picture, not in the black bars around it,
 and their size follows the height of the picture. When the picture fills the
 window and is cropped, they are placed and sized by the window instead.
+
+`set_subtitle_placement` is for a layout with room below the picture, such as
+an upright phone. With `below_picture` the picture sits at the top of the
+window and text subtitles, SRT and ASS, may use the black bar below it; make
+the window as tall as the picture plus one subtitle. ASS lines with their own
+position (`\pos`, `\move`) stay on the picture, as do graphic subtitles and
+the second subtitle. `scale_percent` multiplies the size the user chose; it
+leaves graphic subtitles alone. A filled window has no bar, so filling decides.
+The setting changes at once, also while paused, without loading the file again.
+`default_subtitle_placement` gives the starting value.
 
 Where something does not work:
 
