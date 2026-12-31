@@ -254,6 +254,19 @@ impl PlayerSession {
         self.inner.send_command(Command::Foreground)
     }
 
+    /// What has been asked of the sources being read through the proxy.
+    /// Read-only, apart from `slowest_ms` starting over.
+    pub fn read_stats(&self) -> velox_protocol::ReadStats {
+        let proxy = self
+            .inner
+            .resources
+            .proxy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        proxy.map(|proxy| proxy.read_stats()).unwrap_or_default()
+    }
+
     /// Notifies the session that the network changed. Non-blocking.
     pub fn on_network_changed(&self) {
         let _ = self.inner.send_command(Command::NetworkChanged);

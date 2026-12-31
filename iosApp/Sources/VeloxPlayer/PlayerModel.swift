@@ -79,7 +79,7 @@ public final class PlayerModel {
     public internal(set) var title: String?
     public private(set) var durationMs: UInt64?
     public private(set) var paused = false
-    public private(set) var seeking = false
+    public internal(set) var seeking = false
     public private(set) var seekable = false
     public private(set) var speed: Double = 1.0
     public private(set) var volume: Double = 100.0
@@ -140,6 +140,10 @@ public final class PlayerModel {
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
     private var pendingFastSeekMs: UInt64?
+    var playsOverNetwork = false
+    var networkChanges = 0
+    /// Seeks sent while a drag is still going on.
+    private(set) var debugDragSeeks = 0
     private var fastSeekWorkItem: DispatchWorkItem?
     private var generation = 0
     private var openGate = PlayerOpenGate()
@@ -653,6 +657,7 @@ public final class PlayerModel {
         durationMs = snapshot.durationMs
         paused = snapshot.paused
         seeking = snapshot.seeking
+        playsOverNetwork = snapshot.overNetwork
         seekable = snapshot.seekable
         speed = snapshot.speed
         volume = snapshot.volume
@@ -725,21 +730,37 @@ public final class PlayerModel {
         engine?.seekExact(to: target)
     }
 
-    /// A finger is on the progress bar, `fraction` of the way along. The player
-    /// follows with fast seeks: intermediate targets are coalesced and only the
-    /// newest one is sent.
+    /// A finger is on the progress bar, `fraction` of the way along. On a local
+    /// file the player follows with fast seeks: intermediate targets are
+    /// coalesced and only the newest one is sent. On a network source every
+    /// seek asks for new data, faster than a slow link can deliver it, so the
+    /// picture plays on until the finger rests.
     public func scrubMoved(to fraction: Double) {
         guard hasMedia, status != .error,
               let target = position.scrub.move(to: fraction, durationMs: durationMs) else { return }
+        if playsOverNetwork {
+            // The wait starts again with every move to another place.
+            guard target != pendingFastSeekMs else { return }
+            cancelPendingFastSeek()
+            pendingFastSeekMs = target
+            scheduleFastSeek(after: Self.dragRestMs)
+            return
+        }
         pendingFastSeekMs = target
         guard fastSeekWorkItem == nil else { return }
+        scheduleFastSeek(after: 30)
+    }
+
+    private static let dragRestMs = 400
+
+    private func scheduleFastSeek(after milliseconds: Int) {
         let item = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated {
                 self?.flushFastSeek()
             }
         }
         fastSeekWorkItem = item
-        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(30), execute: item)
+        DispatchQueue.main.asyncAfter(deadline: .now() + .milliseconds(milliseconds), execute: item)
     }
 
     /// The finger was lifted: one frame-exact seek to where it was.
@@ -769,7 +790,13 @@ public final class PlayerModel {
     private func flushFastSeek() {
         fastSeekWorkItem = nil
         guard let target = pendingFastSeekMs else { return }
+        // One at a time over a network: the next waits for this one to land.
+        if playsOverNetwork, seeking {
+            scheduleFastSeek(after: 100)
+            return
+        }
         pendingFastSeekMs = nil
+        debugDragSeeks += 1
         pendingSeekTargetMs = target
         position.positionMs = target
         engine?.seek(to: target, mode: .fast)

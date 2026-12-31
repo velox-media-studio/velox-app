@@ -213,6 +213,9 @@ async fn network_stop_for_ten_seconds_times_out_and_recovers() {
     let source = fs.open(path).await.expect("open network file");
     let _ = source.read_at(0, 1024).await.expect("first read");
 
+    // The rule: a read ends once nothing has arrived for the time limit and no
+    // new connection can be made either. It is not a limit on the whole read.
+    assert!(!source.is_unreachable());
     env.ctl("freeze", port).expect("freeze server");
     let mut guard = ThawGuard {
         env,
@@ -240,6 +243,7 @@ async fn network_stop_for_ten_seconds_times_out_and_recovers() {
         elapsed >= Duration::from_millis(1800) && elapsed <= Duration::from_secs(5),
         "timeout not bounded as configured: {elapsed:?}"
     );
+    assert!(source.is_unreachable(), "no new connection was possible");
     let _ = frozen_at;
 
     let recovered = tokio::time::timeout(Duration::from_secs(6), source.read_at(1024, 1024))
@@ -247,6 +251,7 @@ async fn network_stop_for_ten_seconds_times_out_and_recovers() {
         .expect("post-thaw read hung")
         .expect("post-thaw read failed");
     assert_eq!(&recovered[..], &content[1024..2048]);
+    assert!(!source.is_unreachable());
     drop(source);
     let _ = delete_file_via_smb(env, port, path).await;
 }

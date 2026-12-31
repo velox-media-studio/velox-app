@@ -84,6 +84,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var paused = false
     var seeking = false
     var seekable = false
+    /// The data comes over a network, not from a file on the device.
+    var overNetwork = false
     var speed = 1.0
     var volume = 100.0
     var isMuted = false
@@ -129,6 +131,8 @@ struct PlayerSnapshot: Sendable, Equatable {
         bufferedMs = state.bufferedMs
         paused = state.paused
         seeking = state.seeking
+        // Local files are opened by path or descriptor.
+        overNetwork = state.currentUrl?.hasPrefix("http") ?? false
         seekable = state.seekable
         speed = state.speed
         volume = state.volume

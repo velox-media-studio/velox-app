@@ -1,4 +1,4 @@
-use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, SourceHealth};
+use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, ReadStats, SourceHealth};
 use crate::error::ProtocolError;
 use crate::lock;
 use crate::source::MediaSource;
@@ -391,6 +391,21 @@ impl LocalRangeProxy {
     #[doc(hidden)]
     pub fn test_cut_connections(&self) {
         std::mem::take(&mut *lock(&self.inner.cut)).cancel();
+    }
+
+    /// What has been asked of all registered sources. Only numbers: nothing
+    /// here names a source or a file. Sources that were unregistered no longer
+    /// count, so a total can go down.
+    pub fn read_stats(&self) -> ReadStats {
+        let buffers: Vec<_> = lock(&self.inner.registry)
+            .values()
+            .map(|entry| Arc::clone(&entry.buffer))
+            .collect();
+        let mut total = ReadStats::default();
+        for buffer in buffers {
+            total.add(buffer.stats());
+        }
+        total
     }
 
     /// Returns the current health state of a registered source.
@@ -1005,6 +1020,24 @@ mod tests {
     struct MemorySource(Bytes);
 
     impl MediaSource for MemorySource {
+        fn max_parallel_reads(&self) -> usize {
+            8
+        }
+
+        fn is_unreachable(&self) -> bool {
+            false
+        }
+
+        fn network_changed(&self) {}
+
+        fn reconnects(&self) -> (u64, std::time::Duration) {
+            (0, std::time::Duration::ZERO)
+        }
+
+        fn silence_limit(&self) -> Option<std::time::Duration> {
+            None
+        }
+
         fn content_length(&self) -> u64 {
             self.0.len() as u64
         }
@@ -1350,6 +1383,24 @@ mod delivery_tests {
     }
 
     impl MediaSource for CutSource {
+        fn max_parallel_reads(&self) -> usize {
+            8
+        }
+
+        fn is_unreachable(&self) -> bool {
+            false
+        }
+
+        fn network_changed(&self) {}
+
+        fn reconnects(&self) -> (u64, std::time::Duration) {
+            (0, std::time::Duration::ZERO)
+        }
+
+        fn silence_limit(&self) -> Option<std::time::Duration> {
+            None
+        }
+
         fn content_length(&self) -> u64 {
             self.data.len() as u64
         }

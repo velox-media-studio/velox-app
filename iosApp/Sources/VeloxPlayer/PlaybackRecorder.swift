@@ -51,6 +51,8 @@ final class PlaybackRecorder {
     private var speed = 1.0
     private let started = ProcessInfo.processInfo.systemUptime
     private var sampled: (uptime: Double, cpu: Double)?
+    private let totals = LinkTotals()
+    private var countedNetworkChanges = 0
     private nonisolated static let writing = DispatchQueue(label: "velox-playback-record", qos: .utility)
 
     /// Called with each state from the player.
@@ -85,8 +87,22 @@ final class PlaybackRecorder {
         let cpu = Self.cpuSeconds()
         let previous = sampled
         sampled = (uptime, cpu)
-        guard let model, model.status == .playing || model.status == .buffering,
+        guard let model, model.status != .idle, model.status != .ended,
               let engine = model.engine else { return }
+        // Opening, paused and failed states are worth a line only when data
+        // was still being asked for.
+        let moving = model.status == .playing || model.status == .buffering
+
+        var link = LinkRecord()
+        link.status = String(describing: model.status)
+        link.connection = String(describing: model.connection)
+        link.seeking = model.seeking
+        #if os(iOS)
+        link.background = UIApplication.shared.applicationState == .background
+        #endif
+        link.networkChanges = model.networkChanges - countedNetworkChanges
+        countedNetworkChanges = model.networkChanges
+        let openId = opened ?? 0
 
         var line = PlaybackRecordLine()
         line.seconds = uptime - started
@@ -104,8 +120,24 @@ final class PlaybackRecorder {
         let file = URL.cachesDirectory.appending(path: "playback-record.jsonl")
 
         // Reading blocks, so it takes its turn on the player's queue.
-        engine.perform { [line] session in
+        engine.perform { [line, link, totals] session in
             var line = line
+            var link = link
+            let stats = session.sourceReadStats()
+            let grown = totals.grown(
+                [stats.bytesRead, stats.requests, stats.timeouts, stats.reconnects,
+                 stats.reconnectMs, stats.wastedBytes],
+                openId: openId)
+            link.bytesRead = grown[0]
+            link.requests = grown[1]
+            link.timeouts = grown[2]
+            link.reconnects = grown[3]
+            link.reconnectMs = grown[4]
+            link.wastedBytes = grown[5]
+            // The longest since the line before: reading it starts it over.
+            link.slowestMs = stats.slowestMs
+            guard moving || link.sawActivity else { return }
+            line.link = link
             for name in PlaybackRecordRules.properties {
                 line.player[name] = try? session.getPropertyString(name: name)
             }

@@ -572,7 +572,10 @@ async fn read_small_with_live(
         Err(_) => Ok(()),
     };
     let data = match read_result {
-        Err(_) => return Err(ProtocolError::Timeout(timeout_duration)),
+        // `Silent` is a media source's verdict, which this read never gives.
+        Err(_) | Ok(Err((_, ReadFailure::Silent))) => {
+            return Err(ProtocolError::Timeout(timeout_duration))
+        }
         Ok(Ok(data)) => data,
         Ok(Err((_, ReadFailure::Smb(err)))) => {
             return Err(map_smb_error(err, ErrorPhase::Operation, timeout_duration))

@@ -264,12 +264,35 @@ impl FakeFs {
     }
 }
 
+/// How often a fake file was told that the network changed.
+pub static NETWORK_CHANGES: AtomicUsize = AtomicUsize::new(0);
+
 struct FakeMedia {
     data: Vec<u8>,
     read_error: Option<FakeError>,
 }
 
 impl MediaSource for FakeMedia {
+    fn max_parallel_reads(&self) -> usize {
+        3
+    }
+
+    fn is_unreachable(&self) -> bool {
+        true
+    }
+
+    fn network_changed(&self) {
+        NETWORK_CHANGES.fetch_add(1, Ordering::SeqCst);
+    }
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (7, std::time::Duration::from_millis(9))
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        Some(std::time::Duration::from_secs(33))
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }

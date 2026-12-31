@@ -6,6 +6,7 @@ extension PlayerModel {
     /// Passes on what happened to the app. Nothing has to be told before the
     /// first file is played.
     public func systemChanged(_ event: PlayerLifecycleEvent) {
+        if event == .networkChanged { networkChanges += 1 }
         engine?.systemChanged(event)
     }
 }
