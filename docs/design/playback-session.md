@@ -601,3 +601,22 @@ returns the reason when it fails. While it runs, the entry's `downloaded_bytes`
 is set; ask `companion_subtitles()` again to follow it.
 `cancel_companion_download(path)` ends it, and the blocked call returns
 `Cancelled`. Asking for another file cancels the one under way.
+
+## Seek bar pictures
+
+With a preview set, the session opens a decoder for the current media once its
+first frame is out; a streaming file also waits for 10 seconds of buffer unless
+the finger is already down. It reads the file through
+`MediaResolver::resolve_beside`, which must not record anything or change which
+file the item plays; a file descriptor is duplicated instead. The decoder is
+released on item change, stop, close and on going to the background. After
+returning, the same item opens one again only when asked.
+
+Pictures are fetched ahead only while the player has 20 seconds buffered (or
+the rest of the file), and stop below 15; local files ignore the buffer. They
+are kept as JPEG under `<cache>/previews/<source>/<key>/`, 200 MB at most.
+
+Events carry the `open_id`. The items of one list share it, so the guarantee
+is one of order: nothing of an item is delivered after the switch away from it.
+Audio only, not seekable, unknown duration and server transcoding answer
+`Unavailable`. Nothing marks media as transcoded yet.

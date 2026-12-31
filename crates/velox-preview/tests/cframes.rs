@@ -64,7 +64,10 @@ fn opens_reads_and_grabs_through_the_library() {
     assert!((100_000..120_000).contains(&last), "{last}");
 
     assert_eq!(
-        grabber.grab(GrabRequest::Exact { ms: 2_000_001 }).unwrap().time_ms,
+        grabber
+            .grab(GrabRequest::Exact { ms: 2_000_001 })
+            .unwrap()
+            .time_ms,
         2_000_001
     );
     assert!(matches!(

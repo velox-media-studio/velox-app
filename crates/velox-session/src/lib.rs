@@ -14,6 +14,7 @@ pub use session::{
     PlayerSession, PlayingMark, ResolvedMedia, SessionError, SessionOptions, StartAt,
     SubtitleLocation, SubtitleOffer, SystemClock,
 };
+pub use shell::preview::{PreviewPolicy, PreviewSetup};
 pub use subtitles::{
     classify_subtitle_suffix, is_subtitle_extension, match_companion_subtitles,
     match_companion_subtitles_limited, preferred_language, scan_companion_subtitles,
@@ -30,14 +31,13 @@ pub use velox_player::{
 pub use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
 };
-pub use velox_protocol::source::BoxFuture;
-pub use shell::preview::{PreviewPolicy, PreviewSetup};
 #[cfg(unix)]
 pub use velox_preview::CFrameGrabberFactory;
 pub use velox_preview::{
     FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,
     PreviewEvent, PreviewIdentity, PreviewInput, PreviewListener, UnavailableReason,
 };
+pub use velox_protocol::source::BoxFuture;
 
 #[cfg(test)]
 pub(crate) mod tests;

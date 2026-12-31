@@ -214,14 +214,15 @@ impl Inner {
         let opener: Opener = Box::new(move |cancel| {
             let resolver = Arc::clone(&resolver);
             Box::pin(async move {
-                let resolved = resolver
-                    .resolve_beside(cancel)
-                    .await
-                    .map_err(|error| match error {
-                        SessionError::Cancelled | SessionError::Closed => GrabError::Cancelled,
-                        SessionError::Unsupported { .. } => GrabError::Unsupported,
-                        _ => GrabError::Read,
-                    })?;
+                let resolved =
+                    resolver
+                        .resolve_beside(cancel)
+                        .await
+                        .map_err(|error| match error {
+                            SessionError::Cancelled | SessionError::Closed => GrabError::Cancelled,
+                            SessionError::Unsupported { .. } => GrabError::Unsupported,
+                            _ => GrabError::Read,
+                        })?;
                 open_resolved(resolved).await
             })
         });

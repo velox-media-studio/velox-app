@@ -78,22 +78,29 @@ impl Api {
         };
         // SAFETY: every symbol has the type velox_frames.h declares for it.
         unsafe {
-            let version: unsafe extern "C" fn() -> u32 =
-                std::mem::transmute(symbol(c"velox_frames_version")?);
+            let version: unsafe extern "C" fn() -> u32 = function(symbol(c"velox_frames_version")?);
             let found = version();
             if found != VERSION {
                 tracing::warn!(found, "no seek bar pictures: another version");
                 return Err(GrabError::Unsupported);
             }
             Ok(Self {
-                open: std::mem::transmute(symbol(c"velox_frames_open")?),
-                duration_ms: std::mem::transmute(symbol(c"velox_frames_duration_ms")?),
-                keyframes: std::mem::transmute(symbol(c"velox_frames_keyframes")?),
-                grab: std::mem::transmute(symbol(c"velox_frames_grab")?),
-                close: std::mem::transmute(symbol(c"velox_frames_close")?),
+                open: function(symbol(c"velox_frames_open")?),
+                duration_ms: function(symbol(c"velox_frames_duration_ms")?),
+                keyframes: function(symbol(c"velox_frames_keyframes")?),
+                grab: function(symbol(c"velox_frames_grab")?),
+                close: function(symbol(c"velox_frames_close")?),
             })
         }
     }
+}
+
+/// # Safety
+/// `F` is the function pointer type of what is at `symbol`.
+unsafe fn function<F: Copy>(symbol: *mut c_void) -> F {
+    const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
+    // SAFETY: the sizes match, and the caller vouches for the type.
+    unsafe { std::mem::transmute_copy(&symbol) }
 }
 
 fn dlopen(path: &CStr, flags: c_int) -> *mut c_void {
@@ -176,7 +183,6 @@ struct Open {
     input: Arc<PreviewInput>,
     /// What the library calls back into; it stays put until `close`.
     _source: Box<Source>,
-    _context: Box<Arc<PreviewInput>>,
 }
 
 // SAFETY: the library is called from one thread at a time, under the lock. The
@@ -223,9 +229,9 @@ impl FrameGrabber for CFrameGrabber {
         options: GrabOptions,
     ) -> Result<GrabberInfo, GrabError> {
         self.close();
-        let mut context = Box::new(Arc::clone(&input));
         let source = Box::new(Source {
-            opaque: ptr::from_mut::<Arc<PreviewInput>>(&mut context).cast(),
+            // Kept alive by `Open::input`.
+            opaque: Arc::as_ptr(&input).cast_mut().cast(),
             size: i64::try_from(input.len()).unwrap_or(-1),
             read,
             expect: Some(expect),
@@ -239,7 +245,6 @@ impl FrameGrabber for CFrameGrabber {
             frames: ptr::null_mut(),
             input,
             _source: source,
-            _context: context,
         };
         // SAFETY: the source and what it points to live in `open` until after
         // `close`; `out` is a valid place for the handle.
@@ -328,10 +333,10 @@ impl Drop for CFrameGrabber {
 }
 
 /// # Safety
-/// `opaque` is the `Box<Arc<PreviewInput>>` of an [`Open`] that is alive.
+/// `opaque` is the input of an [`Open`] that is alive.
 unsafe fn input<'a>(opaque: *mut c_void) -> Option<&'a PreviewInput> {
     // SAFETY: see above.
-    unsafe { opaque.cast::<Arc<PreviewInput>>().as_ref() }.map(Arc::as_ref)
+    unsafe { opaque.cast::<PreviewInput>().as_ref() }
 }
 
 // A panic must not unwind into C.

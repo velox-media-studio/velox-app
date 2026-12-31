@@ -16,10 +16,10 @@ use velox_player::{
     AfterPlayback, MpvBridge, PlayerConfig, PlayerError, PlayerEvent, PlayerListener, PlayerState,
     PropertyValue, QueueMode,
 };
+use velox_preview::PreviewIdentity;
 use velox_protocol::source::BoxFuture;
 use velox_protocol::HttpClient;
 use velox_protocol::MediaSource;
-use velox_preview::PreviewIdentity;
 
 struct LocalPathResolver {
     path: PathBuf,

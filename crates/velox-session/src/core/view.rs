@@ -4,7 +4,8 @@ use super::attempt::{Attempt, Phase};
 use super::*;
 use velox_player::{
     derive_video_info, same_non_progress_state, selected_audio, selected_secondary_subtitle,
-    selected_subtitle, ConnectionState, PlaybackStatus, PlayerErrorInfo, PlayerErrorKind, TrackType,
+    selected_subtitle, ConnectionState, PlaybackStatus, PlayerErrorInfo, PlayerErrorKind,
+    TrackType,
 };
 
 const POSITION_INTERVAL_MS: u64 = 250;
@@ -82,7 +83,9 @@ impl<R: Clone> SessionCore<R> {
 
     /// The resolver of the media that is current.
     pub(crate) fn current_resolver(&self) -> Option<R> {
-        self.attempt.as_ref().map(|attempt| attempt.origin.source.clone())
+        self.attempt
+            .as_ref()
+            .map(|attempt| attempt.origin.source.clone())
     }
 
     /// How the open numbered `open_id` went; `None` while it is under way.

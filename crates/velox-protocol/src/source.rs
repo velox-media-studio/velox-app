@@ -66,9 +66,7 @@ impl LocalFileSource {
     pub fn from_file(file: std::fs::File) -> Result<Self, ProtocolError> {
         let meta = file.metadata().map_err(ProtocolError::Io)?;
         if !meta.is_file() {
-            return Err(ProtocolError::Unsupported(
-                "not a regular file".to_string(),
-            ));
+            return Err(ProtocolError::Unsupported("not a regular file".to_string()));
         }
         Ok(Self {
             file: Arc::new(file),
