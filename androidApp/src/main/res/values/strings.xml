@@ -338,4 +338,22 @@
     <string name="player_sub_hearing">SDH</string>
     <string name="player_next">Next</string>
     <string name="player_previous">Previous</string>
+    <string name="settings_poster_badges">Marks on posters</string>
+    <string name="settings_poster_badges_off">None</string>
+    <string name="settings_poster_badges_uhd_hdr">4K and HDR only</string>
+    <string name="quality_uhd8k">8K Ultra HD</string>
+    <string name="quality_uhd4k">4K Ultra HD</string>
+    <string name="quality_qhd1440">2K, 1440p</string>
+    <string name="quality_hd1080">HD 1080p</string>
+    <string name="quality_hd720">HD 720p</string>
+    <string name="quality_sd">Standard definition</string>
+    <string name="quality_dolby_vision">Dolby Vision</string>
+    <string name="quality_dolby_atmos">Dolby Atmos</string>
+    <string name="quality_truehd">TrueHD lossless</string>
+    <string name="quality_dtshd">DTS-HD lossless</string>
+    <string name="quality_channels">%1$s channels</string>
+    <string name="quality_frame_rate">%1$d frames per second</string>
+    <string name="quality_output_hdr">%1$s, playing as HDR</string>
+    <string name="quality_output_sdr">%1$s, converted to SDR</string>
+    <string name="quality_separator">", "</string>
 </resources>

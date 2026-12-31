@@ -109,9 +109,25 @@ class SampleLibraryBrowseClient(private val scenario: String? = null) : LibraryB
         )
     }
 
+    private val samplePosterBadges: Map<Long, List<io.github.veloxmediastudio.velox.data.model.QualityBadge>> = mapOf(
+        0L to listOf(
+            io.github.veloxmediastudio.velox.data.model.QualityBadge.Uhd4k,
+            io.github.veloxmediastudio.velox.data.model.QualityBadge.DolbyVision,
+        ),
+        2L to listOf(
+            io.github.veloxmediastudio.velox.data.model.QualityBadge.Uhd4k,
+            io.github.veloxmediastudio.velox.data.model.QualityBadge.Hdr10,
+        ),
+        3L to listOf(io.github.veloxmediastudio.velox.data.model.QualityBadge.Uhd4k),
+        8L to listOf(io.github.veloxmediastudio.velox.data.model.QualityBadge.Hdr10Plus),
+    )
+
     override suspend fun page(query: WallQuery, offset: Int, limit: Int): WallPage {
         val filtered = filterAndSort(query)
-        val slice = filtered.drop(offset).take(limit)
+        val slice = filtered.drop(offset).take(limit).map { item ->
+            if (query.posterBadges) item.copy(badges = samplePosterBadges[item.id].orEmpty())
+            else item.copy(badges = emptyList())
+        }
         return WallPage(items = slice, total = filtered.size, revision = 1L)
     }
 
