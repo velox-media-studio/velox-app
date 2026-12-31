@@ -32,6 +32,8 @@ pub use velox_player::{
 };
 pub use velox_protocol::source::BoxFuture;
 pub use shell::preview::{PreviewPolicy, PreviewSetup};
+#[cfg(unix)]
+pub use velox_preview::CFrameGrabberFactory;
 pub use velox_preview::{
     FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,
     PreviewEvent, PreviewIdentity, PreviewInput, PreviewListener, UnavailableReason,

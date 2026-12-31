@@ -325,6 +325,8 @@ impl Worker {
     }
 
     fn open(&self, film: &mut Option<Film>) -> Result<Decoder, GrabError> {
+        // First: without a decoder there is no reason to open the file.
+        let grabber = self.factory.create()?;
         let cancel = self.shared.cancel.clone();
         let opened = self.runtime.block_on(async {
             tokio::select! {
@@ -344,7 +346,6 @@ impl Worker {
         lock(&self.shared.state)
             .planner
             .set_size_and_place(input.len(), opened.local);
-        let grabber = self.factory.create()?;
         let decoder = Decoder {
             grabber,
             input,

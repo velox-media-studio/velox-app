@@ -15,6 +15,8 @@ use velox_protocol::MediaSource;
 
 const MIN_CHUNK: u64 = 64 * 1024;
 const MAX_CHUNK: u64 = 2 * 1024 * 1024;
+/// Asked for beyond what the decoder expects to read.
+const EXPECTED_MARGIN: u64 = 4 * 1024;
 /// Recently read chunks that are kept.
 const KEPT_BYTES: usize = 8 * 1024 * 1024;
 /// Largest single read a decoder gets.
@@ -42,6 +44,8 @@ struct State {
     /// Where the last fetch ended; a fetch from here is reading on.
     fetched_to: Option<u64>,
     follow: u64,
+    /// The range the decoder said it reads next.
+    expected: Option<(u64, u64)>,
     /// What the last keyframe took to decode.
     keyframe_bytes: Option<u64>,
     /// Since the frame being grabbed was started.
@@ -83,6 +87,12 @@ impl PreviewInput {
     /// Whether the pictures are no longer wanted; every read fails from then.
     pub fn is_cancelled(&self) -> bool {
         self.cancel.is_cancelled()
+    }
+
+    /// The decoder is about to read `length` bytes from `offset`, so a fetch
+    /// in there asks for all of it at once.
+    pub fn expect(&self, offset: u64, length: u64) {
+        lock(&self.state).expected = (length > 0).then(|| (offset, offset.saturating_add(length)));
     }
 
     /// Up to `len` bytes from `offset`, blocking. Shorter only at the end of
@@ -179,7 +189,18 @@ impl PreviewInput {
             .keyframe_bytes
             .map_or(MIN_CHUNK, |bytes| bytes.saturating_mul(115) / 100)
             .clamp(MIN_CHUNK, MAX_CHUNK);
-        let mut size = if state.fetched_to == Some(at) {
+        let expected = state
+            .expected
+            .filter(|&(from, to)| from <= at && at < to)
+            .map(|(_, to)| {
+                let rest = to - at;
+                rest.saturating_add(rest / 16 + EXPECTED_MARGIN)
+                    .min(MAX_CHUNK)
+            });
+        let mut size = if let Some(expected) = expected {
+            state.follow = MIN_CHUNK;
+            expected
+        } else if state.fetched_to == Some(at) {
             let size = state.follow.max(MIN_CHUNK);
             state.follow = (size * 2).min(MAX_CHUNK);
             size

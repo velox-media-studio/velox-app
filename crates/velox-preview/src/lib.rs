@@ -5,9 +5,12 @@
 //! - [`PreviewCache`] keeps the pictures of a file in memory and on disk.
 //! - [`PreviewEngine`] runs the three on a thread of its own.
 //!
-//! Decoding one frame is the platform's job, behind [`FrameGrabber`].
+//! Decoding one frame is behind [`FrameGrabber`]; `CFrameGrabber` asks the
+//! playback library for it.
 
 mod cache;
+#[cfg(unix)]
+mod cframes;
 mod encode;
 mod engine;
 mod grabber;
@@ -16,6 +19,8 @@ mod outbox;
 mod planner;
 
 pub use cache::{Film, PreviewCache, PreviewIdentity, StoredPicture, DISK_LIMIT};
+#[cfg(unix)]
+pub use cframes::{CFrameGrabber, CFrameGrabberFactory};
 pub use engine::{EngineConfig, Opened, Opener, PreviewEngine};
 pub use grabber::{
     FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,

@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [dependencies]
+libc = "0.2"
 bytes.workspace = true
 # The JPEG encoder only; no other format is built.
 image = { version = "0.25", default-features = false, features = ["jpeg"] }

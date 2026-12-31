@@ -1,4 +1,4 @@
-//! What the platform implements: decoding one frame of a file.
+//! Decoding one frame of a file.
 
 use crate::input::PreviewInput;
 use std::sync::Arc;
