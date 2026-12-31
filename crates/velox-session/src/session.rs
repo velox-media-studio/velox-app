@@ -464,6 +464,16 @@ impl PlayerSession {
             .scan = hook;
     }
 
+    /// Runs before each directory entry a local subtitle scan reads.
+    #[cfg(test)]
+    pub(crate) fn set_test_scan_entry_hook(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
+        self.inner
+            .test_hooks
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .scan_entry = hook;
+    }
+
     #[cfg(test)]
     pub(crate) fn set_test_add_sub_hook(&self, hook: Option<Arc<dyn Fn() + Send + Sync>>) {
         self.inner

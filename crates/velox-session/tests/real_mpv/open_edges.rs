@@ -203,3 +203,35 @@ fn real_cut_stream_without_duration_is_not_saved_as_watched() {
         setup.harness.events.lock().expect("events")
     );
 }
+
+/// The player leaves the folder of what it opens alone. Looking for files that
+/// go with a video is the session's work; a player that lists the folder too
+/// keeps every later command waiting while it does, which in a folder with very
+/// many files is long enough to leave quick opens stuck in loading.
+#[test]
+fn real_open_does_not_pick_up_files_next_to_the_video() {
+    // A 1x1 picture, named like the cover art the player would look for.
+    const PICTURE: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x00, 0x00, 0x00, 0x00, 0x3a,
+        0x7e, 0x9b, 0x55, 0x00, 0x00, 0x00, 0x0a, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x60,
+        0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x48, 0xaf, 0xa4, 0x71, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let Some(setup) = start("neighbours") else {
+        return;
+    };
+    let session = setup.harness.session();
+    let audio = setup.dir.path().join("film.wav");
+    write_wav(&audio, 5_000);
+    for name in ["film.png", "cover.png"] {
+        std::fs::write(setup.dir.path().join(name), PICTURE).expect("write picture");
+    }
+    session
+        .open_local(&audio, request(1, StartAt::Beginning, true))
+        .expect("open");
+    let state = wait(session, "tracks", |s| {
+        s.duration_ms.is_some() && !s.tracks.is_empty()
+    });
+    assert_eq!(state.tracks.len(), 1, "{:?}", state.tracks);
+}

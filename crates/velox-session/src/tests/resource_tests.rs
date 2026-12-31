@@ -317,3 +317,56 @@ fn position_updates_after_a_recovery_must_not_bring_back_reconnecting() {
     assert_eq!(env.session.state().connection, ConnectionState::Ok);
     env.session.close().unwrap();
 }
+
+/// A scan of a replaced open gives its worker back. A folder can hold so many
+/// files that listing it takes seconds, and quick opens would otherwise leave
+/// every worker listing for files nobody wants, with the next open waiting.
+#[test]
+fn replaced_subtitle_scans_free_their_workers() {
+    const WORKERS: usize = 4;
+    let env = test_env();
+    for number in 0..8 {
+        fs::write(env.dir.path().join(format!("film{number}.mkv")), b"video").unwrap();
+    }
+    let film = env.dir.path().join("film0.mkv");
+
+    // Every directory entry needs one permit. `None` lets everything through.
+    let permits = Arc::new((Mutex::new(Some(0_usize)), std::sync::Condvar::new()));
+    let (entered_tx, entered) = std::sync::mpsc::channel();
+    let gate = Arc::clone(&permits);
+    env.session.set_test_scan_entry_hook(Some(Arc::new(move || {
+        let _ = entered_tx.send(());
+        let (lock, changed) = &*gate;
+        let mut left = changed
+            .wait_while(lock.lock().unwrap(), |left| *left == Some(0))
+            .unwrap();
+        if let Some(left) = left.as_mut() {
+            *left -= 1;
+        }
+    })));
+    let permit = |count: Option<usize>| {
+        *permits.0.lock().unwrap() = count;
+        permits.1.notify_all();
+    };
+
+    // Each open replaces the one before while its scan is at an entry.
+    for worker in 0..WORKERS {
+        env.session
+            .open_local(&film, OpenRequest::default())
+            .unwrap();
+        entered
+            .recv_timeout(Duration::from_secs(5))
+            .unwrap_or_else(|_| panic!("scan {worker} never started"));
+    }
+
+    let loads = env.bridge.load_count();
+    env.session
+        .open_local(&film, OpenRequest::default())
+        .unwrap();
+    // The entry each scan is at gets read, and no other.
+    permit(Some(WORKERS));
+    let loaded = wait_until(Duration::from_secs(5), || env.bridge.load_count() > loads);
+    permit(None);
+    assert!(loaded, "the open waited for scans nobody wanted");
+    env.session.close().unwrap();
+}
