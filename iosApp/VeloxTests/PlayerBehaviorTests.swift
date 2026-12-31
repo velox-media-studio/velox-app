@@ -315,6 +315,43 @@ struct PlayerOpenIdentityTests {
         await close()
     }
 
+    @Test func draggingOverANetworkSeeksOnlyWhenTheFingerRests() async throws {
+        let url = temporaryFile("rest.wav")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try writeSilence(to: url, seconds: 30)
+
+        model.open(url: url, title: "Rest", paused: true)
+        #expect(await wait { isLoaded(durationMs: 30_000) })
+        try await Task.sleep(for: .seconds(1))
+        model.playsOverNetwork = true
+        let before = model.debugDragSeeks
+        let started = ContinuousClock.now
+        for step in 1...30 {
+            model.scrubMoved(to: Double(step) / 40)
+        }
+        #expect(model.debugDragSeeks == before, "no seek while the finger moves")
+        #expect(model.position.shownMs == 22_500, "the time still follows it")
+        #expect(await wait { model.debugDragSeeks == before + 1 })
+        #expect(ContinuousClock.now - started >= .milliseconds(400))
+
+        // The seek before has not landed: the next one waits for it.
+        model.seeking = true
+        model.scrubMoved(to: 0.25)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(model.debugDragSeeks == before + 1)
+        model.seeking = false
+        #expect(await wait { model.debugDragSeeks == before + 2 })
+
+        // Lifting the finger seeks to the exact place, once, and nothing follows.
+        model.scrubMoved(to: 0.5)
+        model.scrubEnded(at: 0.5)
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(model.debugDragSeeks == before + 2)
+        #expect(await wait { abs(Int64(model.position.positionMs) - 15_000) < 200 })
+        model.playsOverNetwork = false
+        await close()
+    }
+
     @Test func nothingKeepsTheProgressBarHeld() async throws {
         let url = temporaryFile("drag.wav")
         defer { try? FileManager.default.removeItem(at: url) }
