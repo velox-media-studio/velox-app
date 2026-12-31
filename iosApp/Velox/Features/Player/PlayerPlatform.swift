@@ -147,7 +147,7 @@ final class PlayerTouchView: UIView {
 
     override var keyCommands: [UIKeyCommand]? {
         let inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow,
-                      UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o"]
+                      UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o", "n"]
         return inputs.map { input in
             let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(pressed(_:)))
             command.wantsPriorityOverSystemBehavior = true
@@ -406,7 +406,7 @@ final class PlayerMouseView: NSView {
         case 53: key = .escape
         default:
             guard let character = event.charactersIgnoringModifiers?.lowercased(),
-                  ["m", "f", "s", "[", "]", "o"].contains(character) else { return false }
+                  ["m", "f", "s", "[", "]", "o", "n"].contains(character) else { return false }
             key = .character(character)
         }
         self.key?(key)

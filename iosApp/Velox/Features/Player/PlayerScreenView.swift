@@ -402,6 +402,13 @@ struct PlayerScreenView: View {
         default:
             break
         }
+        if command == .next {
+            if model.hasList, model.queue?.hasNext == true {
+                model.next()
+                page.show()
+            }
+            return
+        }
         guard !showsError else { return }
         switch command {
         case .playPause:
@@ -432,7 +439,7 @@ struct PlayerScreenView: View {
             page.flash(PlayerHUD(icon: "gauge.with.needle", text: SpeedScale.label(rate) + "×"))
         case .togglePanel:
             if page.panel == nil { page.open(.tabs(.subtitles)) } else { page.closePanel() }
-        case .closePanel, .exitFullscreen, .fullscreen:
+        case .next, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
     }
@@ -744,6 +751,7 @@ struct PlayerScreenView: View {
                     .buttonStyle(PlayerPageButtonStyle())
                     .accessibilityIdentifier("playerErrorClose")
                 if problem.canRetry { retryButton(retry) }
+                nextButton
             }
             .padding(.top, 10)
         }
@@ -764,6 +772,18 @@ struct PlayerScreenView: View {
         }
         .buttonStyle(PlayerPageButtonStyle(main: true))
         .accessibilityIdentifier("playerRetry")
+    }
+
+    /// Past an item of a list that does not open.
+    @ViewBuilder private var nextButton: some View {
+        if model.hasList, model.queue?.hasNext == true {
+            Button(model.nextTitle(locale)) {
+                model.next()
+                page.show()
+            }
+            .buttonStyle(PlayerPageButtonStyle())
+            .accessibilityIdentifier("playerErrorNext")
+        }
     }
 
     private var errorPage: some View {
@@ -797,6 +817,7 @@ struct PlayerScreenView: View {
                         .accessibilityIdentifier("playerErrorDetails")
                 }
                 retryButton { model.retry() }
+                nextButton
             }
             .padding(.top, 10)
         }
