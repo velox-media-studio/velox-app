@@ -1,6 +1,7 @@
 //! Attempts: opening one file from resolution to the load command, and who
 //! owns the resources involved.
 
+use super::audio_files::AddedAudio;
 use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
@@ -111,6 +112,9 @@ pub(super) struct Content {
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub video_track: Option<i64>,
+    /// Audio files the user added, and the one listened to.
+    pub audio_files: Vec<AddedAudio>,
+    pub audio_file: Option<SubtitleSourceId>,
     /// Black bars of this media, once known.
     pub bars: Option<FoundBars>,
     pub ab_loop: velox_player::AbLoop,
@@ -477,6 +481,7 @@ impl<R: Clone> SessionCore<R> {
         self.silence_player();
         self.leave_end();
         let mut content = std::mem::take(&mut old.content);
+        self.requeue_audio(&mut content);
         self.requeue_subtitles(&mut content);
         let mut mirror = std::mem::take(&mut old.mirror);
         mirror.carried_over();
@@ -520,6 +525,7 @@ impl<R: Clone> SessionCore<R> {
     /// another resolution of the same item gets it back.
     fn keep_choices(&mut self, attempt: &mut Attempt<R>) -> Content {
         let mut content = std::mem::take(&mut attempt.content);
+        self.requeue_audio(&mut content);
         self.suspend_subtitles(&mut content);
         self.retire(Content {
             media: content.media.take(),
@@ -685,6 +691,7 @@ impl<R: Clone> SessionCore<R> {
 
     /// Releases content now, or once the player has moved on from it.
     fn retire(&mut self, mut content: Content) {
+        self.cancel_audio(&mut content);
         self.cancel_subtitles(&mut content);
         let files = content.subtitles.files.iter().map(|added| added.file.file);
         let resources: Vec<Resource> = files
@@ -887,7 +894,7 @@ impl<R: Clone> SessionCore<R> {
     fn on_prepared(&mut self, mut prepared: Prepared) {
         let recalled = prepared.recalled.take();
         let remember = self.config.remember_tracks;
-        let bars = prepared.bars;
+        let bars = prepared.bars.as_deref().copied();
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
@@ -1005,6 +1012,8 @@ impl<R: Clone> SessionCore<R> {
             attempt.phase = Phase::OpenFailed(error);
             attempt.seek = None;
             attempt.content = self.keep_choices(&mut attempt);
+            // Nothing will take them; whoever added them is waiting.
+            self.cancel_audio(&mut attempt.content);
             self.attempt = Some(attempt);
             self.dirty = true;
             self.force_position = true;

@@ -184,6 +184,14 @@ pub enum Command<R> {
         lang: Option<String>,
         select: bool,
     },
+    /// Adds an audio file beside the video and switches to it.
+    AddAudio {
+        request: RequestId,
+        source: SubtitleSourceId,
+        url: String,
+        title: Option<String>,
+        lang: Option<String>,
+    },
     /// Downloads a companion subtitle that the automatic limits skipped.
     CancelCompanionDownload {
         path: String,
@@ -377,7 +385,7 @@ pub struct Prepared {
     /// What was chosen before for this media, when it keeps track choices.
     pub recalled: Option<Box<Recalled>>,
     /// The black bars found in this file before.
-    pub bars: Option<FoundBars>,
+    pub bars: Option<Box<FoundBars>>,
 }
 
 /// What was chosen before for a media.
@@ -447,6 +455,8 @@ pub enum Resource {
     Descriptor(DescriptorId),
     /// The cache may evict the file(s) from now on.
     Subtitle(FileId),
+    /// An added audio file, and the descriptor it may be read from.
+    Audio(SubtitleSourceId),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -526,6 +536,12 @@ pub enum PlayerCommand {
     },
     AddSubtitle {
         path: String,
+        title: String,
+        lang: String,
+        select: bool,
+    },
+    AddAudio {
+        url: String,
         title: String,
         lang: String,
         select: bool,

@@ -207,6 +207,27 @@ impl FakePlayer {
                 }
                 None => return refused,
             },
+            PlayerCommand::AddAudio {
+                url, select: pick, ..
+            } => match open {
+                Some(file) => {
+                    let id = file
+                        .tracks
+                        .iter()
+                        .filter(|t| t.track_type == TrackType::Audio);
+                    let id = id.count() as i64 + 1;
+                    let mut added = track(id, TrackType::Audio, "und");
+                    added.is_selected = false;
+                    added.is_external = true;
+                    added.external_filename = Some(url.clone());
+                    file.tracks.push(added);
+                    if *pick {
+                        select(&mut file.tracks, TrackType::Audio, Some(id));
+                    }
+                    self.changed.insert(Slot::Tracks);
+                }
+                None => return refused,
+            },
             PlayerCommand::Query(kind) => {
                 let mut props: Vec<Prop> = FILE_SLOTS
                     .iter()

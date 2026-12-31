@@ -3,8 +3,8 @@ use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex};
 use velox_metadata::parse_media_filename;
 use velox_player::{
-    AudioOutputMode, Chapter, ConnectionLostKind, ConnectionState, EndFileReason, HdrType,
-    HwDecodeMode, MediaTrack, MpvBridge, PlaybackStatus, PlayerConfig, PlayerError,
+    AudioOutputMode, BarsState, Chapter, ConnectionLostKind, ConnectionState, EndFileReason,
+    HdrType, HwDecodeMode, MediaTrack, MpvBridge, PlaybackStatus, PlayerConfig, PlayerError,
     PlayerErrorInfo, PlayerErrorKind, PlayerEvent, PlayerListener, PlayerPlatform, PlayerState,
     PropertyFormat, PropertyValue, SeekMode, SubtitleConfig, SubtitleRole, TrackType, VideoInfo,
 };
@@ -790,6 +790,48 @@ pub struct FfiVideoInfo {
     pub rotation: i32,
     pub fps: Option<f64>,
     pub hdr: FfiHdrType,
+    /// The shape the picture is shown in: with the pixel shape and any cut,
+    /// before rotation. Zero until the player says.
+    pub display_width: u32,
+    pub display_height: u32,
+}
+
+/// What is known about black bars in the current file's picture.
+#[derive(Debug, Clone, Copy, PartialEq, uniffi::Enum)]
+pub enum FfiBarsState {
+    /// Nothing was looked for.
+    Unknown,
+    Finding,
+    NotFound,
+    /// The part of each side that is black, 0 to 1, of the picture as the
+    /// file says to stand it, without the user's own rotation.
+    Found {
+        top: f64,
+        bottom: f64,
+        left: f64,
+        right: f64,
+    },
+}
+
+impl From<BarsState> for FfiBarsState {
+    fn from(value: BarsState) -> Self {
+        match value {
+            BarsState::Unknown => Self::Unknown,
+            BarsState::Finding => Self::Finding,
+            BarsState::NotFound => Self::NotFound,
+            BarsState::Found {
+                top,
+                bottom,
+                left,
+                right,
+            } => Self::Found {
+                top,
+                bottom,
+                left,
+                right,
+            },
+        }
+    }
 }
 
 impl From<VideoInfo> for FfiVideoInfo {
@@ -800,6 +842,8 @@ impl From<VideoInfo> for FfiVideoInfo {
             rotation: value.rotation,
             fps: value.fps,
             hdr: value.hdr.into(),
+            display_width: value.display_width,
+            display_height: value.display_height,
         }
     }
 }
@@ -896,6 +940,7 @@ pub struct FfiPlayerState {
     pub chapters: Vec<FfiChapter>,
     pub current_chapter: Option<u32>,
     pub video: FfiVideoInfo,
+    pub bars: FfiBarsState,
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub secondary_subtitle_track_id: Option<i64>,
@@ -945,6 +990,7 @@ impl From<PlayerState> for FfiPlayerState {
             chapters: value.chapters.into_iter().map(Into::into).collect(),
             current_chapter: value.current_chapter,
             video: value.video.into(),
+            bars: value.bars.into(),
             audio_delay_ms: value.audio_delay_ms,
             subtitle_delay_ms: value.subtitle_delay_ms,
             secondary_subtitle_track_id: value.secondary_subtitle_track_id,
@@ -1211,6 +1257,8 @@ impl FfiPlayerSession {
             PathBuf::from(cache_dir),
         )
         .map_err(session_error)?;
+        #[cfg(unix)]
+        inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
         Ok(Arc::new(Self {
             inner,
             library: None,
@@ -1314,6 +1362,42 @@ impl FfiPlayerSession {
     ) -> Result<(), VeloxFfiError> {
         self.inner
             .add_subtitle(SubtitleLocation::Fd { fd, filename }, title, lang, select)
+            .map_err(session_error)
+    }
+
+    /// Adds an audio file beside the video and selects it. It stays with the
+    /// item through reloads and retries. Fails, leaving the sound as it was,
+    /// when the file cannot be opened or holds no audio. When `title` is
+    /// omitted it is the file name without its extension.
+    ///
+    /// Thread-safe; may be called from any thread. Blocks until the player
+    /// has answered.
+    pub fn add_audio_file(
+        &self,
+        path: String,
+        title: Option<String>,
+        lang: Option<String>,
+    ) -> Result<(), VeloxFfiError> {
+        self.inner
+            .add_audio(
+                SubtitleLocation::LocalPath(PathBuf::from(path)),
+                title,
+                lang,
+            )
+            .map_err(session_error)
+    }
+
+    /// Like `add_audio_file`, from a descriptor the session takes ownership
+    /// of. `filename` is the display filename.
+    pub fn add_audio_fd(
+        &self,
+        fd: i32,
+        filename: Option<String>,
+        title: Option<String>,
+        lang: Option<String>,
+    ) -> Result<(), VeloxFfiError> {
+        self.inner
+            .add_audio(SubtitleLocation::Fd { fd, filename }, title, lang)
             .map_err(session_error)
     }
 

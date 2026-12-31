@@ -168,7 +168,7 @@ impl super::Inner {
             self.track_writer.flush(RECALL_PATIENCE);
             Box::new(memory.recall())
         });
-        let bars = self.known_bars(&media);
+        let bars = self.known_bars(&media).map(Box::new);
         match &media.location {
             MediaLocation::LocalPath(path) => JobResult::Prepared(Prepared {
                 url: path.to_string_lossy().into_owned(),

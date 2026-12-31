@@ -6,6 +6,7 @@
 
 mod adjust;
 mod attempt;
+mod audio_files;
 pub mod bridge;
 mod commands;
 mod end;

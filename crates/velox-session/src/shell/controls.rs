@@ -2,7 +2,7 @@
 
 use super::resources::StoredSubtitleSource;
 use super::Inner;
-use crate::core::types::{Command, Input};
+use crate::core::types::{Command, Input, Resource};
 use crate::session::{PlayerSession, SessionError, SubtitleLocation};
 use velox_player::{SeekMode, SleepTimer};
 
@@ -179,6 +179,75 @@ impl PlayerSession {
             }
             Err(_) => {
                 self.inner().cancel_waiter(request);
+                Err(SessionError::Cancelled)
+            }
+        }
+    }
+
+    /// Adds an audio file beside the video and switches to it. It stays with
+    /// the item through reloads and retries. A file that does not open or has
+    /// no audio is an error, and what is playing goes on. Blocks until the
+    /// player answered or the item was left.
+    pub fn add_audio(
+        &self,
+        location: SubtitleLocation,
+        title: Option<String>,
+        lang: Option<String>,
+    ) -> Result<(), SessionError> {
+        let inner = self.inner();
+        let id = inner.resources.next_subtitle_source_id();
+        let unreadable = |reason: String| SessionError::InvalidArgument {
+            field: "audio file",
+            reason,
+        };
+        // Taken first: a refused call still closes an owned descriptor.
+        let (url, filename) = match location {
+            SubtitleLocation::LocalPath(path) => {
+                let meta = std::fs::metadata(&path)
+                    .and_then(|meta| std::fs::File::open(&path).map(|_| meta))
+                    .map_err(|error| unreadable(format!("cannot be opened: {error}")))?;
+                if !meta.is_file() {
+                    return Err(unreadable("is not a file".into()));
+                }
+                let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+                (path.to_string_lossy().into_owned(), name)
+            }
+            #[cfg(unix)]
+            SubtitleLocation::Fd { fd, filename } => {
+                use std::os::fd::AsRawFd;
+                let file = super::descriptors::adopt(fd)?;
+                let url = format!("fd://{}", file.as_raw_fd());
+                inner.resources.keep_audio_file(id, file);
+                (url, filename)
+            }
+            _ => return Err(unreadable("must be a path or a descriptor".into())),
+        };
+        if inner.closed.load(std::sync::atomic::Ordering::SeqCst) {
+            inner.resources.release(Resource::Audio(id));
+            return Err(SessionError::Closed);
+        }
+        let title = title.or_else(|| {
+            let name = std::path::Path::new(filename.as_deref()?);
+            Some(name.file_stem()?.to_string_lossy().into_owned())
+        });
+        let request = inner.next_request_id();
+        let rx = inner.register_waiter(request);
+        let sent = inner.send_command(Command::AddAudio {
+            request,
+            source: id,
+            url,
+            title,
+            lang,
+        });
+        if let Err(error) = sent {
+            inner.cancel_waiter(request);
+            inner.resources.release(Resource::Audio(id));
+            return Err(error);
+        }
+        match rx.recv() {
+            Ok(result) => Inner::reply_error(result),
+            Err(_) => {
+                inner.cancel_waiter(request);
                 Err(SessionError::Cancelled)
             }
         }

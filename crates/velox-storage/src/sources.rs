@@ -1236,6 +1236,7 @@ impl VeloxDatabase {
                         ],
                     )?;
                     tx.execute("DELETE FROM file_tracks WHERE file_id = ?1", params![id])?;
+                    tx.execute("DELETE FROM file_bars WHERE file_id = ?1", params![id])?;
                     crate::links::recompute_added_for_file(&tx, id as u64)?;
                     result.new_file_ids.push(id as u64);
                     changed_any = true;
@@ -1269,6 +1270,7 @@ impl VeloxDatabase {
                             ],
                         )?;
                         tx.execute("DELETE FROM file_tracks WHERE file_id = ?1", params![id])?;
+                        tx.execute("DELETE FROM file_bars WHERE file_id = ?1", params![id])?;
                         result.changed_file_ids.push(id as u64);
                         changed_any = true;
                     } else if missing_since.is_some() {

@@ -120,7 +120,7 @@ fn edges(width: u32, height: u32, bgra: &[u8]) -> Option<Edges> {
     let mut rows = vec![0usize; h];
     let mut columns = vec![0usize; w];
     for (y, row) in bgra.chunks_exact(w * 4).take(h).enumerate() {
-        for (x, pixel) in row.chunks_exact(4).enumerate() {
+        for (x, pixel) in row.as_chunks::<4>().0.iter().enumerate() {
             let [b, g, r] = [pixel[0], pixel[1], pixel[2]].map(u32::from);
             if (18 * b + 183 * g + 55 * r) >> 8 > DARK {
                 rows[y] += 1;

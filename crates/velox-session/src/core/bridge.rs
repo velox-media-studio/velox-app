@@ -82,6 +82,15 @@ impl PlayerCommand {
                 let flag = if *select { "select" } else { "auto" };
                 command(&["sub-add", path, flag, title, lang])
             }
+            Self::AddAudio {
+                url,
+                title,
+                lang,
+                select,
+            } => {
+                let flag = if *select { "select" } else { "auto" };
+                command(&["audio-add", url, flag, title, lang])
+            }
             Self::ReloadAudio => command(&["ao-reload"]),
             Self::SetOption { name, value } => set(name, value),
             Self::Query(kind) => BridgeCall::Read(kind.properties()),

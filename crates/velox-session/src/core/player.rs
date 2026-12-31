@@ -92,6 +92,8 @@ pub(super) enum Sent {
     Video(bool),
     Seek,
     Subtitle(FileId),
+    /// An added audio file, and whether it was asked to be selected.
+    AudioFile(SubtitleSourceId, bool),
     SoundCommand,
     /// Track choices keep what to go back to when the player refuses.
     Audio(Option<i64>),
@@ -251,6 +253,9 @@ impl<R: Clone> SessionCore<R> {
                 }
             }
             Sent::Subtitle(file) => self.on_subtitle_added(id, file, result.err()),
+            Sent::AudioFile(file, selected) => {
+                self.on_audio_added(id, file, selected, result.err())
+            }
             Sent::SoundCommand if !ok => self.on_sound_command_failed(),
             Sent::Query(attempt, kind) => match result {
                 Ok(PlayerReply::Props(props)) => self.on_query(id, attempt, kind, props),

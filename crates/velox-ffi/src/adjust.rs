@@ -47,6 +47,9 @@ pub struct FfiPictureSettings {
     pub hdr_passthrough: bool,
     pub deinterlace: FfiDeinterlace,
     pub hardware_decoding: bool,
+    /// Cut the black bars that are part of the file's picture.
+    #[uniffi(default = false)]
+    pub crop_bars: bool,
 }
 
 /// The sound panel as a whole.
@@ -254,6 +257,7 @@ impl From<PictureSettings> for FfiPictureSettings {
                 Deinterlace::Off => FfiDeinterlace::Off,
             },
             hardware_decoding: value.hardware_decoding,
+            crop_bars: value.crop_bars,
         }
     }
 }
@@ -280,6 +284,7 @@ impl From<FfiPictureSettings> for PictureSettings {
                 FfiDeinterlace::Off => Deinterlace::Off,
             },
             hardware_decoding: value.hardware_decoding,
+            crop_bars: value.crop_bars,
         }
     }
 }
