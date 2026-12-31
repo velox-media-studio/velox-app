@@ -226,7 +226,131 @@ final class PlayerUITests: XCTestCase {
         XCTAssertTrue(plays, "plays on: \(button.label) at \(seconds(app, "playerCurrentTime")), from \(after)")
     }
 
+    /// A film that takes long to open: the keys work once they are there.
+    @MainActor
+    func test08KeysAfterSlowOpen() throws {
+        let app = try playSlowly("-veloxKeepControls")
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        roundTrips(app, "on its side")
+
+        let before = seconds(app, "playerCurrentTime")
+        for _ in 0..<4 { element(app, "playerForward30").tap() }
+        XCTAssertTrue(wait(5) { self.seconds(app, "playerCurrentTime") >= before + 120 }, "four times 30 seconds")
+        XCTAssertLessThan(seconds(app, "playerCurrentTime"), before + 150)
+        XCTAssertTrue(element(app, "playerClose").exists, "the controls stay")
+
+        dragProgress(app, to: 0.4)
+        XCTAssertTrue(element(app, "playerPlayPause").waitForExistence(timeout: 5))
+        sleep(1)
+        roundTrips(app, "after a drag")
+
+        dragProgress(app, to: 1.2)
+        let play = element(app, "playerPlayPause")
+        XCTAssertTrue(wait(10) { play.label != "暂停" && play.label != "播放" }, "at the end it offers a replay")
+        play.tap()
+        XCTAssertTrue(wait(8) { play.label == "暂停" && (0..<30).contains(self.seconds(app, "playerCurrentTime")) },
+                      "from the start again")
+    }
+
+    @MainActor
+    func test09KeysAfterControlsComeBack() throws {
+        let app = try playSlowly()
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 12), "the controls hide")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(element(app, "playerClose").waitForExistence(timeout: 3))
+        roundTrips(app, "shown again")
+    }
+
+    @MainActor
+    func test10KeysAfterSlowOpenUpright() throws {
+        try XCTSkipIf(isPad)
+        let app = try playSlowly("-veloxKeepControls")
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(wait(8) { app.frame.height > app.frame.width })
+        sleep(2)
+        roundTrips(app, "upright")
+    }
+
+    @MainActor
+    func test11KeysWhileBuffering() throws {
+        let app = try playSlowly("-veloxKeepControls", "-veloxFakeBuffering")
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        XCTAssertEqual(element(app, "playerPlayPause").value as? String, "正在加载…", "the key shows the spinner")
+        shot("buffering")
+        roundTrips(app, "while buffering")
+        let before = seconds(app, "playerCurrentTime")
+        element(app, "playerForward30").tap()
+        element(app, "playerForward30").tap()
+        XCTAssertTrue(wait(5) { self.seconds(app, "playerCurrentTime") >= before + 60 })
+        XCTAssertTrue(element(app, "playerClose").exists, "the controls stay")
+        if !isPad {
+            XCUIDevice.shared.orientation = .landscapeLeft
+            sleep(2)
+            XCUIDevice.shared.orientation = .portrait
+            XCTAssertTrue(wait(8) { app.frame.height > app.frame.width })
+            sleep(2)
+            shot("buffering-upright")
+        }
+    }
+
+    /// Hidden while it buffers, the middle has the spinner; the keys that a tap
+    /// brings back in its place work.
+    @MainActor
+    func test12KeysShownDuringBuffering() throws {
+        let app = try playSlowly("-veloxFakeBuffering")
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
+        let close = element(app, "playerClose")
+        XCTAssertTrue(close.exists, "they stay while it buffers")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerLoading").waitForExistence(timeout: 3), "the spinner alone")
+        app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        roundTrips(app, "shown while buffering")
+    }
+
     // MARK: - Helpers
+
+    /// Opens the film four seconds late and waits for the middle key.
+    @MainActor
+    private func playSlowly(_ arguments: String...) throws -> XCUIApplication {
+        let app = launch(["-playFile", try media("chaptered.mkv"), "-veloxSlowOpen", "4"] + arguments)
+        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 20))
+        if arguments.contains("-veloxKeepControls") {
+            XCTAssertTrue(wait(30) { self.seconds(app, "playerCurrentTime") >= 2 }, "the film plays")
+            XCTAssertTrue(element(app, "playerPlayPause").waitForExistence(timeout: 5))
+        } else {
+            sleep(6)
+        }
+        return app
+    }
+
+    /// Pause and play, three times over, with the middle key.
+    @MainActor
+    private func roundTrips(_ app: XCUIApplication, _ when: String) {
+        let play = element(app, "playerPlayPause")
+        for round in 1...3 {
+            play.tap()
+            XCTAssertTrue(wait(4) { play.label == "播放" }, "\(when), round \(round): pauses")
+            play.tap()
+            XCTAssertTrue(wait(4) { play.label == "暂停" }, "\(when), round \(round): plays on")
+        }
+    }
+
+    @MainActor
+    private func dragProgress(_ app: XCUIApplication, to share: Double) {
+        let bar = element(app, "playerProgress")
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: share, dy: 0.5)),
+                   withVelocity: .slow, thenHoldForDuration: 0.3)
+    }
 
     private func media(_ name: String) throws -> String {
         guard let folder = environment["VELOX_PLAYER_MEDIA"] else { throw XCTSkip("no film") }
