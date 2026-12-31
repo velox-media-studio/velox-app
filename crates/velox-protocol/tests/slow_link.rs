@@ -175,5 +175,8 @@ async fn a_link_too_slow_for_a_whole_chunk_still_moves_forward() {
         got.extend_from_slice(&step);
     }
     assert_eq!(got, link.data);
-    assert!(buffer.stats().timeouts >= 1, "the first request was too big");
+    assert!(
+        buffer.stats().timeouts >= 1,
+        "the first request was too big"
+    );
 }
