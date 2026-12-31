@@ -87,7 +87,9 @@ final class PlayerInfoUITests: XCTestCase {
         ]
         for (name, film, arguments) in states {
             let app = open(film, sideways: false, arguments: ["-veloxKeepControls"] + arguments)
-            for way in ["upright", "sideways"] {
+            // Sideways first: the page opens turned for a wide film, and only a
+            // change of the device's way turns it back.
+            for way in ["sideways", "upright"] {
                 XCUIDevice.shared.orientation = way == "upright" ? .portrait : .landscapeLeft
                 XCTAssertTrue(wait(10) { (app.frame.height > app.frame.width) == (way == "upright") })
                 sleep(3)
