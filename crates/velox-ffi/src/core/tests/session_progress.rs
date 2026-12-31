@@ -438,9 +438,28 @@ async fn killed_process() {
         }
         other => panic!("unknown scenario {other}"),
     }
-    // Long enough for a write that was asked for; then report until killed.
-    if scenario != "playing" {
-        tokio::time::sleep(Duration::from_millis(500)).await;
+    // The parent kills at the first report, so report only once the database
+    // holds what the scenario is about. A seek is written after playback gets
+    // past it, or half a second after it lands with no end showing, and the
+    // write then runs on its own thread: any fixed sleep can end before it on
+    // a busy machine. A write that never comes fails here.
+    let written: &[(&str, u64)] = match scenario.as_str() {
+        "paused" => &[("a.mkv", 103_000)],
+        "seek" => &[("a.mkv", 300_000)],
+        "seek_paused" => &[("a.mkv", 299_700)],
+        "switch" => &[("a.mkv", 103_000), ("b.mkv", 499_700)],
+        _ => &[],
+    };
+    let asked = std::time::Instant::now();
+    while !written
+        .iter()
+        .all(|&(name, at)| rig.resume(name).is_some_and(|saved| saved >= at))
+    {
+        assert!(
+            asked.elapsed() < Duration::from_secs(30),
+            "{scenario}: never written"
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
     }
     loop {
         println!("at {}", rig.session.state().position_ms);

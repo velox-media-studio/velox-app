@@ -199,7 +199,6 @@ impl RealMpvBridge {
         self.handle as *mut c_void
     }
 
-    /// Starts the mpv event pump thread delivering events to `sink`.
     /// The picture with its subtitles as width, height, and rows of BGRX.
     #[allow(dead_code)]
     pub fn screenshot(&self) -> Result<(usize, usize, Vec<u8>), String> {
@@ -247,6 +246,7 @@ impl RealMpvBridge {
         Ok((width, height, packed))
     }
 
+    /// Starts the mpv event pump thread delivering events to `sink`.
     pub fn spawn_pump<S: EventSink + 'static>(&self, sink: Arc<S>) -> JoinHandle<()> {
         let fns = self.fns;
         let handle = self.handle;

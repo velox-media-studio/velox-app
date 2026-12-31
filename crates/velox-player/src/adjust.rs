@@ -95,6 +95,8 @@ impl PictureSettings {
         vec![
             ("panscan", if fill { "1.0" } else { "0.0" }.into()),
             ("keepaspect", if stretch { "no" } else { "yes" }.into()),
+            // "no" follows the file from mpv 0.40 on. Up to 0.39 it meant
+            // square pixels, which would squash anamorphic films.
             (
                 "video-aspect-override",
                 self.aspect
