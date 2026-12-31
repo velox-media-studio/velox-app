@@ -157,47 +157,6 @@ public enum PlayerLinkNotice: Equatable, Sendable {
     }
 }
 
-// MARK: - Turning the phone
-
-/// Which way the phone may turn while the player is up.
-public struct PlayerRotation: Equatable, Sendable {
-    public enum Allowed: Equatable, Sendable {
-        /// What the rest of the app allows.
-        case app
-        case landscape
-        /// Follows the phone, both ways.
-        case free
-        /// Stays as it is now.
-        case held
-    }
-
-    public private(set) var turnedSideways = false
-    public var videoIsUpright = false
-    public var locked = false
-
-    public init() {}
-
-    /// The phone itself is now held sideways or upright.
-    public mutating func deviceTurned(sideways: Bool) {
-        if sideways { turnedSideways = true }
-    }
-
-    public var allowed: Allowed {
-        if locked { return .held }
-        if videoIsUpright { return .app }
-        // Until the phone has really been sideways, an upright phone would turn
-        // the page straight back.
-        return turnedSideways ? .free : .landscape
-    }
-
-    /// The shape a film is shown in; nil until it is known.
-    public static func isUpright(width: UInt32, height: UInt32, rotation: Int32) -> Bool? {
-        guard width > 0, height > 0 else { return nil }
-        let quarter = (rotation % 180 + 180) % 180 == 90
-        return quarter ? width > height : height > width
-    }
-}
-
 // MARK: - Keys
 
 public enum PlayerKey: Equatable, Sendable {

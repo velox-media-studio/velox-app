@@ -23,6 +23,8 @@ struct PlayerPanel: View {
     /// Room above the title, under the window's buttons on the Mac.
     let headerTop: Double
     let locale: Locale
+    /// A sheet from the foot of an upright screen.
+    var sheet: PlayerSheet?
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var secondSubtitle = false
@@ -55,6 +57,7 @@ struct PlayerPanel: View {
             header
             if shownKind == .tabs(.list), section == .playlist {
                 PlayerPlaylist(model: model, locale: locale) { sectionPicker }
+                    .padding(.bottom, sheet == .phone ? 20 : 0)
                     .id(kind)
                     .transition(entrance)
             } else {
@@ -62,7 +65,8 @@ struct PlayerPanel: View {
                     VStack(alignment: .leading, spacing: 8) {
                         switch shownKind {
                         case .speed: speed
-                        case .tabs(.picture): PlayerPicturePanel(model: model, locale: locale)
+                        case .tabs(.picture):
+                            PlayerPicturePanel(model: model, locale: locale, columns: sheet == .pad)
                         case .tabs(.audio): audio
                         case .tabs(.subtitles): subtitles
                         case .tabs(.list):
@@ -70,9 +74,9 @@ struct PlayerPanel: View {
                             chapters
                         }
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, sheet == .pad ? 28 : 14)
                     .padding(.top, 4)
-                    .padding(.bottom, 18)
+                    .padding(.bottom, sheet == .phone ? 40 : sheet == .pad ? 28 : 18)
                     .id(kind)
                     .transition(entrance)
                 }
@@ -81,7 +85,7 @@ struct PlayerPanel: View {
         }
         .foregroundStyle(VeloxPalette.dark.text)
         .background { backdrop }
-        .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+        .clipShape(outline)
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("playerPanel")
@@ -107,12 +111,20 @@ struct PlayerPanel: View {
         }
     }
 
+    /// A sheet is square where it meets the edge of the screen.
+    private var outline: UnevenRoundedRectangle {
+        let foot = sheet == nil ? radius : 0
+        return UnevenRoundedRectangle(
+            topLeadingRadius: radius, bottomLeadingRadius: foot, bottomTrailingRadius: foot,
+            topTrailingRadius: radius, style: .continuous)
+    }
+
     @ViewBuilder private var backdrop: some View {
         if radius == 0 {
             Color(hex: 0x18181B)
                 .overlay(alignment: .leading) { Color.white.opacity(0.14).frame(width: 1) }
         } else {
-            let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+            let shape = outline
             shape.fill(.ultraThinMaterial)
                 .overlay(shape.fill(Color(hex: 0x141418).opacity(0.72)))
                 .overlay(shape.strokeBorder(.white.opacity(0.17), lineWidth: 0.5))
@@ -143,15 +155,31 @@ struct PlayerPanel: View {
                 page.closePanel()
             }
         }
-        .padding(.leading, 14)
-        .padding(.trailing, 10)
+        .padding(.leading, sheet == .pad ? 22 : 14)
+        .padding(.trailing, sheet == .pad ? 18 : 10)
         .padding(.top, headerTop)
-        .padding(.bottom, 6)
+        .padding(.bottom, sheet == .pad ? 8 : 6)
     }
 
     // MARK: - Audio
 
-    @ViewBuilder private var audio: some View {
+    /// One under the other, or side by side on an iPad held upright.
+    @ViewBuilder private func columns(
+        @ViewBuilder _ first: () -> some View, @ViewBuilder _ second: () -> some View
+    ) -> some View {
+        if sheet == .pad {
+            PlayerColumns(first: first, second: second)
+        } else {
+            first()
+            second()
+        }
+    }
+
+    private var audio: some View {
+        columns { audioTracks } _: { audioDelay }
+    }
+
+    @ViewBuilder private var audioTracks: some View {
         let tracks = model.tracks.filter { $0.type == .audio }
         PlayerHeading(text("audio.tracks"))
         PlayerCard {
@@ -164,6 +192,9 @@ struct PlayerPanel: View {
                 .accessibilityIdentifier("playerAudioTrack")
             }
         }
+    }
+
+    private var audioDelay: some View {
         PlayerCard {
             delay(text("delay.audio"), milliseconds: model.audioDelayMs, identifier: "playerAudioDelay") {
                 model.setAudioDelay($0)
@@ -173,7 +204,11 @@ struct PlayerPanel: View {
 
     // MARK: - Subtitles
 
-    @ViewBuilder private var subtitles: some View {
+    private var subtitles: some View {
+        columns { subtitleTracks } _: { subtitleDelay }
+    }
+
+    @ViewBuilder private var subtitleTracks: some View {
         let tracks = model.tracks.filter { $0.type == .subtitle }
         PlayerSegments(
             titles: [text("sub.primary"), text("sub.secondary")],
@@ -211,6 +246,9 @@ struct PlayerPanel: View {
             .buttonStyle(PlayerPressStyle())
             .accessibilityIdentifier("playerAddSubtitle")
         }
+    }
+
+    @ViewBuilder private var subtitleDelay: some View {
         if !secondSubtitle {
             PlayerCard {
                 delay(text("delay.subtitle"), milliseconds: model.subtitleDelayMs, identifier: "playerSubtitleDelay") {

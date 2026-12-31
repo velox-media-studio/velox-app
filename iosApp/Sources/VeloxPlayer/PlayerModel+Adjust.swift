@@ -62,6 +62,15 @@ extension PlayerModel {
         sendPicture()
     }
 
+    /// Puts text subtitles under the picture or on it, at a share of their size.
+    public func placeSubtitles(belowPicture: Bool, pictureOnTop: Bool, scalePercent: UInt32) {
+        let wanted = FfiSubtitlePlacement(
+            belowPicture: belowPicture, scalePercent: scalePercent, pictureOnTop: pictureOnTop)
+        guard wanted != subtitlePlacement else { return }
+        subtitlePlacement = wanted
+        engine?.perform { try? $0.setSubtitlePlacement(placement: wanted) }
+    }
+
     /// Takes what is remembered for another item.
     func usePictureKey(_ key: String?) {
         pictureKey = key

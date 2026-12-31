@@ -6,6 +6,8 @@ struct PlayerHUDLayer: View {
     let page: PlayerPageState
     let top: Double
     let toastBottom: Double
+    /// Set where messages go under the header instead of over the buttons.
+    var toastTop: Double?
 
     var body: some View {
         ZStack {
@@ -37,8 +39,8 @@ struct PlayerHUDLayer: View {
                     .padding(.horizontal, 18)
                     .padding(.vertical, 10)
                     .background(Color(hex: 0x18181C).opacity(0.9), in: Capsule())
-                    .padding(.bottom, toastBottom)
-                    .frame(maxHeight: .infinity, alignment: .bottom)
+                    .padding(toastTop == nil ? .bottom : .top, toastTop ?? toastBottom)
+                    .frame(maxHeight: .infinity, alignment: toastTop == nil ? .bottom : .top)
                     .transition(.opacity)
                     .accessibilityIdentifier("playerToast")
             }
