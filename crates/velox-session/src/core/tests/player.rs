@@ -270,6 +270,7 @@ impl FakePlayer {
             },
             PlayerCommand::SetAudioDelay(_)
             | PlayerCommand::SetSubtitleDelay(_)
+            | PlayerCommand::SetSubtitlesHidden(_)
             | PlayerCommand::ReloadAudio
             | PlayerCommand::SetOption { .. } => {}
         }

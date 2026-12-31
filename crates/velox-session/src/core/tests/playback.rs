@@ -1285,3 +1285,31 @@ fn a_retry_after_a_failed_open_saves_only_positions_the_player_reported() {
     rig.end_file(entry, EndFileReason::Quit, 0);
     assert_eq!(rig.saved, [(30_000, false)]);
 }
+
+/// A reconnect loads the file again, which must not keep what a drag hid.
+#[test]
+fn a_load_after_a_failure_shows_hidden_subtitles_again() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(20_000);
+    rig.must(Command::SetSubtitlesHidden(true));
+    let hidden = PlayerCommand::SetSubtitlesHidden(true);
+    assert_eq!(rig.sent.last(), Some(&hidden));
+    rig.end_file(1, EndFileReason::Error, -13);
+
+    let from = rig.sent.len();
+    rig.must(Command::Retry);
+    while !rig.jobs.is_empty() {
+        rig.finish_job();
+    }
+    let sent = &rig.sent[from..];
+    let shown = sent
+        .iter()
+        .position(|c| *c == PlayerCommand::SetSubtitlesHidden(false))
+        .expect("shown again");
+    let load = sent
+        .iter()
+        .position(|c| matches!(c, PlayerCommand::Load(_)))
+        .expect("loaded again");
+    assert!(shown < load);
+}

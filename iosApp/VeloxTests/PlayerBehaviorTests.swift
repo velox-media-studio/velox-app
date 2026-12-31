@@ -315,7 +315,7 @@ struct PlayerOpenIdentityTests {
         await close()
     }
 
-    @Test func draggingOverANetworkSeeksOnlyWhenTheFingerRests() async throws {
+    @Test func aDragSeeksOnceAndOnlyWhenItIsLetGo() async throws {
         let url = temporaryFile("rest.wav")
         defer { try? FileManager.default.removeItem(at: url) }
         try writeSilence(to: url, seconds: 30)
@@ -323,38 +323,26 @@ struct PlayerOpenIdentityTests {
         model.open(url: url, title: "Rest", paused: true)
         #expect(await wait { isLoaded(durationMs: 30_000) })
         try await Task.sleep(for: .seconds(1))
-        model.playsOverNetwork = true
-        let before = model.debugDragSeeks
-        let started = ContinuousClock.now
+        let before = model.debugScrubSeeks
         for step in 1...30 {
             model.scrubMoved(to: Double(step) / 40)
         }
-        #expect(model.debugDragSeeks == before, "no seek while the finger moves")
-        #expect(model.position.shownMs == 22_500, "the time still follows it")
-        #expect(await wait { model.debugDragSeeks == before + 1 })
-        #expect(ContinuousClock.now - started >= .milliseconds(400))
-
-        // Every report from the player puts back what it knows of this local
-        // file, so what is set by hand has to wait for the last seek's reports.
-        // The seek before has not landed: the next one waits for it.
-        try await Task.sleep(for: .seconds(1))
-        model.playsOverNetwork = true
-        model.seeking = true
-        model.scrubMoved(to: 0.25)
+        #expect(model.position.shownMs == 22_500, "the time follows the finger")
         try await Task.sleep(for: .milliseconds(700))
-        #expect(model.debugDragSeeks == before + 1)
-        model.seeking = false
-        #expect(await wait { model.debugDragSeeks == before + 2 })
+        #expect(model.debugScrubSeeks == before, "no seek while the finger is down")
 
-        // Lifting the finger seeks to the exact place, once, and nothing follows.
-        try await Task.sleep(for: .seconds(1))
-        model.playsOverNetwork = true
-        model.scrubMoved(to: 0.5)
         model.scrubEnded(at: 0.5)
-        try await Task.sleep(for: .milliseconds(700))
-        #expect(model.debugDragSeeks == before + 2)
+        #expect(model.debugScrubSeeks == before + 1)
+        #expect(model.awaitingSeekPicture)
+        #expect(await wait { !model.awaitingSeekPicture })
         #expect(await wait { abs(Int64(model.position.positionMs) - 15_000) < 200 })
-        model.playsOverNetwork = false
+
+        // Let go where it began, or taken away by the system.
+        model.scrubMoved(to: 0.9)
+        model.scrubCancelled()
+        #expect(!model.position.isScrubbing)
+        #expect(model.debugScrubSeeks == before + 1)
+        #expect(abs(Int64(model.position.shownMs) - 15_000) < 200)
         await close()
     }
 
@@ -377,7 +365,7 @@ struct PlayerOpenIdentityTests {
         #expect(!model.position.isScrubbing, "the old drag does not reach the next film")
         model.scrubCancelled()
 
-        // The app leaving the screen ends the drag where it was.
+        // The app leaving the screen ends the drag without a seek.
         model.scrubMoved(to: 0.5)
         #if os(iOS)
         NotificationCenter.default.post(name: UIApplication.didEnterBackgroundNotification, object: nil)
@@ -385,7 +373,7 @@ struct PlayerOpenIdentityTests {
         NotificationCenter.default.post(name: NSApplication.didHideNotification, object: NSApp)
         #endif
         #expect(await wait { !model.position.isScrubbing })
-        #expect(await wait { abs(Int64(model.position.positionMs) - 15_000) < 200 })
+        #expect(model.position.shownMs < 2_000)
         // Back again, or the player stays held for the tests after this one.
         #if os(iOS)
         NotificationCenter.default.post(name: UIApplication.willEnterForegroundNotification, object: nil)

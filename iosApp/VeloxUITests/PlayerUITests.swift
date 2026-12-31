@@ -319,6 +319,39 @@ final class PlayerUITests: XCTestCase {
         roundTrips(app, "shown while buffering")
     }
 
+    /// A real finger on the bar: one seek when it lifts, and the buttons that
+    /// gave way during the drag take taps again.
+    @MainActor
+    func test14ButtonsAfterADrag() throws {
+        try XCTSkipIf(isPad)
+        let app = try play("-veloxKeepControls")
+        let bar = element(app, "playerProgress")
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.5)))
+        XCTAssertTrue(wait(5) { self.seconds(app, "playerCurrentTime") > 1500 }, "went where it was let go")
+        let before = seconds(app, "playerCurrentTime")
+        element(app, "playerForward30").tap()
+        XCTAssertTrue(wait(5) { self.seconds(app, "playerCurrentTime") >= before + 25 }, "the middle key")
+        XCTAssertTrue(element(app, "playerClose").isHittable)
+        element(app, "playerLock").tap()
+        XCTAssertTrue(wait(5) { !self.element(app, "playerClose").exists }, "the lock button")
+
+        // Held there as a finger would, to see the page sideways and upright.
+        let prefs = ["-veloxKeepControls", "-uiPrefs", "velox.uitest.drag"]
+        var held = launch(["-playFile", try media("chaptered.mkv"), "-veloxScrub", "0.62"] + prefs)
+        XCTAssertTrue(element(held, "playerBubble").waitForExistence(timeout: 20))
+        sleep(3)
+        shot("drag-sideways")
+        held = launch(["-playFile", try media("chaptered.mkv")] + prefs)
+        XCTAssertTrue(element(held, "playerTurn").waitForExistence(timeout: 20))
+        element(held, "playerTurn").tap()
+        sleep(2)
+        held = launch(["-playFile", try media("chaptered.mkv"), "-veloxScrub", "0.62", "-uiKeepPrefs"] + prefs)
+        XCTAssertTrue(element(held, "playerBubble").waitForExistence(timeout: 20))
+        sleep(3)
+        shot("drag-upright")
+    }
+
     @MainActor
     func test08NextAndTheList() throws {
         try XCTSkipIf(environment["VELOX_LIST"] == nil, "no clips in the app's folder")

@@ -92,6 +92,13 @@ impl PlayerSession {
             .send_command(Command::SetSubtitleDelay(delay_ms))
     }
 
+    /// Hides the subtitles for a while: during a seek bar drag, or under a
+    /// notice. Not saved; a change of file, a stop and a reconnect show them.
+    pub fn set_subtitles_hidden(&self, hidden: bool) -> Result<(), SessionError> {
+        self.inner()
+            .send_command(Command::SetSubtitlesHidden(hidden))
+    }
+
     /// Seeks to the start of chapter `index` (0-based).
     pub fn seek_to_chapter(&self, index: u32) -> Result<(), SessionError> {
         self.inner().send_command(Command::SeekToChapter(index))

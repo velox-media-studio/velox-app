@@ -275,3 +275,48 @@ fn stop_after_this_one_beats_the_next_item() {
 fn stop_after_this_one_beats_repeating_it() {
     stops_after_this_one(QueueMode::RepeatOne);
 }
+
+fn subtitles_shown(player: &Player) -> (String, String) {
+    (
+        player.property("sub-visibility"),
+        player.property("secondary-sub-visibility"),
+    )
+}
+
+#[test]
+fn hidden_subtitles_come_back_with_the_next_file_and_after_a_stop() {
+    let Some(player) = Player::with(|_| {}) else {
+        return;
+    };
+    let session = &player.session;
+    let items = queue(&player, &[wav(20_000, 8_000, 1), wav(20_000, 8_000, 1)]);
+    session
+        .open_queue(items, 0, StartAt::Beginning, false)
+        .unwrap();
+    player.playing_at(300);
+    let shown = ("yes".to_string(), "yes".to_string());
+    let hidden = ("no".to_string(), "no".to_string());
+    let selected = (player.property("sid"), player.property("secondary-sid"));
+    let hide = || {
+        session.set_subtitles_hidden(true).unwrap();
+        player.wait("hidden", |_| subtitles_shown(&player) == hidden);
+    };
+
+    hide();
+    assert_eq!(
+        (player.property("sid"), player.property("secondary-sid")),
+        selected
+    );
+    session.set_subtitles_hidden(false).unwrap();
+    player.wait("shown", |_| subtitles_shown(&player) == shown);
+
+    hide();
+    session.next().unwrap();
+    player.wait("the next one", |s| current(s) == Some("1"));
+    player.wait("shown", |_| subtitles_shown(&player) == shown);
+
+    player.playing_at(300);
+    hide();
+    session.stop().unwrap();
+    player.wait("shown", |_| subtitles_shown(&player) == shown);
+}

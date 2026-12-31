@@ -155,6 +155,9 @@ pub enum Command<R> {
     TogglePlayPause,
     Stop,
     Retry,
+    /// Hides both subtitle lines without changing what is selected. Undone by
+    /// the next load or stop.
+    SetSubtitlesHidden(bool),
     SeekTo {
         position_ms: u64,
         mode: SeekMode,
@@ -530,6 +533,7 @@ pub enum PlayerCommand {
     SetSecondarySubtitle(Option<i64>),
     SetAudioDelay(i64),
     SetSubtitleDelay(i64),
+    SetSubtitlesHidden(bool),
     Seek {
         target: SeekTarget,
         mode: SeekMode,

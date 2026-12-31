@@ -111,6 +111,7 @@ pub struct SessionCore<R> {
     saves: Saves,
 
     // What the player holds, as of the last queued command.
+    subtitles_hidden: bool,
     player_file: PlayerFile,
     player_entry: Option<i64>,
     last_file_command: Option<CommandId>,
@@ -170,6 +171,7 @@ impl<R: Clone> SessionCore<R> {
             sent: BTreeMap::new(),
             refused_options: BTreeSet::new(),
             saves: Saves::default(),
+            subtitles_hidden: false,
             player_file: PlayerFile::None,
             player_entry: None,
             last_file_command: None,

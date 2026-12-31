@@ -660,7 +660,14 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
+    pub(super) fn show_subtitles(&mut self) {
+        if std::mem::take(&mut self.subtitles_hidden) {
+            self.send(PlayerCommand::SetSubtitlesHidden(false), Sent::Other);
+        }
+    }
+
     pub(super) fn stop_player(&mut self) {
+        self.show_subtitles();
         let id = self.send(PlayerCommand::Stop, Sent::Stop);
         self.player_file = PlayerFile::None;
         self.supersede(id);
@@ -974,6 +981,7 @@ impl<R: Clone> SessionCore<R> {
         };
         attempt.url = Some(prepared.url);
         attempt.loaded_with = Some(params.clone());
+        self.show_subtitles();
         let id = self.send(
             PlayerCommand::Load(params),
             Sent::Load {

@@ -558,15 +558,6 @@ impl PlayerSession {
         settle(retired);
     }
 
-    /// Bytes the kept pictures take on disk.
-    pub fn preview_cache_size(&self) -> u64 {
-        self.inner.preview_cache().size()
-    }
-
-    pub fn clear_preview_cache(&self) {
-        self.inner.preview_cache().clear();
-    }
-
     /// Removes the kept pictures of the files of one source, named as in their
     /// [`PreviewIdentity`].
     pub fn remove_preview_source(&self, source: &str) {

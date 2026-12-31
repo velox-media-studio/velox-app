@@ -1526,6 +1526,17 @@ impl FfiPlayerSession {
             .map_err(session_error)
     }
 
+    /// Hides the primary and secondary subtitles for a while, keeping the
+    /// selected tracks. A change of file, a stop and a reconnect show them
+    /// again.
+    ///
+    /// Thread-safe; does not wait for the player.
+    pub fn set_subtitles_hidden(&self, hidden: bool) -> Result<(), VeloxFfiError> {
+        self.inner
+            .set_subtitles_hidden(hidden)
+            .map_err(session_error)
+    }
+
     /// Seeks to the start of chapter `index` (0-based).
     ///
     /// Thread-safe; does not wait for the player.

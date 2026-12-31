@@ -662,3 +662,10 @@ Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
 Audio only, not seekable, unknown duration and server transcoding answer
 `Unavailable`. Nothing marks media as transcoded yet.
+
+## Hiding subtitles for a while
+
+`set_subtitles_hidden` turns `sub-visibility` and `secondary-sub-visibility`
+off, for a seek bar drag or a notice that would cover them. The selected tracks
+stay and nothing is saved. A load (change of item, reconnect) and a stop show
+them again.

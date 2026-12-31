@@ -49,6 +49,13 @@ impl PlayerCommand {
     pub fn bridge_calls(&self) -> Vec<BridgeCall> {
         let one = match self {
             Self::Load(params) => return load_calls(params),
+            Self::SetSubtitlesHidden(hidden) => {
+                let shown = if *hidden { "no" } else { "yes" };
+                return vec![
+                    set("sub-visibility", shown),
+                    set("secondary-sub-visibility", shown),
+                ];
+            }
             Self::Stop => command(&["stop"]),
             Self::SetPaused(paused) => BridgeCall::SetBool("pause", *paused),
             Self::SetSpeed(speed) => BridgeCall::SetDouble("speed", *speed),
