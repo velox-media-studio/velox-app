@@ -62,12 +62,13 @@ data class WallQuery(
     val genre: String? = null,
     val sort: WallSort = WallSort.AddedAt,
     val direction: SortDirection = SortDirection.Descending,
+    val posterBadges: Boolean = false,
 ) {
     val isFiltered: Boolean
         get() = category != WallCategory.All || unwatched || longUnwatched || uhd4K || hdr || year != null || genre != null
 
     val cleared: WallQuery
-        get() = WallQuery(sort = sort, direction = direction)
+        get() = WallQuery(sort = sort, direction = direction, posterBadges = posterBadges)
 }
 
 @Immutable
@@ -95,6 +96,7 @@ data class WallItem(
     val progressPercent: Int? = null,
     val seasonCount: Int? = null,
     val unwatchedEpisodes: Int? = null,
+    val badges: List<QualityBadge> = emptyList(),
 ) {
     val key: WallItemKey get() = WallItemKey(mediaType, id)
 }

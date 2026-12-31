@@ -19,6 +19,7 @@ import io.github.veloxmediastudio.velox.data.model.AppearanceChoice
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
+import io.github.veloxmediastudio.velox.data.model.PosterBadgeChoice
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
 import io.github.veloxmediastudio.velox.data.model.SourcesClient
@@ -66,6 +67,11 @@ class AppModel(
     )
     val appearance: StateFlow<AppearanceChoice> = _appearance.asStateFlow()
 
+    private val _posterBadges = MutableStateFlow(
+        PosterBadgeChoice.fromStored(prefs.getString("posterBadges", null)),
+    )
+    val posterBadges: StateFlow<PosterBadgeChoice> = _posterBadges.asStateFlow()
+
     private val _playerPresented = MutableStateFlow(false)
     val playerPresented: StateFlow<Boolean> = _playerPresented.asStateFlow()
 
@@ -106,6 +112,7 @@ class AppModel(
     val missingMetadataKey: Boolean get() = coreHost?.missingMetadataKey ?: false
 
     fun start() {
+        libraryStore.setPosterBadges(_posterBadges.value.isEnabled)
         networkWatcher?.start()
         libraryStore.start()
         sourcesSession.start()
@@ -129,6 +136,12 @@ class AppModel(
     fun setAppearance(choice: AppearanceChoice) {
         _appearance.value = choice
         prefs.edit().putString("appearance", choice.storedValue).apply()
+    }
+
+    fun setPosterBadges(choice: PosterBadgeChoice) {
+        _posterBadges.value = choice
+        prefs.edit().putString("posterBadges", choice.storedValue).apply()
+        libraryStore.setPosterBadges(choice.isEnabled)
     }
 
     fun play(target: PlayTarget) {

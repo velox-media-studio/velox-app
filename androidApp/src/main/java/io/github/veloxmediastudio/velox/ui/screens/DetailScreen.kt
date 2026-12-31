@@ -759,6 +759,7 @@ private fun MainInfoColumn(
             bodyColor = bodyColor,
             fmt = fmt,
             anchorTablet = isTablet,
+            darkOverlay = darkOverlay,
         )
     }
     Box(Modifier.fillMaxWidth().padding(top = 18.dp)) {
@@ -815,6 +816,7 @@ private fun MainInfoColumn(
     )
 }
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun SpecRow(
     metadata: io.github.veloxmediastudio.velox.data.model.FileMetadata,
@@ -827,20 +829,47 @@ private fun SpecRow(
     bodyColor: Color,
     fmt: io.github.veloxmediastudio.velox.ui.format.FormatStrings,
     anchorTablet: Boolean,
+    darkOverlay: Boolean = false,
 ) {
     val colors = LocalVeloxColors.current
-    val labels = remember(metadata, fmt) { specLabels(metadata, fmt) }
-    val density = LocalDensity.current
-    val lineHeight = (VeloxType.spec.lineHeight.value * density.fontScale).dp
+    val badges = remember(version.badges, metadata) {
+        version.badges.ifEmpty { io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.fromMetadata(metadata) }
+    }
     val qualityText = qualityLabel(quality?.id ?: "original")
     val qualityCd = qualityText + " " + stringResource(R.string.cd_quality)
-    val gap = 14.dp
-    Layout(
+    androidx.compose.foundation.layout.FlowRow(
         modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-        content = {
-            labels.forEach { label ->
-                Text(text = label, color = bodyColor, style = VeloxType.spec)
-            }
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+        itemVerticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (badges.isNotEmpty()) {
+            io.github.veloxmediastudio.velox.ui.components.QualityBadges(
+                badges = badges,
+                size = io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize.Large,
+                surface = if (darkOverlay) {
+                    io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface.Artwork
+                } else {
+                    io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface.Page
+                },
+            )
+        }
+        Row(
+            modifier = Modifier
+                .clip(RoundedCornerShape(8.dp))
+                .then(
+                    if (hasMultipleQualities) {
+                        Modifier
+                            .clickable(role = Role.Button) { onQualityOpenChange(!qualityOpen) }
+                            .semantics { contentDescription = qualityCd }
+                            .padding(horizontal = 4.dp, vertical = 2.dp)
+                    } else {
+                        Modifier
+                    },
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
             Text(text = qualityText, color = colors.lpt, style = VeloxType.spec)
             if (hasMultipleQualities) {
                 Icon(
@@ -849,57 +878,6 @@ private fun SpecRow(
                     tint = colors.lpt,
                     modifier = Modifier.size(16.dp),
                 )
-                Box(
-                    Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(role = Role.Button) { onQualityOpenChange(!qualityOpen) }
-                        .semantics { contentDescription = qualityCd },
-                )
-            }
-        },
-    ) { measurables, constraints ->
-        val densityScope = this
-        val textCount = labels.size + 1
-        val gapPx = with(densityScope) { gap.roundToPx() }
-        val lineHeightPx = with(densityScope) { lineHeight.roundToPx() }
-        val touchSizePx = with(densityScope) { 48.dp.roundToPx() }
-        val iconSizePx = with(densityScope) { 16.dp.roundToPx() }
-        val padPx = with(densityScope) { 4.dp.roundToPx() }
-        val textPlaceables = (0 until textCount).map { i ->
-            measurables[i].measure(Constraints())
-        }
-        val baselines = textPlaceables.map { it[FirstBaseline] }
-        val commonBaseline = baselines.filter { it >= 0 }.maxOrNull() ?: 0
-        var x = 0
-        val xs = IntArray(textCount)
-        for (i in 0 until textCount) {
-            xs[i] = x
-            x += textPlaceables[i].width + gapPx
-        }
-        var arrowMeasurable = if (hasMultipleQualities) measurables[textCount] else null
-        var touchMeasurable = if (hasMultipleQualities) measurables[textCount + 1] else null
-        val arrow = arrowMeasurable?.measure(Constraints.fixed(iconSizePx, iconSizePx))
-        val qualityIndex = textCount - 1
-        val qualityPlaceable = textPlaceables[qualityIndex]
-        val visualWidth = qualityPlaceable.width + if (arrow != null) (with(densityScope) { 3.dp.roundToPx() } + iconSizePx) else 0
-        val touchWidth = maxOf(touchSizePx, visualWidth + padPx * 2)
-        val touch = touchMeasurable?.measure(Constraints.fixed(touchWidth, touchSizePx))
-        val topForText = textPlaceables.mapIndexed { i, p ->
-            val b = baselines[i].let { if (it >= 0) it else commonBaseline }
-            commonBaseline - b
-        }
-        val maxBottom = textPlaceables.mapIndexed { i, p -> topForText[i] + p.height }.maxOrNull() ?: lineHeightPx
-        val rowHeight = maxOf(lineHeightPx, maxBottom)
-        layout(constraints.maxWidth, rowHeight) {
-            textPlaceables.forEachIndexed { i, p -> p.placeRelative(xs[i], topForText[i]) }
-            if (arrow != null) {
-                val qx = xs[qualityIndex]
-                val qy = topForText[qualityIndex]
-                val visualCenterY = qy + qualityPlaceable.height / 2
-                arrow.placeRelative(qx + qualityPlaceable.width + with(densityScope) { 3.dp.roundToPx() }, visualCenterY - iconSizePx / 2)
-                val touchX = maxOf(0, qx + qualityPlaceable.width / 2 - touchWidth / 2)
-                val touchY = visualCenterY - touchSizePx / 2
-                touch?.placeRelative(touchX, touchY)
             }
         }
     }
@@ -1556,7 +1534,12 @@ private fun VersionRow(
 ) {
     val colors = LocalVeloxColors.current
     val playable = isVersionPlayable(version)
-    val title = versionTitle(version.file.metadata, fmt, libraryFileName(version.file.locator))
+    val badges = remember(version.badges, version.file.metadata) {
+        version.badges.ifEmpty { io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.fromMetadata(version.file.metadata) }
+    }
+    val plainTitle = remember(badges, version.file.locator) {
+        io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.plainTitle(badges, libraryFileName(version.file.locator))
+    }
     val subtitle = versionSubtitle(version, fmt)
     val active = selected && playable
     Row(
@@ -1581,8 +1564,15 @@ private fun VersionRow(
                 modifier = Modifier.size(20.dp),
             )
         }
-        Column(Modifier.weight(1f).padding(start = 13.dp)) {
-            Text(text = title, color = colors.tx, style = VeloxType.rowTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+        Column(Modifier.weight(1f).padding(start = 13.dp), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            if (plainTitle != null) {
+                Text(text = plainTitle, color = colors.tx, style = VeloxType.rowTitle, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            } else {
+                io.github.veloxmediastudio.velox.ui.components.QualityBadges(
+                    badges = badges,
+                    size = io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize.Medium,
+                )
+            }
             Text(text = subtitle, color = colors.dm, style = VeloxType.small, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
     }

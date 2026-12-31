@@ -807,6 +807,18 @@ private fun FolderListRow(
             if (caption.isNotEmpty()) {
                 Text(caption, color = colors.t2, style = VeloxType.micro, maxLines = 1)
             }
+            if (!entry.isFolder && entry.badges.isNotEmpty()) {
+                val compact = remember(entry.badges) {
+                    io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.compact(entry.badges)
+                }
+                if (compact.isNotEmpty()) {
+                    io.github.veloxmediastudio.velox.ui.components.QualityBadges(
+                        badges = compact,
+                        size = io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize.Small,
+                        modifier = Modifier.padding(top = 2.dp),
+                    )
+                }
+            }
         }
 
         Box {
@@ -889,6 +901,16 @@ private fun FolderGridItem(
         if (entry.isFolder) {
             val sub = formatFolderSummary(summary)
             if (sub.isNotEmpty()) Text(sub, color = colors.t2, style = VeloxType.micro, maxLines = 1)
+        } else if (entry.badges.isNotEmpty()) {
+            val compact = remember(entry.badges) {
+                io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.compact(entry.badges)
+            }
+            if (compact.isNotEmpty()) {
+                io.github.veloxmediastudio.velox.ui.components.QualityBadges(
+                    badges = compact,
+                    size = io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize.Small,
+                )
+            }
         }
     }
 }

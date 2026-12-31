@@ -50,6 +50,7 @@ import io.github.veloxmediastudio.velox.data.model.AppearanceChoice
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryFolderRule
 import io.github.veloxmediastudio.velox.data.model.LibraryRules
+import io.github.veloxmediastudio.velox.data.model.PosterBadgeChoice
 import io.github.veloxmediastudio.velox.data.model.SourceItem
 import io.github.veloxmediastudio.velox.data.model.SourceKind
 import io.github.veloxmediastudio.velox.data.model.SourceProblem
@@ -67,6 +68,8 @@ import kotlinx.coroutines.launch
 fun SettingsScreen(
     appearance: AppearanceChoice,
     onSelectAppearance: (AppearanceChoice) -> Unit,
+    posterBadges: PosterBadgeChoice = PosterBadgeChoice.Off,
+    onSelectPosterBadges: (PosterBadgeChoice) -> Unit = {},
     imageCache: ImageCacheClient,
     sourcesSession: SourcesSession,
     onBack: () -> Unit,
@@ -80,6 +83,7 @@ fun SettingsScreen(
     val sourcesState by sourcesSession.state.collectAsStateWithLifecycle()
     var cacheBytes by remember { mutableStateOf<Long?>(null) }
     var confirmClearCache by remember { mutableStateOf(false) }
+    var posterBadgeMenuOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) {
         cacheBytes = runCatching { imageCache.size() }.getOrDefault(0L)
@@ -133,26 +137,84 @@ fun SettingsScreen(
                 }
             }
 
-            // Library / Image Cache
+            // Library / Poster Badges & Image Cache
             item(key = "library-cache") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(stringResource(R.string.settings_library), color = colors.t2, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(stringResource(R.string.settings_image_cache), color = colors.tx, style = VeloxType.body)
-                                val sizeLabel = cacheBytes?.let { formatFileSize(it, fmt) } ?: "…"
-                                Text(sizeLabel, color = colors.t2, style = VeloxType.micro)
+                        Column {
+                            Box {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clickable(role = Role.Button) { posterBadgeMenuOpen = true }
+                                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_poster_badges),
+                                        color = colors.tx,
+                                        style = VeloxType.body,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = stringResource(
+                                            if (posterBadges == PosterBadgeChoice.UhdAndHdr) R.string.settings_poster_badges_uhd_hdr
+                                            else R.string.settings_poster_badges_off,
+                                        ),
+                                        color = colors.t2,
+                                        style = VeloxType.small,
+                                    )
+                                    Icon(Icons.Default.ChevronRight, null, tint = colors.t3, modifier = Modifier.size(18.dp))
+                                }
+                                androidx.compose.material3.DropdownMenu(
+                                    expanded = posterBadgeMenuOpen,
+                                    onDismissRequest = { posterBadgeMenuOpen = false },
+                                ) {
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.settings_poster_badges_off),
+                                                fontWeight = if (posterBadges == PosterBadgeChoice.Off) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            posterBadgeMenuOpen = false
+                                            onSelectPosterBadges(PosterBadgeChoice.Off)
+                                        },
+                                    )
+                                    androidx.compose.material3.DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                text = stringResource(R.string.settings_poster_badges_uhd_hdr),
+                                                fontWeight = if (posterBadges == PosterBadgeChoice.UhdAndHdr) FontWeight.Bold else FontWeight.Normal,
+                                            )
+                                        },
+                                        onClick = {
+                                            posterBadgeMenuOpen = false
+                                            onSelectPosterBadges(PosterBadgeChoice.UhdAndHdr)
+                                        },
+                                    )
+                                }
                             }
-                            Text(
-                                text = stringResource(R.string.settings_clear_cache),
-                                color = Color(0xFFFF453A),
-                                style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
-                                modifier = Modifier.clickable { confirmClearCache = true },
-                            )
+                            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 14.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(stringResource(R.string.settings_image_cache), color = colors.tx, style = VeloxType.body)
+                                    val sizeLabel = cacheBytes?.let { formatFileSize(it, fmt) } ?: "…"
+                                    Text(sizeLabel, color = colors.t2, style = VeloxType.micro)
+                                }
+                                Text(
+                                    text = stringResource(R.string.settings_clear_cache),
+                                    color = Color(0xFFFF453A),
+                                    style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
+                                    modifier = Modifier.clickable { confirmClearCache = true },
+                                )
+                            }
                         }
                     }
                 }

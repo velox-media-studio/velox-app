@@ -338,4 +338,22 @@
     <string name="player_sub_hearing">无障碍</string>
     <string name="player_next">下一项</string>
     <string name="player_previous">上一项</string>
+    <string name="settings_poster_badges">海报上的标记</string>
+    <string name="settings_poster_badges_off">不显示</string>
+    <string name="settings_poster_badges_uhd_hdr">只标 4K 和 HDR</string>
+    <string name="quality_uhd8k">8K 超高清</string>
+    <string name="quality_uhd4k">4K 超高清</string>
+    <string name="quality_qhd1440">2K，1440p</string>
+    <string name="quality_hd1080">高清 1080p</string>
+    <string name="quality_hd720">高清 720p</string>
+    <string name="quality_sd">标清</string>
+    <string name="quality_dolby_vision">杜比视界</string>
+    <string name="quality_dolby_atmos">全景声</string>
+    <string name="quality_truehd">TrueHD 无损</string>
+    <string name="quality_dtshd">DTS-HD 无损</string>
+    <string name="quality_channels">%1$s 声道</string>
+    <string name="quality_frame_rate">每秒 %1$d 帧</string>
+    <string name="quality_output_hdr">%1$s，按 HDR 输出</string>
+    <string name="quality_output_sdr">%1$s，现在转成 SDR</string>
+    <string name="quality_separator">，</string>
 </resources>

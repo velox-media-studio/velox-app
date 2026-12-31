@@ -184,6 +184,7 @@ class CoreLibraryBrowseClient(private val host: CoreHost) : LibraryBrowseClient 
                 direction = query.direction.toFfi(),
                 limit = limit.coerceAtLeast(1).toUInt(),
                 offset = offset.coerceAtLeast(0).toUInt(),
+                posterBadges = query.posterBadges,
             ),
         )
         ffiPage.toModel()

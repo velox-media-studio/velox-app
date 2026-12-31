@@ -111,6 +111,7 @@ data class FolderEntry(
     val watched: Boolean = false,
     val durationMs: Long? = null,
     val thumbnail: ImageRef? = null,
+    val badges: List<QualityBadge> = emptyList(),
 )
 
 enum class RefreshProblem {
