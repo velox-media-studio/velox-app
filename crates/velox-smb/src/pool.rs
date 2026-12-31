@@ -405,8 +405,15 @@ impl Pool {
                 if len <= 1 {
                     Arc::clone(&self.inner.slots[0])
                 } else {
-                    let idx = self.inner.next_playback.fetch_add(1, Ordering::Relaxed);
-                    Arc::clone(&self.inner.slots[1 + idx % (len - 1)])
+                    // The least busy one, so that a second file read beside
+                    // the one playing gets a connection of its own; in turn
+                    // among equals.
+                    let turn = self.inner.next_playback.fetch_add(1, Ordering::Relaxed);
+                    let busy: Vec<usize> = self.inner.slots[1..]
+                        .iter()
+                        .map(|slot| slot.active.load(Ordering::SeqCst))
+                        .collect();
+                    Arc::clone(&self.inner.slots[1 + least_busy(&busy, turn)])
                 }
             }
         };
@@ -588,8 +595,27 @@ pub(crate) async fn probe_smb1(host: &str, port: u16, timeout_duration: Duration
     )
 }
 
+/// The index with the fewest users, counting from `turn` among equals.
+fn least_busy(busy: &[usize], turn: usize) -> usize {
+    let len = busy.len().max(1);
+    (0..len)
+        .map(|i| (turn % len + i) % len)
+        .min_by_key(|&i| busy.get(i))
+        .unwrap_or(0)
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_new_file_takes_the_least_busy_playback_connection() {
+        use super::least_busy;
+        // In turn while all are equally busy.
+        assert_eq!([0, 1, 2].map(|turn| least_busy(&[0, 0], turn)), [0, 1, 0]);
+        // Never the one the player reads from, whosever turn it is.
+        assert_eq!([0, 1].map(|turn| least_busy(&[1, 0], turn)), [1, 1]);
+        assert_eq!([0, 1].map(|turn| least_busy(&[0, 2], turn)), [0, 0]);
+    }
+
     use super::*;
     use std::sync::atomic::AtomicUsize;
 

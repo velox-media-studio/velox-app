@@ -82,6 +82,21 @@ impl LocalFileSource {
     }
 }
 
+impl LocalFileSource {
+    /// Reads an already open file. Positional reads leave its offset alone.
+    pub fn from_file(file: std::fs::File) -> Result<Self, ProtocolError> {
+        let meta = file.metadata().map_err(ProtocolError::Io)?;
+        if !meta.is_file() {
+            return Err(ProtocolError::Unsupported("not a regular file".to_string()));
+        }
+        Ok(Self {
+            file: Arc::new(file),
+            size: meta.len(),
+            mime: guess_mime(Path::new("")).to_string(),
+        })
+    }
+}
+
 impl MediaSource for LocalFileSource {
     fn max_parallel_reads(&self) -> usize {
         8

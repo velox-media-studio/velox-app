@@ -6,9 +6,7 @@ const VIDEO_EXTENSIONS: &[&str] = &[
     "mts", "mpg", "mpeg", "m2v", "vob", "ogv", "ogm", "rm", "rmvb", "3gp", "3g2", "divx", "dv",
     "mxf",
 ];
-const SUBTITLE_EXTENSIONS: &[&str] = &[
-    "srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "smi", "ttml",
-];
+const SUBTITLE_EXTENSIONS: &[&str] = &["srt", "ass", "ssa", "sub", "idx", "sup", "vtt", "smi"];
 const IMAGE_EXTENSIONS: &[&str] = &["jpg", "jpeg", "png", "webp"];
 const SYSTEM_FOLDERS: &[&str] = &[
     "@eadir",

@@ -16,6 +16,7 @@ tracing.workspace = true
 url.workspace = true
 velox-model = { path = "../velox-model" }
 velox-player = { path = "../velox-player" }
+velox-preview = { path = "../velox-preview" }
 velox-protocol = { path = "../velox-protocol" }
 
 [target.'cfg(unix)'.dependencies]

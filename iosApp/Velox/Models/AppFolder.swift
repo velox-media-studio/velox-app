@@ -4,10 +4,11 @@
 import Foundation
 
 /// The extensions of the files the app offers to play.
+/// Keep in step with crates/velox-scan/src/media.rs (VIDEO_EXTENSIONS).
 nonisolated let playableExtensions = [
-    "mp4", "mov", "m4v", "mkv", "webm", "ts", "m2ts", "mts",
-    "avi", "flv", "wmv", "rmvb", "rm", "mpg", "mpeg", "vob",
-    "3gp", "ogv", "divx",
+    "mkv", "mk3d", "mp4", "m4v", "mov", "avi", "wmv", "asf", "flv", "f4v",
+    "webm", "ts", "m2ts", "mts", "mpg", "mpeg", "m2v", "vob", "ogv", "ogm",
+    "rm", "rmvb", "3gp", "3g2", "divx", "dv", "mxf",
 ]
 
 /// What is in a folder at one moment. Hidden entries are left out.

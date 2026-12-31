@@ -15,6 +15,7 @@ members = [
     "crates/velox-sources",
     "crates/velox-ffi",
     "crates/velox-mediaserver",
+    "crates/velox-preview",
 ]
 
 [workspace.package]
@@ -50,4 +51,12 @@ strip = "symbols"
 opt-level = 3
 
 [profile.release.package.libsqlite3-sys]
+opt-level = 3
+
+# The JPEG encoder runs while the finger is on the seek bar; built for size it
+# takes several times as long.
+[profile.release.package.image]
+opt-level = 3
+
+[profile.release.package.velox-preview]
 opt-level = 3
