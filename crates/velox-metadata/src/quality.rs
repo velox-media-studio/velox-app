@@ -22,8 +22,20 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
     let stem = file_name
         .rsplit_once('.')
         .map_or(file_name, |(stem, _)| stem);
-    let (width, height) = name_size(stem).unzip();
-    let formats = detect_hdr_formats(stem);
+    let found = Mentions::of(stem);
+    // A rate written onto the size, as in "4K60", hides both.
+    static GLUED: OnceLock<Regex> = OnceLock::new();
+    let stem = &*if found.size {
+        re_cell(&GLUED, r"(?i)(8k|4k|2160p|1080p|720p)(48|50|60|120)").replace_all(stem, "$1 $2")
+    } else {
+        stem.into()
+    };
+    let (width, height) = found.size.then(|| name_size(stem)).flatten().unzip();
+    let formats = if found.range {
+        detect_hdr_formats(stem)
+    } else {
+        Vec::new()
+    };
     let hdr = [
         HdrFormat::DolbyVision,
         HdrFormat::Hdr10Plus,
@@ -32,7 +44,12 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
     ]
     .into_iter()
     .find(|format| formats.contains(format));
-    let best_audio = detect_audio_tracks(stem)
+    let tracks = if found.sound {
+        detect_audio_tracks(stem)
+    } else {
+        Vec::new()
+    };
+    let best_audio = tracks
         .iter()
         .filter_map(|token| {
             if token.starts_with("Atmos") {
@@ -50,20 +67,30 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
         .max();
 
     static CHANNELS: OnceLock<Regex> = OnceLock::new();
-    let channels = re_cell(&CHANNELS, r"(?:^|[^0-9])([567])\.1(?:ch)?(?:$|[^0-9])")
-        .captures_iter(stem)
-        .filter_map(|found| found[1].parse::<u32>().ok())
-        .max()
+    let channels = found
+        .channels
+        .then(|| {
+            re_cell(&CHANNELS, r"(?:^|[^0-9])([567])\.1(?:ch)?(?:$|[^0-9])")
+                .captures_iter(stem)
+                .filter_map(|found| found[1].parse::<u32>().ok())
+                .max()
+        })
+        .flatten()
         .map(|front| front + 1);
 
     static FPS: OnceLock<Regex> = OnceLock::new();
-    let frame_rate_milli = re_cell(
-        &FPS,
-        r"(?i)(?:^|[^A-Za-z0-9])(48|50|59\.94|60|119\.88|120)[ ._-]?fps(?:$|[^A-Za-z0-9])",
-    )
-    .captures(stem)
-    .and_then(|found| found[1].parse::<f64>().ok())
-    .map(|fps| (fps * 1000.0).round() as u32);
+    let frame_rate_milli = found
+        .rate
+        .then(|| {
+            re_cell(
+                &FPS,
+                r"(?i)(?:^|[^A-Za-z0-9])(48|50|59\.94|60|119\.88|120)[ ._-]?fps(?:$|[^A-Za-z0-9])",
+            )
+            .captures(stem)
+        })
+        .flatten()
+        .and_then(|found| found[1].parse::<f64>().ok())
+        .map(|fps| (fps * 1000.0).round() as u32);
 
     QualityFacts {
         width,
@@ -73,6 +100,53 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
         best_audio,
         audio_channels: channels,
         frame_rate_milli,
+    }
+}
+
+/// Which patterns a name could match, found in one pass. They cost far more
+/// than this, and a folder of thousands of names is turned into badges at
+/// once. Each arm has to cover everything its pattern can match.
+#[derive(Default)]
+struct Mentions {
+    size: bool,
+    range: bool,
+    sound: bool,
+    channels: bool,
+    rate: bool,
+}
+
+impl Mentions {
+    fn of(stem: &str) -> Self {
+        let lower = stem.to_ascii_lowercase();
+        let mut found = Self::default();
+        let mut rest = lower.as_bytes();
+        while !rest.is_empty() {
+            match rest {
+                [b'4', b'3', b'2', b'0', ..]
+                | [b'2', b'1', b'6', b'0', ..]
+                | [b'1', b'4', b'4', b'0', ..]
+                | [b'1', b'0', b'8', b'0', ..]
+                | [b'7', b'2', b'0', ..]
+                | [b'5', b'7', b'6', ..]
+                | [b'4', b'8', b'0', ..]
+                | [b'3', b'6', b'0', ..]
+                | [b'4' | b'8', b'k', ..]
+                | [b'u', b'h', b'd', ..] => found.size = true,
+                [b'h', b'd', b'r', ..]
+                | [b'h', b'l', b'g', ..]
+                | [b'd', b'v', ..]
+                | [b'd', b'o', b'v', b'i', ..]
+                | [b'd', b'o', b'l', b'b', b'y', ..] => found.range = true,
+                [b'a', b't', b'm', b'o', b's', ..]
+                | [b'd', b't', b's', ..]
+                | [b't', b'r', b'u', b'e', b'h', b'd', ..] => found.sound = true,
+                [b'.', b'1', ..] => found.channels = true,
+                [b'f', b'p', b's', ..] => found.rate = true,
+                _ => {}
+            }
+            rest = &rest[1..];
+        }
+        found
     }
 }
 
