@@ -1,7 +1,14 @@
 // The app's own folder, which the Files app and a computer can put videos into:
-// what is in it, when a change has finished and when the first-run page shows.
+// what is in it, when a change has finished and whether it is a source.
 // Foundation only, so that it is tested everywhere.
 import Foundation
+
+/// The extensions of the files the app offers to play.
+nonisolated let playableExtensions = [
+    "mp4", "mov", "m4v", "mkv", "webm", "ts", "m2ts", "mts",
+    "avi", "flv", "wmv", "rmvb", "rm", "mpg", "mpeg", "vob",
+    "3gp", "ogv", "divx",
+]
 
 /// What is in a folder at one moment. Hidden entries are left out.
 nonisolated struct FolderStamp: Sendable, Equatable {
@@ -17,6 +24,12 @@ nonisolated struct FolderStamp: Sendable, Equatable {
     var items: [String: Item] = [:]
 
     var isEmpty: Bool { items.isEmpty }
+
+    var hasVideo: Bool {
+        items.contains { path, item in
+            !item.isFolder && playableExtensions.contains((path as NSString).pathExtension.lowercased())
+        }
+    }
 
     /// The same for the same content, in every launch.
     var signature: String {
@@ -132,12 +145,23 @@ actor FolderSettle {
     }
 }
 
+/// The folder is a source only while there is a video in it.
+nonisolated enum AppFolderRule {
+    enum Step: Equatable { case add, remove, keep }
+
+    /// - Parameter added: The source has been there since the folder last had
+    ///   no video. If it is gone all the same, the user removed it.
+    ///
+    /// Once the step is taken, `added` is the same as `hasVideo`.
+    static func step(hasVideo: Bool, hasSource: Bool, added: Bool) -> Step {
+        if !hasVideo { return hasSource ? .remove : .keep }
+        return hasSource || added ? .keep : .add
+    }
+}
+
 nonisolated enum FirstRun {
-    /// The first-run page stands while there is no source, or only the app's
-    /// own folder with nothing in it. `nil` while that is not yet known.
-    static func wanted(sources: [SourceItem], appFolderHasContent: Bool?) -> Bool? {
-        if sources.contains(where: { $0.displayAddress != appFolderAddress }) { return false }
-        if sources.isEmpty { return true }
-        return appFolderHasContent.map { !$0 }
+    /// The first-run page stands while there is no source.
+    static func wanted(sources: [SourceItem]) -> Bool {
+        sources.isEmpty
     }
 }

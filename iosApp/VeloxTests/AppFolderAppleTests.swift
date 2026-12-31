@@ -149,56 +149,186 @@ struct AppFolderAppleTests {
         #expect(folder.count.all.isEmpty)
     }
 
-    @Test func theFolderBecomesASourceOnceAndStaysRemoved() async throws {
-        let root = try temporaryFolder()
-        defer { try? FileManager.default.removeItem(at: root) }
-        let documents = root.appendingPathComponent("documents", isDirectory: true)
-        try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
-        let memory = root.appendingPathComponent("app-folder.json")
-        let settings = CoreSettings(
-            dataDirectory: root.appendingPathComponent("data", isDirectory: true),
-            cacheDirectory: root.appendingPathComponent("cache", isDirectory: true),
-            documentsDirectory: documents, language: "en-US")
-        let host = CoreHost(settings: settings, secrets: MemorySecretStore(), bookmarks: SecurityScopedBookmarks())
-        host.start()
-        defer { host.shutdown() }
-        let services = try #require(await host.services())
+    /// The app's folder next to the real core, as after a new install.
+    private final class Library {
+        let root: URL
+        let documents: URL
+        let memory: URL
+        let host: CoreHost
         let count = Count()
-        func sync() -> AppFolderSync {
-            AppFolderSync(
+        private(set) var removals = 0
+        /// `false` makes the folder unreadable.
+        let readable = Readable()
+
+        init() throws {
+            root = try temporaryFolder()
+            documents = root.appendingPathComponent("documents", isDirectory: true)
+            try FileManager.default.createDirectory(at: documents, withIntermediateDirectories: true)
+            memory = root.appendingPathComponent("app-folder.json")
+            host = CoreHost(
+                settings: CoreSettings(
+                    dataDirectory: root.appendingPathComponent("data", isDirectory: true),
+                    cacheDirectory: root.appendingPathComponent("cache", isDirectory: true),
+                    documentsDirectory: documents, language: "en-US"),
+                secrets: MemorySecretStore(), bookmarks: SecurityScopedBookmarks())
+            host.start()
+        }
+
+        /// What one launch of the app makes.
+        func launch() async -> AppFolderSync {
+            let count = count
+            let readable = readable
+            let host = host
+            let sync = AppFolderSync(
                 root: documents, file: memory, services: { await host.services() },
                 read: {
                     count.read()
-                    return FolderStamp.read($0)
-                })
+                    return readable.value ? FolderStamp.read($0) : nil
+                },
+                removed: { [weak self] in self?.removals += 1 })
+            await sync.start()
+            return sync
         }
 
-        // Picking the folder in the system's panel is the same source.
-        #expect(try host.folders.add(documents) == appFolderAddress)
-        let first = sync()
-        await first.start()
-        var sources = try await services.sources.list()
-        #expect(sources.map(\.displayAddress) == [appFolderAddress])
-        #expect(first.hasContent == false)
-        let rules = try await services.library.listLibraryFolders(sourceId: sources[0].id)
+        func sources() async throws -> [String] {
+            try await #require(await host.services()).sources.list().map(\.displayAddress)
+        }
+
+        func removeByHand() async throws {
+            let services = try #require(await host.services())
+            let source = try #require(try await services.sources.list().first)
+            try await services.sources.remove(sourceId: source.id)
+        }
+
+        func put(_ name: String) throws {
+            try Data("not really a video".utf8).write(to: documents.appendingPathComponent(name))
+        }
+
+        func delete(_ name: String) throws {
+            try FileManager.default.removeItem(at: documents.appendingPathComponent(name))
+        }
+
+        /// Waits for the folder's source to be there or gone.
+        func becomes(_ expected: [String]) async -> Bool {
+            await until(seconds: 20) { (try? await sources()) == expected }
+        }
+
+        /// Waits for the change to have been acted on.
+        func settled(_ sync: AppFolderSync) async {
+            try? await Task.sleep(for: .milliseconds(300))
+            await sync.settle?.settled()
+        }
+
+        func close() {
+            host.shutdown()
+            try? FileManager.default.removeItem(at: root)
+        }
+    }
+
+    private nonisolated final class Readable: @unchecked Sendable {
+        private let lock = NSLock()
+        private var stored = true
+        var value: Bool {
+            get { lock.withLock { stored } }
+            set { lock.withLock { stored = newValue } }
+        }
+    }
+
+    @Test func theFolderIsASourceOnlyWhileItHoldsAVideo() async throws {
+        let library = try Library()
+        defer { library.close() }
+        let sync = await library.launch()
+        #expect(try await library.sources() == [])
+        try library.put("a.srt")
+        try library.put("notes.txt")
+        await library.settled(sync)
+        #expect(try await library.sources() == [])
+
+        try library.put("a.mkv")
+        #expect(await library.becomes([appFolderAddress]))
+        let services = try #require(await library.host.services())
+        let id = try #require(try await services.sources.list().first).id
+        let rules = try await services.library.listLibraryFolders(sourceId: id)
         #expect(rules.map(\.path) == [""] && rules.allSatisfy(\.included))
 
-        let empty = AppFolderMemory.load(memory).scanned
-        try Data("not really a video".utf8).write(to: documents.appendingPathComponent("a.mkv"))
-        #expect(await until(seconds: 20) { AppFolderMemory.load(memory).scanned != empty })
-        #expect(first.hasContent == true)
-        await first.stop()
+        await library.settled(sync)
+        try library.delete("a.mkv")
+        #expect(await library.becomes([]))
+        #expect(library.removals == 1)
 
-        try await services.sources.remove(sourceId: sources[0].id)
-        let second = sync()
-        await second.start()
-        sources = try await services.sources.list()
-        #expect(sources.isEmpty)
-        #expect(second.hasContent == true)
-        await second.stop()
+        await library.settled(sync)
+        try library.put("b.mp4")
+        #expect(await library.becomes([appFolderAddress]))
+        // The same source again, so that what was watched is still known.
+        #expect(try await services.sources.list().map(\.id) == [id])
+        await sync.stop()
         // Thousands of files must not hold up the app.
-        #expect(count.readCount > 0)
-        #expect(count.mainThreadReads == 0)
+        #expect(library.count.readCount > 0)
+        #expect(library.count.mainThreadReads == 0)
+    }
+
+    @Test func anEmptySourceFromAnEarlierVersionIsRemoved() async throws {
+        let library = try Library()
+        defer { library.close() }
+        // Picking the folder in the system's panel is the same source.
+        #expect(try library.host.folders.add(library.documents) == appFolderAddress)
+        let services = try #require(await library.host.services())
+        let draft = SourceDraft(kind: .local, address: appFolderAddress)
+        let connection = try await services.sources.startConnect(draft: draft.ffi).result()
+        _ = try await connection.save(
+            name: "Velox", checkOnOpen: true, selections: [FfiFolderSelection(path: "", kind: .auto)])
+        var memory = AppFolderMemory()
+        memory.added = true
+        memory.save(library.memory)
+
+        let sync = await library.launch()
+        #expect(try await library.sources() == [])
+        #expect(library.removals == 1)
+        await sync.stop()
+    }
+
+    @Test func aSourceTheUserRemovedStaysAwayUntilTheFolderWasEmpty() async throws {
+        let library = try Library()
+        defer { library.close() }
+        try library.put("a.mkv")
+        let first = await library.launch()
+        #expect(try await library.sources() == [appFolderAddress])
+        await library.settled(first)
+        await first.stop()
+        try await library.removeByHand()
+
+        let second = await library.launch()
+        try library.put("b.mkv")
+        await library.settled(second)
+        #expect(try await library.sources() == [])
+
+        try library.delete("a.mkv")
+        try library.delete("b.mkv")
+        await library.settled(second)
+        #expect(try await library.sources() == [])
+        #expect(!AppFolderMemory.load(library.memory).added)
+        try library.put("c.mkv")
+        #expect(await library.becomes([appFolderAddress]))
+        await second.stop()
+        #expect(library.removals == 0)
+    }
+
+    @Test func aFolderThatCannotBeReadIsLeftAlone() async throws {
+        let library = try Library()
+        defer { library.close() }
+        try library.put("a.mkv")
+        let first = await library.launch()
+        await library.settled(first)
+        await first.stop()
+        try library.delete("a.mkv")
+
+        library.readable.value = false
+        let second = await library.launch()
+        await library.settled(second)
+        #expect(try await library.sources() == [appFolderAddress])
+        #expect(AppFolderMemory.load(library.memory).added)
+        #expect(library.removals == 0)
+        await second.stop()
     }
 }
 

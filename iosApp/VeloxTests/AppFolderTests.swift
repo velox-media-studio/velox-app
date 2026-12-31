@@ -130,14 +130,38 @@ struct AppFolderTests {
         #expect(FolderStamp.read(root.appendingPathComponent("missing")) == nil)
     }
 
-    @Test func firstRunStandsUntilThereIsSomething() {
+    @Test func onlyAPlayableFileCounts() {
+        func stamp(_ paths: [String], folders: [String] = []) -> FolderStamp {
+            var stamp = FolderStamp()
+            for path in paths + folders {
+                stamp.items[path] = .init(isFolder: folders.contains(path), size: 1, modified: 0, file: 1)
+            }
+            return stamp
+        }
+        #expect(!stamp([]).hasVideo)
+        #expect(!stamp(["a.srt", "notes.txt", "mkv"]).hasVideo)
+        #expect(!stamp([], folders: ["Old.mkv"]).hasVideo)
+        #expect(stamp(["a.MKV"]).hasVideo)
+        #expect(stamp(["a.srt", "Shows/one.mp4"], folders: ["Shows"]).hasVideo)
+    }
+
+    @Test func theSourceFollowsTheVideos() {
+        typealias Rule = AppFolderRule
+        // A new install with an empty folder.
+        #expect(Rule.step(hasVideo: false, hasSource: false, added: false) == .keep)
+        // The first video, and the same after the folder was emptied.
+        #expect(Rule.step(hasVideo: true, hasSource: false, added: false) == .add)
+        // The last video deleted, and an empty source left by an earlier version.
+        #expect(Rule.step(hasVideo: false, hasSource: true, added: true) == .remove)
+        #expect(Rule.step(hasVideo: false, hasSource: true, added: false) == .remove)
+        #expect(Rule.step(hasVideo: true, hasSource: true, added: true) == .keep)
+        // Removed by the user while there were videos.
+        #expect(Rule.step(hasVideo: true, hasSource: false, added: true) == .keep)
+    }
+
+    @Test func firstRunStandsWhileThereIsNoSource() {
         let folder = SourceItem(id: 1, kind: .local, name: "Velox", displayAddress: appFolderAddress, state: .online)
-        let share = SourceItem(id: 2, kind: .smb, name: "NAS", displayAddress: "smb://nas.local/", state: .online)
-        #expect(FirstRun.wanted(sources: [], appFolderHasContent: false) == true)
-        #expect(FirstRun.wanted(sources: [folder], appFolderHasContent: false) == true)
-        #expect(FirstRun.wanted(sources: [folder], appFolderHasContent: true) == false)
-        #expect(FirstRun.wanted(sources: [folder], appFolderHasContent: nil) == nil)
-        #expect(FirstRun.wanted(sources: [folder, share], appFolderHasContent: false) == false)
-        #expect(FirstRun.wanted(sources: [share], appFolderHasContent: nil) == false)
+        #expect(FirstRun.wanted(sources: []))
+        #expect(!FirstRun.wanted(sources: [folder]))
     }
 }
