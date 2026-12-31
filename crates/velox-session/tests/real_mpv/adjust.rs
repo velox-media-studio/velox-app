@@ -85,6 +85,35 @@ fn wait(session: &PlayerSession, what: &str, predicate: impl FnMut(&PlayerSessio
     wait_for_session(session, what, Duration::from_secs(10), predicate);
 }
 
+/// Waits until `read` gives `expected`: the player applies what it was told
+/// one setting after another.
+fn wait_equal<T: PartialEq + std::fmt::Debug>(
+    name: &str,
+    expected: T,
+    mut read: impl FnMut() -> T,
+) {
+    let started = Instant::now();
+    loop {
+        let actual = read();
+        if actual == expected {
+            return;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(10),
+            "timed out waiting for {name}: expected {expected:?}, got {actual:?}"
+        );
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+fn wait_property(session: &PlayerSession, name: &str, expected: &str) {
+    wait_equal(name, expected.to_owned(), || property(session, name));
+}
+
+fn wait_number(session: &PlayerSession, name: &str, expected: f64) {
+    wait_equal(name, expected, || number(session, name));
+}
+
 fn open(session: &PlayerSession, path: PathBuf, file_id: u64, paused: bool) {
     session
         .open_local(path, request(file_id, StartAt::Beginning, paused))
@@ -129,11 +158,13 @@ fn real_settings_are_accepted_and_read_back() {
             ..Default::default()
         })
         .expect("picture");
-    wait(session, "hue", |s| number(s, "hue") == 50.0);
-    assert_eq!(number(session, "panscan"), 1.0);
-    assert_eq!(property(session, "deinterlace"), "yes");
-    assert_eq!(property(session, "target-colorspace-hint"), "no");
-    assert!((number(session, "video-aspect-override") - 2.35).abs() < 0.001);
+    wait_number(session, "hue", 50.0);
+    wait_number(session, "panscan", 1.0);
+    wait_property(session, "deinterlace", "yes");
+    wait_property(session, "target-colorspace-hint", "no");
+    wait(session, "video-aspect-override 2.35", |s| {
+        (number(s, "video-aspect-override") - 2.35).abs() < 0.001
+    });
     for (name, expected) in [
         ("video-rotate", 90.0),
         ("brightness", 10.0),
@@ -141,7 +172,7 @@ fn real_settings_are_accepted_and_read_back() {
         ("saturation", 30.0),
         ("gamma", -40.0),
     ] {
-        assert_eq!(number(session, name), expected, "{name}");
+        wait_number(session, name, expected);
     }
 
     session
@@ -150,14 +181,11 @@ fn real_settings_are_accepted_and_read_back() {
             ..Default::default()
         })
         .expect("stretch");
-    wait(session, "stretch", |s| {
-        property(s, "keepaspect") == "no" && number(s, "video-rotate") == 0.0
-    });
-    assert_eq!(number(session, "panscan"), 0.0);
-    assert_eq!(property(session, "deinterlace"), "no");
-    wait(session, "HDR again", |s| {
-        property(s, "target-colorspace-hint") == "yes"
-    });
+    wait_property(session, "keepaspect", "no");
+    wait_number(session, "video-rotate", 0.0);
+    wait_number(session, "panscan", 0.0);
+    wait_property(session, "deinterlace", "no");
+    wait_property(session, "target-colorspace-hint", "yes");
 
     let style = SubtitleStyle {
         font: Some("Courier New".into()),
@@ -168,19 +196,16 @@ fn real_settings_are_accepted_and_read_back() {
         background: SubtitleBackground::Translucent,
     };
     session.set_subtitle_style(style.clone()).expect("style");
-    wait(session, "size", |s| number(s, "sub-scale") == 1.5);
-    wait(session, "back", |s| {
-        property(s, "sub-back-color") == "#80000000"
-    });
-    assert_eq!(property(session, "sub-font"), "Courier New");
-    assert_eq!(number(session, "sub-pos"), 70.0);
-    assert_eq!(property(session, "sub-color"), "#FFFFCC00");
-    assert_eq!(number(session, "sub-outline-size"), 3.0);
-    assert_eq!(property(session, "sub-border-style"), "background-box");
-    assert_eq!(property(session, "sub-ass-override"), "scale");
-    let state = session.state();
-    assert_eq!(state.subtitle_style, style);
-    assert_eq!(state.error, None);
+    wait_number(session, "sub-scale", 1.5);
+    wait_property(session, "sub-back-color", "#80000000");
+    wait_property(session, "sub-font", "Courier New");
+    wait_number(session, "sub-pos", 70.0);
+    wait_property(session, "sub-color", "#FFFFCC00");
+    wait_number(session, "sub-outline-size", 3.0);
+    wait_property(session, "sub-border-style", "background-box");
+    wait_property(session, "sub-ass-override", "scale");
+    wait_equal("subtitle_style", style, || session.state().subtitle_style);
+    assert_eq!(session.state().error, None);
 }
 
 #[test]
@@ -373,7 +398,7 @@ fn real_hardware_decoding_switches_without_losing_the_position() {
             "{before} {after} {played}"
         );
         if !hardware_decoding {
-            assert_eq!(property(session, "hwdec-current"), "no");
+            wait_property(session, "hwdec-current", "no");
         }
     }
 }
