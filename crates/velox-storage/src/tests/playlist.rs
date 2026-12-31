@@ -259,7 +259,11 @@ fn a_split_movie_lists_its_parts_and_the_extras_beside_it() {
         let ids = extras.iter().map(|(file, movie)| (file.file_id, *movie));
         ids.collect::<Vec<_>>()
     };
-    assert_eq!(listed(&extras), [(9, None), (8, None)], "natural order of names");
+    assert_eq!(
+        listed(&extras),
+        [(9, None), (8, None)],
+        "natural order of names"
+    );
 
     // Another film in the folder is listed with its movie.
     db.write_conn()

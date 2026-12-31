@@ -409,9 +409,7 @@ impl<T: Keyed> QueueOrder<T> {
             (None, None) => {
                 let next = self.next_after_removal();
                 match next.filter(|_| len > 0) {
-                    Some(key) if self.item(&key).is_some_and(shuffles) => {
-                        return Some(key)
-                    }
+                    Some(key) if self.item(&key).is_some_and(shuffles) => return Some(key),
                     Some(key) => self.position_of(&key)?,
                     None => return None,
                 }

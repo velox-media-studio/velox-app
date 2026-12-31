@@ -206,7 +206,6 @@ pub trait MediaResolver: Send + Sync {
         cancel: tokio_util::sync::CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>>;
 
-
     /// When the item may start without being picked. Read once, when the
     /// queue takes the item.
     fn plays_on_its_own(&self) -> crate::queue::PlaysOnItsOwn {

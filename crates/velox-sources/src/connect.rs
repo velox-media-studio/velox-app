@@ -362,12 +362,8 @@ pub(crate) async fn record_listed(
     }
     let _ = tokio::task::spawn_blocking(move || {
         for folder in listed {
-            let recorded = db.record_browsed_folder(
-                source_id,
-                &folder.path,
-                &folder.entries,
-                folder.complete,
-            );
+            let recorded =
+                db.record_browsed_folder(source_id, &folder.path, &folder.entries, folder.complete);
             if let Err(error) = recorded {
                 tracing::warn!(%error, "listed folder was not recorded for search");
             }

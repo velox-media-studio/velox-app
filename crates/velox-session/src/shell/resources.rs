@@ -494,6 +494,7 @@ fn map_category(category: velox_protocol::ErrorCategory) -> velox_player::Connec
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn read_provider_bytes(
     provider: &Arc<dyn crate::subtitles::CompanionProvider>,
     path: &str,

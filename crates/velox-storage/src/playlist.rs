@@ -429,13 +429,10 @@ impl VeloxDatabase {
                                WHERE mf.file_id = f.id AND mf.movie_id = ?3)"
         ))?;
         let mut files = stmt
-            .query_map(
-                params![source_id as i64, folder, movie_id as i64],
-                |row| {
-                    let other: Option<i64> = row.get("other_movie")?;
-                    Ok((file_from_row(row, 0)?, other.map(|id| id as u64)))
-                },
-            )?
+            .query_map(params![source_id as i64, folder, movie_id as i64], |row| {
+                let other: Option<i64> = row.get("other_movie")?;
+                Ok((file_from_row(row, 0)?, other.map(|id| id as u64)))
+            })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
         files.sort_by_cached_key(|(file, _)| crate::natural_sort_key(&file.path));
         Ok(files)

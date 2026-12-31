@@ -324,10 +324,13 @@ impl<R: Clone> SessionCore<R> {
         let Some(source) = self.order.item(&key).map(|item| item.source.clone()) else {
             return;
         };
-        let job = self.start_job(JobPurpose::Prefetch, Work::Resolve {
-            source,
-            again: false,
-        });
+        let job = self.start_job(
+            JobPurpose::Prefetch,
+            Work::Resolve {
+                source,
+                again: false,
+            },
+        );
         self.prefetch = Some(Prefetch {
             key,
             head: HeadStart::Job(job),

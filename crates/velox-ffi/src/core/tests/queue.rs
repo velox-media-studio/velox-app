@@ -410,7 +410,10 @@ async fn another_film_in_the_folder_waits_for_repeat_or_shuffle_and_extras_wait_
     until("playing in order stops", || queue(&screen).finished).await;
     assert!(queue(&screen).has_next);
 
-    screen.session.set_queue_mode(FfiQueueMode::RepeatAll).unwrap();
+    screen
+        .session
+        .set_queue_mode(FfiQueueMode::RepeatAll)
+        .unwrap();
     open(&screen, &core, target).await.unwrap();
     for (count, name) in [
         (2, "alpha.mkv"),

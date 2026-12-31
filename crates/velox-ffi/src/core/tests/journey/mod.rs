@@ -14,9 +14,9 @@ use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::task::block_in_place;
 
+use super::super::queue::FfiOpenErrorCategory;
 use super::mpv::write_wav;
 use super::*;
-use super::super::queue::FfiOpenErrorCategory;
 use crate::subtitle_offers::{FfiSubtitleFileKind, FfiSubtitleSkipReason};
 use crate::{
     FfiConnectionState, FfiPlaybackStatus, FfiPlayerErrorKind, FfiPlayerState, FfiSeekMode,
@@ -534,13 +534,13 @@ fn picture_subtitle() -> Vec<u8> {
 
 /// The languages of the external subtitle tracks, and of the selected one.
 fn external_subtitles(state: &FfiPlayerState) -> (Vec<String>, Option<String>) {
-    let tracks = state
+    let mut tracks = state
         .tracks
         .iter()
         .filter(|track| track.track_type == FfiTrackType::Subtitle && track.is_external);
     let mut all: Vec<String> = tracks.clone().filter_map(|t| t.lang.clone()).collect();
     all.sort();
-    let selected = tracks.filter(|track| track.is_selected).last();
+    let selected = tracks.rfind(|track| track.is_selected);
     (all, selected.and_then(|track| track.lang.clone()))
 }
 
@@ -585,10 +585,16 @@ async fn subtitles_beside(kind: Kind) {
     assert_eq!(offers.len(), 1, "{offers:?}");
     assert_eq!(offers[0].path, "film.ja.sup");
     assert_eq!(offers[0].kind, FfiSubtitleFileKind::Pgs);
-    assert_eq!(offers[0].reason, FfiSubtitleSkipReason::LanguageNotPreferred);
+    assert_eq!(
+        offers[0].reason,
+        FfiSubtitleSkipReason::LanguageNotPreferred
+    );
     assert_eq!(offers[0].size_bytes, Some(picture_subtitle().len() as u64));
-    block_in_place(|| deck.session.download_companion_subtitle("film.ja.sup".into()))
-        .expect("download");
+    block_in_place(|| {
+        deck.session
+            .download_companion_subtitle("film.ja.sup".into())
+    })
+    .expect("download");
     deck.wait("the picture subtitle selected", 30, |state| {
         external_subtitles(state).1.as_deref() == Some("ja")
     })

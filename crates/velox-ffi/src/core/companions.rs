@@ -4,8 +4,8 @@
 use std::future::Future;
 use std::sync::{Arc, Weak};
 
-use velox_session::{BoxFuture, CompanionEntry, CompanionProvider, ReadPace, SessionError};
 use velox_protocol::EntryKind;
+use velox_session::{BoxFuture, CompanionEntry, CompanionProvider, ReadPace, SessionError};
 
 use super::playback::resolve_error;
 use super::{CoreShared, FfiSourceError};
