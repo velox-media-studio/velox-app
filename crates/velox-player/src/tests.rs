@@ -138,7 +138,9 @@ fn subtitle_languages_default_empty() {
 #[test]
 fn sub_auto_is_disabled_in_config_options() {
     let options = PlayerConfig::default().to_mpv_options();
-    assert_eq!(options.get("sub-auto").map(String::as_str), Some("no"));
+    for name in ["sub-auto", "audio-file-auto", "cover-art-auto"] {
+        assert_eq!(options.get(name).map(String::as_str), Some("no"), "{name}");
+    }
 }
 
 #[test]
