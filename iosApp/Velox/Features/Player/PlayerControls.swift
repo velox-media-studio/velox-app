@@ -111,7 +111,8 @@ struct PlayerPlayButton: View {
             }
                 .frame(width: diameter, height: diameter)
                 .background {
-                    if filled { Circle().fill(.ultraThinMaterial).overlay(Circle().fill(.white.opacity(0.08))) }
+                    // Waiting takes the disc away too: the line about the network sits there.
+                    if filled && !busy { Circle().fill(.ultraThinMaterial).overlay(Circle().fill(.white.opacity(0.08))) }
                 }
                 .contentShape(Circle())
         }
