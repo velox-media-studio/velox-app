@@ -13,7 +13,7 @@ use velox_player::{
     AfterPlayback, ConnectionLostKind, OpenErrorInfo, PlayerConfig, PlayerEvent, PlayerState,
     QueueMode, SeekMode, SleepTimer,
 };
-use velox_player::{PictureSettings, SoundSettings, SubtitleStyle};
+use velox_player::{PictureSettings, SoundSettings, SubtitlePlacement, SubtitleStyle};
 
 macro_rules! ids {
     ($($(#[$meta:meta])* $name:ident),* $(,)?) => {$(
@@ -205,6 +205,7 @@ pub enum AdjustCommand {
     Picture(PictureSettings),
     Sound(SoundSettings),
     SubtitleStyle(SubtitleStyle),
+    SubtitlePlacement(SubtitlePlacement),
     StepFrame {
         backward: bool,
     },

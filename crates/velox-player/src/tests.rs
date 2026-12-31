@@ -1,3 +1,6 @@
+use crate::adjust::{
+    placed_properties, PictureSettings, SubtitlePlacement, SubtitleStyle, VideoFit,
+};
 use crate::config::{
     platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform,
 };
@@ -140,6 +143,67 @@ fn sub_auto_is_disabled_in_config_options() {
     let options = PlayerConfig::default().to_mpv_options();
     for name in ["sub-auto", "audio-file-auto", "cover-art-auto"] {
         assert_eq!(options.get(name).map(String::as_str), Some("no"), "{name}");
+    }
+}
+
+#[test]
+fn what_was_played_does_not_fill_the_forward_buffer() {
+    let opts = PlayerConfig::for_platform(PlayerPlatform::Linux).to_mpv_options();
+    for (name, value) in [
+        ("demuxer-max-bytes", "128MiB"),
+        ("demuxer-max-back-bytes", "32MiB"),
+        ("demuxer-donate-buffer", "no"),
+    ] {
+        assert_eq!(opts.get(name).map(String::as_str), Some(value), "{name}");
+    }
+}
+
+#[test]
+fn subtitle_placement_is_merged_with_the_picture_and_the_style() {
+    let value = |fit, below_picture, scale_percent, graphic, name: &str| {
+        let picture = PictureSettings {
+            fit,
+            ..Default::default()
+        };
+        let style = SubtitleStyle {
+            size_percent: 150,
+            ..Default::default()
+        };
+        let placement = SubtitlePlacement {
+            below_picture,
+            scale_percent,
+        };
+        let properties = placed_properties(&picture, &style, placement, "font", graphic);
+        let mut found = properties.iter().filter(|(n, _)| *n == name);
+        let value = found.next().map(|(_, v)| v.clone()).unwrap();
+        assert!(found.next().is_none(), "{name} is set twice");
+        value
+    };
+    use VideoFit::{Fill, Fit};
+    for (name, off, below, fill) in [
+        ("video-align-y", "0", "-1", "0"),
+        ("sub-use-margins", "no", "yes", "yes"),
+        ("sub-ass-force-margins", "no", "yes", "no"),
+        ("sub-scale-with-window", "no", "no", "yes"),
+    ] {
+        assert_eq!(value(Fit, false, 100, false, name), off, "{name}");
+        assert_eq!(value(Fit, true, 100, false, name), below, "{name}");
+        assert_eq!(value(Fill, true, 100, false, name), fill, "{name}");
+    }
+    assert_eq!(value(Fit, true, 200, false, "sub-scale"), "3.00");
+    assert_eq!(value(Fill, false, 50, false, "sub-scale"), "0.75");
+    assert_eq!(value(Fit, true, 200, true, "sub-scale"), "1.50");
+
+    for (scale_percent, valid) in [(49, false), (50, true), (400, true), (401, false)] {
+        let placement = SubtitlePlacement {
+            below_picture: false,
+            scale_percent,
+        };
+        assert_eq!(
+            placement.invalid_field().is_none(),
+            valid,
+            "{scale_percent}"
+        );
     }
 }
 
