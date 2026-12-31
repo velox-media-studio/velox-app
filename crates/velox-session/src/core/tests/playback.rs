@@ -33,6 +33,8 @@ struct Rig {
     bytes: Option<(u64, u64)>,
     /// Its length on disk when it is measured at the end.
     bytes_now: Option<u64>,
+    /// Positions handed to the store, with whether they count as watched.
+    saved: Vec<(u64, bool)>,
 }
 
 impl Rig {
@@ -54,6 +56,7 @@ impl Rig {
             bytes_now: None,
             seekable: true,
             bytes: None,
+            saved: Vec::new(),
         }
     }
 
@@ -67,6 +70,9 @@ impl Rig {
                 Effect::Start { job, work } => self.jobs.push_back((job, work)),
                 Effect::Publish(_) => self.published += 1,
                 Effect::PublishPosition { position_ms, .. } => self.positions.push(position_ms),
+                Effect::Save { sample, .. } => {
+                    self.saved.push((sample.position_ms, sample.completed));
+                }
                 _ => {}
             }
         }
@@ -867,4 +873,86 @@ fn position_reports_are_throttled_and_do_not_republish_the_state() {
     rig.positions.clear();
     rig.must(Command::Pause);
     assert_eq!(rig.positions, [2_000]);
+}
+
+/// Seeks, with the player answering the restart before it has noticed whether
+/// there is anything to read at the target.
+fn seek_and_restart(rig: &mut Rig, target: u64) {
+    rig.must(seek_to(target));
+    rig.settle();
+    rig.event(PlayerEvent::Seek);
+    rig.position = target;
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.settle();
+}
+
+/// A source served over the network, playing at ten seconds.
+fn streaming_at_ten_seconds() -> Rig {
+    let mut rig = Rig::new();
+    rig.url = "http://host/a.mp4";
+    rig.open();
+    if let Some(attempt) = rig.core.attempt.as_mut() {
+        attempt.origin.file_id = Some(7);
+    }
+    rig.play_to(10_000);
+    rig.saved.clear();
+    rig
+}
+
+#[test]
+fn a_seek_into_a_broken_source_is_not_taken_before_the_end_is_known() {
+    for paused in [false, true] {
+        let mut rig = streaming_at_ten_seconds();
+        if paused {
+            rig.must(Command::Pause);
+            rig.settle();
+            rig.saved.clear();
+        }
+        seek_and_restart(&mut rig, 40_000);
+        assert_eq!(rig.saved, [], "paused: {paused}");
+        rig.now += 100;
+        rig.reach_eof(40_000);
+        assert_eq!(rig.status(), PlaybackStatus::Error);
+        assert_eq!(rig.at(), 10_000, "paused: {paused}");
+        assert_eq!(rig.saved, [(10_000, false)], "paused: {paused}");
+    }
+}
+
+#[test]
+fn a_second_seek_before_the_first_is_confirmed_keeps_the_last_seen_position() {
+    let mut rig = streaming_at_ten_seconds();
+    seek_and_restart(&mut rig, 40_000);
+    seek_and_restart(&mut rig, 60_000);
+    rig.reach_eof(60_000);
+    assert_eq!(rig.status(), PlaybackStatus::Error);
+    assert_eq!(rig.at(), 10_000);
+}
+
+#[test]
+fn a_seek_is_saved_once_playback_moves_on_from_it() {
+    let mut rig = streaming_at_ten_seconds();
+    seek_and_restart(&mut rig, 40_000);
+    rig.position = 40_099;
+    rig.prop(Prop::Position(Some(40_099)));
+    assert_eq!(rig.saved, []);
+    rig.prop(Prop::Position(Some(40_100)));
+    assert_eq!(rig.saved, [(40_100, false)]);
+}
+
+#[test]
+fn a_seek_while_paused_is_saved_when_no_end_shows_up() {
+    let mut rig = streaming_at_ten_seconds();
+    rig.must(Command::Pause);
+    rig.settle();
+    rig.saved.clear();
+    seek_and_restart(&mut rig, 40_000);
+    rig.now += 499;
+    rig.feed(Input::Timer);
+    assert_eq!(rig.saved, []);
+    rig.now += 1;
+    rig.feed(Input::Timer);
+    assert_eq!(rig.saved, [(40_000, false)]);
+    // Confirmed: an end this far from the position is now a new interruption.
+    rig.reach_eof(40_000);
+    assert_eq!(rig.at(), 40_000);
 }

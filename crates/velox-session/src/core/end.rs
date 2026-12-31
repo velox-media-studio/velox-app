@@ -112,9 +112,10 @@ impl<R: Clone> SessionCore<R> {
             .take()
             .filter(|seek| !seek.initial && !seek.replay)
             .map(|seek| seek.target_ms);
-        if let Some((was, target)) = attempt.unseen.take() {
-            attempt.mirror.position_ms = was;
-            wanted = Some(target);
+        if let Some(unseen) = attempt.unseen.take() {
+            attempt.mirror.position_ms = unseen.was;
+            // A seek still pending is the newer wish.
+            wanted = wanted.or(Some(unseen.target));
         }
         // What is left of a local file does not reach further than before.
         attempt.wanted_ms = wanted.filter(|_| !attempt.content.local);

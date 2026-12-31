@@ -85,6 +85,9 @@ fn progress_on_pause_seek_completion_and_not_while_dragging() {
     );
     env.bridge.set_property_for_get("time-pos", "30");
     send_restart(&env);
+    // Saved once it is clear that there is something at the target.
+    assert_eq!(env.store.len(), 1);
+    env.clock.advance(Duration::from_millis(500));
     assert!(env.store.wait_len(2, Duration::from_secs(1)));
     let saves = env.store.saves();
     let last = saves.last().unwrap();

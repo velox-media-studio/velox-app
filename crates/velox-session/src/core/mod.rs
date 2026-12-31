@@ -230,6 +230,7 @@ impl<R: Clone> SessionCore<R> {
         self.pump_held_seek();
         self.check_pending_seek();
         self.check_pending_end();
+        self.check_unseen();
         self.check_end_wait();
         self.check_waiting();
         self.pump_subtitles();
@@ -321,7 +322,8 @@ impl<R: Clone> SessionCore<R> {
         let end_wait = self.attempt.as_ref().and_then(|attempt| attempt.end_wait);
         let waiting = self.next_waiting_check();
         let tick = self.next_sleep_tick();
-        let next = [tick, seek_check, end_recheck, end_wait, waiting]
+        let unseen = self.attempt.as_ref().and_then(Attempt::seen_deadline);
+        let next = [tick, seek_check, end_recheck, end_wait, waiting, unseen]
             .into_iter()
             .flatten()
             .min();
