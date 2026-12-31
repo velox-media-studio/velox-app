@@ -290,7 +290,8 @@ public final class PlayerModel {
 
     private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
         ensureEngine().openTarget(
-            request, paused: paused, picture: FfiPictureSettings(picture), subtitles: subtitlePlacement
+            request, paused: paused, picture: FfiPictureSettings(picture), sound: FfiSoundSettings(sound),
+            style: FfiSubtitleStyle(subtitleStyle), subtitles: subtitlePlacement
         ) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -389,7 +390,8 @@ public final class PlayerModel {
         }
         engine.open(
             path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId,
-            picture: FfiPictureSettings(picture), subtitles: subtitlePlacement
+            picture: FfiPictureSettings(picture), sound: FfiSoundSettings(sound),
+            style: FfiSubtitleStyle(subtitleStyle), subtitles: subtitlePlacement
         ) { [weak self] openId, error in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -895,13 +897,23 @@ public final class PlayerModel {
     @ObservationIgnored public var pictureStore = PictureStore() {
         didSet { picture = pictureStore.choice(for: pictureKey) }
     }
+    /// What the sound and subtitle panels show. Every film shares both.
+    public internal(set) var sound = SoundStore().choice
+    public internal(set) var subtitleStyle = SubtitleStore().choice
+    @ObservationIgnored public var soundStore = SoundStore() {
+        didSet { sound = soundStore.choice }
+    }
+    @ObservationIgnored public var subtitleStore = SubtitleStore() {
+        didSet { subtitleStyle = subtitleStore.choice }
+    }
+    @ObservationIgnored var soundGate = SendGate()
     /// What the shape of the item playing is remembered under.
     @ObservationIgnored var pictureKey: String?
     /// The show of a list of episodes, for items not read yet.
     @ObservationIgnored var listShow: String?
     /// Where the player was last asked to put text subtitles.
     @ObservationIgnored var subtitlePlacement = FfiSubtitlePlacement(
-        belowPicture: false, scalePercent: 100, pictureOnTop: false)
+        belowPicture: false, scalePercent: 100, pictureOnTop: false, minLift: 0)
 
     public private(set) var video = PlayerVideoInfo()
     public private(set) var secondarySubtitleTrackId: Int64?

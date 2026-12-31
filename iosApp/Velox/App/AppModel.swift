@@ -64,6 +64,8 @@ final class AppModel {
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         PlayerModel.shared.pictureStore = PictureStore(defaults: SourcesSession.debugDefaults(configuration))
+        PlayerModel.shared.soundStore = SoundStore(defaults: SourcesSession.debugDefaults(configuration))
+        PlayerModel.shared.subtitleStore = SubtitleStore(defaults: SourcesSession.debugDefaults(configuration))
         #if os(iOS)
         PlayerOrientation.shared.defaults = SourcesSession.debugDefaults(configuration)
         #endif
