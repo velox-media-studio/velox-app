@@ -888,6 +888,7 @@ pub struct FfiPlayerState {
     pub picture: adjust::FfiPictureSettings,
     pub sound: adjust::FfiSoundSettings,
     pub subtitle_style: adjust::FfiSubtitleStyle,
+    pub subtitle_placement: adjust::FfiSubtitlePlacement,
     /// The A-B loop. It runs once both ends are set.
     pub loop_start_ms: Option<u64>,
     pub loop_end_ms: Option<u64>,
@@ -933,6 +934,7 @@ impl From<PlayerState> for FfiPlayerState {
             picture: value.picture.into(),
             sound: value.sound.into(),
             subtitle_style: value.subtitle_style.into(),
+            subtitle_placement: value.subtitle_placement.into(),
             loop_start_ms: value.ab_loop.start_ms,
             loop_end_ms: value.ab_loop.end_ms,
         }

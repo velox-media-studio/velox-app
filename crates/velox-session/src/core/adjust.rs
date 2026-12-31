@@ -9,8 +9,8 @@ use super::attempt::Phase;
 use super::player::Sent;
 use super::*;
 use velox_player::{
-    selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitleStyle,
-    TrackType,
+    placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
+    SubtitlePlacement, SubtitleStyle, TrackType,
 };
 
 /// Least time between two rounds of changes, so that a dragged slider does not
@@ -30,6 +30,7 @@ pub(super) struct Adjust {
     picture: PictureSettings,
     pub sound: SoundSettings,
     pub style: SubtitleStyle,
+    pub placement: SubtitlePlacement,
     /// Property values the player has.
     sent: BTreeMap<&'static str, String>,
     /// The sound the text of the filter chain describes. A seek rebuilds the
@@ -53,15 +54,16 @@ impl Adjust {
     pub fn new(config: &PlayerConfig) -> Self {
         let picture = PictureSettings::default();
         let style = SubtitleStyle::default();
-        let sent = picture
-            .properties()
+        let placement = SubtitlePlacement::default();
+        let font = &config.subtitle.font_family;
+        let sent = placed_properties(&picture, &style, placement, font, false)
             .into_iter()
-            .chain(style.properties(&config.subtitle.font_family))
             .collect();
         Self {
             picture,
             sound: SoundSettings::default(),
             style,
+            placement,
             sent,
             written: SoundSettings::default(),
             applied: SoundSettings::default(),
@@ -93,6 +95,7 @@ impl<R: Clone> SessionCore<R> {
             AdjustCommand::Picture(picture) => check_range(picture.invalid_field()),
             AdjustCommand::Sound(sound) => check_range(sound.invalid_field()),
             AdjustCommand::SubtitleStyle(style) => check_range(style.invalid_field()),
+            AdjustCommand::SubtitlePlacement(placement) => check_range(placement.invalid_field()),
             AdjustCommand::StepFrame { backward } => self.check_step(*backward),
             AdjustCommand::StepSubtitle { .. } => self.check_step(true),
             AdjustCommand::SetLoopStart(ms) => {
@@ -173,6 +176,10 @@ impl<R: Clone> SessionCore<R> {
             AdjustCommand::SubtitleStyle(style) => {
                 self.retry_refused();
                 self.adjust.style = style;
+            }
+            AdjustCommand::SubtitlePlacement(placement) => {
+                self.retry_refused();
+                self.adjust.placement = placement;
             }
             AdjustCommand::StepFrame { backward } => self.step_frame(backward),
             AdjustCommand::StepSubtitle { backward } => self.step_subtitle(backward),
@@ -381,13 +388,35 @@ impl<R: Clone> SessionCore<R> {
                 .is_some_and(|a| a.phase == Phase::Loaded && !a.unloaded)
     }
 
+    /// Whether the shown subtitle is made of pictures rather than text.
+    fn shows_graphic_subtitle(&self) -> bool {
+        let Some(tracks) = self.attempt.as_ref().map(|a| &a.mirror.tracks) else {
+            return false;
+        };
+        let shown = selected_subtitle(tracks);
+        tracks.iter().any(|track| {
+            track.track_type == TrackType::Subtitle
+                && Some(track.id) == shown
+                && matches!(
+                    track.codec.as_deref(),
+                    Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub")
+                )
+        })
+    }
+
     fn sync_settings(&mut self) {
+        let graphic = self.shows_graphic_subtitle();
         let adjust = &self.adjust;
-        let changed: Vec<_> = adjust
-            .picture
-            .properties()
+        let font = &self.config.subtitle.font_family;
+        let properties = placed_properties(
+            &adjust.picture,
+            &adjust.style,
+            adjust.placement,
+            font,
+            graphic,
+        );
+        let changed: Vec<_> = properties
             .into_iter()
-            .chain(adjust.style.properties(&self.config.subtitle.font_family))
             .filter(|(name, value)| adjust.sent.get(name) != Some(value))
             .collect();
         let audible = self.audible();
