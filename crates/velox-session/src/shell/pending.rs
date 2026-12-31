@@ -5,8 +5,8 @@ use super::{CoreState, Handle, Inner};
 use crate::core::types::{Command, MediaId, OpenSpec, OpenTarget};
 use crate::core::OpenOutcome;
 use crate::queue::{QueueItem, QueueStart};
-use crate::session::{StartAt, 
-    MediaHold, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError,
+use crate::session::{
+    MediaHold, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError, StartAt,
 };
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;

@@ -766,3 +766,48 @@ async fn a_file_that_cannot_be_recorded_still_plays() {
     assert_eq!((listed.file_id, position(&listed.progress)), (None, None));
     screen.shutdown();
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_opens_alone_and_the_list_grows_to_its_folder() {
+    let app = App::new();
+    let clips = Clips::serving(bytes_of_a_file()).await;
+    let core = app.open().await;
+    let source = clips.add_to(&core).await;
+    let screen = Screen::new(&app, &core);
+
+    let target = crate::native_core::FfiPlayTarget::File {
+        source_id: source,
+        path: "Clips/a.mkv".into(),
+        file_id: None,
+    };
+    let open_id = screen
+        .session
+        .play_target(Arc::clone(&core), target, FfiStartAt::Resume, false)
+        .await
+        .unwrap();
+    until("the whole folder in the list", || {
+        screen.session.state().queue.is_some_and(|q| q.total == 2)
+    })
+    .await;
+
+    let contents = screen
+        .session
+        .queue_contents(Arc::clone(&core))
+        .await
+        .unwrap();
+    assert_eq!(contents.open_id, open_id);
+    let paths: Vec<_> = contents.items.iter().map(|i| i.path.clone()).collect();
+    assert_eq!(
+        paths,
+        vec![Some("Clips/a.mkv".into()), Some("Clips/b.mkv".into())]
+    );
+    assert!(contents.items[0].file_id.is_some());
+    // Growing the list did not load the playing file again.
+    assert_eq!(screen.player.urls().len(), 1);
+
+    block_in_place(|| screen.session.next()).unwrap();
+    until("the next file loaded", || screen.player.urls().len() == 2).await;
+    let queue = screen.session.state().queue.expect("queue");
+    assert_eq!(queue.index, Some(1));
+    assert!(!queue.has_next);
+}

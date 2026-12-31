@@ -11,6 +11,7 @@ mod images;
 mod media_info;
 mod platform;
 mod playback;
+mod queue;
 mod scan;
 mod sources;
 mod types;
@@ -18,6 +19,7 @@ mod types;
 pub use errors::*;
 pub use events::FfiCoreListener;
 pub use platform::*;
+pub use queue::*;
 pub use sources::FfiSources;
 pub use types::*;
 

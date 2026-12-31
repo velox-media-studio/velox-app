@@ -27,16 +27,15 @@ impl<R: Clone> SessionCore<R> {
             Command::ReplaceQueue(items) | Command::ReplaceQueueFor { items, .. } => {
                 QueueOrder::validate(items)
             }
-            Command::MoveItem { key, .. } | Command::RemoveItem(key) | Command::Jump(key) => match self
-                .order
-                .item(key)
-            {
-                Some(_) => Ok(()),
-                None => Err(CommandError::invalid(
-                    "queue key",
-                    "key is not in the queue",
-                )),
-            },
+            Command::MoveItem { key, .. } | Command::RemoveItem(key) | Command::Jump(key) => {
+                match self.order.item(key) {
+                    Some(_) => Ok(()),
+                    None => Err(CommandError::invalid(
+                        "queue key",
+                        "key is not in the queue",
+                    )),
+                }
+            }
             Command::SeekTo { .. } | Command::SeekBy { .. } if self.seek_must_wait() => Ok(()),
             Command::SeekTo { .. } | Command::SeekBy { .. } => self.check_seek(),
             Command::SeekToChapter(index) => {

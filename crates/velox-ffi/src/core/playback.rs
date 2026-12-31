@@ -1,4 +1,5 @@
-//! Playing a file of a source in one call.
+//! Connecting to a file of a source and finding where its progress goes, and
+//! playing that one file without a list.
 
 use std::io::ErrorKind;
 use std::path::Path;
@@ -88,7 +89,7 @@ impl FfiPlayerSession {
     }
 }
 
-fn open_error(error: SessionError) -> FfiSourceError {
+pub(super) fn open_error(error: SessionError) -> FfiSourceError {
     match error {
         SessionError::Cancelled => FfiSourceError::Cancelled,
         SessionError::Closed => FfiSourceError::Closed,
@@ -137,7 +138,7 @@ impl MediaResolver for SourceFile {
 }
 
 /// Keeps the reason, so the state a failed retry shows says what went wrong.
-fn resolve_error(error: FfiSourceError) -> SessionError {
+pub(super) fn resolve_error(error: FfiSourceError) -> SessionError {
     let text = error.to_string();
     let protocol = match error {
         FfiSourceError::Closed => return SessionError::Closed,
@@ -153,7 +154,7 @@ fn resolve_error(error: FfiSourceError) -> SessionError {
 }
 
 /// A file that is ready to be loaded.
-enum Media {
+pub(super) enum Media {
     Local(LocalFile),
     Stream {
         source: Arc<dyn MediaSource>,
@@ -162,7 +163,7 @@ enum Media {
 }
 
 impl Media {
-    fn resolved(self, core: &CoreShared, source_id: u64) -> ResolvedMedia {
+    pub(super) fn resolved(self, core: &CoreShared, source_id: u64) -> ResolvedMedia {
         match self {
             Media::Local(file) => {
                 let name = file.path.file_name().unwrap_or_default();
@@ -191,7 +192,7 @@ impl Media {
 type Facts = (u64, Option<i64>);
 
 /// Connects, and finds the record progress is saved under.
-async fn prepare(
+pub(super) async fn prepare(
     core: &CoreShared,
     source_id: u64,
     path: &str,
