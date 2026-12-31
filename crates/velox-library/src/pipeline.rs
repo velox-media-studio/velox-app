@@ -767,6 +767,18 @@ impl LibraryPipeline {
         state.listing_done.store(true, Ordering::Relaxed);
         let final_progress = state.snapshot(stage);
         job.publish_throttled(&final_progress, true);
+        // Last, so that everything the scan had to do is behind it.
+        let whole_source = matches!(&job.kind, RequestKind::Run { scope } if scope.is_empty());
+        if whole_source
+            && matches!(scan_report.outcome, ScanOutcome::Completed)
+            && !job.cancel.is_cancelled()
+        {
+            let db = Arc::clone(&self.db);
+            tokio::task::spawn_blocking(move || db.record_first_full_scan(source_id))
+                .await
+                .map_err(|error| LibraryError::TaskFailed(error.to_string()))?
+                .map_err(LibraryError::Storage)?;
+        }
         let elapsed = started.elapsed();
         if tmdb_status != TmdbStatus::Ok {
             tracing::warn!(

@@ -319,18 +319,23 @@ struct LibraryView: View {
             scroll.content = sample.content
             scroll.insetTop = sample.insetTop
             scroll.insetBottom = sample.insetBottom
+            tell(scroll.rest.moved(offset: sample.offset, scrollable: scroll.maximumOffset))
             scrolled(metrics)
         }
         .onScrollPhaseChange { _, phase in
             scroll.idle = phase == .idle
             if phase == .idle {
                 scroll.scheduleHide()
-                Task { await store.setAtRest(scroll.isAtTop) }
             } else {
                 scroll.pinned = false
                 scroll.reveal()
-                Task { await store.setAtRest(false) }
             }
+            let motion: WallRest.Motion = switch phase {
+            case .idle: .still
+            case .animating: .scripted
+            default: .touched
+            }
+            tell(scroll.rest.phase(motion))
         }
         .onChange(of: store.total) { scrolled(metrics) }
         .onChange(of: store.sections) { scrolled(metrics) }
@@ -422,6 +427,11 @@ struct LibraryView: View {
     }
 
     // MARK: - Scrolling
+
+    private func tell(_ atRest: Bool?) {
+        guard let atRest else { return }
+        Task { await store.setAtRest(atRest) }
+    }
 
     private func scrolled(_ metrics: LibraryMetrics) {
         guard let layout, scroll.viewport > 0 else { return }

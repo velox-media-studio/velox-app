@@ -60,7 +60,8 @@ var package = Package(
                       "ScrubTests.swift", "SettingsTests.swift",
                       "SearchTests.swift", "SourceSetupTests.swift", "StatusBarClaimsTests.swift",
 
-                      "PlayerGestureTests.swift", "PlayerRuleTests.swift", "PlayerTrackNameTests.swift"],
+                      "PlayerGestureTests.swift", "PlayerRuleTests.swift", "PlayerTrackNameTests.swift",
+                      "WallRestTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],

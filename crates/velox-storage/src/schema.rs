@@ -52,7 +52,10 @@ CREATE TABLE IF NOT EXISTS sources (
     last_scan_status TEXT,
     last_scan_message TEXT,
     created_at_epoch_sec INTEGER NOT NULL,
-    last_connected_at_epoch_sec INTEGER
+    last_connected_at_epoch_sec INTEGER,
+    -- Set once, when a whole-source scan has first both listed every folder
+    -- and finished recognizing what it found.
+    first_full_scan_at_epoch_sec INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_sources_sort ON sources(sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_sources_address ON sources(kind, address);

@@ -259,7 +259,7 @@ extension CoreSuite {
                 FfiSource(
                     id: id, kind: .local, name: name, address: "", options: "{}", credentialRef: nil,
                     sortOrder: 0, available: true, lastScanAtEpochSec: nil, lastScanStatus: nil,
-                    lastScanMessage: nil, createdAtEpochSec: 0)
+                    lastScanMessage: nil, createdAtEpochSec: 0, firstScanDone: false)
             }
             func state(_ id: UInt64, _ phase: FfiScanPhase) -> FfiScanState {
                 FfiScanState(sourceId: id, path: nil, phase: phase)

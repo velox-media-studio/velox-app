@@ -11,7 +11,6 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
     private let retryTimeout: Duration
     private let now: @Sendable () -> Date
     private let timeZone: @Sendable () -> TimeZone
-    private let firstScans = FirstScans()
 
     init(
         host: CoreHost,
@@ -29,7 +28,7 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
         try await libraryCall {
             let services = try await host.openServices()
             let scanningBefore = Self.isScanning(services)
-            let scan = try await firstScans.progress(services)
+            let scan = try await FirstScans.progress(services)
             var overview = LibraryOverview(try await services.library.getLibraryOverview())
             overview.scan = scan
             // A scan under way may still recognize something.
@@ -76,7 +75,6 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
         let sources = PlainRecords(stream: host.events.sourceChanges())
         let scans = PlainRecords(stream: host.events.scanChanges())
         let host = host
-        let firstScans = firstScans
         return AsyncStream { continuation in
             let task = Task.detached {
                 // Either kind of change can alter the list or what is offline.
@@ -88,7 +86,7 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
                 if let services {
                     known = try? await SourceMark.all(services)
                     // A scan already under way is not reported again.
-                    if let progress = try? await firstScans.progress(services) {
+                    if let progress = try? await FirstScans.progress(services) {
                         continuation.yield(.scan(progress))
                         sent = .some(progress)
                     }
@@ -126,7 +124,7 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
                             guard let services = try? await host.openServices() else { continue }
                             // Not `try?`: nil is the news that the scan is over.
                             let progress: ScanProgress?
-                            do { progress = try await firstScans.progress(services) } catch { continue }
+                            do { progress = try await FirstScans.progress(services) } catch { continue }
                             guard sent != .some(progress) else { continue }
                             sent = .some(progress)
                             continuation.yield(.scan(progress))
@@ -197,56 +195,39 @@ nonisolated private struct SourceMark: Hashable {
     }
 }
 
-/// Which of the scans under way are of sources that had never been scanned.
+/// What the page shows while the library is scanned for the first time.
 ///
-/// The core records a scan as completed once the folders are walked, while
-/// titles may still be being recognized, so a source found unscanned when its
-/// scan is first seen stays so until that scan ends.
-nonisolated final class FirstScans: @unchecked Sendable {
-    private let lock = NSLock()
-    private var unscanned: Set<UInt64> = []
-
+/// It is read anew each time, from what the core has stored, so a page opened
+/// in the middle of a scan sees the same as one that watched it start.
+nonisolated enum FirstScans {
     /// Progress of the first scan of the library; nil when none is running.
-    func progress(_ services: CoreServices) async throws -> ScanProgress? {
+    static func progress(_ services: CoreServices) async throws -> ScanProgress? {
         let states = services.core.scanStates()
-        let active = states.filter { !$0.phase.isFinal }
-        guard !active.isEmpty else {
-            lock.withLock { unscanned = [] }
-            return nil
-        }
+        guard states.contains(where: { !$0.phase.isFinal }) else { return nil }
         let sources = try await services.library.listSources()
-        var scanned: [UInt64: Bool] = [:]
-        for source in sources {
-            var done = source.lastScanStatus == .completed
-            // A later scan that failed leaves the titles of the earlier one.
-            if !done, source.lastScanStatus != nil {
-                done = try await hasTitles(source.id, services)
-            }
-            scanned[source.id] = done
+        var appFolderHasTitles = false
+        if let own = sources.first(where: { $0.address == appFolderAddress && $0.firstScanDone }) {
+            appFolderHasTitles = try await services.library.getLibraryPage(query: FfiLibraryQuery(
+                filter: FfiLibraryFilter(
+                    mediaType: nil, sourceId: own.id, watched: nil, genre: nil, yearMin: nil,
+                    yearMax: nil, resolution: nil, hdrFormat: nil, keyword: nil),
+                sort: .addedAt, direction: .desc, limit: 1, offset: 0)).total > 0
         }
-        let activeIds = Set(active.map(\.sourceId))
-        let first = lock.withLock {
-            unscanned.formIntersection(activeIds)
-            unscanned.formUnion(activeIds.filter { scanned[$0] == false })
-            return unscanned
-        }
-        let finished = Set(states.compactMap { state -> UInt64? in
-            if case .completed = state.phase { return state.sourceId }
-            return nil
-        })
-        let libraryScanned = sources.contains { source in
-            !first.contains(source.id) && (scanned[source.id] == true || finished.contains(source.id))
-        }
-        if libraryScanned { return nil }
-        return Self.sum(active, sources: sources)
+        return progress(states, sources: sources, appFolderHasTitles: appFolderHasTitles)
     }
 
-    private func hasTitles(_ sourceId: UInt64, _ services: CoreServices) async throws -> Bool {
-        try await services.library.getLibraryPage(query: FfiLibraryQuery(
-            filter: FfiLibraryFilter(
-                mediaType: nil, sourceId: sourceId, watched: nil, genre: nil, yearMin: nil,
-                yearMax: nil, resolution: nil, hdrFormat: nil, keyword: nil),
-            sort: .addedAt, direction: .desc, limit: 1, offset: 0)).total > 0
+    /// One source scanned to the end is enough for the library to have been
+    /// seen; until then the scans under way are the first. The app's own
+    /// folder is added without being asked for, so while it holds nothing it
+    /// does not count, as on the first-run page.
+    static func progress(
+        _ states: [FfiScanState], sources: [FfiSource], appFolderHasTitles: Bool
+    ) -> ScanProgress? {
+        let seen = sources.contains { source in
+            source.firstScanDone && (source.address != appFolderAddress || appFolderHasTitles)
+        }
+        guard !seen else { return nil }
+        return sum(states.filter { !$0.phase.isFinal }, sources: sources)
     }
 
     /// Several scans at once add up; the name is of one that is recognizing.
