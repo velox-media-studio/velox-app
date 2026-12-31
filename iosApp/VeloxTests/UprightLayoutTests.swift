@@ -54,7 +54,7 @@ struct UprightLayoutTests {
         let height = 393 * 9.0 / 16
         #expect(close(layout.picture, CGRect(x: 0, y: (103 + titleTop(phones[0]) - height) / 2, width: 393, height: height)))
         #expect(layout.subtitlesBelow)
-        #expect(close(layout.layer, CGRect(x: 0, y: layout.picture.minY, width: 393, height: height + 64)))
+        #expect(close(layout.layer, CGRect(x: 0, y: layout.picture.minY, width: 393, height: height + 74)))
         #expect(layout.stage.scale == 1)
         #expect(abs(layout.stage.offsetY) < 0.01)
     }
@@ -64,16 +64,16 @@ struct UprightLayoutTests {
         let phone = phones[0]
         let height = 393 / 1.15
         let room = titleTop(phone) - 103
-        #expect(height + 72 <= room && height + 144 > room)
+        #expect(height + 82 <= room && height + 164 > room)
         let layout = layout(phone, aspect: 1.15)
-        #expect(abs(layout.picture.maxY - (titleTop(phone) - 72)) < 0.01)
+        #expect(abs(layout.picture.maxY - (titleTop(phone) - 82)) < 0.01)
     }
 
     @Test func withoutRoomForTheStripTheLayerIsThePicture() {
         let phone = phones[0]
         let layout = layout(phone, aspect: 16.0 / 9, controls: 480)
         let room = titleTop(phone, controls: 480) - 103
-        #expect(layout.picture.height <= room && layout.picture.height + 72 > room)
+        #expect(layout.picture.height <= room && layout.picture.height + 82 > room)
         #expect(!layout.subtitlesBelow)
         #expect(close(layout.layer, layout.picture))
     }
@@ -171,6 +171,37 @@ struct UprightLayoutTests {
             width: 834, height: 1194, safeTop: 24, aspect: 9.0 / 16, fills: false, panelOpen: true)
         #expect(abs(open.picture.height - 500) < 0.01)
         #expect(abs(open.picture.midX - 417) < 0.01)
+    }
+
+    @Test func theWordsOfALostLinkGoUnderThePicture() {
+        let picture = CGRect(x: 0, y: 300, width: 393, height: 221)
+        let lost = UprightLayout.lost(picture: picture, bottom: 818, words: 70)
+        #expect(lost == UprightLayout.Lost(mark: picture.midY, words: picture.maxY + 24))
+    }
+
+    @Test func withNoRoomBelowTheWordsGoOnThePictureUnderTheSpinner() {
+        let screen = CGRect(x: 0, y: 0, width: 393, height: 852)
+        let lost = UprightLayout.lost(picture: screen, bottom: 818, words: 70)
+        #expect(lost == UprightLayout.Lost(mark: 426, words: 458))
+    }
+
+    @Test func spinnerAndWordsMoveUpFromAPanel() {
+        let picture = CGRect(x: 0, y: 59, width: 393, height: 164)
+        let lost = UprightLayout.lost(picture: picture, bottom: 223, words: 100)
+        #expect(lost == UprightLayout.Lost(mark: 91, words: 123))
+    }
+
+    @Test(arguments: phones) fileprivate func theWordsOfALostLinkStayInSight(_ phone: Phone) {
+        for aspect in aspects {
+            for (fills, panel) in [(false, false), (false, true), (true, false), (true, true)] {
+                let layout = layout(phone, aspect: aspect, fills: fills, panel: panel)
+                let bottom = layout.panelTop.map { $0 - 8 }
+                    ?? phone.height - UprightLayout.bottomInset(safe: phone.safeBottom)
+                let lost = UprightLayout.lost(picture: layout.picture, bottom: bottom, words: 70)
+                #expect(lost.words + 70 <= bottom + 0.01, "\(aspect) \(fills) \(panel)")
+                #expect(lost.words > lost.mark && lost.mark > layout.picture.minY, "\(aspect) \(fills) \(panel)")
+            }
+        }
     }
 
     @Test func subtitlesGrowAsThePictureGetsFlatter() {

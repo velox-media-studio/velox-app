@@ -36,7 +36,10 @@ final class PlayerUprightUITests: XCTestCase {
         XCTAssertEqual(fit.label, "适应")
         fit.tap()
         XCTAssertTrue(wait(5) { fit.label == "填满" })
+        // Paused: the old frame is up until the player draws at the new size.
         shot("fill")
+        sleep(1)
+        shot("fill-later")
         fit.tap()
         XCTAssertTrue(wait(5) { fit.label == "拉伸" })
         fit.tap()
@@ -133,10 +136,40 @@ final class PlayerUprightUITests: XCTestCase {
             XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
             turnUpright(app)
         }
-        let title = element(app, "playerLostTitle")
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        assertLostWordsInSight(app, above: app.frame.height)
         XCTAssertTrue(element(app, "playerClose").isHittable)
         shot("lost")
+    }
+
+    @MainActor
+    func test07NoLinkWithNoRoomUnderThePicture() throws {
+        try XCTSkipIf(isPad)
+        var app = open("tall.mkv", extra: ["-veloxFakeLink", "stalled"], turned: false)
+        assertLostWordsInSight(app, above: app.frame.height)
+        shot("lost-tall")
+        app.terminate()
+
+        app = open("one.mkv", extra: ["-veloxFakeLink", "stalled", "-veloxPanel", "picture"], turned: true)
+        XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
+        turnUpright(app)
+        XCTAssertTrue(app.buttons["填满"].waitForExistence(timeout: 5))
+        sleep(1)
+        assertLostWordsInSight(app, above: element(app, "playerPanel").frame.minY)
+        shot("lost-panel")
+        app.buttons["填满"].tap()
+        element(app, "playerPanelClose").tap()
+        sleep(1)
+        assertLostWordsInSight(app, above: app.frame.height)
+        shot("lost-fill")
+    }
+
+    @MainActor
+    private func assertLostWordsInSight(_ app: XCUIApplication, above bottom: CGFloat) {
+        let title = element(app, "playerLostTitle")
+        let message = element(app, "playerLostText")
+        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(wait(5) { message.frame.maxY <= bottom && title.frame.minY >= 0 },
+                      "\(title.frame) \(message.frame) above \(bottom)")
     }
 
     @MainActor

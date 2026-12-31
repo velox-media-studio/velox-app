@@ -260,7 +260,8 @@ struct PlayerScreenView: View {
             // Waiting is said in the middle of what the panel leaves free.
             status(
                 stalled: stalled, keys: showsKeys(kind, tall: tall != nil, taken: side, stalled: stalled),
-                covered: covered(place: place, upright: tall != nil), picture: tall?.picture)
+                covered: covered(place: place, upright: tall != nil), picture: tall?.picture,
+                bottom: tall?.panelTop.map { $0 - 8 } ?? size.height - UprightLayout.bottomInset(safe: safe.bottom))
 
             if kind == .phoneUpright {
                 PlayerUprightMeasure(words: words, width: size.width) {
@@ -665,7 +666,8 @@ struct PlayerScreenView: View {
         let transport = hasTransport(stalled: stalled)
         ZStack {
             if shown, kind == .phoneUpright {
-                PlayerUprightShade().allowsHitTesting(false)
+                // It would dim the words of a lost link, which has no controls below.
+                if !stalled { PlayerUprightShade().allowsHitTesting(false) }
             } else if shown, taken == 0 {
                 LinearGradient(
                     stops: [
@@ -812,7 +814,7 @@ struct PlayerScreenView: View {
     }
 
     @ViewBuilder private func status(
-        stalled: Bool, keys: Bool, covered: EdgeInsets, picture: CGRect?
+        stalled: Bool, keys: Bool, covered: EdgeInsets, picture: CGRect?, bottom: Double
     ) -> some View {
         if model.isDownloading {
             downloadingPage(covered: covered)
@@ -826,7 +828,8 @@ struct PlayerScreenView: View {
             }
         } else if stalled, let picture {
             PlayerUprightLost(
-                title: String(format: text("lost.title"), sourceName), message: text("lost.text"), picture: picture
+                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                picture: picture, bottom: bottom
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
             }

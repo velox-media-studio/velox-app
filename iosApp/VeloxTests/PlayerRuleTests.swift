@@ -92,15 +92,6 @@ struct PlayerRuleTests {
             == .banner(seconds: 0))
     }
 
-    @Test func uprightFilmsAreToldByTheirShownShape() {
-        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 0) == false)
-        #expect(PlayerTurning.isUpright(width: 1080, height: 1920, rotation: 0) == true)
-        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 90) == true)
-        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 270) == true)
-        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 180) == false)
-        #expect(PlayerTurning.isUpright(width: 0, height: 0, rotation: 0) == nil)
-    }
-
     @Test func keys() {
         func command(_ key: PlayerKey, panel: Bool = false, fullscreen: Bool = false) -> PlayerCommand? {
             .of(key, panelOpen: panel, fullscreen: fullscreen)

@@ -1,3 +1,6 @@
+// Only a phone turns: the Mac app leaves these rules out, so its tests cannot
+// link them. `swift test` still runs them everywhere.
+#if os(iOS) || canImport(VeloxPlayerLogic)
 import Testing
 #if canImport(VeloxPlayerLogic)
 import VeloxPlayerLogic
@@ -7,6 +10,15 @@ import VeloxPlayer
 
 @Suite("Turning the phone")
 struct PlayerTurningTests {
+    @Test func uprightFilmsAreToldByTheirShownShape() {
+        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 0) == false)
+        #expect(PlayerTurning.isUpright(width: 1080, height: 1920, rotation: 0) == true)
+        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 90) == true)
+        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 270) == true)
+        #expect(PlayerTurning.isUpright(width: 1920, height: 1080, rotation: 180) == false)
+        #expect(PlayerTurning.isUpright(width: 0, height: 0, rotation: 0) == nil)
+    }
+
     private func wide(
         remembered: PlayerDirection? = nil, device: PlayerDirection? = .upright
     ) -> PlayerTurning {
@@ -140,3 +152,4 @@ struct PlayerTurningTests {
         #expect(PlayerDirection(rawValue: "") == nil)
     }
 }
+#endif

@@ -25,7 +25,7 @@ public struct UprightLayout: Equatable, Sendable {
     /// The round buttons at the top.
     public static let headerHeight = 44.0
     /// The strip under the picture for two lines of subtitles.
-    public static let subtitleStrip = 64.0
+    public static let subtitleStrip = 74.0
     static let stripSpare = 8.0
     static let phonePanelPicture = 340.0
     static let padPanelPicture = 500.0
@@ -125,6 +125,30 @@ public struct UprightLayout: Equatable, Sendable {
             offsetX: target.midX - layer.midX - scale * (inLayer.midX - layer.width / 2),
             offsetY: target.midY - layer.midY - scale * (inLayer.midY - layer.height / 2),
             cornerRadius: 0)
+    }
+
+    // MARK: - A lost link
+
+    /// Where the spinner and the words of a lost link go.
+    public struct Lost: Equatable, Sendable {
+        /// The centre of the spinner.
+        public var mark: Double
+        /// The top of the words.
+        public var words: Double
+    }
+
+    static let lostGap = 24.0
+    static let lostMarkToWords = 32.0
+
+    /// The spinner goes in the middle of the picture and the words under the
+    /// picture. With no room there above `bottom`, they go on the picture under
+    /// the spinner, and both move up if that is still too low. `words` is the
+    /// height of the words.
+    public static func lost(picture: CGRect, bottom: Double, words: Double) -> Lost {
+        let below = picture.maxY + lostGap
+        if below + words <= bottom { return Lost(mark: picture.midY, words: below) }
+        let top = min(picture.midY + lostMarkToWords, bottom - words)
+        return Lost(mark: top - lostMarkToWords, words: top)
     }
 
     // MARK: - Subtitle size

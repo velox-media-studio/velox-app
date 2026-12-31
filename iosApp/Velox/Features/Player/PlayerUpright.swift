@@ -150,17 +150,24 @@ struct PlayerUprightShade: View {
     }
 }
 
-/// The lost source held upright: the spinner over the picture, the words under it.
+/// The lost source held upright: the spinner over the picture, the words under it
+/// where there is room.
 struct PlayerUprightLost<Mark: View>: View {
     let title: String
     let message: String
     let picture: CGRect
+    /// The lowest the words may reach.
+    let bottom: Double
     @ViewBuilder var mark: Mark
+    @State private var wordsHeight = 0.0
 
     var body: some View {
+        let places = UprightLayout.lost(picture: picture, bottom: bottom, words: wordsHeight)
         ZStack(alignment: .topLeading) {
             Color.black.opacity(0.7)
-            mark.position(x: picture.midX, y: picture.midY)
+            // Subtitles under the picture would show through the words.
+            Color.black.padding(.top, max(0, picture.maxY))
+            mark.position(x: picture.midX, y: places.mark)
             VStack(spacing: 10) {
                 Text(verbatim: title)
                     .playerFont(20, weight: .semibold)
@@ -175,7 +182,8 @@ struct PlayerUprightLost<Mark: View>: View {
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity)
             .padding(.horizontal, 24)
-            .padding(.top, picture.maxY + 24)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { wordsHeight = $0 }
+            .padding(.top, places.words)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }

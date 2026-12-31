@@ -15,6 +15,15 @@ nonisolated final class PacedMetalLayer: CAMetalLayer {
     init(frames: FrameTimes?) {
         self.frames = frames
         super.init()
+        contentsGravity = .resizeAspect
+    }
+
+    /// Until the player has drawn at a new size the last frame stays up, and
+    /// stretched to the new shape it looks squashed. MoltenVK asks for that with
+    /// every swapchain, so what is set is ignored.
+    override var contentsGravity: CALayerContentsGravity {
+        get { super.contentsGravity }
+        set { super.contentsGravity = .resizeAspect }
     }
 
     /// Core Animation copies layers through this.
