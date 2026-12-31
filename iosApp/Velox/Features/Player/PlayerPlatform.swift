@@ -145,6 +145,11 @@ final class PlayerTouchView: UIView {
 
     override var canBecomeFirstResponder: Bool { true }
 
+    /// The page takes keys and never text. Without an input view of its own the
+    /// system brings up its keyboard when a row's menu opens over the page.
+    private let noKeyboard = UIView()
+    override var inputView: UIView? { noKeyboard }
+
     override var keyCommands: [UIKeyCommand]? {
         let inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow,
                       UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o", "n"]

@@ -202,7 +202,8 @@ struct PlayerScreenView: View {
                     .accessibilityHidden(true)
             }
 
-            status(stalled: stalled)
+            // Waiting is said in the middle of what the panel leaves free.
+            status(stalled: stalled, covered: covered(kind, place: place))
 
             chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
 
@@ -233,6 +234,13 @@ struct PlayerScreenView: View {
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
             model.layerHost.setStage(new.stage, picture: new.picture, container: new.size, duration: duration)
         }
+    }
+
+    private func covered(_ kind: PlayerLayoutKind, place: PanelPlace) -> EdgeInsets {
+        guard page.panel != nil else { return EdgeInsets() }
+        return kind == .phoneUpright
+            ? EdgeInsets(top: 0, leading: 0, bottom: place.height + place.bottom, trailing: 0)
+            : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: place.width + place.trailing)
     }
 
     private var panelAnimation: Animation {
@@ -685,9 +693,9 @@ struct PlayerScreenView: View {
             .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    @ViewBuilder private func status(stalled: Bool) -> some View {
+    @ViewBuilder private func status(stalled: Bool, covered: EdgeInsets) -> some View {
         if model.isDownloading {
-            downloadingPage
+            downloadingPage(covered: covered)
         } else if showsError {
             if let problem = sourceProblem {
                 let file = model.sourceFile
@@ -699,7 +707,7 @@ struct PlayerScreenView: View {
         } else if stalled {
             PlayerNoticePage(
                 title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
-                titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText"
+                titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText", covered: covered
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
             } extra: {
@@ -711,13 +719,14 @@ struct PlayerScreenView: View {
             PlayerSpinner(text: model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))
+                .padding(covered)
                 .allowsHitTesting(false)
         }
     }
 
-    private var downloadingPage: some View {
+    private func downloadingPage(covered: EdgeInsets) -> some View {
         PlayerNoticePage(title: L10n.string("player.downloading", locale: locale), message: nil,
-                         titleIdentifier: "playerDownloadingTitle") {
+                         titleIdentifier: "playerDownloadingTitle", covered: covered) {
             ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
         } extra: {
             Button(L10n.string("player.cancel", locale: locale)) {

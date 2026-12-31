@@ -248,7 +248,8 @@ final class PlayerUITests: XCTestCase {
         listItem(app, "clip-02.mp4").press(forDuration: 1.2)
         let remove = app.buttons["从列表里拿掉"]
         XCTAssertTrue(remove.waitForExistence(timeout: 5))
-        sleep(1)
+        sleep(2)
+        XCTAssertEqual(app.keyboards.count, 0, "no keyboard on the player page")
         shot("list-menu")
         remove.tap()
         expectList(app, ["clip-04.mp4", "clip-01.mp4", "clip-03.mp4"], playing: "clip-03.mp4")
@@ -264,7 +265,9 @@ final class PlayerUITests: XCTestCase {
             "-veloxKeepControls",
         ]
         app.launch()
-        let tab = app.buttons["文件源"].firstMatch
+        // A tab on the iPhone, a row of the sidebar on the iPad, which lies down.
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        let tab = isPad ? app.cells.staticTexts["文件源"].firstMatch : app.buttons["文件源"].firstMatch
         XCTAssertTrue(tab.waitForExistence(timeout: 30))
         tab.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
