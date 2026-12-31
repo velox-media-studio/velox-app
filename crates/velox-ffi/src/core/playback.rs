@@ -17,6 +17,7 @@ use velox_sources::LocalFile;
 use velox_storage::VeloxDatabase;
 
 use super::companions::SourceCompanions;
+use super::track_memory::remembering;
 use super::{CoreShared, FfiAddressProblem, FfiCore, FfiSourceError};
 use crate::{open_request, FfiPlayerSession, FfiStartAt};
 
@@ -73,7 +74,13 @@ impl FfiPlayerSession {
                 let (media, file_id) = prepared?;
                 let request = open_request(file_id, title, start_at, paused);
                 let resolver = Arc::new(SourceFile {
-                    ready: Mutex::new(Some(media.resolved(&worker, source_id))),
+                    ready: Mutex::new(Some(remembering(
+                        media.resolved(&worker, source_id),
+                        &worker.db,
+                        source_id,
+                        &path,
+                        file_id,
+                    ))),
                     core: Arc::downgrade(&worker),
                     source_id,
                     path,
@@ -201,8 +208,9 @@ impl SourceFile {
                 if again {
                     reconnect(&worker, source_id).await?;
                 }
-                let (media, _) = prepare(&worker, source_id, &path, file_id).await?;
-                Ok(media.resolved(&worker, source_id))
+                let (media, file_id) = prepare(&worker, source_id, &path, file_id).await?;
+                let media = media.resolved(&worker, source_id);
+                Ok(remembering(media, &worker.db, source_id, &path, file_id))
             });
             tokio::select! {
                 biased;

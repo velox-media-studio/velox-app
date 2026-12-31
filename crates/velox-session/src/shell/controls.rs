@@ -75,6 +75,12 @@ impl PlayerSession {
             .send_command(Command::SelectSecondarySubtitle(track_id))
     }
 
+    /// Forgets the track choices kept for what is playing. What plays stays
+    /// as it is.
+    pub fn forget_track_choices(&self) -> Result<(), SessionError> {
+        self.inner().send_command(Command::ForgetTrackChoices)
+    }
+
     /// Sets audio delay in milliseconds.
     pub fn set_audio_delay(&self, delay_ms: i64) -> Result<(), SessionError> {
         self.inner().send_command(Command::SetAudioDelay(delay_ms))

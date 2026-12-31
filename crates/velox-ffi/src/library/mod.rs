@@ -672,42 +672,6 @@ impl FfiLibrary {
         .await
     }
 
-    /// Saves audio and subtitle track preferences for a scope.
-    pub async fn save_track_preference(
-        &self,
-        preference: FfiTrackPreference,
-    ) -> Result<(), FfiLibraryError> {
-        let preference: velox_model::TrackPreference = preference.into();
-        self.run(move |db| {
-            db.save_track_preference(&preference)
-                .map_err(map_storage_error)
-        })
-        .await
-    }
-
-    /// Reads saved track preferences for a scope.
-    pub async fn get_track_preference(
-        &self,
-        scope_id: String,
-    ) -> Result<Option<FfiTrackPreference>, FfiLibraryError> {
-        self.run(move |db| {
-            db.get_track_preference(&scope_id)
-                .map(|value| value.map(Into::into))
-                .map_err(map_storage_error)
-        })
-        .await
-    }
-
-    /// Deletes saved track preferences for a scope and returns whether a row
-    /// was removed.
-    pub async fn delete_track_preference(&self, scope_id: String) -> Result<bool, FfiLibraryError> {
-        self.run(move |db| {
-            db.delete_track_preference(&scope_id)
-                .map_err(map_storage_error)
-        })
-        .await
-    }
-
     /// Stores a string setting.
     pub async fn set_setting(&self, key: String, value: String) -> Result<(), FfiLibraryError> {
         self.run(move |db| db.set_setting(&key, &value).map_err(map_storage_error))

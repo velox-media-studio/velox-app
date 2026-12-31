@@ -273,6 +273,7 @@ impl World {
                     url: format!("fake://x/{file}"),
                     route,
                     resume: None,
+                    recalled: None,
                 })
             }
             Work::CheckEnd { .. } => JobResult::End(EndEvidence {

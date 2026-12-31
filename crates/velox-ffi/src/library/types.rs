@@ -2,7 +2,7 @@
 
 use super::FfiLibraryCategory;
 use velox_model::library as model;
-use velox_model::{HdrFormat, TrackPreference};
+use velox_model::HdrFormat;
 
 /// How a media source is accessed.
 use crate::quality::{ffi_badges, FfiQualityBadge};
@@ -1737,49 +1737,6 @@ impl From<model::PinnedFolder> for FfiPinnedFolder {
             source_id: value.source_id,
             path: value.path,
             sort_order: value.sort_order,
-        }
-    }
-}
-
-/// Saved audio and subtitle track preferences for one scope.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
-pub struct FfiTrackPreference {
-    pub scope_id: String,
-    pub preferred_audio_lang: Option<String>,
-    pub preferred_audio_track_id: Option<i64>,
-    pub preferred_subtitle_lang: Option<String>,
-    pub preferred_subtitle_track_id: Option<i64>,
-    pub preferred_subtitle_lang_2: Option<String>,
-    pub preferred_subtitle_track_id_2: Option<i64>,
-    pub subtitles_enabled: bool,
-}
-
-impl From<TrackPreference> for FfiTrackPreference {
-    fn from(value: TrackPreference) -> Self {
-        Self {
-            scope_id: value.scope_id,
-            preferred_audio_lang: value.preferred_audio_lang,
-            preferred_audio_track_id: value.preferred_audio_track_id,
-            preferred_subtitle_lang: value.preferred_subtitle_lang,
-            preferred_subtitle_track_id: value.preferred_subtitle_track_id,
-            preferred_subtitle_lang_2: value.preferred_subtitle_lang_2,
-            preferred_subtitle_track_id_2: value.preferred_subtitle_track_id_2,
-            subtitles_enabled: value.subtitles_enabled,
-        }
-    }
-}
-
-impl From<FfiTrackPreference> for TrackPreference {
-    fn from(value: FfiTrackPreference) -> Self {
-        Self {
-            scope_id: value.scope_id,
-            preferred_audio_lang: value.preferred_audio_lang,
-            preferred_audio_track_id: value.preferred_audio_track_id,
-            preferred_subtitle_lang: value.preferred_subtitle_lang,
-            preferred_subtitle_track_id: value.preferred_subtitle_track_id,
-            preferred_subtitle_lang_2: value.preferred_subtitle_lang_2,
-            preferred_subtitle_track_id_2: value.preferred_subtitle_track_id_2,
-            subtitles_enabled: value.subtitles_enabled,
         }
     }
 }

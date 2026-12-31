@@ -4,6 +4,7 @@
 mod adjust;
 mod behaviour;
 mod fixes;
+mod memory;
 mod oracle;
 mod playback;
 mod player;

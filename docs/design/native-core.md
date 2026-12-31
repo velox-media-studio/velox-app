@@ -137,6 +137,17 @@ is open, playback problems arrive on the player's listener.
 
 Keep the core open while playing something remote.
 
+### Remembered tracks
+
+The core keeps what the user picks with no work from the app. A choice of audio
+or subtitle applies to the whole show, movie or folder, delays to the file.
+`open_source_file` and `play_target` give what they play its memory;
+`open_local` and `open_fd` have none. `FfiPlayerConfig.remember_tracks` (on by
+default) switches both use and saving, and
+`FfiPlayerSession.forget_track_choices` drops the choices for the item playing.
+The app is not told whether a track was remembered. The rules are in
+[playback-session.md](playback-session.md#17-remembered-tracks).
+
 ## The library wall
 
 The wall is `get_library_page` plus two calls around it. Each answers from one

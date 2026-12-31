@@ -8,6 +8,8 @@ mod adjust;
 mod controls;
 #[path = "real_mpv/edges.rs"]
 mod edges;
+#[path = "real_mpv/memory.rs"]
+mod memory;
 #[path = "real_mpv/open_edges.rs"]
 mod open_edges;
 #[path = "real_mpv/placement.rs"]

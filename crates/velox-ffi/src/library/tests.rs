@@ -13,7 +13,7 @@ use velox_model::library::{
     LibraryFolderRule, MatchOrigin, MediaRef, MovieScrape, ScannedFile, ShowFile, ShowScrape,
     SourceInput, SourceKind, TrackKind,
 };
-use velox_model::{HdrFormat, TrackPreference};
+use velox_model::HdrFormat;
 use velox_storage::VeloxDatabase;
 
 static TEST_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
@@ -753,7 +753,7 @@ async fn watched_marks_and_undo_round_trip() {
 }
 
 #[tokio::test]
-async fn track_preferences_settings_and_pause_prune_round_trip() {
+async fn settings_and_pause_prune_round_trip() {
     let _guard = test_guard().await;
     let dir = TempDir::new();
     let path = dir.path();
@@ -814,32 +814,6 @@ async fn track_preferences_settings_and_pause_prune_round_trip() {
     )
     .await
     .expect("open");
-    let preference = FfiTrackPreference {
-        scope_id: "movie:1".into(),
-        preferred_audio_lang: Some("eng".into()),
-        preferred_audio_track_id: Some(2),
-        preferred_subtitle_lang: Some("spa".into()),
-        preferred_subtitle_track_id: Some(4),
-        preferred_subtitle_lang_2: Some("fra".into()),
-        preferred_subtitle_track_id_2: Some(5),
-        subtitles_enabled: false,
-    };
-    library
-        .save_track_preference(preference.clone())
-        .await
-        .expect("save pref");
-    assert_eq!(
-        library
-            .get_track_preference("movie:1".into())
-            .await
-            .expect("get pref"),
-        Some(preference)
-    );
-    assert!(library
-        .delete_track_preference("movie:1".into())
-        .await
-        .expect("delete pref"));
-
     library
         .set_setting("theme".into(), "dark".into())
         .await
@@ -1516,16 +1490,6 @@ fn ffi_types_are_send_sync_and_track_kind_maps() {
             kind: velox_model::library::FolderKind::Auto,
         },
         FileTarget::None,
-        TrackPreference {
-            scope_id: "".into(),
-            preferred_audio_lang: None,
-            preferred_audio_track_id: None,
-            preferred_subtitle_lang: None,
-            preferred_subtitle_track_id: None,
-            preferred_subtitle_lang_2: None,
-            preferred_subtitle_track_id_2: None,
-            subtitles_enabled: true,
-        },
     );
 }
 
