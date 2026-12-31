@@ -327,13 +327,16 @@ fun VeloxApp(
                     }
                     val backStack = rememberNavBackStack(*initialKeys)
                     var refreshTick by rememberSaveable { mutableIntStateOf(0) }
-                    val goBack: () -> Unit = {
-                        if (backStack.size > 1) {
-                            backStack.removeAt(backStack.lastIndex)
-                        } else {
-                            onExit()
+                    val goBack: () -> Unit = remember(backStack, onExit) {
+                        {
+                            if (backStack.size > 1) {
+                                backStack.removeAt(backStack.lastIndex)
+                            } else {
+                                onExit()
+                            }
                         }
                     }
+                    val openSettings: () -> Unit = remember(backStack) { { backStack.add(SettingsKey) } }
 
                     val showFirstRun = launch.screen == null &&
                         launch.scenario != "default" &&
@@ -347,20 +350,22 @@ fun VeloxApp(
                             onPickLocalFolder = { folderPicker.launch(null) },
                             onAddNetworkShare = { openAddSource(SetupStep.Form) },
                             onOpenSingleFile = { singleVideoPicker.launch(arrayOf("video/*")) },
-                            onOpenSettings = { backStack.add(SettingsKey) },
+                            onOpenSettings = openSettings,
                         )
                     } else {
                         SharedTransitionLayout {
                             val sharedScope = this
-                            val switchTab: (TopTab) -> Unit = { tab ->
-                                backStack.clear()
-                                backStack.add(
-                                    when (tab) {
-                                        TopTab.Library -> LibraryKey
-                                        TopTab.Sources -> SourcesKey
-                                        TopTab.Search -> SearchKey
-                                    },
-                                )
+                            val switchTab: (TopTab) -> Unit = remember(backStack) {
+                                { tab ->
+                                    backStack.clear()
+                                    backStack.add(
+                                        when (tab) {
+                                            TopTab.Library -> LibraryKey
+                                            TopTab.Sources -> SourcesKey
+                                            TopTab.Search -> SearchKey
+                                        },
+                                    )
+                                }
                             }
                             NavDisplay(
                                 backStack = backStack,
@@ -376,14 +381,14 @@ fun VeloxApp(
                                             selected = TopTab.Library,
                                             isTablet = isTablet,
                                             onSelect = switchTab,
-                                            onOpenSettings = { backStack.add(SettingsKey) },
+                                            onOpenSettings = openSettings,
                                         ) {
                                             Box(Modifier.fillMaxSize()) {
                                                 LibraryScreen(
                                                     state = libraryState,
                                                     missingMetadataKey = app.missingMetadataKey,
                                                     showSettingsButton = !isTablet,
-                                                    onOpenSettings = { backStack.add(SettingsKey) },
+                                                    onOpenSettings = openSettings,
                                                     onOpenSources = { switchTab(TopTab.Sources) },
                                                     onOpenMovie = { id -> backStack.add(DetailKey(id)) },
                                                     onOpenShow = { id -> backStack.add(SeriesKey(id)) },
@@ -445,12 +450,12 @@ fun VeloxApp(
                                             selected = TopTab.Sources,
                                             isTablet = isTablet,
                                             onSelect = switchTab,
-                                            onOpenSettings = { backStack.add(SettingsKey) },
+                                            onOpenSettings = openSettings,
                                         ) {
                                             SourcesHomeScreen(
                                                 session = app.sourcesSession,
                                                 showSettingsButton = !isTablet,
-                                                onOpenSettings = { backStack.add(SettingsKey) },
+                                                onOpenSettings = openSettings,
                                                 onAddSource = { openAddSource(SetupStep.Choose) },
                                                 onChooseLocalFolder = { folderPicker.launch(null) },
                                                 onOpenSingleFile = { singleVideoPicker.launch(arrayOf("video/*")) },
@@ -483,7 +488,7 @@ fun VeloxApp(
                                             selected = TopTab.Search,
                                             isTablet = isTablet,
                                             onSelect = switchTab,
-                                            onOpenSettings = { backStack.add(SettingsKey) },
+                                            onOpenSettings = openSettings,
                                         ) {
                                             SearchScreen(
                                                 model = app.searchModel,

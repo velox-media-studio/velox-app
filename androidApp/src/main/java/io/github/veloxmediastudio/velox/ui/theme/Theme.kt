@@ -99,7 +99,7 @@ val VeloxLightColors = VeloxColors(
     lp = Color(0xFFFFCB80),
     lpt = Color(0xFF8A5200),
     lpf = Color(0xFFDD9226),
-    knob = Color(0xFFFFFFFF),
+    knob = Color(0xFF1E1506),
     ok = Color(0xFF2C9350),
     gl = Color(0xD6FAF8F5),
     gl2 = Color(0xF5FAF8F5),
@@ -141,6 +141,19 @@ object VeloxRadii {
     val menu: Dp = 22.dp
     val pill: Dp = 999.dp
     val segment: Dp = 14.dp
+}
+
+/** Shared immutable shapes to avoid per-item RoundedCornerShape allocations in lazy lists. */
+object VeloxShapes {
+    val poster: Shape = RoundedCornerShape(VeloxRadii.poster)
+    val thumb: Shape = RoundedCornerShape(VeloxRadii.thumb)
+    val card: Shape = RoundedCornerShape(VeloxRadii.card)
+    val panel: Shape = RoundedCornerShape(VeloxRadii.panel)
+    val menu: Shape = RoundedCornerShape(VeloxRadii.menu)
+    val pill: Shape = RoundedCornerShape(VeloxRadii.pill)
+    val segment: Shape = RoundedCornerShape(VeloxRadii.segment)
+    val small: Shape = RoundedCornerShape(6.dp)
+    val bar: Shape = RoundedCornerShape(2.dp)
 }
 
 object VeloxMotion {
@@ -236,48 +249,57 @@ val VeloxTypography = Typography(
     labelMedium = VeloxType.small,
 )
 
+private val VeloxDarkScheme = darkColorScheme(
+    primary = VeloxDarkColors.lp,
+    onPrimary = VeloxDarkColors.knob,
+    primaryContainer = VeloxDarkColors.rs,
+    onPrimaryContainer = VeloxDarkColors.tx,
+    secondary = VeloxDarkColors.lpf,
+    onSecondary = VeloxDarkColors.knob,
+    secondaryContainer = Color(0x33FFD9A0),
+    onSecondaryContainer = VeloxDarkColors.lp,
+    background = VeloxDarkColors.g,
+    onBackground = VeloxDarkColors.tx,
+    surface = VeloxDarkColors.sf,
+    onSurface = VeloxDarkColors.tx,
+    surfaceVariant = VeloxDarkColors.rs,
+    onSurfaceVariant = VeloxDarkColors.t2,
+    surfaceContainer = VeloxDarkColors.sf,
+    surfaceContainerLow = VeloxDarkColors.g,
+    surfaceContainerHigh = VeloxDarkColors.rs,
+    outline = VeloxDarkColors.ft,
+    error = Color(0xFFE57373),
+)
+
+private val VeloxLightScheme = lightColorScheme(
+    primary = VeloxLightColors.lpf,
+    onPrimary = PlayInk,
+    primaryContainer = VeloxLightColors.rs,
+    onPrimaryContainer = VeloxLightColors.tx,
+    secondary = VeloxLightColors.lpf,
+    onSecondary = PlayInk,
+    secondaryContainer = Color(0x38DD9226),
+    onSecondaryContainer = VeloxLightColors.lpt,
+    background = VeloxLightColors.g,
+    onBackground = VeloxLightColors.tx,
+    surface = VeloxLightColors.sf,
+    onSurface = VeloxLightColors.tx,
+    surfaceVariant = VeloxLightColors.rs,
+    onSurfaceVariant = VeloxLightColors.t2,
+    surfaceContainer = VeloxLightColors.sf,
+    surfaceContainerLow = VeloxLightColors.g,
+    surfaceContainerHigh = VeloxLightColors.rs,
+    outline = VeloxLightColors.ft,
+    error = Color(0xFFB3261E),
+)
+
 @Composable
 fun VeloxTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
     val colors = if (darkTheme) VeloxDarkColors else VeloxLightColors
-    val scheme = if (darkTheme) {
-        darkColorScheme(
-            primary = colors.lp,
-            onPrimary = colors.knob,
-            primaryContainer = colors.rs,
-            onPrimaryContainer = colors.tx,
-            secondary = colors.lpf,
-            onSecondary = colors.knob,
-            background = colors.g,
-            onBackground = colors.tx,
-            surface = colors.sf,
-            onSurface = colors.tx,
-            surfaceVariant = colors.rs,
-            onSurfaceVariant = colors.t2,
-            outline = colors.ft,
-            error = Color(0xFFE57373),
-        )
-    } else {
-        lightColorScheme(
-            primary = colors.lpf,
-            onPrimary = PlayInk,
-            primaryContainer = colors.rs,
-            onPrimaryContainer = colors.tx,
-            secondary = colors.lpf,
-            onSecondary = PlayInk,
-            background = colors.g,
-            onBackground = colors.tx,
-            surface = colors.sf,
-            onSurface = colors.tx,
-            surfaceVariant = colors.rs,
-            onSurfaceVariant = colors.t2,
-            outline = colors.ft,
-            error = Color(0xFFB3261E),
-        )
-    }
-    SideEffect { }
+    val scheme = if (darkTheme) VeloxDarkScheme else VeloxLightScheme
     CompositionLocalProvider(LocalVeloxColors provides colors) {
         MaterialTheme(colorScheme = scheme, typography = VeloxTypography, content = content)
     }
@@ -288,7 +310,7 @@ fun VeloxThemeColors(): VeloxColors = LocalVeloxColors.current
 
 @Composable
 fun Modifier.glass(
-    shape: Shape = RoundedCornerShape(VeloxRadii.panel),
+    shape: Shape = VeloxShapes.panel,
     strong: Boolean = false,
 ): Modifier {
     val c = LocalVeloxColors.current

@@ -45,7 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.veloxmediastudio.velox.R
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
-import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
+import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxSpace
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 import io.github.veloxmediastudio.velox.ui.theme.glass
@@ -162,10 +162,11 @@ fun TitleLockup(
 ) {
     val logoId = rememberArtId(logoKey)
     if (logoId != 0) {
-        androidx.compose.foundation.Image(
+        Image(
             painter = painterResource(logoId),
             contentDescription = stringResource(R.string.title_image_label, title),
             modifier = modifier.height(logoHeight),
+            alignment = Alignment.CenterStart,
             contentScale = ContentScale.Fit,
         )
     } else {
@@ -227,7 +228,7 @@ fun BackButton(
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(VeloxRadii.card),
+    shape: Shape = VeloxShapes.card,
     strong: Boolean = false,
     content: @Composable () -> Unit,
 ) {
@@ -293,7 +294,7 @@ fun ErrorState(
             )
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                    .clip(VeloxShapes.pill)
                     .background(colors.lp)
                     .clickable(role = Role.Button, onClick = onRetry)
                     .padding(horizontal = 26.dp, vertical = 13.dp),

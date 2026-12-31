@@ -24,7 +24,6 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -73,7 +72,7 @@ import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
-import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
+import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 
 @Composable
@@ -117,7 +116,7 @@ fun SearchScreen(
             singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { model.submit() }),
-            shape = RoundedCornerShape(VeloxRadii.pill),
+            shape = VeloxShapes.pill,
             modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
         )
 
@@ -126,7 +125,7 @@ fun SearchScreen(
             Row(
                 modifier = Modifier
                     .padding(horizontal = 16.dp, vertical = 8.dp)
-                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                    .clip(VeloxShapes.pill)
                     .background(colors.sf)
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -158,7 +157,7 @@ fun SearchScreen(
                         contentPadding = PaddingValues(16.dp),
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        item(key = "recent-hdr") {
+                        item(key = "recent-hdr", contentType = "recent-header") {
                             Row(
                                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -171,13 +170,13 @@ fun SearchScreen(
                                 )
                                 Text(
                                     text = stringResource(R.string.search_clear_all),
-                                    color = colors.lp,
+                                    color = colors.lpt,
                                     style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                                     modifier = Modifier.clickable { model.clearRecents() },
                                 )
                             }
                         }
-                        items(state.recents, key = { it }) { term ->
+                        items(state.recents, key = { it }, contentType = { "recent" }) { term ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -210,7 +209,7 @@ fun SearchScreen(
                         Text(stringResource(R.string.load_error), color = colors.tx, style = VeloxType.rowTitle)
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(VeloxRadii.pill))
+                                .clip(VeloxShapes.pill)
                                 .background(colors.lp)
                                 .clickable { model.refresh() }
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -255,20 +254,20 @@ private fun SearchResultsList(
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
         if (results.here.items.isNotEmpty()) {
-            item(key = "sec-here") {
+            item(key = "sec-here", contentType = "section-header") {
                 SearchSectionHeader(
                     title = stringResource(R.string.search_sec_here),
                     hasMore = results.here.hasMore,
                     onSeeAll = { onExpandSection(SearchSection.Here) },
                 )
             }
-            items(results.here.items, key = { "here-${it.id}" }) { file ->
+            items(results.here.items, key = { "here-${it.id}" }, contentType = { "file" }) { file ->
                 SearchFileRow(file, onOpenFolder, onPlayFile)
             }
         }
 
         results.best?.let { best ->
-            item(key = "sec-best") {
+            item(key = "sec-best", contentType = "best-match") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchSectionHeader(stringResource(R.string.search_sec_best), hasMore = false, onSeeAll = {})
                     BestMatchCard(
@@ -283,7 +282,7 @@ private fun SearchResultsList(
         }
 
         if (results.media.items.isNotEmpty()) {
-            item(key = "sec-media") {
+            item(key = "sec-media", contentType = "media-row") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchSectionHeader(
                         title = stringResource(R.string.search_sec_media),
@@ -291,7 +290,7 @@ private fun SearchResultsList(
                         onSeeAll = { onExpandSection(SearchSection.Media) },
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        items(results.media.items, key = { it.key }) { media ->
+                        items(results.media.items, key = { it.key }, contentType = { "poster" }) { media ->
                             SearchPosterItem(media) {
                                 if (media.mediaType == MediaType.Movie) onOpenMovie(media.mediaId)
                                 else onOpenShow(media.mediaId, null)
@@ -303,33 +302,33 @@ private fun SearchResultsList(
         }
 
         if (results.episodes.items.isNotEmpty()) {
-            item(key = "sec-ep-hdr") {
+            item(key = "sec-ep-hdr", contentType = "section-header") {
                 SearchSectionHeader(
                     title = stringResource(R.string.search_sec_episodes),
                     hasMore = results.episodes.hasMore,
                     onSeeAll = { onExpandSection(SearchSection.Episodes) },
                 )
             }
-            items(results.episodes.items, key = { "ep-${it.id}" }) { ep ->
+            items(results.episodes.items, key = { "ep-${it.id}" }, contentType = { "episode" }) { ep ->
                 SearchEpisodeRow(ep) { onOpenShow(ep.showId, ep.id) }
             }
         }
 
         if (results.files.items.isNotEmpty()) {
-            item(key = "sec-file-hdr") {
+            item(key = "sec-file-hdr", contentType = "section-header") {
                 SearchSectionHeader(
                     title = stringResource(R.string.search_sec_files),
                     hasMore = results.files.hasMore,
                     onSeeAll = { onExpandSection(SearchSection.Files) },
                 )
             }
-            items(results.files.items, key = { "file-${it.id}" }) { file ->
+            items(results.files.items, key = { "file-${it.id}" }, contentType = { "file" }) { file ->
                 SearchFileRow(file, onOpenFolder, onPlayFile)
             }
         }
 
         if (results.people.items.isNotEmpty()) {
-            item(key = "sec-people") {
+            item(key = "sec-people", contentType = "people-row") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     SearchSectionHeader(
                         title = stringResource(R.string.search_sec_people),
@@ -337,7 +336,7 @@ private fun SearchResultsList(
                         onSeeAll = { onExpandSection(SearchSection.People) },
                     )
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(results.people.items, key = { "person-${it.id}" }) { person ->
+                        items(results.people.items, key = { "person-${it.id}" }, contentType = { "person" }) { person ->
                             SearchPersonChip(person) { onOpenPerson(person) }
                         }
                     }
@@ -364,7 +363,7 @@ private fun SearchSectionHeader(
         if (hasMore) {
             Text(
                 text = stringResource(R.string.search_see_all),
-                color = colors.lp,
+                color = colors.lpt,
                 style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                 modifier = Modifier.clickable(onClick = onSeeAll),
             )
@@ -378,7 +377,7 @@ private fun BestMatchCard(media: SearchMedia, onClick: () -> Unit) {
     GlassCard(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (media.available) 1f else 0.45f)
+            .then(if (media.available) Modifier else Modifier.alpha(0.45f))
             .clickable(role = Role.Button, onClick = onClick),
     ) {
         Row(
@@ -387,7 +386,7 @@ private fun BestMatchCard(media: SearchMedia, onClick: () -> Unit) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
-                modifier = Modifier.width(76.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(VeloxRadii.poster)),
+                modifier = Modifier.width(76.dp).aspectRatio(2f / 3f).clip(VeloxShapes.poster),
             ) {
                 ArtImage(imageRef = media.poster, modifier = Modifier.fillMaxSize(), minWidthPx = 240)
             }
@@ -399,11 +398,11 @@ private fun BestMatchCard(media: SearchMedia, onClick: () -> Unit) {
                 }.joinToString(" · ")
                 if (meta.isNotEmpty()) Text(meta, color = colors.t2, style = VeloxType.micro)
                 media.matchedPerson?.let { p ->
-                    Text(p, color = colors.lp, style = VeloxType.micro)
+                    Text(p, color = colors.lpt, style = VeloxType.micro)
                 }
                 media.progress?.takeIf { it.positionMs > 0L && !it.watched }?.let { prog ->
                     Box(
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(colors.on),
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(VeloxShapes.bar).background(colors.on),
                     ) {
                         Box(Modifier.fillMaxHeight().fillMaxWidth(prog.ratio).background(colors.lp))
                     }
@@ -419,12 +418,12 @@ private fun SearchPosterItem(media: SearchMedia, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .width(106.dp)
-            .alpha(if (media.available) 1f else 0.4f)
+            .then(if (media.available) Modifier else Modifier.alpha(0.4f))
             .clickable(role = Role.Button, onClick = onClick),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         Box(
-            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(RoundedCornerShape(VeloxRadii.poster)),
+            modifier = Modifier.fillMaxWidth().aspectRatio(2f / 3f).clip(VeloxShapes.poster),
         ) {
             ArtImage(imageRef = media.poster, modifier = Modifier.fillMaxSize(), minWidthPx = 240)
         }
@@ -438,14 +437,14 @@ private fun SearchEpisodeRow(ep: SearchEpisode, onClick: () -> Unit) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (ep.available) 1f else 0.4f)
+            .then(if (ep.available) Modifier else Modifier.alpha(0.4f))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 4.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(colors.sf),
+            modifier = Modifier.width(96.dp).aspectRatio(16f / 9f).clip(VeloxShapes.small).background(colors.sf),
         ) {
             ArtImage(imageRef = ep.still, modifier = Modifier.fillMaxSize(), minWidthPx = 240)
         }
@@ -467,7 +466,7 @@ private fun SearchFileRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (file.available) 1f else 0.4f)
+            .then(if (file.available) Modifier else Modifier.alpha(0.4f))
             .clickable(role = Role.Button) {
                 if (file.isDirectory) onOpenFolder(FolderRef(file.sourceId, file.path))
                 else onPlayFile(file)
@@ -553,7 +552,7 @@ fun SearchPersonScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                items(itemsList, key = { it.key }) { media ->
+                items(itemsList, key = { it.key }, contentType = { "poster" }) { media ->
                     SearchPosterItem(media) {
                         if (media.mediaType == MediaType.Movie) onOpenMovie(media.mediaId)
                         else onOpenShow(media.mediaId)
@@ -602,18 +601,18 @@ fun SearchGroupScreen(
         } else {
             LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 when (section) {
-                    SearchSection.Here -> items(r.here.items, key = { it.id }) { SearchFileRow(it, onOpenFolder, onPlayFile) }
-                    SearchSection.Files -> items(r.files.items, key = { it.id }) { SearchFileRow(it, onOpenFolder, onPlayFile) }
-                    SearchSection.Episodes -> items(r.episodes.items, key = { it.id }) { ep ->
+                    SearchSection.Here -> items(r.here.items, key = { it.id }, contentType = { "file" }) { SearchFileRow(it, onOpenFolder, onPlayFile) }
+                    SearchSection.Files -> items(r.files.items, key = { it.id }, contentType = { "file" }) { SearchFileRow(it, onOpenFolder, onPlayFile) }
+                    SearchSection.Episodes -> items(r.episodes.items, key = { it.id }, contentType = { "episode" }) { ep ->
                         SearchEpisodeRow(ep) { onOpenShow(ep.showId, ep.id) }
                     }
-                    SearchSection.Media -> items(r.media.items, key = { it.key }) { m ->
+                    SearchSection.Media -> items(r.media.items, key = { it.key }, contentType = { "best-match" }) { m ->
                         BestMatchCard(m) {
                             if (m.mediaType == MediaType.Movie) onOpenMovie(m.mediaId)
                             else onOpenShow(m.mediaId, null)
                         }
                     }
-                    SearchSection.People -> items(r.people.items, key = { it.id }) { p ->
+                    SearchSection.People -> items(r.people.items, key = { it.id }, contentType = { "person-row" }) { p ->
                         Row(
                             modifier = Modifier.fillMaxWidth().clickable { onOpenPerson(p) }.padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
