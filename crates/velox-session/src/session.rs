@@ -12,6 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use thiserror::Error;
 use velox_player::{OpenErrorCategory, PlayerConfig, PlayerError};
+use velox_preview::PreviewIdentity;
 use velox_protocol::source::BoxFuture;
 use velox_protocol::ReadAheadConfig;
 use velox_protocol::{ErrorCategory, MediaSource, ProtocolError, ProxyError};
@@ -139,6 +140,10 @@ pub struct ResolvedMedia {
     pub file_id: Option<u64>,
     hold: Mutex<Option<MediaHold>>,
     playing_mark: Option<PlayingMark>,
+    /// Which file this is, so its seek bar pictures can be kept on disk.
+    pub preview_identity: Option<PreviewIdentity>,
+    /// The server converts the file while it plays.
+    pub transcoded: bool,
 }
 
 /// Something that must stay alive while a local file is current, for example a
@@ -158,7 +163,21 @@ impl ResolvedMedia {
             file_id: None,
             hold: Mutex::new(None),
             playing_mark: None,
+            preview_identity: None,
+            transcoded: false,
         }
+    }
+
+    pub fn with_preview_identity(mut self, identity: PreviewIdentity) -> Self {
+        self.preview_identity = Some(identity);
+        self
+    }
+
+    /// The server converts the file while it plays, so there are no seek bar
+    /// pictures.
+    pub fn transcoded(mut self) -> Self {
+        self.transcoded = true;
+        self
     }
 
     pub fn with_file_id(mut self, file_id: Option<u64>) -> Self {
@@ -215,6 +234,16 @@ pub trait MediaResolver: Send + Sync {
     /// Like `resolve`, for a retry after a failure: whatever connection the
     /// item was using is to be made again, with what is saved now.
     fn resolve_again<'a>(
+        &'a self,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        self.resolve(cancel)
+    }
+
+    /// Connects to the same file once more, to read seek bar pictures beside
+    /// playback. Must not change which file the item plays, and must not need
+    /// anything `resolve` used up.
+    fn resolve_beside<'a>(
         &'a self,
         cancel: tokio_util::sync::CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {

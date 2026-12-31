@@ -30,6 +30,7 @@ mod hooks;
 mod network_tests;
 mod open_failure_tests;
 mod pending_tests;
+mod preview_tests;
 pub(crate) mod progress_tests;
 pub(crate) mod queue_tests;
 mod real_reconnect;

@@ -5,9 +5,23 @@ use super::*;
 use velox_player::{
     derive_video_info, same_non_progress_state, selected_audio, selected_secondary_subtitle,
     selected_subtitle, ConnectionState, PlaybackStatus, PlayerErrorInfo, PlayerErrorKind,
+    TrackType,
 };
 
 const POSITION_INTERVAL_MS: u64 = 250;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct PreviewFacts {
+    pub open_id: u64,
+    pub media: MediaId,
+    pub ready: bool,
+    pub has_video: bool,
+    pub seekable: bool,
+    pub duration_ms: Option<u64>,
+    pub position_ms: u64,
+    /// Where the buffer ends.
+    pub buffered_ms: Option<u64>,
+}
 
 impl<R: Clone> SessionCore<R> {
     pub(super) fn status(&self) -> PlaybackStatus {
@@ -41,6 +55,37 @@ impl<R: Clone> SessionCore<R> {
             Phase::Ended | Phase::OpenFailed(_) | Phase::PlayFailed(_)
         );
         Some((attempt.content.media?, can_play))
+    }
+
+    /// What the seek bar pictures follow.
+    pub(crate) fn preview_facts(&self) -> Option<PreviewFacts> {
+        let attempt = self.attempt.as_ref()?;
+        let mirror = &attempt.mirror;
+        if matches!(attempt.phase, Phase::OpenFailed(_) | Phase::PlayFailed(_)) {
+            return None;
+        }
+        let (position_ms, buffered_ms) = self.shown_position();
+        Some(PreviewFacts {
+            open_id: self.open_id,
+            media: attempt.content.media?,
+            // The first frame is out.
+            ready: attempt.restarted && matches!(attempt.phase, Phase::Loaded | Phase::Ended),
+            has_video: mirror
+                .tracks
+                .iter()
+                .any(|track| track.track_type == TrackType::Video && !track.is_album_art),
+            seekable: mirror.seekable,
+            duration_ms: mirror.duration_ms.filter(|&ms| ms > 0),
+            position_ms,
+            buffered_ms,
+        })
+    }
+
+    /// The resolver of the media that is current.
+    pub(crate) fn current_resolver(&self) -> Option<R> {
+        self.attempt
+            .as_ref()
+            .map(|attempt| attempt.origin.source.clone())
     }
 
     /// How the open numbered `open_id` went; `None` while it is under way.

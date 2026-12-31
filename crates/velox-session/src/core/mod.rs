@@ -18,6 +18,7 @@ pub(crate) mod subtitle_rules;
 mod subtitles;
 pub mod types;
 mod view;
+pub(crate) use view::PreviewFacts;
 mod waiting;
 
 #[cfg(test)]

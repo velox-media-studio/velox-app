@@ -370,3 +370,16 @@ or a full address.
 name, the time of the last connection and scan, and how many titles it has in
 the library. `check` asks the server again. `remove` deletes the source and its
 password; files are never touched.
+
+## Seek bar pictures: the decoder
+
+`velox-preview` calls the frame functions of the playback library
+(`velox_frames.h`, version 1) from Rust, so the apps implement nothing but a
+listener. The functions are looked up at run time: `RTLD_DEFAULT` on Apple
+platforms, the already loaded `libmpv.so` on Android and Linux. A library
+without them, or with another version, answers `Unsupported` and nothing else
+changes. On Apple platforms the symbols have to be exported by the app or a
+framework it links; an archive member nobody references is not linked in.
+
+The apps get `set_preview_listener`, `preview_at`, `preview_end`,
+`set_preview_policy`, `preview_cache_size` and `clear_preview_cache`.
