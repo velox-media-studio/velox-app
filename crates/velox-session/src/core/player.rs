@@ -88,6 +88,7 @@ pub(super) enum Sent {
     Video(bool),
     Seek,
     Subtitle(FileId),
+    SoundCommand,
     /// Track choices keep what to go back to when the player refuses.
     Audio(Option<i64>),
     SubtitleTrack(SubtitleRole, Wish),
@@ -246,6 +247,7 @@ impl<R: Clone> SessionCore<R> {
                 }
             }
             Sent::Subtitle(file) => self.on_subtitle_added(id, file, result.err()),
+            Sent::SoundCommand if !ok => self.on_sound_command_failed(),
             Sent::Query(attempt, kind) => match result {
                 Ok(PlayerReply::Props(props)) => self.on_query(id, attempt, kind, props),
                 // Subtitles wait for this answer, whatever it is.
@@ -389,6 +391,8 @@ impl<R: Clone> SessionCore<R> {
             PlayerEvent::StartFile { entry_id } => self.on_start_file(entry_id),
             PlayerEvent::FileLoaded if self.streaming() => self.on_file_loaded(),
             PlayerEvent::Seek if self.streaming() => {
+                // A seek rebuilds the filters from their written values.
+                self.bake_sound();
                 if let Some(attempt) = self.attempt.as_mut().filter(|a| a.is_open()) {
                     attempt.mirror.seeking = true;
                     if let Some(seek) = attempt.seek.as_mut() {
@@ -409,6 +413,8 @@ impl<R: Clone> SessionCore<R> {
                         if seek.armed {
                             self.query(QueryKind::Position);
                         }
+                    } else {
+                        self.on_player_jump();
                     }
                 }
             }
@@ -706,6 +712,7 @@ impl<R: Clone> SessionCore<R> {
             attempt.mirror.position_ms = position;
             self.position_moved = true;
         }
+        self.save_after_jump();
         if eof && !seeking {
             self.check_end();
         }

@@ -905,7 +905,7 @@ fn history(seed: u64, log: &mut Vec<String>) -> Result<(), String> {
     w.proxied = rng.next(2) == 0;
     let mut user_volume = 100.0;
     for step in 0..150 {
-        let choice = rng.next(24);
+        let choice = rng.next(29);
         let command = match choice {
             0 => Some(Command::OpenQueue {
                 items: (1..=1 + rng.next(3)).map(item).collect(),
@@ -951,6 +951,30 @@ fn history(seed: u64, log: &mut Vec<String>) -> Result<(), String> {
             }),
             13 => Some(Command::Retry),
             14 => Some(Command::Background),
+            24 => Some(Command::Adjust(AdjustCommand::Sound(
+                velox_player::SoundSettings {
+                    boost_percent: 100 + rng.next(3) as u32 * 50,
+                    ..Default::default()
+                },
+            ))),
+            25 => Some(Command::Adjust(AdjustCommand::StepFrame {
+                backward: rng.next(2) == 0,
+            })),
+            26 => Some(Command::Adjust(AdjustCommand::StepSubtitle {
+                backward: rng.next(2) == 0,
+            })),
+            27 => Some(Command::Adjust(match rng.next(3) {
+                0 => AdjustCommand::SetLoopStart(rng.next(4) * 100_000),
+                1 => AdjustCommand::SetLoopEnd(rng.next(7) * 100_000),
+                _ => AdjustCommand::ClearLoop,
+            })),
+            28 => Some(Command::Adjust(AdjustCommand::Picture(
+                velox_player::PictureSettings {
+                    contrast: rng.next(3) as i32,
+                    hardware_decoding: rng.next(2) == 0,
+                    ..Default::default()
+                },
+            ))),
             _ => None,
         };
         if let Some(command) = command {

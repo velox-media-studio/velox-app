@@ -1,6 +1,7 @@
 //! Model tests: random histories against a fake world, checked after every
 //! step. A failure prints its seed and the shortest history that still fails.
 
+mod adjust;
 mod behaviour;
 mod fixes;
 mod oracle;

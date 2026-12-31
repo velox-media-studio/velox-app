@@ -200,6 +200,53 @@ impl RealMpvBridge {
     }
 
     /// Starts the mpv event pump thread delivering events to `sink`.
+    /// The picture with its subtitles as width, height, and rows of BGRX.
+    #[allow(dead_code)]
+    pub fn screenshot(&self) -> Result<(usize, usize, Vec<u8>), String> {
+        const BYTE_ARRAY: c_int = 9;
+        #[repr(C)]
+        struct ByteArray {
+            data: *const u8,
+            size: usize,
+        }
+        let args = ["screenshot-raw", "subtitles"].map(String::from);
+        let (_strings, pointers) = Self::to_c_args(&args)?;
+        let mut result = MpvNode {
+            u: MpvNodeUnion { int64: 0 },
+            format: MPV_FORMAT_NONE,
+        };
+        let code =
+            unsafe { (self.fns.mpv_command_ret)(self.handle(), pointers.as_ptr(), &mut result) };
+        if code < 0 {
+            return Err(format!("screenshot-raw: {}", self.error_text(code)));
+        }
+        let (mut width, mut height, mut stride, mut data) = (0, 0, 0, Vec::new());
+        if result.format == MPV_FORMAT_NODE_MAP {
+            let list = unsafe { &*result.u.list };
+            for index in 0..list.num as usize {
+                let key = unsafe { CStr::from_ptr(*list.keys.add(index)) };
+                let value = unsafe { &*list.values.add(index) };
+                match key.to_bytes() {
+                    b"w" => width = unsafe { value.u.int64 } as usize,
+                    b"h" => height = unsafe { value.u.int64 } as usize,
+                    b"stride" => stride = unsafe { value.u.int64 } as usize,
+                    b"data" if value.format == BYTE_ARRAY => {
+                        let bytes = unsafe { &*(value.u.byte_array as *const ByteArray) };
+                        data = unsafe { std::slice::from_raw_parts(bytes.data, bytes.size) }.into();
+                    }
+                    _ => {}
+                }
+            }
+        }
+        unsafe { (self.fns.mpv_free_node_contents)(&mut result) };
+        if width == 0 || data.len() < stride * height {
+            return Err("screenshot-raw: no picture".to_string());
+        }
+        let rows = data.chunks(stride).take(height);
+        let packed = rows.flat_map(|row| &row[..width * 4]).copied().collect();
+        Ok((width, height, packed))
+    }
+
     pub fn spawn_pump<S: EventSink + 'static>(&self, sink: Arc<S>) -> JoinHandle<()> {
         let fns = self.fns;
         let handle = self.handle;

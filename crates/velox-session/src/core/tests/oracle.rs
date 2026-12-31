@@ -88,6 +88,7 @@ fn pairs(items: &[CoreItem<u32>]) -> Vec<(String, u32)> {
 impl Oracle {
     pub fn accepted(&mut self, command: &Command<u32>, before: &PlayerState, now: u64) {
         match command {
+            Command::Adjust(AdjustCommand::StepFrame { .. }) => self.paused = true,
             Command::Open(spec) => {
                 self.queue = Vec::new();
                 self.forget_walk();
@@ -306,10 +307,13 @@ impl World {
                 to.min(length.unwrap_or(u64::MAX)) == sample.position_ms
             })
         };
+        // A loop end behind the position seeks to the loop start.
+        let looped = self.core.state().ab_loop.start_ms == Some(sample.position_ms);
         ensure!(
-            known.is_some_and(|known| {
-                known.contains(&sample.position_ms) || known.iter().any(from_held)
-            }),
+            looped
+                || known.is_some_and(|known| {
+                    known.contains(&sample.position_ms) || known.iter().any(from_held)
+                }),
             "saved {sample:?}, but the file never was there"
         );
         if let Some(duration) = sample.duration_ms {

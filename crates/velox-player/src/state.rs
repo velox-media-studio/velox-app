@@ -1,5 +1,6 @@
 //! Public playback state and the pure parsing of raw mpv values.
 
+use crate::adjust::{AbLoop, PictureSettings, SoundSettings, SubtitleStyle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -283,6 +284,10 @@ pub struct PlayerState {
     /// Whether video decoding/output is currently enabled. Audio keeps playing
     /// when this is false.
     pub video_enabled: bool,
+    pub picture: PictureSettings,
+    pub sound: SoundSettings,
+    pub subtitle_style: SubtitleStyle,
+    pub ab_loop: AbLoop,
 }
 
 impl Default for PlayerState {
@@ -316,6 +321,10 @@ impl Default for PlayerState {
             queue: None,
             open_error: None,
             video_enabled: true,
+            picture: PictureSettings::default(),
+            sound: SoundSettings::default(),
+            subtitle_style: SubtitleStyle::default(),
+            ab_loop: AbLoop::default(),
         }
     }
 }
