@@ -168,6 +168,17 @@ const POLYPHONES: &[(char, &[&str])] = &[
 static TABLE: LazyLock<HashMap<char, &[&str]>> =
     LazyLock::new(|| POLYPHONES.iter().copied().collect());
 
+/// [`WORDS`] by their first character.
+static WORDS_BY_FIRST: LazyLock<HashMap<char, Vec<(&str, &str)>>> = LazyLock::new(|| {
+    let mut by_first: HashMap<char, Vec<_>> = HashMap::new();
+    for &(word, spelled) in WORDS {
+        if let Some(first) = word.chars().next() {
+            by_first.entry(first).or_default().push((word, spelled));
+        }
+    }
+    by_first
+});
+
 /// Words that fix the reading, one syllable per character.
 const WORDS: &[(&str, &str)] = &[
     ("成长", "cheng zhang"),
@@ -259,28 +270,33 @@ pub(crate) fn readings_of(ch: char) -> &'static [&'static str] {
 /// The reading to use at each position of `text`; `None` leaves the
 /// character's default.
 pub(crate) fn preferred(text: &[char]) -> Vec<Option<&'static str>> {
-    let mut readings: Vec<Option<&'static str>> = text
-        .iter()
-        .map(|ch| readings_of(*ch).first().copied())
-        .collect();
-    let text: Vec<char> = text.iter().map(|ch| simplified(*ch)).collect();
-    // A title ending in 传 is a biography.
+    let mut readings = vec![None; text.len()];
+    if text.iter().all(char::is_ascii) {
+        return readings;
+    }
+    let folded: Vec<char> = text.iter().map(|ch| simplified(*ch)).collect();
     for (at, ch) in text.iter().enumerate() {
-        if *ch == '传' && at > 0 && !text.get(at + 1).is_some_and(|next| next.is_alphabetic()) {
+        if ch.is_ascii() {
+            continue;
+        }
+        let listed = TABLE.get(ch).or_else(|| TABLE.get(&folded[at]));
+        if let Some(likely) = listed.and_then(|all| all.first()) {
+            readings[at] = Some(*likely);
+        }
+    }
+    // A title ending in 传 is a biography.
+    for (at, ch) in folded.iter().enumerate() {
+        if *ch == '传' && at > 0 && !folded.get(at + 1).is_some_and(|next| next.is_alphabetic()) {
             readings[at] = Some("zhuan");
         }
     }
-    for at in 0..text.len() {
-        if text[at].is_ascii() {
+    for (at, ch) in folded.iter().enumerate() {
+        let Some(words) = WORDS_BY_FIRST.get(ch) else {
             continue;
-        }
-        for (word, spelled) in WORDS {
-            if word.starts_with(text[at])
-                && word.chars().skip(1).eq(text[at + 1..]
-                    .iter()
-                    .copied()
-                    .take(word.chars().count() - 1))
-            {
+        };
+        for (word, spelled) in words {
+            let mut rest = folded[at..].iter();
+            if word.chars().all(|expected| rest.next() == Some(&expected)) {
                 for (slot, syllable) in readings[at..].iter_mut().zip(spelled.split(' ')) {
                     *slot = Some(syllable);
                 }
