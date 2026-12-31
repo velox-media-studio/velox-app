@@ -313,6 +313,8 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var localFilePath: String? = nil
     /// Start at the beginning, whatever was watched before.
     var fromStart = false
+    /// Whether the picture is taller than wide, where the library knows.
+    var videoIsUpright: Bool? = nil
 }
 
 nonisolated struct LibraryMoreActions: OptionSet, Sendable {

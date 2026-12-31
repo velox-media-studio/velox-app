@@ -234,6 +234,7 @@ struct PlayerOpenGateTests {
     }
 }
 
+extension SharedPlayerTests {
 /// Drives the shared model against the real session and player core, with short
 /// silent audio files generated on the fly.
 @MainActor
@@ -373,6 +374,7 @@ struct PlayerOpenIdentityTests {
         #expect(!model.position.isScrubbing)
     }
 }
+}
 
 nonisolated private final class WeakEngine: @unchecked Sendable {
     weak var engine: PlayerEngine?
@@ -440,3 +442,10 @@ struct PlayerHandleLockTests {
         }
     }
 }
+
+// MARK: - The shared player
+
+/// The suites that drive `PlayerModel.shared` live in here. `.serialized` on a
+/// suite orders only what is inside it, so they need one parent to take turns.
+@Suite("Tests of the shared player", .serialized)
+enum SharedPlayerTests {}

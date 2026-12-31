@@ -10,6 +10,7 @@ import Testing
 @testable import Velox
 @testable import VeloxPlayer
 
+extension SharedPlayerTests {
 @MainActor
 @Suite("Playing a file of a source", .serialized)
 struct SourcePlayAppleTests {
@@ -208,6 +209,7 @@ struct SourcePlayAppleTests {
             try await Task.sleep(for: .milliseconds(20))
         }
     }
+}
 }
 
 /// A core of its own with one folder source, and the player's surface in a window.

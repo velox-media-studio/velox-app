@@ -28,6 +28,34 @@ public struct PlayerTrackInfo: Sendable, Equatable, Identifiable {
     public let isSelected: Bool
     public let isExternal: Bool
     public let channels: UInt32?
+    public var codecProfile: String? = nil
+    public var isForced = false
+    public var hearingImpaired = false
+    public var externalFilename: String? = nil
+    /// A cover picture, which is not a film to watch.
+    public var isAlbumArt = false
+    public var dolbyVisionProfile: UInt32? = nil
+}
+
+public enum PlayerHdr: Sendable, Equatable {
+    case sdr, hdr10, hdr10Plus, hlg, dolbyVision
+}
+
+/// The picture of the current file; zeros until it is known.
+public struct PlayerVideoInfo: Sendable, Equatable {
+    public var width: UInt32 = 0
+    public var height: UInt32 = 0
+    public var rotation: Int32 = 0
+    public var hdr = PlayerHdr.sdr
+
+    public init() {}
+
+    /// Width over height as shown, or nil before it is known.
+    public var aspect: Double? {
+        guard width > 0, height > 0 else { return nil }
+        let quarter = (rotation % 180 + 180) % 180 == 90
+        return quarter ? Double(height) / Double(width) : Double(width) / Double(height)
+    }
 }
 
 public struct PlayerChapterInfo: Sendable, Equatable {
@@ -138,6 +166,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var errorCode: Int64 = 0
     var chapters: [PlayerChapterInfo] = []
     var currentChapter: UInt32?
+    var video = PlayerVideoInfo()
+    var secondarySubtitleTrackId: Int64?
     var queue: FfiQueueState?
     var openError: FfiOpenError?
 
@@ -187,7 +217,13 @@ struct PlayerSnapshot: Sendable, Equatable {
                 isDefault: track.isDefault,
                 isSelected: track.isSelected,
                 isExternal: track.isExternal,
-                channels: track.channels
+                channels: track.channels,
+                codecProfile: track.codecProfile,
+                isForced: track.isForced,
+                hearingImpaired: track.hearingImpaired,
+                externalFilename: track.externalFilename,
+                isAlbumArt: track.isAlbumArt,
+                dolbyVisionProfile: track.dolbyVisionProfile
             )
         }
         activeAudioTrackId = state.activeAudioTrackId
@@ -209,6 +245,17 @@ struct PlayerSnapshot: Sendable, Equatable {
         }
         chapters = state.chapters.map { PlayerChapterInfo(title: $0.title, startMs: $0.startMs) }
         currentChapter = state.currentChapter
+        video.width = state.video.width
+        video.height = state.video.height
+        video.rotation = state.video.rotation
+        switch state.video.hdr {
+        case .sdr: video.hdr = .sdr
+        case .hdr10: video.hdr = .hdr10
+        case .hdr10Plus: video.hdr = .hdr10Plus
+        case .hlg: video.hdr = .hlg
+        case .dolbyVision: video.hdr = .dolbyVision
+        }
+        secondarySubtitleTrackId = state.secondarySubtitleTrackId
         queue = state.queue
         openError = state.openError
     }

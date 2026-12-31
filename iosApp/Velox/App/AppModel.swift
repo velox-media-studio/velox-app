@@ -19,6 +19,8 @@ final class AppModel {
     /// Sheets of adding or changing a source that are on screen.
     var openSourceSheets = 0
     let sources: SourcesSession
+    /// Whether the library knows the picture being opened to be taller than wide.
+    private(set) var knownUpright: Bool?
     private let core: CoreHost?
     /// Whether this build cannot look titles up online.
     let missingMetadataKey: Bool
@@ -85,6 +87,15 @@ final class AppModel {
             PlayerModel.shared.open(path: path)
             self.playerPresented = true
         }
+        // A test scrolls a page first, then has the player come up over it.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-veloxPlayLater"), arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                self?.openLocalFile(url)
+            }
+        }
         #endif
     }
 
@@ -95,6 +106,7 @@ final class AppModel {
     }
 
     func openLocalFile(_ url: URL) {
+        knownUpright = nil
         playerPresented = true
         PlayerModel.shared.open(url: url)
     }
@@ -115,6 +127,7 @@ final class AppModel {
         guard let core, case .ready(let services) = core.state, let target = context.target else {
             return false
         }
+        knownUpright = context.videoIsUpright
         playerPresented = true
         PlayerModel.shared.open(PlayRequest(
             core: services.core, target: FfiPlayTarget(target),

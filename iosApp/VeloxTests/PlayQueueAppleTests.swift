@@ -58,7 +58,7 @@ struct PlayQueueNamingTests {
 
 // Both suites drive the one shared player, so this one sits inside the other to
 // take its turn with it.
-extension SourcePlayAppleTests {
+extension SharedPlayerTests.SourcePlayAppleTests {
     @MainActor
     @Suite("Playing a list")
     struct PlayQueueAppleTests {

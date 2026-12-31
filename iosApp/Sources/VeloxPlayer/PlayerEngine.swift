@@ -337,6 +337,25 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
+    func selectSecondarySubtitle(_ trackId: Int64?) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return }
+            try? session.selectSecondarySubtitle(trackId: trackId)
+        }
+    }
+
+    func addSubtitleFile(path: String, completion: @escaping @Sendable (Bool) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return completion(false) }
+            do {
+                try session.addSubtitleFile(path: path, title: nil, lang: nil, select: true)
+                completion(true)
+            } catch {
+                completion(false)
+            }
+        }
+    }
+
     func setSubtitleDelay(_ milliseconds: Int64) {
         controlQueue.async { [weak self] in
             guard let self, let session = self.session else { return }

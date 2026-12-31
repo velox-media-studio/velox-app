@@ -1,0 +1,420 @@
+import SwiftUI
+import VeloxPlayer
+
+enum PlayerLayoutKind: Equatable {
+    case phoneSideways, phoneUpright, pad, mac
+}
+
+/// Sizes follow the text size, up to where each part still has room.
+private struct PlayerFont: ViewModifier {
+    let size: Double
+    let weight: Font.Weight
+    @ScaledMetric(relativeTo: .body) private var scale = 1.0
+
+    func body(content: Content) -> some View {
+        content.font(.system(size: size * scale, weight: weight))
+    }
+}
+
+extension View {
+    func playerFont(_ size: Double, weight: Font.Weight = .regular) -> some View {
+        modifier(PlayerFont(size: size, weight: weight))
+    }
+
+    /// The pill behind a button of the player.
+    func playerGlassCircle() -> some View {
+        veloxGlassPill()
+    }
+}
+
+struct PlayerPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// A button showing only a symbol.
+struct PlayerIconButton: View {
+    let icon: String
+    let label: String
+    let identifier: String
+    var size = 19.0
+    var diameter = 44.0
+    var glass = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Group {
+                if glass {
+                    symbol.playerGlassCircle()
+                } else {
+                    symbol
+                }
+            }
+            .contentShape(Circle())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityIdentifier(identifier)
+    }
+
+    private var symbol: some View {
+        Image(systemName: icon)
+            .font(.system(size: size, weight: .medium))
+            .foregroundStyle(.white)
+            .frame(width: diameter, height: diameter)
+    }
+}
+
+/// Play, pause or replay; reads nothing that changes while the film runs.
+struct PlayerPlayButton: View {
+    let model: PlayerModel
+    let page: PlayerPageState
+    let locale: Locale
+    var size: Double
+    var diameter: Double
+    var filled = false
+
+    var body: some View {
+        let ended = model.status == .ended
+        Button {
+            if ended { model.play() } else { model.togglePlayPause() }
+            page.show()
+        } label: {
+            Image(systemName: ended ? "arrow.counterclockwise" : model.paused ? "play.fill" : "pause.fill")
+                .font(.system(size: size, weight: .semibold))
+                .contentTransition(.symbolEffect(.replace))
+                .foregroundStyle(.white)
+                .frame(width: diameter, height: diameter)
+                .background {
+                    if filled { Circle().fill(.ultraThinMaterial).overlay(Circle().fill(.white.opacity(0.08))) }
+                }
+                .contentShape(Circle())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .accessibilityLabel(Text(verbatim: L10n.string(
+            ended ? "player.replay" : model.paused ? "player.play" : "player.pause", locale: locale)))
+        .accessibilityIdentifier("playerPlayPause")
+    }
+}
+
+/// Everything on top of the picture while the controls show.
+struct PlayerControls: View {
+    let model: PlayerModel
+    let page: PlayerPageState
+    let layout: PlayerLayoutKind
+    let safe: EdgeInsets
+    /// The width the panel takes from the right.
+    let taken: Double
+    let headline: String?
+    let showsTransport: Bool
+    /// The spinner has the middle of the screen.
+    let busy: Bool
+    let onClose: () -> Void
+    let locale: Locale
+
+    private var side: Double {
+        switch layout {
+        case .phoneSideways: 58
+        case .phoneUpright: 16
+        case .pad: 36
+        case .mac: 24
+        }
+    }
+
+    /// Only the phone has glass behind its round buttons.
+    private var isPhone: Bool { layout == .phoneSideways || layout == .phoneUpright }
+
+    private var leading: Double { max(side, safe.leading) }
+    private var trailing: Double { taken > 0 ? taken + 10 : max(side, safe.trailing) }
+
+    private var top: Double {
+        switch layout {
+        case .phoneSideways: max(14, safe.top)
+        case .phoneUpright: max(14, safe.top + 4)
+        case .pad: max(36, safe.top + 8)
+        case .mac: max(24, safe.top + 8)
+        }
+    }
+
+    private var bottom: Double {
+        switch layout {
+        case .phoneSideways: max(18, safe.bottom)
+        case .phoneUpright: max(18, safe.bottom + 4)
+        case .pad: max(28, safe.bottom + 8)
+        case .mac: 16
+        }
+    }
+
+    var body: some View {
+        let _ = PlayerDrawCount.note("controls")
+        ZStack {
+            if showsTransport, taken == 0, layout != .mac {
+                transport
+                    .offset(y: layout == .pad ? -5 : -17)
+                    .opacity(busy || model.position.isScrubbing ? 0 : 1)
+            }
+            VStack(spacing: 0) {
+                header
+                Spacer(minLength: 0)
+                if showsTransport {
+                    PlayerTimeline(model: model, page: page, locale: locale)
+                        // Above the buttons, so that the bubble is not cut.
+                        .zIndex(1)
+                    actions.padding(.top, 4)
+                }
+            }
+            .padding(.top, top)
+            .padding(.bottom, bottom)
+            .padding(.leading, leading)
+            .padding(.trailing, trailing)
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            PlayerIconButton(
+                icon: layout == .mac ? "chevron.left" : "xmark",
+                label: L10n.string("player.close", locale: locale), identifier: "playerClose",
+                glass: isPhone, action: onClose)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(verbatim: model.title ?? "")
+                    .playerFont(16, weight: .semibold)
+                    .foregroundStyle(.white)
+                    .accessibilityIdentifier("playerTitle")
+                if let headline {
+                    Text(verbatim: headline)
+                        .playerFont(13)
+                        .foregroundStyle(Color(hex: 0xCFCCC5))
+                        .accessibilityIdentifier("playerHeadline")
+                }
+            }
+            .lineLimit(1)
+            .shadow(color: .black.opacity(0.5), radius: 2)
+            Spacer(minLength: 8)
+            if layout != .mac, showsTransport {
+                PlayerIconButton(
+                    icon: "lock", label: L10n.string("lock", locale: locale, table: "Player"),
+                    identifier: "playerLock", glass: isPhone
+                ) { page.lock() }
+            }
+        }
+    }
+
+    private var transport: some View {
+        HStack(spacing: 56) {
+            PlayerIconButton(
+                icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
+                identifier: "playerRewind10", size: 30, diameter: 64, glass: isPhone
+            ) { skip(-10_000) }
+            PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true)
+            PlayerIconButton(
+                icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
+                identifier: "playerForward30", size: 30, diameter: 64, glass: isPhone
+            ) { skip(30_000) }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private func skip(_ milliseconds: Int64) {
+        model.skip(by: milliseconds)
+        page.show()
+    }
+
+    // MARK: - The row under the progress bar
+
+    private struct Action {
+        var icon: String
+        var text: String
+        var identifier: String
+        var kind: PlayerPanelKind
+        var isOn: Bool
+        var showsText = true
+    }
+
+    private var actionList: [Action] {
+        func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
+        let subtitles: Bool
+        let audio: Bool
+        if case .tabs(let tab) = page.panel {
+            subtitles = tab == .subtitles
+            audio = tab != .subtitles
+        } else {
+            subtitles = false
+            audio = false
+        }
+        return [
+            Action(
+                icon: "captions.bubble", text: text("subtitlesAndAudio"), identifier: "playerSubtitlesAudio",
+                kind: .tabs(.subtitles), isOn: subtitles),
+            Action(
+                icon: "gauge.with.needle",
+                text: String(format: text("speed.button"), SpeedScale.label(model.speed)),
+                identifier: "playerSpeed", kind: .speed, isOn: page.panel == .speed),
+            Action(
+                icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
+                kind: .tabs(.audio), isOn: audio, showsText: layout == .phoneUpright),
+        ]
+    }
+
+    @ViewBuilder private var actions: some View {
+        switch layout {
+        case .phoneUpright:
+            HStack(alignment: .top, spacing: 0) {
+                ForEach(actionList, id: \.identifier) { action in
+                    button(action) {
+                        VStack(spacing: 4) {
+                            Image(systemName: action.icon).font(.system(size: 21))
+                            Text(verbatim: action.text).playerFont(12, weight: .medium)
+                                .lineLimit(2).multilineTextAlignment(.center)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 52)
+                    }
+                }
+            }
+        case .mac:
+            HStack(spacing: 4) {
+                PlayerPlayButton(model: model, page: page, locale: locale, size: 20, diameter: 44)
+                PlayerIconButton(
+                    icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
+                    identifier: "playerRewind10", size: 20
+                ) { skip(-10_000) }
+                PlayerIconButton(
+                    icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
+                    identifier: "playerForward30", size: 20
+                ) { skip(30_000) }
+                PlayerVolumeControl(model: model, locale: locale)
+                Spacer(minLength: 8)
+                ForEach(actionList, id: \.identifier) { wide($0) }
+                #if os(macOS)
+                PlayerIconButton(
+                    icon: "arrow.up.left.and.arrow.down.right",
+                    label: L10n.string("fullscreen", locale: locale, table: "Player"),
+                    identifier: "playerFullscreen", size: 18
+                ) { NSApp.keyWindow?.toggleFullScreen(nil) }
+                #endif
+            }
+            .padding(.horizontal, -10)
+        case .phoneSideways, .pad:
+            HStack {
+                // Without room for the words, the symbols alone.
+                ViewThatFits(in: .horizontal) {
+                    row(words: true)
+                    row(words: false)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, layout == .pad ? -12 : 0)
+        }
+    }
+
+    @ViewBuilder private func row(words: Bool) -> some View {
+        let content = HStack(spacing: 4) {
+            ForEach(actionList, id: \.identifier) { wide($0, words: words) }
+        }
+        if layout == .phoneSideways {
+            content.veloxGlassPill()
+        } else {
+            content
+        }
+    }
+
+    private func wide(_ action: Action, words: Bool = true) -> some View {
+        button(action) {
+            HStack(spacing: 7) {
+                Image(systemName: action.icon).font(.system(size: 18))
+                if words, action.showsText {
+                    Text(verbatim: action.text).playerFont(14, weight: .medium).lineLimit(1).fixedSize()
+                }
+            }
+            .padding(.horizontal, 12)
+            .frame(minWidth: 44, minHeight: 44)
+        }
+    }
+
+    private func button<Label: View>(_ action: Action, @ViewBuilder label: () -> Label) -> some View {
+        Button {
+            page.open(action.kind)
+        } label: {
+            label()
+                .foregroundStyle(.white)
+                .background(action.isOn ? Color.white.opacity(0.17) : .clear, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .accessibilityLabel(Text(verbatim: action.text))
+        .accessibilityAddTraits(action.isOn ? .isSelected : [])
+        .accessibilityIdentifier(action.identifier)
+    }
+}
+
+/// Mute and the volume slider of the Mac's bottom row.
+struct PlayerVolumeControl: View {
+    let model: PlayerModel
+    let locale: Locale
+
+    var body: some View {
+        let shown = model.isMuted ? 0 : min(model.volume, 100)
+        HStack(spacing: 2) {
+            PlayerIconButton(
+                icon: model.isMuted || model.volume == 0 ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                label: L10n.string(model.isMuted ? "unmute" : "mute", locale: locale, table: "Player"),
+                identifier: "playerMute", size: 17
+            ) { model.setMuted(!model.isMuted) }
+            PlayerTrackSlider(
+                value: shown / 100, label: L10n.string("volume", locale: locale, table: "Player"),
+                valueText: "\(Int(shown.rounded()))%", step: 0.05
+            ) { share in
+                if model.isMuted { model.setMuted(false) }
+                model.setVolume(share * 100)
+            }
+            .frame(width: 90)
+            .accessibilityIdentifier("playerVolume")
+        }
+    }
+}
+
+/// A thin slider from 0 to 1 on a dark background.
+struct PlayerTrackSlider: View {
+    let value: Double
+    let label: String
+    let valueText: String
+    let step: Double
+    /// Where the colour starts from: the left end, or a middle value.
+    var origin = 0.0
+    let change: (Double) -> Void
+
+    var body: some View {
+        GeometryReader { geometry in
+            let length = max(geometry.size.width - 16, 1)
+            ZStack(alignment: .leading) {
+                Capsule().fill(.white.opacity(0.2)).frame(height: 5)
+                Capsule().fill(VeloxPalette.dark.lamp)
+                    .frame(width: origin == 0 ? 8 + length * value : length * abs(value - origin), height: 5)
+                    .offset(x: origin == 0 ? 0 : 8 + length * min(value, origin))
+                Circle().fill(.white).frame(width: 16, height: 16)
+                    .shadow(color: .black.opacity(0.4), radius: 3, y: 1)
+                    .offset(x: length * value)
+            }
+            .frame(maxHeight: .infinity)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { drag in
+                change(min(max((drag.location.x - 8) / length, 0), 1))
+            })
+        }
+        .frame(height: 44)
+        .environment(\.layoutDirection, .leftToRight)
+        .accessibilityElement()
+        .accessibilityLabel(Text(verbatim: label))
+        .accessibilityValue(Text(verbatim: valueText))
+        .accessibilityAdjustableAction { direction in
+            switch direction {
+            case .increment: change(min(value + step, 1))
+            case .decrement: change(max(value - step, 0))
+            @unknown default: break
+            }
+        }
+    }
+}

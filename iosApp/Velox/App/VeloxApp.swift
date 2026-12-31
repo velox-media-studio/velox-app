@@ -312,6 +312,10 @@ final class VeloxHostingController: UIHostingController<AnyView> {
     override var preferredStatusBarStyle: UIStatusBarStyle {
         return StatusBarStyleStore.shared.style
     }
+    /// The player turns the phone on its side and back.
+    override var supportedInterfaceOrientations: UIInterfaceOrientationMask {
+        PlayerOrientation.shared.mask ?? super.supportedInterfaceOrientations
+    }
 }
 
 @MainActor
@@ -319,11 +323,13 @@ final class StatusBarStyleStore {
     static let shared = StatusBarStyleStore()
     weak var controller: UIViewController?
     var defaultStyle: UIStatusBarStyle = .darkContent { didSet { update() } }
+    /// Set while the player is up, over whatever the pages under it claim.
+    var playerStyle: UIStatusBarStyle? { didSet { update() } }
     private var claims = StatusBarClaims<UIStatusBarStyle>()
     private var pages = 0
     private var shown: UIStatusBarStyle?
 
-    var style: UIStatusBarStyle { claims.top ?? defaultStyle }
+    var style: UIStatusBarStyle { playerStyle ?? claims.top ?? defaultStyle }
 
     func newPage() -> Int {
         pages += 1

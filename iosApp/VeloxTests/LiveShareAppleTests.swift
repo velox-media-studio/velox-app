@@ -13,6 +13,7 @@ import Testing
 
 private nonisolated let demo = ProcessInfo.processInfo.environment
 
+extension SharedPlayerTests {
 @MainActor
 @Suite("A live share", .enabled(if: demo["VELOX_DEMO_ADDRESS"] != nil), .serialized)
 struct LiveShareAppleTests {
@@ -236,5 +237,6 @@ struct LiveShareAppleTests {
         let data = try #require(bitmap.representation(using: .png, properties: [:]))
         try data.write(to: URL(fileURLWithPath: directory + "/mac-\(name).png"))
     }
+}
 }
 #endif

@@ -14,8 +14,14 @@ import UIKit
 public final class PlayerPosition {
     public var positionMs: UInt64 = 0
     public var bufferedMs: UInt64?
-    var scrub = Scrub()
-    public var isScrubbing: Bool { scrub.targetMs != nil }
+    var scrub = Scrub() {
+        didSet {
+            let active = scrub.targetMs != nil
+            if active != isScrubbing { isScrubbing = active }
+        }
+    }
+    /// Stored, so that a view reading it is not drawn again with every move.
+    public private(set) var isScrubbing = false
     /// What the progress bar and the time beside it show.
     public var shownMs: UInt64 { scrub.targetMs ?? positionMs }
 
@@ -326,6 +332,7 @@ public final class PlayerModel {
         activeSubtitleTrackId = nil
         chapters = []
         currentChapter = nil
+        clearDetails()
         errorInfo = nil
         openGate.reset()
         forgetQueue()
@@ -398,6 +405,7 @@ public final class PlayerModel {
         activeSubtitleTrackId = nil
         chapters = []
         currentChapter = nil
+        clearDetails()
         errorInfo = nil
         openGate.reset()
         guard let engine else {
@@ -625,6 +633,7 @@ public final class PlayerModel {
         activeSubtitleTrackId = snapshot.activeSubtitleTrackId
         chapters = snapshot.chapters
         currentChapter = snapshot.currentChapter
+        applyDetails(snapshot)
         if let message = snapshot.errorMessage, snapshot.status == .error {
             // With the source gone the player only says that loading failed,
             // which would read as a damaged file.
@@ -814,6 +823,41 @@ public final class PlayerModel {
         } else if let url = currentURL {
             let title = displayTitle
             open(url: url, title: title, fileId: currentFileId)
+        }
+    }
+
+    // MARK: - The picture, the second subtitle and added subtitle files
+
+    public private(set) var video = PlayerVideoInfo()
+    public private(set) var secondarySubtitleTrackId: Int64?
+    /// Files picked outside the sandbox, readable until the film is closed.
+    @ObservationIgnored private var subtitleScopes: [URL] = []
+
+    private func applyDetails(_ snapshot: PlayerSnapshot) {
+        if video != snapshot.video { video = snapshot.video }
+        secondarySubtitleTrackId = snapshot.secondarySubtitleTrackId
+    }
+
+    private func clearDetails() {
+        video = PlayerVideoInfo()
+        secondarySubtitleTrackId = nil
+        for url in subtitleScopes { url.stopAccessingSecurityScopedResource() }
+        subtitleScopes = []
+    }
+
+    public func selectSecondarySubtitle(_ trackId: Int64?) {
+        engine?.selectSecondarySubtitle(trackId)
+    }
+
+    /// Adds a subtitle file to what is playing and shows it. `completion` says
+    /// whether the player took it.
+    public func addSubtitleFile(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) {
+        guard let engine, hasMedia else { return completion(false) }
+        if url.startAccessingSecurityScopedResource() { subtitleScopes.append(url) }
+        engine.addSubtitleFile(path: url.path) { added in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { completion(added) }
+            }
         }
     }
 

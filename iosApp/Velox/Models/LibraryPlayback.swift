@@ -25,7 +25,7 @@ nonisolated extension PlayerContext {
         return PlayerContext(
             title: title.text(fileName: item.file?.fileName ?? item.title, locale: locale),
             startMs: item.action.startMs, qualityLabelKey: "detail.original",
-            target: target, file: item.file.map { PlayFileHint($0) })
+            target: target, file: item.file.map { PlayFileHint($0) }, videoIsUpright: item.file?.metadata.isUpright)
     }
 
     /// `picked` is the version the user chose on the page, if they did.
@@ -38,7 +38,8 @@ nonisolated extension PlayerContext {
             qualityLabelKey: qualityLabelKey,
             target: .movie(movieId: detail.movie.id, fileId: picked == fileId ? fileId : nil),
             file: detail.versions.first { $0.file.id == fileId }.map { PlayFileHint($0.file) },
-            fromStart: fromStart)
+            fromStart: fromStart,
+            videoIsUpright: detail.versions.first { $0.file.id == fileId }?.file.metadata.isUpright)
     }
 
     /// Nil for an episode without a file.
@@ -54,6 +55,14 @@ nonisolated extension PlayerContext {
             qualityLabelKey: "detail.original",
             target: .episode(episodeId: item.episode.id, fileId: nil),
             file: item.file.map { PlayFileHint($0) })
+    }
+}
+
+nonisolated extension FileMetadata {
+    /// Nil without a size. Says nothing about rotation, which the player finds out.
+    var isUpright: Bool? {
+        guard let width, let height, width > 0, height > 0 else { return nil }
+        return height > width
     }
 }
 
