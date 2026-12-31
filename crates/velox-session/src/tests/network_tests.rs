@@ -330,6 +330,7 @@ fn a_retry_connects_again_once_and_keeps_what_was_chosen() {
     env.session.set_audio_delay(120).unwrap();
     env.session.set_subtitle_delay(250).unwrap();
     env.session.select_audio_track(2).unwrap();
+    seekable(&env);
     env.session.set_loop_start(10_000).unwrap();
     env.session.set_loop_end(60_000).unwrap();
     env.session.test_settle();

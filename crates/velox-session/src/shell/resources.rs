@@ -11,7 +11,8 @@ use crate::session::{ResolvedMedia, SessionError, SubtitleLocation};
 use crate::subtitles::ReadPace;
 use crate::subtitles::{
     prepare_local_subtitle_protected, prepare_subtitle_bytes_with_hint_protected,
-    scan_companion_subtitles, write_subtitle_pair_protected, MAX_TEXT_SUBTITLE_BYTES,
+    scan_companion_subtitles, write_subtitle_pair_protected, MAX_BITMAP_SUBTITLE_BYTES,
+    MAX_TEXT_SUBTITLE_BYTES,
 };
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -505,57 +506,79 @@ pub(crate) fn read_provider_bytes(
     pace: ReadPace,
     report: &(dyn Fn(u64) + Send + Sync),
 ) -> Result<Vec<u8>, SessionError> {
+    runtime.block_on(read_watched(
+        provider, path, max_bytes, timeout, cancel, pace, report,
+    ))
+}
+
+/// Reads a companion file, giving up when nothing arrives for `timeout`. Time
+/// spent standing aside for playback does not count.
+async fn read_watched(
+    provider: &Arc<dyn crate::subtitles::CompanionProvider>,
+    path: &str,
+    max_bytes: u64,
+    timeout: std::time::Duration,
+    cancel: &CancellationToken,
+    pace: ReadPace,
+    report: &(dyn Fn(u64) + Send + Sync),
+) -> Result<Vec<u8>, SessionError> {
     use velox_protocol::ProtocolError;
-    runtime.block_on(async {
-        let last_progress = Arc::new(Mutex::new(std::time::Instant::now()));
-        let progress_last = Arc::clone(&last_progress);
-        let read = Arc::new(AtomicU64::new(0));
-        let counted = Arc::clone(&read);
-        let progress: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |bytes| {
-            counted.store(bytes, Ordering::Relaxed);
-            *progress_last
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner()) = std::time::Instant::now();
-        });
-        let future = provider.read_file_paced(path, max_bytes, progress, pace.clone());
-        tokio::pin!(future);
-        let stall_timeout = if max_bytes > 20 * 1024 * 1024 {
-            let sized = std::time::Duration::from_secs_f64(max_bytes as f64 / (1024.0 * 1024.0));
-            timeout.max(sized)
-        } else {
-            timeout
-        };
-        let mut since_report = tokio::time::interval(std::time::Duration::from_millis(200));
-        let mut stall = std::pin::pin!(tokio::time::sleep(stall_timeout));
-        loop {
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => return Err(SessionError::Cancelled),
-                result = &mut future => return result,
-                _ = since_report.tick() => report(read.load(Ordering::Relaxed)),
-                _ = &mut stall => {
-                    stall.as_mut().reset(tokio::time::Instant::now() + stall_timeout);
-                    // Standing aside for playback is not a stall.
-                    if pace.is_held() {
-                        continue;
-                    }
-                    let elapsed = last_progress
+    let last_progress = Arc::new(Mutex::new(tokio::time::Instant::now()));
+    let progress_last = Arc::clone(&last_progress);
+    let read = Arc::new(AtomicU64::new(0));
+    let counted = Arc::clone(&read);
+    let progress: Arc<dyn Fn(u64) + Send + Sync> = Arc::new(move |bytes| {
+        counted.store(bytes, Ordering::Relaxed);
+        *progress_last
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = tokio::time::Instant::now();
+    });
+    let future = provider.read_file_paced(path, max_bytes, progress, pace.clone());
+    tokio::pin!(future);
+    let stall_timeout = if max_bytes > 20 * 1024 * 1024 {
+        let sized = std::time::Duration::from_secs_f64(max_bytes as f64 / (1024.0 * 1024.0));
+        timeout.max(sized)
+    } else {
+        timeout
+    };
+    let mut since_report = tokio::time::interval(std::time::Duration::from_millis(200));
+    let mut stall = std::pin::pin!(tokio::time::sleep(stall_timeout));
+    loop {
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => return Err(SessionError::Cancelled),
+            result = &mut future => return result,
+            _ = since_report.tick() => {
+                report(read.load(Ordering::Relaxed));
+                if pace.is_held() {
+                    *last_progress
                         .lock()
-                        .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .elapsed();
-                    if elapsed >= stall_timeout {
-                        return Err(SessionError::Protocol(ProtocolError::Timeout(stall_timeout)));
-                    }
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                        tokio::time::Instant::now();
+                }
+            }
+            _ = &mut stall => {
+                stall.as_mut().reset(tokio::time::Instant::now() + stall_timeout);
+                // Standing aside for playback is not a stall.
+                if pace.is_held() {
+                    continue;
+                }
+                let elapsed = last_progress
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .elapsed();
+                if elapsed >= stall_timeout {
+                    return Err(SessionError::Protocol(ProtocolError::Timeout(stall_timeout)));
                 }
             }
         }
-    })
+    }
 }
 
 pub(crate) fn subtitle_read_limit(ext: &str) -> u64 {
     let lower = ext.trim_start_matches('.').to_ascii_lowercase();
     if matches!(lower.as_str(), "sup" | "idx") {
-        128 * 1024 * 1024
+        MAX_BITMAP_SUBTITLE_BYTES
     } else {
         MAX_TEXT_SUBTITLE_BYTES
     }
@@ -657,5 +680,107 @@ pub(crate) fn prepare_subtitle_from_source(
             let bytes = read_source_all(source, limit, cancel, runtime)?;
             resources.prepare_subtitle_bytes(&bytes, &ext, Some(&filename), cache_dir, cache_limit)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use super::*;
+    use crate::subtitles::{CompanionEntry, CompanionProvider};
+    use crate::BoxFuture;
+
+    const TIMEOUT: Duration = Duration::from_secs(10);
+    /// Several timeouts long, ending between two of the checks.
+    const HELD: Duration = Duration::from_secs(35);
+
+    /// Waits for playback, then sends its one piece after `delay`, or never.
+    struct Slow {
+        delay: Option<Duration>,
+    }
+
+    impl CompanionProvider for Slow {
+        fn list_names<'a>(
+            &'a self,
+            _dir: &'a str,
+        ) -> BoxFuture<'a, Result<Vec<CompanionEntry>, SessionError>> {
+            Box::pin(async { Ok(Vec::new()) })
+        }
+
+        fn read_file<'a>(
+            &'a self,
+            _path: &'a str,
+            _max_bytes: u64,
+        ) -> BoxFuture<'a, Result<Vec<u8>, SessionError>> {
+            Box::pin(async { Err(SessionError::Cancelled) })
+        }
+
+        fn read_file_paced<'a>(
+            &'a self,
+            _path: &'a str,
+            _max_bytes: u64,
+            progress: Arc<dyn Fn(u64) + Send + Sync>,
+            pace: ReadPace,
+        ) -> BoxFuture<'a, Result<Vec<u8>, SessionError>> {
+            Box::pin(async move {
+                pace.wait().await;
+                match self.delay {
+                    Some(delay) => tokio::time::sleep(delay).await,
+                    None => std::future::pending().await,
+                }
+                progress(1);
+                Ok(vec![0])
+            })
+        }
+    }
+
+    /// Reads while playback holds the source for `HELD`, and returns how long
+    /// after the release it ended.
+    async fn read_after_a_hold(
+        delay: Option<Duration>,
+    ) -> (Result<Vec<u8>, SessionError>, Duration) {
+        let provider: Arc<dyn CompanionProvider> = Arc::new(Slow { delay });
+        let (held, watched) = tokio::sync::watch::channel(true);
+        let start = tokio::time::Instant::now();
+        let release = async {
+            tokio::time::sleep(HELD).await;
+            held.send(false).unwrap();
+            std::future::pending::<()>().await
+        };
+        let cancel = CancellationToken::new();
+        let read = read_watched(
+            &provider,
+            "a.srt",
+            1024,
+            TIMEOUT,
+            &cancel,
+            ReadPace::new(watched),
+            &|_| {},
+        );
+        let result = tokio::select! {
+            result = read => result,
+            () = release => unreachable!(),
+        };
+        (result, start.elapsed().saturating_sub(HELD))
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn standing_aside_for_playback_is_not_a_stall() {
+        // The first piece is slow to come, and a check falls before it.
+        let (result, _) = read_after_a_hold(Some(TIMEOUT * 8 / 10)).await;
+        assert_eq!(result.unwrap(), [0]);
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_source_silent_after_the_hold_still_times_out() {
+        let (result, after) = read_after_a_hold(None).await;
+        assert!(matches!(
+            result,
+            Err(SessionError::Protocol(
+                velox_protocol::ProtocolError::Timeout(_)
+            ))
+        ));
+        assert!(after >= TIMEOUT / 2 && after <= TIMEOUT * 2, "{after:?}");
     }
 }

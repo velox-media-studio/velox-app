@@ -263,7 +263,17 @@ impl<R: Clone> SessionCore<R> {
         true
     }
 
+    /// Whether a step was sent that the player may not have carried out, so
+    /// that being at the end may no longer hold.
+    pub(super) fn step_pending(&self) -> bool {
+        self.adjust.jump_check.is_some()
+    }
+
     fn send_step(&mut self, args: Vec<String>) {
+        // An end being confirmed is about where the player was.
+        if let Some(job) = self.attempt.as_mut().and_then(|a| a.end_check.take()) {
+            self.abandon_job(job);
+        }
         self.send(PlayerCommand::Run(args), Sent::Other);
         self.adjust.jump_check = Some(self.now + JUMP_CHECK_MS);
         self.force_position = true;

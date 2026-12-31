@@ -1036,6 +1036,63 @@ fn an_item_listed_as_manual_is_never_started_by_itself() {
     assert_eq!(queue(&rig).current_key.as_deref(), Some("extra"));
 }
 
+const STEP_BACK: Command<u32> = Command::Adjust(AdjustCommand::StepFrame { backward: true });
+
+/// The player is at the end and says so.
+fn at_the_end(rig: &mut Rig) {
+    rig.position = 100_000;
+    rig.eof = true;
+    rig.prop(Prop::EofReached(true));
+}
+
+/// The step has been carried out, away from the end.
+fn stepped_back(rig: &mut Rig) {
+    rig.position = 98_000;
+    rig.eof = false;
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.settle();
+}
+
+#[test]
+fn an_end_reported_before_a_step_took_effect_does_not_end_the_file() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    rig.must(STEP_BACK);
+    at_the_end(&mut rig);
+    rig.settle();
+    stepped_back(&mut rig);
+    assert_eq!(rig.status(), PlaybackStatus::Paused);
+}
+
+#[test]
+fn a_step_back_calls_off_an_end_being_confirmed() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    at_the_end(&mut rig);
+    rig.answer();
+    assert!(!rig.jobs.is_empty(), "the end is being confirmed");
+    rig.must(STEP_BACK);
+    rig.settle();
+    stepped_back(&mut rig);
+    assert_eq!(rig.status(), PlaybackStatus::Paused);
+}
+
+#[test]
+fn a_step_that_stays_at_the_end_still_ends_the_file() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    rig.must(STEP_BACK);
+    at_the_end(&mut rig);
+    rig.settle();
+    rig.now += 1_000;
+    rig.feed(Input::Timer);
+    rig.settle();
+    assert_eq!(rig.status(), PlaybackStatus::Ended);
+}
+
 #[test]
 fn another_film_in_the_list_waits_for_repeat_all() {
     let mut films = vec![
