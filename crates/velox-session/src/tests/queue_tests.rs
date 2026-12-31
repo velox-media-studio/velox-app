@@ -32,6 +32,20 @@ fn fuzz_item(dir: &TempDir, key: &str, file_id: u64, fail: &Arc<AtomicBool>) -> 
     }
 }
 
+/// Waits for the seek back to the start that a replay sends, which shows the
+/// end of the file has been dealt with. The end is checked on another thread
+/// and the wait before a replay counts from its answer, so the clock keeps
+/// moving.
+fn replayed(env: &TestEnv) -> bool {
+    wait_until(Duration::from_secs(30), || {
+        env.clock.advance(Duration::from_secs(1));
+        env.bridge
+            .commands()
+            .iter()
+            .any(|args| args.first().map(String::as_str) == Some("seek"))
+    })
+}
+
 #[test]
 fn queue_open_next_previous_jump_replace_move_and_finished() {
     let env = test_env();
@@ -124,6 +138,7 @@ fn queue_repeat_modes_shuffle_seed_and_previous_history() {
         .unwrap();
     let loads = env.bridge.load_count();
     end_current(&env);
+    assert!(replayed(&env), "{:?}", env.bridge.commands());
     assert_eq!(
         env.bridge.load_count(),
         loads,
@@ -244,8 +259,8 @@ fn queue_auto_next_resume_rule_and_finished_at_end() {
     finish_open(&env, "b.mkv");
     end_current(&env);
     // Automatic starts are at least a second apart.
-    env.clock.advance(Duration::from_secs(1));
-    assert!(wait_until(Duration::from_secs(2), || {
+    assert!(wait_until(Duration::from_secs(30), || {
+        env.clock.advance(Duration::from_secs(1));
         env.bridge.load_count() == 3
     }));
     let load_c = env.bridge.last_load();
@@ -256,9 +271,15 @@ fn queue_auto_next_resume_rule_and_finished_at_end() {
     );
     finish_open(&env, "c.mkv");
     end_current(&env);
-    let state = env.session.state();
-    let q = state.queue.unwrap();
-    assert!(q.finished, "last item must mark the queue finished");
+    assert!(
+        wait_until(Duration::from_secs(30), || env
+            .session
+            .state()
+            .queue
+            .is_some_and(|q| q.finished)),
+        "last item must mark the queue finished"
+    );
+    let q = env.session.state().queue.unwrap();
     assert_eq!(q.current_key.as_deref(), Some("c"));
     assert_eq!(env.bridge.load_count(), 3);
     env.session.close().unwrap();
@@ -322,9 +343,12 @@ fn queue_after_pause_and_close_actions() {
         .set_after_playback(AfterPlayback::Pause)
         .unwrap();
     end_current(&env);
+    assert!(wait_until(Duration::from_secs(30), || env
+        .session
+        .state()
+        .paused));
     let state = env.session.state();
     assert_eq!(env.bridge.load_count(), 1);
-    assert!(state.paused);
     assert!(!state.queue.unwrap().finished);
     env.session.close().unwrap();
 
@@ -343,10 +367,13 @@ fn queue_after_pause_and_close_actions() {
         .set_after_playback(AfterPlayback::Close)
         .unwrap();
     end_current(&env);
-    let state = env.session.state();
+    assert!(wait_until(Duration::from_secs(30), || env
+        .session
+        .state()
+        .queue
+        .is_some_and(|q| q.close_requested)));
     assert_eq!(env.bridge.load_count(), 1);
-    let q = state.queue.unwrap();
-    assert!(q.close_requested);
+    let q = env.session.state().queue.unwrap();
     assert!(!q.finished);
     env.session.close().unwrap();
 }
@@ -975,6 +1002,11 @@ fn repeat_one_restarts_without_reload_and_does_not_prefetch() {
     let loads = env.bridge.load_count();
     let calls = a_res.calls();
     end_current(&env);
+    assert!(
+        replayed(&env),
+        "repeat one did not seek to start: {:?}",
+        env.bridge.commands()
+    );
     assert_eq!(
         env.bridge.load_count(),
         loads,
@@ -984,18 +1016,6 @@ fn repeat_one_restarts_without_reload_and_does_not_prefetch() {
     let state = env.session.state();
     assert_eq!(state.speed, 1.5);
     assert!(state.tracks.iter().any(|track| track.is_external));
-    // A replay lets the last of the sound play out first.
-    env.clock.advance(Duration::from_secs(1));
-    assert!(
-        wait_until(Duration::from_secs(2), || {
-            env.bridge
-                .commands()
-                .iter()
-                .any(|args| args.first().map(String::as_str) == Some("seek"))
-        }),
-        "repeat one did not seek to start: {:?}",
-        env.bridge.commands()
-    );
     assert_ne!(state.status, PlaybackStatus::Ended);
     env.session.close().unwrap();
 }
@@ -1039,15 +1059,9 @@ fn repeat_all_single_item_restarts_without_reload() {
     let loads = env.bridge.load_count();
     let calls = a_res.calls();
     end_current(&env);
-    env.clock.advance(Duration::from_secs(1));
+    assert!(replayed(&env), "{:?}", env.bridge.commands());
     assert_eq!(env.bridge.load_count(), loads);
     assert_eq!(a_res.calls(), calls);
-    assert!(wait_until(Duration::from_secs(2), || {
-        env.bridge
-            .commands()
-            .iter()
-            .any(|args| args.first().map(String::as_str) == Some("seek"))
-    }));
     env.session.close().unwrap();
 }
 
@@ -1088,6 +1102,11 @@ fn removed_current_item_still_advances_finishes_and_restores_sleep_volume() {
     let a2 = spill_queue_item(&env.dir, "a", 823).0;
     env.session.replace_queue(vec![a2]).unwrap();
     end_current(&env);
+    assert!(wait_until(Duration::from_secs(30), || env
+        .session
+        .state()
+        .queue
+        .is_some_and(|q| q.finished)));
     let state = env.session.state();
     let q = state.queue.expect("queue remains");
     assert!(q.finished, "removed current at end must finish: {q:?}");
@@ -1123,8 +1142,15 @@ fn removed_current_item_still_advances_finishes_and_restores_sleep_volume() {
     let b2 = spill_queue_item(&env.dir, "b", 826).0;
     env.session.replace_queue(vec![b2]).unwrap();
     end_current(&env);
+    assert!(
+        wait_until(Duration::from_secs(30), || {
+            let state = env.session.state();
+            state.paused && state.volume == 100.0
+        }),
+        "sleep timer did not pause: {:?}",
+        env.session.state()
+    );
     let state = env.session.state();
-    assert!(state.paused, "sleep timer did not pause: {state:?}");
     assert_eq!(state.volume, 100.0, "faded volume not restored");
     assert_eq!(env.bridge.load_count(), 1, "sleep end must not auto-next");
     env.session.close().unwrap();

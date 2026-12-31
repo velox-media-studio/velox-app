@@ -65,6 +65,8 @@ impl<R: Clone> SessionCore<R> {
             return;
         };
         if !attempt.position_known
+            // Not proven to hold anything yet; saved once it is.
+            || (!leaving && attempt.unseen.is_some())
             || (completed && attempt.completed_saved)
             || attempt
                 .seek

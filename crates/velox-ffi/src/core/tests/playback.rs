@@ -20,18 +20,26 @@ use crate::{
 pub(super) struct Player {
     /// Makes the player refuse the next loads.
     pub(super) refuse: Arc<AtomicBool>,
+    /// What the player says when asked whether it reached the end. A load
+    /// clears it.
+    pub(super) ended: Arc<AtomicBool>,
     loads: Arc<Mutex<Vec<Vec<String>>>>,
     commands: Arc<Mutex<Vec<Vec<String>>>>,
     open_ids: Arc<Mutex<Vec<u64>>>,
 }
 
 impl Player {
-    fn urls(&self) -> Vec<String> {
+    /// How many states the listener has been sent.
+    pub(super) fn pushes(&self) -> usize {
+        self.open_ids.lock().unwrap().len()
+    }
+
+    pub(super) fn urls(&self) -> Vec<String> {
         let loads = self.loads.lock().unwrap();
         loads.iter().map(|args| args[1].clone()).collect()
     }
 
-    fn last_options(&self) -> String {
+    pub(super) fn last_options(&self) -> String {
         let loads = self.loads.lock().unwrap();
         loads.last().expect("a load")[4].clone()
     }
@@ -68,9 +76,13 @@ impl FfiMpvBridge for Player {
         }
         let mut loads = self.loads.lock().unwrap();
         loads.push(args);
+        self.ended.store(false, Ordering::SeqCst);
         Ok(loads.len() as i64)
     }
     fn get_property_string(&self, name: String) -> Result<Option<String>, VeloxFfiError> {
+        if name == "eof-reached" && self.ended.load(Ordering::SeqCst) {
+            return Ok(Some("yes".into()));
+        }
         Ok((name == "time-pos").then(|| "120.000".into()))
     }
 }
@@ -765,4 +777,49 @@ async fn a_file_that_cannot_be_recorded_still_plays() {
     let listed = folder_entry(&core, source, "Clips", "a.mkv").await;
     assert_eq!((listed.file_id, position(&listed.progress)), (None, None));
     screen.shutdown();
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_file_opens_alone_and_the_list_grows_to_its_folder() {
+    let app = App::new();
+    let clips = Clips::serving(bytes_of_a_file()).await;
+    let core = app.open().await;
+    let source = clips.add_to(&core).await;
+    let screen = Screen::new(&app, &core);
+
+    let target = crate::native_core::FfiPlayTarget::File {
+        source_id: source,
+        path: "Clips/a.mkv".into(),
+        file_id: None,
+    };
+    let open_id = screen
+        .session
+        .play_target(Arc::clone(&core), target, FfiStartAt::Resume, false)
+        .await
+        .unwrap();
+    until("the whole folder in the list", || {
+        screen.session.state().queue.is_some_and(|q| q.total == 2)
+    })
+    .await;
+
+    let contents = screen
+        .session
+        .queue_contents(Arc::clone(&core))
+        .await
+        .unwrap();
+    assert_eq!(contents.open_id, open_id);
+    let paths: Vec<_> = contents.items.iter().map(|i| i.path.clone()).collect();
+    assert_eq!(
+        paths,
+        vec![Some("Clips/a.mkv".into()), Some("Clips/b.mkv".into())]
+    );
+    assert!(contents.items[0].file_id.is_some());
+    // Growing the list did not load the playing file again.
+    assert_eq!(screen.player.urls().len(), 1);
+
+    block_in_place(|| screen.session.next()).unwrap();
+    until("the next file loaded", || screen.player.urls().len() == 2).await;
+    let queue = screen.session.state().queue.expect("queue");
+    assert_eq!(queue.index, Some(1));
+    assert!(!queue.has_next);
 }

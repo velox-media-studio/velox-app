@@ -235,6 +235,11 @@ nonisolated struct LibraryOverview: Hashable, Sendable {
     /// failed, or folders without a video.
     var isBare: Bool { hasSources && allCount == 0 && scan == nil && unrecognized == nil }
 
+    /// The categories the sidebar lists under the library: those with something in them.
+    var sidebarCategories: [WallCategory] {
+        [.movie, .show, .animation].filter { count($0) > 0 }
+    }
+
     func count(_ category: WallCategory) -> Int {
         switch category {
         case .all: allCount

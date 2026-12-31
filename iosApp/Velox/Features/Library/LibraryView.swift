@@ -100,6 +100,8 @@ struct LibraryView: View {
         }
         .background(palette.background.ignoresSafeArea())
         .hiddenNavigationBar()
+        // The sidebar can change the category from outside the page.
+        .onChange(of: store.query.category) { position.scrollTo(edge: .top) }
         .task {
             await store.start()
             #if DEBUG

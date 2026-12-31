@@ -33,6 +33,8 @@ struct Rig {
     bytes: Option<(u64, u64)>,
     /// Its length on disk when it is measured at the end.
     bytes_now: Option<u64>,
+    /// Positions handed to the store, with whether they count as watched.
+    saved: Vec<(u64, bool)>,
 }
 
 impl Rig {
@@ -54,6 +56,7 @@ impl Rig {
             bytes_now: None,
             seekable: true,
             bytes: None,
+            saved: Vec::new(),
         }
     }
 
@@ -67,6 +70,9 @@ impl Rig {
                 Effect::Start { job, work } => self.jobs.push_back((job, work)),
                 Effect::Publish(_) => self.published += 1,
                 Effect::PublishPosition { position_ms, .. } => self.positions.push(position_ms),
+                Effect::Save { sample, .. } => {
+                    self.saved.push((sample.position_ms, sample.completed));
+                }
                 _ => {}
             }
         }
@@ -114,6 +120,7 @@ impl Rig {
         let (job, work) = self.jobs.pop_front().expect("a job");
         let result = match work {
             Work::Resolve { .. } => JobResult::Resolved(Resolved {
+                file_id: None,
                 media: MediaId(job.0),
                 filename: "a.mp4".into(),
                 companions: CompanionKind::None,
@@ -867,4 +874,272 @@ fn position_reports_are_throttled_and_do_not_republish_the_state() {
     rig.positions.clear();
     rig.must(Command::Pause);
     assert_eq!(rig.positions, [2_000]);
+}
+
+/// Seeks, with the player answering the restart before it has noticed whether
+/// there is anything to read at the target.
+fn seek_and_restart(rig: &mut Rig, target: u64) {
+    rig.must(seek_to(target));
+    rig.settle();
+    rig.event(PlayerEvent::Seek);
+    rig.position = target;
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.settle();
+}
+
+/// A source served over the network, playing at ten seconds.
+fn streaming_at_ten_seconds() -> Rig {
+    let mut rig = Rig::new();
+    rig.url = "http://host/a.mp4";
+    rig.open();
+    if let Some(attempt) = rig.core.attempt.as_mut() {
+        attempt.origin.file_id = Some(7);
+    }
+    rig.play_to(10_000);
+    rig.saved.clear();
+    rig
+}
+
+#[test]
+fn a_seek_into_a_broken_source_is_not_taken_before_the_end_is_known() {
+    for paused in [false, true] {
+        let mut rig = streaming_at_ten_seconds();
+        if paused {
+            rig.must(Command::Pause);
+            rig.settle();
+            rig.saved.clear();
+        }
+        seek_and_restart(&mut rig, 40_000);
+        assert_eq!(rig.saved, [], "paused: {paused}");
+        rig.now += 100;
+        rig.reach_eof(40_000);
+        assert_eq!(rig.status(), PlaybackStatus::Error);
+        assert_eq!(rig.at(), 10_000, "paused: {paused}");
+        assert_eq!(rig.saved, [(10_000, false)], "paused: {paused}");
+    }
+}
+
+#[test]
+fn a_second_seek_before_the_first_is_confirmed_keeps_the_last_seen_position() {
+    let mut rig = streaming_at_ten_seconds();
+    seek_and_restart(&mut rig, 40_000);
+    seek_and_restart(&mut rig, 60_000);
+    rig.reach_eof(60_000);
+    assert_eq!(rig.status(), PlaybackStatus::Error);
+    assert_eq!(rig.at(), 10_000);
+}
+
+#[test]
+fn a_seek_is_saved_once_playback_moves_on_from_it() {
+    let mut rig = streaming_at_ten_seconds();
+    seek_and_restart(&mut rig, 40_000);
+    rig.position = 40_099;
+    rig.prop(Prop::Position(Some(40_099)));
+    assert_eq!(rig.saved, []);
+    rig.prop(Prop::Position(Some(40_100)));
+    assert_eq!(rig.saved, [(40_100, false)]);
+}
+
+#[test]
+fn a_seek_while_paused_is_saved_when_no_end_shows_up() {
+    let mut rig = streaming_at_ten_seconds();
+    rig.must(Command::Pause);
+    rig.settle();
+    rig.saved.clear();
+    seek_and_restart(&mut rig, 40_000);
+    rig.now += 499;
+    rig.feed(Input::Timer);
+    assert_eq!(rig.saved, []);
+    rig.now += 1;
+    rig.feed(Input::Timer);
+    assert_eq!(rig.saved, [(40_000, false)]);
+    // Confirmed: an end this far from the position is now a new interruption.
+    rig.reach_eof(40_000);
+    assert_eq!(rig.at(), 40_000);
+}
+
+fn queue_item(key: &str, file_id: u64, manual: bool) -> CoreItem<u32> {
+    CoreItem {
+        key: key.into(),
+        title: key.into(),
+        file_id: Some(file_id),
+        manual,
+        source: 0,
+    }
+}
+
+/// Two parts of one film, then a video that goes with it.
+fn parts_and_an_extra() -> Vec<CoreItem<u32>> {
+    vec![
+        queue_item("part1", 1, false),
+        queue_item("part2", 2, false),
+        queue_item("extra", 3, true),
+    ]
+}
+
+fn open_list(rig: &mut Rig, items: Vec<CoreItem<u32>>, start: usize) {
+    rig.must(Command::OpenQueue {
+        items,
+        start: start.into(),
+        start_at: StartAt::Beginning,
+        paused: false,
+    });
+    load_current(rig);
+}
+
+/// Answers the load that is under way and reports the file as playing.
+fn load_current(rig: &mut Rig) {
+    rig.start_file();
+    rig.settle();
+}
+
+/// Plays the current file to its end and lets whatever follows open.
+fn finish(rig: &mut Rig) {
+    rig.play_to(99_000);
+    rig.now += 2_000;
+    let before = rig.sent.len();
+    rig.reach_eof(100_000);
+    rig.eof = false;
+    let loaded = rig.sent[before..]
+        .iter()
+        .any(|command| matches!(command, PlayerCommand::Load(_)));
+    if loaded {
+        load_current(rig);
+    }
+}
+
+fn queue(rig: &Rig) -> velox_player::QueueState {
+    rig.core.state().queue.expect("a queue")
+}
+
+#[test]
+fn an_item_listed_as_manual_is_never_started_by_itself() {
+    let mut rig = Rig::new();
+    open_list(&mut rig, parts_and_an_extra(), 0);
+    finish(&mut rig);
+    assert_eq!(queue(&rig).current_key.as_deref(), Some("part2"));
+    assert_eq!(queue(&rig).next_key.as_deref(), Some("extra"));
+    finish(&mut rig);
+    let state = queue(&rig);
+    assert_eq!(state.current_key.as_deref(), Some("part2"));
+    assert!(state.finished && state.has_next);
+    assert_eq!(rig.status(), PlaybackStatus::Ended);
+    // Changing a setting does not undo that the list is over.
+    rig.must(Command::SetAfterPlayback(velox_player::AfterPlayback::Next));
+    assert!(queue(&rig).finished);
+    // The user can still start it.
+    rig.must(Command::Next);
+    assert_eq!(queue(&rig).current_key.as_deref(), Some("extra"));
+}
+
+#[test]
+fn repeating_all_wraps_past_manual_items() {
+    let mut rig = Rig::new();
+    open_list(&mut rig, parts_and_an_extra(), 0);
+    rig.must(Command::SetQueueMode(velox_player::QueueMode::RepeatAll));
+    for expected in ["part2", "part1", "part2"] {
+        finish(&mut rig);
+        assert_eq!(queue(&rig).current_key.as_deref(), Some(expected));
+    }
+}
+
+#[test]
+fn shuffle_never_picks_a_manual_item() {
+    for seed in 1..20 {
+        let mut rig = Rig::new();
+        open_list(&mut rig, parts_and_an_extra(), 0);
+        rig.must(Command::SetShuffleSeed(seed));
+        rig.must(Command::SetQueueMode(velox_player::QueueMode::Shuffle));
+        finish(&mut rig);
+        assert_eq!(queue(&rig).current_key.as_deref(), Some("part2"));
+    }
+}
+
+#[test]
+fn a_single_automatic_item_repeats_past_the_manual_ones() {
+    let mut rig = Rig::new();
+    let items = vec![queue_item("film", 1, false), queue_item("extra", 2, true)];
+    open_list(&mut rig, items, 0);
+    rig.must(Command::SetQueueMode(velox_player::QueueMode::RepeatAll));
+    finish(&mut rig);
+    // Playing a file again waits for its last sounds to be out.
+    rig.now += 300;
+    rig.feed(Input::Timer);
+    assert_eq!(queue(&rig).current_key.as_deref(), Some("film"));
+    assert!(!queue(&rig).finished);
+    assert!(rig
+        .sent
+        .iter()
+        .any(|c| matches!(c, PlayerCommand::Seek { .. })));
+}
+
+#[test]
+fn the_revision_follows_the_listed_items_only() {
+    let mut rig = Rig::new();
+    open_list(&mut rig, parts_and_an_extra(), 0);
+    let opened = queue(&rig).revision;
+    rig.must(Command::SetQueueMode(velox_player::QueueMode::RepeatAll));
+    rig.must(Command::Next);
+    assert_eq!(queue(&rig).revision, opened);
+    rig.must(Command::MoveItem {
+        key: "extra".into(),
+        to: 0,
+    });
+    assert_eq!(queue(&rig).revision, opened + 1);
+    rig.must(Command::RemoveItem("part1".into()));
+    let state = queue(&rig);
+    assert_eq!((state.revision, state.total), (opened + 2, 2));
+}
+
+#[test]
+fn a_list_completed_late_is_dropped_after_another_open_or_a_stop() {
+    let mut rig = Rig::new();
+    open_list(&mut rig, vec![queue_item("part2", 2, false)], 0);
+    let open_id = rig.core.open_id();
+    let replace = |open_id| Command::ReplaceQueueFor {
+        open_id,
+        items: parts_and_an_extra(),
+    };
+    rig.must(replace(open_id - 1));
+    assert_eq!(queue(&rig).total, 1);
+    let loads = rig.sent.len();
+    rig.must(replace(open_id));
+    let state = queue(&rig);
+    assert_eq!((state.index, state.total), (Some(1), 3));
+    assert!(!rig.sent[loads..]
+        .iter()
+        .any(|c| matches!(c, PlayerCommand::Load(_) | PlayerCommand::Stop)));
+    rig.must(Command::Stop);
+    rig.must(replace(open_id));
+    assert!(rig.core.state().queue.is_none());
+}
+
+#[test]
+fn progress_goes_to_the_file_the_resolver_picked() {
+    let mut rig = Rig::new();
+    rig.must(Command::OpenQueue {
+        items: vec![queue_item("a", 1, false)],
+        start: 0.into(),
+        start_at: StartAt::Beginning,
+        paused: false,
+    });
+    let (job, _) = rig.jobs.pop_front().expect("the resolve job");
+    rig.feed(Input::JobDone {
+        job,
+        result: JobResult::Resolved(Resolved {
+            file_id: Some(9),
+            media: MediaId(job.0),
+            filename: "a.mp4".into(),
+            companions: CompanionKind::None,
+        }),
+    });
+    load_current(&mut rig);
+    rig.play_to(20_000);
+    rig.saved.clear();
+    rig.must(Command::Background);
+    assert_eq!(
+        rig.core.attempt.as_ref().and_then(|a| a.origin.file_id),
+        Some(9)
+    );
+    assert_eq!(rig.saved, [(20_000, false)]);
 }

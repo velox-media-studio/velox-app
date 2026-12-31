@@ -28,6 +28,7 @@ mod journey;
 mod media_info;
 mod playback;
 mod playing;
+mod queue;
 mod real_playback;
 mod session_progress;
 mod wall;

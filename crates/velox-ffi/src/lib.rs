@@ -17,6 +17,7 @@ mod library;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
 #[path = "core/mod.rs"]
 mod native_core;
+pub use native_core::{FfiOpenError, FfiQueueState};
 
 /// Broad category of a protocol failure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -876,6 +877,12 @@ pub struct FfiPlayerState {
     pub active_subtitle_track_id: Option<i64>,
     pub error: Option<FfiPlayerErrorInfo>,
     pub connection: FfiConnectionState,
+    /// `None` when nothing is queued.
+    pub queue: Option<FfiQueueState>,
+    /// Set when finding or connecting to the current item failed.
+    pub open_error: Option<FfiOpenError>,
+    /// False while video decoding is switched off.
+    pub video_enabled: bool,
 }
 
 impl Default for FfiPlayerState {
@@ -912,6 +919,9 @@ impl From<PlayerState> for FfiPlayerState {
             active_subtitle_track_id: value.active_subtitle_track_id,
             error: value.error.map(Into::into),
             connection: value.connection.into(),
+            queue: value.queue.map(Into::into),
+            open_error: value.open_error.map(Into::into),
+            video_enabled: value.video_enabled,
         }
     }
 }
@@ -946,7 +956,20 @@ struct EventQueueState {
     closing: bool,
 }
 
+/// The state without what changes only because time passes: a sleep timer
+/// counting down is read with `refresh_sleep_remaining`.
+fn without_countdown(mut state: FfiPlayerState) -> FfiPlayerState {
+    if let Some(queue) = state.queue.as_mut() {
+        queue.sleep_remaining_ms = queue.sleep_remaining_ms.map(|_| 0);
+    }
+    state.position_ms = 0;
+    state.buffered_ms = None;
+    state
+}
+
 struct ListenerAdapter {
+    /// The last state passed on, as `without_countdown` leaves it.
+    last: Mutex<Option<FfiPlayerState>>,
     _shared: Arc<SharedListener>,
     queue: Arc<(Mutex<EventQueueState>, Condvar)>,
 }
@@ -961,6 +984,7 @@ impl ListenerAdapter {
             .name("velox-events".into())
             .spawn(move || event_loop(worker_shared, worker_queue));
         Self {
+            last: Mutex::new(None),
             _shared: shared,
             queue,
         }
@@ -1037,6 +1061,26 @@ fn event_loop(shared: Arc<SharedListener>, queue: Arc<(Mutex<EventQueueState>, C
 impl PlayerListener for ListenerAdapter {
     fn on_state_changed(&self, state: &PlayerState) {
         let state: FfiPlayerState = state.clone().into();
+        let counting = state
+            .queue
+            .as_ref()
+            .is_some_and(|queue| queue.sleep_remaining_ms.is_some());
+        if counting {
+            let kept = without_countdown(state.clone());
+            let mut last = self
+                .last
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            if last.as_ref() == Some(&kept) {
+                return;
+            }
+            *last = Some(kept);
+        } else {
+            *self
+                .last
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()) = None;
+        }
         self.enqueue_state(state);
     }
 

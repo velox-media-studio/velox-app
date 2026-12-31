@@ -4,7 +4,7 @@ use super::{Handle, Inner};
 use crate::core::bridge::FENCE_PROPERTY;
 use crate::core::props::Prop;
 use crate::core::types::{Command, CoreItem, OpenSpec, OpenTarget, PlayerSignal, RequestError};
-use crate::queue::{QueueItem, QueueStart};
+use crate::queue::{QueueContents, QueueItem, QueueStart};
 use crate::session::{
     MediaLocation, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError, StartAt,
 };
@@ -406,13 +406,14 @@ impl PlayerSession {
         self.inner.send_open(Command::Open(spec))
     }
 
-    fn core_items(items: Vec<QueueItem>) -> Vec<CoreItem<Handle>> {
+    pub(super) fn core_items(items: Vec<QueueItem>) -> Vec<CoreItem<Handle>> {
         items
             .into_iter()
             .map(|item| CoreItem {
                 key: item.key,
                 title: item.title,
                 file_id: item.file_id,
+                manual: item.resolver.manual_only(),
                 source: item.resolver as Handle,
             })
             .collect()
@@ -465,6 +466,32 @@ impl PlayerSession {
             key: key.as_ref().to_string(),
             to: new_position,
         })
+    }
+
+    /// Drops an item from the queue. The current one keeps playing.
+    pub fn remove_item(&self, key: impl AsRef<str>) -> Result<(), SessionError> {
+        self.inner
+            .send_command(Command::RemoveItem(key.as_ref().to_string()))
+    }
+
+    /// Replaces the items of the queue opened as `open_id`, for a list that
+    /// was still being put together when it was opened. Does nothing once
+    /// something else was opened or playback stopped, and cancels no pending
+    /// open.
+    pub fn replace_queue_for(
+        &self,
+        open_id: u64,
+        items: Vec<QueueItem>,
+    ) -> Result<(), SessionError> {
+        self.inner.send_command(Command::ReplaceQueueFor {
+            open_id,
+            items: Self::core_items(items),
+        })
+    }
+
+    /// The listed items in order. Non-blocking.
+    pub fn queue_contents(&self) -> QueueContents {
+        self.inner.queue_contents()
     }
 
     /// Sets the queue playback mode.

@@ -11,6 +11,12 @@ nonisolated protocol SearchClient: Sendable {
     func personWorks(id: UInt64) async throws -> [SearchMedia]
 }
 
+/// Stands in where there is no core.
+nonisolated struct EmptySearchClient: SearchClient {
+    @MainActor func search(_ query: SearchQuery) async throws -> SearchResults { SearchResults() }
+    func personWorks(id: UInt64) async throws -> [SearchMedia] { [] }
+}
+
 /// The folder the user is looking at, so that matches inside it come first.
 nonisolated struct SearchScope: Hashable, Sendable {
     var sourceId: UInt64
