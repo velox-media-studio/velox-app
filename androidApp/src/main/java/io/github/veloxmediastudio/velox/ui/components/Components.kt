@@ -99,6 +99,7 @@ fun ArtImage(
 ) {
     val ref = remember(artKey) { ImageRef.fromKey(artKey) }
     val colors = LocalVeloxColors.current
+    val placeholderBrush = remember(colors.rs, colors.g) { Brush.linearGradient(listOf(colors.rs, colors.g)) }
     when (ref) {
         is ImageRef.Asset -> {
             val id = rememberArtId(ref.name)
@@ -111,39 +112,40 @@ fun ArtImage(
                     alpha = alpha,
                 )
             } else {
-                Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+                Box(modifier = modifier.background(placeholderBrush))
             }
         }
         is ImageRef.Core, is ImageRef.LocalFile -> {
             val pipeline = LocalArtworkPipeline.current
             var bitmap by remember(ref, minWidthPx) { mutableStateOf<Bitmap?>(pipeline?.cached(ref, minWidthPx)) }
             LaunchedEffect(ref, minWidthPx, pipeline) {
-                if (pipeline == null) return@LaunchedEffect
-                if (bitmap == null) {
-                    bitmap = pipeline.load(ref, minWidthPx)
-                }
-                if (bitmap == null) {
-                    pipeline.retrySignal.collect {
-                        val loaded = pipeline.load(ref, minWidthPx)
-                        if (loaded != null) bitmap = loaded
+                if (pipeline == null || bitmap != null) return@LaunchedEffect
+                bitmap = pipeline.load(ref, minWidthPx)
+                if (bitmap != null) return@LaunchedEffect
+                pipeline.retrySignal.collect {
+                    val loaded = pipeline.load(ref, minWidthPx)
+                    if (loaded != null) {
+                        bitmap = loaded
+                        throw kotlinx.coroutines.CancellationException("artwork loaded")
                     }
                 }
             }
             val bmp = bitmap
             if (bmp != null) {
+                val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
                 Image(
-                    bitmap = bmp.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = null,
                     modifier = modifier,
                     contentScale = contentScale,
                     alpha = alpha,
                 )
             } else {
-                Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+                Box(modifier = modifier.background(placeholderBrush))
             }
         }
         null -> {
-            Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+            Box(modifier = modifier.background(placeholderBrush))
         }
     }
 }

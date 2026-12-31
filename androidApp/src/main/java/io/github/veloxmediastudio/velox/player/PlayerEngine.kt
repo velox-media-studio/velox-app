@@ -9,6 +9,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.view.Surface
+import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.core.CoreHost
 import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
@@ -37,12 +38,14 @@ import uniffi.velox_ffi.defaultPlayerConfig
 import java.io.File
 import java.util.concurrent.Executors
 
+@Immutable
 data class PlayerPositionState(
     val positionMs: Long = 0L,
     val bufferedMs: Long? = null,
     val durationMs: Long = 0L,
 )
 
+@Immutable
 data class PlayerTrackItem(
     val id: Long,
     val type: FfiTrackType,
@@ -59,12 +62,14 @@ data class PlayerTrackItem(
     val hearingImpaired: Boolean,
 )
 
+@Immutable
 data class PlayerChapterItem(
     val index: Int,
     val title: String,
     val startMs: Long,
 )
 
+@Immutable
 data class PlayerUiState(
     val title: String = "",
     val status: FfiPlaybackStatus = FfiPlaybackStatus.IDLE,

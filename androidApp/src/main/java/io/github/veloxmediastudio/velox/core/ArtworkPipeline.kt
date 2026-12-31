@@ -66,7 +66,7 @@ class CoreArtworkSource(private val host: CoreHost) : ArtworkSource {
  * and retries transient failures on network restore.
  */
 class ArtworkPipeline(
-    maxMemoryBytes: Int = 64 * 1024 * 1024,
+    maxMemoryBytes: Int = defaultCacheBytes(),
 ) {
     @Volatile
     var source: ArtworkSource? = null
@@ -74,6 +74,7 @@ class ArtworkPipeline(
     private val decodeSemaphore = Semaphore(permits = 3)
     private val permanentFailures = ConcurrentHashMap<Long, Long>()
     private val transientFailures = ConcurrentHashMap<Long, Long>()
+    private val inFlight = ConcurrentHashMap<String, kotlinx.coroutines.CompletableDeferred<Bitmap?>>()
 
     private val _retrySignal = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
     val retrySignal: SharedFlow<Unit> = _retrySignal.asSharedFlow()
@@ -100,13 +101,29 @@ class ArtworkPipeline(
     suspend fun load(ref: ImageRef, minWidthPx: Int): Bitmap? {
         val bucket = quantizeWidth(minWidthPx)
         cached(ref, bucket)?.let { return it }
+        if (ref is ImageRef.Asset) return null
 
-        return when (ref) {
-            is ImageRef.Asset -> null // Handled via Android drawable resources
-            is ImageRef.LocalFile -> decodeFile(ref.path, bucket)?.also {
-                memoryCache.put(cacheKey(ref, bucket), it)
+        val key = cacheKey(ref, bucket)
+        val mine = kotlinx.coroutines.CompletableDeferred<Bitmap?>()
+        val existing = inFlight.putIfAbsent(key, mine)
+        if (existing != null) {
+            return existing.await()
+        }
+        return try {
+            val result = when (ref) {
+                is ImageRef.Asset -> null
+                is ImageRef.LocalFile -> decodeFile(ref.path, bucket)?.also {
+                    memoryCache.put(key, it)
+                }
+                is ImageRef.Core -> loadCore(ref, bucket)
             }
-            is ImageRef.Core -> loadCore(ref, bucket)
+            mine.complete(result)
+            result
+        } catch (t: Throwable) {
+            mine.complete(null)
+            throw t
+        } finally {
+            inFlight.remove(key, mine)
         }
     }
 
@@ -152,9 +169,10 @@ class ArtworkPipeline(
                 BitmapFactory.decodeFile(path, bounds)
                 if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return@withContext null
                 val sampleSize = computeInSampleSize(bounds.outWidth, targetWidthPx)
+                val isOpaqueJpeg = bounds.outMimeType.equals("image/jpeg", ignoreCase = true)
                 val opts = BitmapFactory.Options().apply {
                     inSampleSize = sampleSize
-                    inPreferredConfig = Bitmap.Config.ARGB_8888
+                    inPreferredConfig = if (isOpaqueJpeg) Bitmap.Config.RGB_565 else Bitmap.Config.ARGB_8888
                 }
                 BitmapFactory.decodeFile(path, opts)
             }
@@ -185,6 +203,11 @@ class ArtworkPipeline(
         val WIDTH_BUCKETS = intArrayOf(180, 360, 720, 1280, 1920)
         private const val PERMANENT_REFUSAL_MS = 10 * 60_000L
         private const val TRANSIENT_RETRY_MS = 30_000L
+
+        fun defaultCacheBytes(): Int {
+            val eighthHeap = Runtime.getRuntime().maxMemory() / 8L
+            return eighthHeap.coerceIn(16L * 1024L * 1024L, 64L * 1024L * 1024L).toInt()
+        }
 
         fun quantizeWidth(px: Int): Int {
             for (w in WIDTH_BUCKETS) {

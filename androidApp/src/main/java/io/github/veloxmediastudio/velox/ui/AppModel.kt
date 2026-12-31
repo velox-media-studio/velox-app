@@ -170,11 +170,15 @@ class AppModel(
     )
     val searchModel = SearchModel(searchClient, scope, PrefsRecentSearchStore(prefs))
 
-    val playerController = PlayerController(
-        context = appContext,
-        coreHost = coreHost,
-        onCloseRequested = { dismissPlayer() },
-    )
+    private val playerControllerLazy = lazy(LazyThreadSafetyMode.NONE) {
+        PlayerController(
+            context = appContext,
+            coreHost = coreHost,
+            onCloseRequested = { dismissPlayer() },
+        )
+    }
+    val playerController: PlayerController
+        get() = playerControllerLazy.value
 
     private val networkWatcher: NetworkWatcher? = coreHost?.let { host ->
         NetworkWatcher(
@@ -198,13 +202,17 @@ class AppModel(
 
     fun onForeground() {
         coreHost?.setForeground(true)
-        playerController.onForeground()
+        if (playerControllerLazy.isInitialized()) {
+            playerControllerLazy.value.onForeground()
+        }
     }
 
     fun onBackground() {
         coreHost?.setForeground(false)
         artworkPipeline.trimMemory(aggressive = false)
-        playerController.onBackground()
+        if (playerControllerLazy.isInitialized()) {
+            playerControllerLazy.value.onBackground()
+        }
     }
 
     fun setAppearance(choice: AppearanceChoice) {
@@ -233,7 +241,9 @@ class AppModel(
     fun dismissPlayer() {
         if (!_playerPresented.value) return
         _playerPresented.value = false
-        playerController.stopAndClose()
+        if (playerControllerLazy.isInitialized()) {
+            playerControllerLazy.value.stopAndClose()
+        }
         libraryStore.reload(silent = true)
         sourcesSession.refresh()
         searchModel.refresh()
@@ -243,7 +253,9 @@ class AppModel(
         networkWatcher?.stop()
         libraryStore.stop()
         sourcesSession.stop()
-        playerController.shutdown()
+        if (playerControllerLazy.isInitialized()) {
+            playerControllerLazy.value.shutdown()
+        }
         coreHost?.shutdownNow()
         scope.cancel()
     }

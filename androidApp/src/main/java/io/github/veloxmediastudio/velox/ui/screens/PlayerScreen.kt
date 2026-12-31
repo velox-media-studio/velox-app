@@ -68,9 +68,11 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -135,7 +137,6 @@ fun PlayerScreen(
     val activity = remember(context) { context.findActivity() }
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val ui by controller.uiState.collectAsStateWithLifecycle()
-    val position by controller.position.collectAsStateWithLifecycle()
     val fmt = rememberFormatStrings()
 
     var controlsVisible by remember { mutableStateOf(true) }
@@ -148,9 +149,13 @@ fun PlayerScreen(
     var gestureSeekMs by remember { mutableStateOf<Long?>(null) }
     var gestureStartBrightness by remember { mutableFloatStateOf(0.5f) }
     var gestureStartVolume by remember { mutableFloatStateOf(0.5f) }
+    var gestureDeadlineSignal by remember { mutableIntStateOf(0) }
 
     val gestureMachine = remember { PlayerGestureMachine() }
     val scrubCoalescer = remember { ScrubCoalescer() }
+    val latestLocked by rememberUpdatedState(locked)
+    val latestControlsVisible by rememberUpdatedState(controlsVisible)
+    val latestSurfaceSize by rememberUpdatedState(surfaceSize)
 
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) controller.addExternalSubtitleUri(uri)
@@ -209,22 +214,24 @@ fun PlayerScreen(
         }
     }
 
-    // Tick gesture machine deadlines (double-tap hide & long-press 2x)
-    LaunchedEffect(Unit) {
+    // Event-driven gesture deadline waiter (zero wakeups while idle)
+    LaunchedEffect(gestureDeadlineSignal) {
         while (true) {
-            delay(50L)
+            val deadline = gestureMachine.nextDeadlineSec ?: break
             val nowSec = System.nanoTime() / 1_000_000_000.0
-            val deadline = gestureMachine.nextDeadlineSec
-            if (deadline != null && nowSec >= deadline) {
-                gestureMachine.tick(nowSec).forEach { action ->
-                    when (action) {
-                        PlayerGestureMachine.Action.HideControls -> controlsVisible = false
-                        is PlayerGestureMachine.Action.HoldBegan -> {
-                            holdRate = action.rate
-                            controller.setSpeed(action.rate)
-                        }
-                        else -> Unit
+            val waitMs = ((deadline - nowSec) * 1000.0).roundToLong()
+            if (waitMs > 0L) {
+                delay(waitMs)
+            }
+            val fireSec = System.nanoTime() / 1_000_000_000.0
+            gestureMachine.tick(fireSec).forEach { action ->
+                when (action) {
+                    PlayerGestureMachine.Action.HideControls -> controlsVisible = false
+                    is PlayerGestureMachine.Action.HoldBegan -> {
+                        holdRate = action.rate
+                        controller.setSpeed(action.rate)
                     }
+                    else -> Unit
                 }
             }
         }
@@ -333,24 +340,28 @@ fun PlayerScreen(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .pointerInput(ui.speed, position.durationMs, locked, controlsVisible) {
+                    .pointerInput(Unit) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
                             val nowSec = System.nanoTime() / 1_000_000_000.0
+                            val posSnapshot = controller.position.value
+                            val uiSnapshot = controller.uiState.value
+                            val size = latestSurfaceSize
                             val ctx = PlayerGestureMachine.Context(
-                                width = surfaceSize.width.toDouble().coerceAtLeast(1.0),
-                                height = surfaceSize.height.toDouble().coerceAtLeast(1.0),
-                                durationMs = position.durationMs,
-                                positionMs = position.positionMs,
-                                rate = ui.speed,
-                                controlsVisible = controlsVisible,
-                                locked = locked,
+                                width = size.width.toDouble().coerceAtLeast(1.0),
+                                height = size.height.toDouble().coerceAtLeast(1.0),
+                                durationMs = posSnapshot.durationMs,
+                                positionMs = posSnapshot.positionMs,
+                                rate = uiSnapshot.speed,
+                                controlsVisible = latestControlsVisible,
+                                locked = latestLocked,
                             )
                             gestureMachine.down(
                                 PlayerGestureMachine.Point(down.position.x.toDouble(), down.position.y.toDouble()),
                                 nowSec,
                                 ctx,
                             ).forEach(::dispatchGestureAction)
+                            if (gestureMachine.nextDeadlineSec != null) gestureDeadlineSignal++
 
                             var released = false
                             while (!released) {
@@ -372,6 +383,7 @@ fun PlayerScreen(
                                         tSec,
                                     ).forEach(::dispatchGestureAction)
                                 }
+                                if (gestureMachine.nextDeadlineSec != null) gestureDeadlineSignal++
                             }
                         }
                     },
@@ -459,17 +471,19 @@ fun PlayerScreen(
 
             // Main Controls Overlay
             if (controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null) {
+                val scrimBrush = remember {
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.65f),
+                        0.3f to Color.Transparent,
+                        0.7f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.8f),
+                    )
+                }
+                val chapterStarts = remember(ui.chapters) { ui.chapters.map { it.startMs } }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(
-                            Brush.verticalGradient(
-                                0f to Color.Black.copy(alpha = 0.65f),
-                                0.3f to Color.Transparent,
-                                0.7f to Color.Transparent,
-                                1f to Color.Black.copy(alpha = 0.8f),
-                            ),
-                        ),
+                        .background(scrimBrush),
                 ) {
                     // Top Bar
                     Row(
@@ -559,63 +573,21 @@ fun PlayerScreen(
                         }
                     }
 
-                    // Bottom Timeline & Panel triggers
-                    Column(
+                    // Bottom Timeline & Panel triggers (isolated position collector)
+                    PlayerBottomTimelineSection(
+                        controller = controller,
+                        gestureSeekMs = gestureSeekMs,
+                        chapterStarts = chapterStarts,
+                        hasChapters = ui.chapters.isNotEmpty(),
+                        speed = ui.speed,
+                        openPanel = openPanel,
+                        onTogglePanel = { tab -> openPanel = if (openPanel == tab) null else tab },
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 14.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        PlayerTimelineBar(
-                            position = position,
-                            overridePositionMs = gestureSeekMs,
-                            chapters = ui.chapters.map { it.startMs },
-                            onSeekFast = { ms -> controller.seekTo(ms, exact = false) },
-                            onSeekExact = { ms -> controller.seekTo(ms, exact = true) },
-                        )
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            val shownPos = gestureSeekMs ?: position.positionMs
-                            Text(
-                                text = "${formatClock(shownPos / 1000L)} / ${formatClock(position.durationMs / 1000L)}",
-                                color = Color.White.copy(alpha = 0.85f),
-                                style = VeloxType.micro,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                PlayerPanelChip(
-                                    icon = Icons.Default.Audiotrack,
-                                    label = stringResource(R.string.player_audio),
-                                    active = openPanel == PlayerPanelTab.Audio,
-                                    onClick = { openPanel = if (openPanel == PlayerPanelTab.Audio) null else PlayerPanelTab.Audio },
-                                )
-                                PlayerPanelChip(
-                                    icon = Icons.Default.Subtitles,
-                                    label = stringResource(R.string.player_subtitles),
-                                    active = openPanel == PlayerPanelTab.Subtitles,
-                                    onClick = { openPanel = if (openPanel == PlayerPanelTab.Subtitles) null else PlayerPanelTab.Subtitles },
-                                )
-                                if (ui.chapters.isNotEmpty()) {
-                                    PlayerPanelChip(
-                                        icon = Icons.Default.List,
-                                        label = stringResource(R.string.player_chapters),
-                                        active = openPanel == PlayerPanelTab.Chapters,
-                                        onClick = { openPanel = if (openPanel == PlayerPanelTab.Chapters) null else PlayerPanelTab.Chapters },
-                                    )
-                                }
-                                PlayerPanelChip(
-                                    icon = Icons.Default.Speed,
-                                    label = "${SpeedScale.formatRate(ui.speed)}×",
-                                    active = openPanel == PlayerPanelTab.Speed,
-                                    onClick = { openPanel = if (openPanel == PlayerPanelTab.Speed) null else PlayerPanelTab.Speed },
-                                )
-                            }
-                        }
-                    }
+                    )
                 }
             }
 
@@ -692,6 +664,72 @@ fun PlayerScreen(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBottomTimelineSection(
+    controller: PlayerController,
+    gestureSeekMs: Long?,
+    chapterStarts: List<Long>,
+    hasChapters: Boolean,
+    speed: Double,
+    openPanel: PlayerPanelTab?,
+    onTogglePanel: (PlayerPanelTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val position by controller.position.collectAsStateWithLifecycle()
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PlayerTimelineBar(
+            position = position,
+            overridePositionMs = gestureSeekMs,
+            chapters = chapterStarts,
+            onSeekFast = { ms -> controller.seekTo(ms, exact = false) },
+            onSeekExact = { ms -> controller.seekTo(ms, exact = true) },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val shownPos = gestureSeekMs ?: position.positionMs
+            Text(
+                text = "${formatClock(shownPos / 1000L)} / ${formatClock(position.durationMs / 1000L)}",
+                color = Color.White.copy(alpha = 0.85f),
+                style = VeloxType.micro,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerPanelChip(
+                    icon = Icons.Default.Audiotrack,
+                    label = stringResource(R.string.player_audio),
+                    active = openPanel == PlayerPanelTab.Audio,
+                    onClick = { onTogglePanel(PlayerPanelTab.Audio) },
+                )
+                PlayerPanelChip(
+                    icon = Icons.Default.Subtitles,
+                    label = stringResource(R.string.player_subtitles),
+                    active = openPanel == PlayerPanelTab.Subtitles,
+                    onClick = { onTogglePanel(PlayerPanelTab.Subtitles) },
+                )
+                if (hasChapters) {
+                    PlayerPanelChip(
+                        icon = Icons.Default.List,
+                        label = stringResource(R.string.player_chapters),
+                        active = openPanel == PlayerPanelTab.Chapters,
+                        onClick = { onTogglePanel(PlayerPanelTab.Chapters) },
+                    )
+                }
+                PlayerPanelChip(
+                    icon = Icons.Default.Speed,
+                    label = "${SpeedScale.formatRate(speed)}×",
+                    active = openPanel == PlayerPanelTab.Speed,
+                    onClick = { onTogglePanel(PlayerPanelTab.Speed) },
+                )
             }
         }
     }

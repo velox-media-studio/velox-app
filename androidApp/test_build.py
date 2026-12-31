@@ -233,6 +233,16 @@ class BuildScriptHardeningTests(unittest.TestCase):
                 self.assertEqual(first._fetch_metadata(url), None)
                 self.assertEqual(len(calls), 2)
 
+    def test_release_resource_filter_preserves_services_and_strips_metadata(self):
+        self.assertFalse(build._is_non_runtime_release_resource(
+            "META-INF/services/kotlinx.coroutines.internal.MainDispatcherFactory"
+        ))
+        self.assertTrue(build._is_non_runtime_release_resource("META-INF/material-icons-extended_release.kotlin_module"))
+        self.assertTrue(build._is_non_runtime_release_resource("META-INF/androidx.core_core.version"))
+        self.assertTrue(build._is_non_runtime_release_resource("META-INF/proguard/coroutines.pro"))
+        self.assertTrue(build._is_non_runtime_release_resource("META-INF/com.android.tools/r8/kotlinx-serialization-common.pro"))
+        self.assertTrue(build._is_non_runtime_release_resource("DebugProbesKt.bin"))
+
 
 class VersionTests(unittest.TestCase):
     def test_version_comparison(self):
