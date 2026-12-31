@@ -277,6 +277,22 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
+    /// Pauses and waits for it, but never longer than `seconds`.
+    func pauseAndWait(seconds: Double) {
+        let done = DispatchSemaphore(value: 0)
+        let deadline = DispatchTime.now() + seconds
+        controlQueue.async { [weak self] in
+            defer { done.signal() }
+            guard let self, let session = self.session, let bridge = self.bridge else { return }
+            try? session.pause()
+            // The session only passes the command on; ask the player until it has it.
+            while DispatchTime.now() < deadline, (try? bridge.getPropertyString(name: "pause")) == "no" {
+                Thread.sleep(forTimeInterval: 0.005)
+            }
+        }
+        _ = done.wait(timeout: deadline)
+    }
+
     func togglePlayPause() {
         controlQueue.async { [weak self] in
             guard let self, let session = self.session else { return }

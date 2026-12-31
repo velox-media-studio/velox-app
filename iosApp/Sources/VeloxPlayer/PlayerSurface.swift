@@ -34,6 +34,14 @@ public final class PlayerLayerHost {
     private var candidates: [WeakSurfaceView] = []
     private var orderByView: [ObjectIdentifier: UInt64] = [:]
     private var nextOrder: UInt64 = 0
+    /// While set the layer keeps its size; letting go takes the owner's.
+    var isHeld = false {
+        didSet {
+            if oldValue, !isHeld, let owner, owner.isInWindow {
+                update(bounds: owner.surfaceBounds, scale: owner.surfaceScale)
+            }
+        }
+    }
 
     private struct WeakSurfaceView {
         weak var view: PlayerSurfaceView?
@@ -141,7 +149,7 @@ public final class PlayerLayerHost {
     }
 
     private func updateWithoutTransaction(bounds: CGRect, scale: CGFloat) {
-        guard bounds.width > 0, bounds.height > 0, scale > 0 else { return }
+        guard !isHeld, bounds.width > 0, bounds.height > 0, scale > 0 else { return }
         layer.actions = [
             "bounds": NSNull(),
             "position": NSNull(),
