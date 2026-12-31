@@ -11,7 +11,6 @@ use crate::session::{MediaLocation, SessionError};
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use velox_player::{OpenErrorCategory, OpenErrorInfo};
-use velox_protocol::ProxyAddrStatus;
 
 pub(super) fn failed(
     error: impl std::fmt::Display,
@@ -78,9 +77,9 @@ impl super::Inner {
                 registration,
                 resume,
             } => self.work_prepare(media, registration, resume, cancel),
-            Work::CheckEnd { registration } => self.work_check_end(registration),
+            Work::CheckEnd { registration } => self.work_check_end(registration, cancel),
             Work::MeasureFile { media } => self.work_measure(media),
-            Work::ProbeProxy => self.work_probe(cancel),
+            Work::ProbeProxy { registration } => self.work_probe(registration, cancel),
             Work::ScanLocalSubtitles { media } => self.work_scan(media, cancel),
             Work::ListCompanions { media, dir } => self.work_list(media, &dir, cancel),
             Work::DownloadCompanion {
@@ -190,6 +189,11 @@ impl super::Inner {
                     Ok(proxy) => proxy,
                     Err(error) => return session_error(error),
                 };
+                // The listener may have been taken away while the app was
+                // suspended; an URL on it would not open.
+                if let Err(result) = self.check_listener(&proxy, cancel) {
+                    return result;
+                }
                 if let Some(registration) = registration {
                     let Some(token) = self.resources.registration_token(registration) else {
                         return failed(
@@ -265,7 +269,31 @@ impl super::Inner {
         }
     }
 
-    fn work_check_end(&self, registration: RegistrationId) -> JobResult {
+    /// Makes sure the proxy is listening, rebuilding the listener if not.
+    fn check_listener(
+        &self,
+        proxy: &velox_protocol::LocalRangeProxy,
+        cancel: &CancellationToken,
+    ) -> Result<(), JobResult> {
+        let result = self.runtime_handle.block_on(async {
+            tokio::select! {
+                biased;
+                _ = cancel.cancelled() => Err(SessionError::Cancelled),
+                result = proxy.ensure_alive() => result.map_err(SessionError::Proxy),
+            }
+        });
+        match result {
+            Ok(_) => Ok(()),
+            Err(SessionError::Cancelled) => Err(JobResult::Cancelled),
+            Err(error) => Err(failed(error.to_string(), OpenErrorCategory::Interrupted)),
+        }
+    }
+
+    fn work_check_end(
+        &self,
+        registration: RegistrationId,
+        cancel: &CancellationToken,
+    ) -> JobResult {
         let Some(proxy) = self
             .resources
             .proxy
@@ -284,7 +312,16 @@ impl super::Inner {
                 delivered_to_end: false,
             });
         };
+        // A connection that went with the listener looks like the end of the
+        // file to the player.
+        if let Err(JobResult::Cancelled) = self.check_listener(&proxy, cancel) {
+            return JobResult::Cancelled;
+        }
         let end = proxy.check_end(&token);
+        let delivered = end.is_some_and(|end| end.healthy && end.delivered_to_end);
+        if !delivered && proxy.url_is_stale(&token) {
+            return JobResult::Probed { rebound: true };
+        }
         JobResult::End(EndEvidence {
             healthy: end.is_some_and(|end| end.healthy),
             delivered_to_end: end.is_some_and(|end| end.delivered_to_end),
@@ -307,7 +344,11 @@ impl super::Inner {
         JobResult::Measured(bytes)
     }
 
-    fn work_probe(&self, cancel: &CancellationToken) -> JobResult {
+    fn work_probe(
+        &self,
+        registration: Option<RegistrationId>,
+        cancel: &CancellationToken,
+    ) -> JobResult {
         let Some(proxy) = self
             .resources
             .proxy
@@ -317,20 +358,16 @@ impl super::Inner {
         else {
             return JobResult::Probed { rebound: false };
         };
-        let result = self.runtime_handle.block_on(async {
-            tokio::select! {
-                biased;
-                _ = cancel.cancelled() => Err(SessionError::Cancelled),
-                result = proxy.ensure_alive() => result.map_err(SessionError::Proxy),
-            }
-        });
-        match result {
-            Ok(status) => JobResult::Probed {
-                rebound: matches!(status, ProxyAddrStatus::Rebound(_)),
-            },
-            Err(SessionError::Cancelled) => JobResult::Cancelled,
-            Err(_) => JobResult::Probed { rebound: false },
+        if let Err(result) = self.check_listener(&proxy, cancel) {
+            return match result {
+                JobResult::Cancelled => result,
+                _ => JobResult::Probed { rebound: false },
+            };
         }
+        let rebound = registration
+            .and_then(|registration| self.resources.registration_token(registration))
+            .is_some_and(|token| proxy.url_is_stale(&token));
+        JobResult::Probed { rebound }
     }
 }
 
