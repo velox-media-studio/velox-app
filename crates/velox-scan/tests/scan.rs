@@ -135,6 +135,7 @@ async fn scan_classifies_extensions_sizes_attachments_and_incomplete_files() {
         ffile("", "info.nfo", 42, 10),
         ffile("", "poster.JPG", 43, 10),
         ffile("", "cover.webp", 44, 10),
+        ffile("", "old.ttml", 45, 10),
     ];
     for ext_name in ext {
         let name = if ext_name == "mkv" {
@@ -176,6 +177,7 @@ async fn scan_classifies_extensions_sizes_attachments_and_incomplete_files() {
     assert_eq!(kinds.get("poster.JPG"), Some(&AttachmentKind::Image));
     assert_eq!(kinds.get("cover.webp"), Some(&AttachmentKind::Image));
     assert!(!kinds.contains_key("empty.srt"));
+    assert!(!kinds.contains_key("old.ttml"));
     assert!(report.skipped >= 10);
 }
 
