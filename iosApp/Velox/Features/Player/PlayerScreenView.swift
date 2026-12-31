@@ -30,6 +30,7 @@ struct PlayerScreenView: View {
     @State private var model = PlayerModel.shared
     @State private var page = PlayerPageState()
     @State private var info = PlayerInfoStore()
+    @Environment(\.dynamicTypeSize) private var textSize
     @State private var scratch = PlayerScratch()
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
@@ -266,7 +267,8 @@ struct PlayerScreenView: View {
         _ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets, panel: PlayerStage.Panel
     ) -> some View {
         if page.infoOpen, !page.locked, !showsError,
-           let place = PlayerInfoCard.place(kind, size: size, safe: safe, panel: panel) {
+           let place = PlayerInfoCard.place(
+               kind, size: size, safe: safe, panel: panel, textSize: textSize) {
             PlayerInfoCard(model: model, page: page, info: info, place: place, locale: locale)
                 .padding(.leading, place.x)
                 .padding(.top, place.y)

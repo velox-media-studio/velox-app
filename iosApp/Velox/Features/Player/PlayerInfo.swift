@@ -215,7 +215,8 @@ struct PlayerInfoCard: View {
     let locale: Locale
 
     static func place(
-        _ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets, panel: PlayerStage.Panel
+        _ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets, panel: PlayerStage.Panel,
+        textSize: DynamicTypeSize
     ) -> PlayerInfoPlace? {
         let layout: PlayerInfoPlace.Layout = switch kind {
         case .phoneSideways: .phoneSideways
@@ -233,7 +234,10 @@ struct PlayerInfoCard: View {
         return PlayerInfoPlace.of(
             layout, width: size.width, height: size.height,
             leading: max(PlayerControls.side(kind), safe.leading),
-            headerTop: PlayerControls.top(kind, safe: safe), takenRight: right, takenBottom: bottom)
+            // The title and the tags grow with the text and push down what is under them.
+            headerTop: PlayerControls.top(kind, safe: safe)
+                + (textSize.isAccessibilitySize ? 18 : textSize >= .xxLarge ? 8 : 0),
+            takenRight: right, takenBottom: bottom)
     }
 
     private struct Row: Identifiable {

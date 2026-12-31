@@ -209,7 +209,10 @@ final class PlayerUITests: XCTestCase {
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
         let tags = element(app, "playerTags")
-        if !tags.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+        // A tap shows hidden controls and hides shown ones, so look before each.
+        for _ in 0..<3 where !tags.waitForExistence(timeout: 2) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
+        }
         XCTAssertTrue(tags.waitForExistence(timeout: 5))
         XCTAssertTrue(atLeast44(tags), "\(tags.frame)")
         tags.tap()
