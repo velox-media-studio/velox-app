@@ -210,9 +210,16 @@ impl Oracle {
         self.kinds = kinds(items);
     }
 
-    /// Whether the list has something this mode starts by itself after
-    /// the current item.
+    /// Whether this mode starts something by itself once the current item
+    /// is over.
     fn goes_on_by_itself(&self, current: Option<&String>) -> bool {
+        let listed = current.is_some_and(|key| self.queue.iter().any(|(k, _)| k == key));
+        (self.mode == QueueMode::RepeatOne && listed) || self.moves_on_by_itself(current)
+    }
+
+    /// The same, leaving out repeat-one starting the current item over: what
+    /// decides whether a list that has finished still has somewhere to go.
+    fn moves_on_by_itself(&self, current: Option<&String>) -> bool {
         let taken = |key: &String| {
             let kind = self.kinds.get(key).copied().unwrap_or_default();
             match self.mode {
@@ -224,7 +231,6 @@ impl Oracle {
         let index = current.and_then(|key| self.queue.iter().position(|(k, _)| k == key));
         let mut keys = self.queue.iter().map(|(key, _)| key);
         match self.mode {
-            QueueMode::RepeatOne if index.is_some() => true,
             QueueMode::Sequential | QueueMode::RepeatOne => match index {
                 Some(index) => keys.nth(index + 1).is_some_and(taken),
                 None => {
@@ -599,7 +605,7 @@ impl World {
                 state.status
             );
             ensure!(
-                !(queue.has_next && oracle.goes_on_by_itself(listed)),
+                !(queue.has_next && oracle.moves_on_by_itself(listed)),
                 "finished although there is a next item"
             );
         }

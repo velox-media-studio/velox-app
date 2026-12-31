@@ -754,8 +754,13 @@ impl<R: Clone> SessionCore<R> {
             self.position_moved = true;
         }
         self.save_after_jump();
-        if eof && !seeking && !self.predates_step(id) {
-            self.check_end();
+        if eof && !seeking {
+            if self.predates_step(id) {
+                // It may be from before the step: ask again.
+                self.query(QueryKind::Position);
+            } else {
+                self.check_end();
+            }
         }
     }
 
