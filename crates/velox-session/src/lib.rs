@@ -23,6 +23,10 @@ pub use subtitles::{
     MAX_TEXT_SUBTITLE_BYTES,
 };
 pub use velox_player::{
+    AbLoop, AudioDetails, Deinterlace, PictureSettings, PlaybackDetails, SoundSettings,
+    SubtitleBackground, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
+};
+pub use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
 };
 pub use velox_protocol::source::BoxFuture;

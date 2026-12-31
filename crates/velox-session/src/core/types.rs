@@ -13,6 +13,7 @@ use velox_player::{
     AfterPlayback, ConnectionLostKind, OpenErrorInfo, PlayerConfig, PlayerEvent, PlayerState,
     QueueMode, SeekMode, SleepTimer,
 };
+use velox_player::{PictureSettings, SoundSettings, SubtitleStyle};
 
 macro_rules! ids {
     ($($(#[$meta:meta])* $name:ident),* $(,)?) => {$(
@@ -192,6 +193,26 @@ pub enum Command<R> {
     NetworkChanged,
     Flush(RequestId),
     Close,
+    /// Picture, sound, subtitle style, frame and line steps, and the A-B loop.
+    Adjust(AdjustCommand),
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum AdjustCommand {
+    Picture(PictureSettings),
+    Sound(SoundSettings),
+    SubtitleStyle(SubtitleStyle),
+    StepFrame {
+        backward: bool,
+    },
+    /// Jumps to the next or previous subtitle line.
+    StepSubtitle {
+        backward: bool,
+    },
+    /// Milliseconds.
+    SetLoopStart(u64),
+    SetLoopEnd(u64),
+    ClearLoop,
 }
 
 /// Health of a registered source.
@@ -467,6 +488,8 @@ pub enum PlayerCommand {
     },
     Query(QueryKind),
     Fence(u64),
+    /// A player command that needs no special handling.
+    Run(Vec<String>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

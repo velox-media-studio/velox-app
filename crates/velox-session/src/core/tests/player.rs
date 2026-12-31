@@ -230,6 +230,23 @@ impl FakePlayer {
                     self.changed.insert(Slot::Tracks);
                 }
             }
+            PlayerCommand::Run(args) => match (args[0].as_str(), open) {
+                ("af-command", _) => {}
+                // A frame forward is played, so nothing announces it.
+                ("frame-step", Some(file)) => {
+                    file.position = (file.position + 40).min(file.facts.last_frame());
+                    self.changed.insert(Slot::Position);
+                }
+                ("frame-back-step", Some(file)) => {
+                    file.seek_queued = Some(file.position.saturating_sub(40));
+                }
+                ("sub-seek", Some(file)) if file.facts.seekable => {
+                    let step = if args[1] == "-1" { -2000 } else { 2000 };
+                    let position = file.position.saturating_add_signed(step);
+                    file.seek_queued = Some(position.min(file.facts.last_frame()));
+                }
+                _ => return refused,
+            },
             PlayerCommand::SetAudioDelay(_)
             | PlayerCommand::SetSubtitleDelay(_)
             | PlayerCommand::ReloadAudio

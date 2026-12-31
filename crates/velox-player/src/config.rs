@@ -274,10 +274,12 @@ impl PlayerConfig {
         opts.insert("sub-ass".into(), "yes".into());
         opts.insert(
             "sub-ass-override".into(),
+            // `scale` keeps the colours and fonts of styled subtitles but lets
+            // size and position apply; `no` would ignore those too.
             if self.subtitle.ass_override {
                 "force".into()
             } else {
-                "no".into()
+                "scale".into()
             },
         );
         opts.insert("sub-font".into(), self.subtitle.font_family.clone());
