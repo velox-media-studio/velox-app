@@ -754,7 +754,7 @@ impl<R: Clone> SessionCore<R> {
             self.position_moved = true;
         }
         self.save_after_jump();
-        if eof && !seeking && !self.step_pending() {
+        if eof && !seeking && !self.predates_step(id) {
             self.check_end();
         }
     }

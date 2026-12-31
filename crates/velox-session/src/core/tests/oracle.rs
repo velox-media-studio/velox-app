@@ -216,15 +216,16 @@ impl Oracle {
         let taken = |key: &String| {
             let kind = self.kinds.get(key).copied().unwrap_or_default();
             match self.mode {
-                QueueMode::Sequential => kind == PlaysOnItsOwn::Always,
+                // A removed current item has nothing to repeat: on in order.
+                QueueMode::Sequential | QueueMode::RepeatOne => kind == PlaysOnItsOwn::Always,
                 _ => kind != PlaysOnItsOwn::Never,
             }
         };
         let index = current.and_then(|key| self.queue.iter().position(|(k, _)| k == key));
         let mut keys = self.queue.iter().map(|(key, _)| key);
         match self.mode {
-            QueueMode::RepeatOne => true,
-            QueueMode::Sequential => match index {
+            QueueMode::RepeatOne if index.is_some() => true,
+            QueueMode::Sequential | QueueMode::RepeatOne => match index {
                 Some(index) => keys.nth(index + 1).is_some_and(taken),
                 None => {
                     let next = self.anchor_after.first();

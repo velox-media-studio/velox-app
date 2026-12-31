@@ -1058,8 +1058,9 @@ fn an_end_reported_before_a_step_took_effect_does_not_end_the_file() {
     let mut rig = Rig::new();
     rig.open();
     rig.play_to(99_000);
-    rig.must(STEP_BACK);
+    // The player is asked where it is; the step is sent before it answers.
     at_the_end(&mut rig);
+    rig.must(STEP_BACK);
     rig.settle();
     stepped_back(&mut rig);
     assert_eq!(rig.status(), PlaybackStatus::Paused);
@@ -1086,9 +1087,6 @@ fn a_step_that_stays_at_the_end_still_ends_the_file() {
     rig.play_to(99_000);
     rig.must(STEP_BACK);
     at_the_end(&mut rig);
-    rig.settle();
-    rig.now += 1_000;
-    rig.feed(Input::Timer);
     rig.settle();
     assert_eq!(rig.status(), PlaybackStatus::Ended);
 }

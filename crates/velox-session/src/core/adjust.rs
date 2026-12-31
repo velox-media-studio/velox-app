@@ -45,6 +45,8 @@ pub(super) struct Adjust {
     next_send: u64,
     waiting: bool,
     jump_check: Option<u64>,
+    /// The last step or line jump sent.
+    step: Option<CommandId>,
 }
 
 impl Adjust {
@@ -69,6 +71,7 @@ impl Adjust {
             next_send: 0,
             waiting: false,
             jump_check: None,
+            step: None,
         }
     }
 }
@@ -263,10 +266,10 @@ impl<R: Clone> SessionCore<R> {
         true
     }
 
-    /// Whether a step was sent that the player may not have carried out, so
-    /// that being at the end may no longer hold.
-    pub(super) fn step_pending(&self) -> bool {
-        self.adjust.jump_check.is_some()
+    /// Whether the query was sent before the last step, so that what it says
+    /// about being at the end may no longer hold.
+    pub(super) fn predates_step(&self, query: CommandId) -> bool {
+        self.adjust.step.is_some_and(|step| query < step)
     }
 
     fn send_step(&mut self, args: Vec<String>) {
@@ -274,7 +277,7 @@ impl<R: Clone> SessionCore<R> {
         if let Some(job) = self.attempt.as_mut().and_then(|a| a.end_check.take()) {
             self.abandon_job(job);
         }
-        self.send(PlayerCommand::Run(args), Sent::Other);
+        self.adjust.step = Some(self.send(PlayerCommand::Run(args), Sent::Other));
         self.adjust.jump_check = Some(self.now + JUMP_CHECK_MS);
         self.force_position = true;
     }
