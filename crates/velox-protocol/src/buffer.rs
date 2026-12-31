@@ -1,32 +1,43 @@
 use crate::error::{ErrorCategory, ProtocolError};
 use crate::lock;
-use crate::source::MediaSource;
+use crate::source::{BoxFuture, MediaSource};
 use bytes::Bytes;
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::collections::{HashMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 use tokio::sync::{watch, Notify, Semaphore};
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 
-const MIN_REQUEST_BYTES: usize = 256 * 1024;
+const MIN_REQUEST_BYTES: usize = 64 * 1024;
 const RECOVERY_SUCCESSES: u32 = 2;
 const PASSTHROUGH_HEALTH_KEY: u64 = u64::MAX;
+/// Reads that someone is waiting for may run beside a full window.
+const FOREGROUND_READS: usize = 4;
+/// Positions read in turn, such as the separate audio and video of one file.
+const TRACKED_RUNS: usize = 4;
+/// The window holds about this much of what the source has been delivering.
+const WINDOW_SPAN: Duration = Duration::from_secs(1);
+const SPEED_SPAN: Duration = Duration::from_secs(2);
+/// A single read may wait this many silence limits while other reads deliver.
+const CEILING_FACTOR: u32 = 4;
 
 /// Settings for [`ReadAheadBuffer`].
 #[derive(Debug, Clone, Copy)]
 pub struct ReadAheadConfig {
-    /// Fixed chunk size in bytes (default: 1 MiB).
+    /// Fixed chunk size in bytes (default: 256 KiB). One chunk is one request.
     pub chunk_size: usize,
     /// Retained for source compatibility; cache capacity is governed by
     /// `max_cached_bytes`.
     pub max_cached_chunks: usize,
-    /// Number of sequential chunks to prefetch ahead (default: 3).
+    /// Most chunks to read ahead of a sequential reader (default: 16). The
+    /// window starts empty after a seek and grows with the sequential run and
+    /// the measured speed of the source.
     pub prefetch_chunks: usize,
     /// Maximum bytes kept in the chunk cache (default: 16 MiB).
     pub max_cached_bytes: usize,
-    /// Maximum concurrent background prefetch downloads (default: 2).
+    /// Maximum concurrent background prefetch downloads (default: 16).
     pub max_prefetch_concurrency: usize,
     /// Enables caching and background read-ahead. Set to `false` for a direct
     /// passthrough (`ReadAheadConfig::passthrough()`).
@@ -34,19 +45,20 @@ pub struct ReadAheadConfig {
     /// Total time budget for retrying transient errors before failing
     /// (default: 45 seconds).
     pub retry_timeout: Duration,
-    /// Maximum time to wait for a single source read before treating it as a
-    /// timed-out transient failure (default: 15 seconds).
+    /// How long the source may deliver nothing before a waiting read counts as
+    /// a timed-out transient failure (default: 15 seconds). A slow source that
+    /// keeps delivering is waited for.
     pub read_timeout: Duration,
 }
 
 impl Default for ReadAheadConfig {
     fn default() -> Self {
         Self {
-            chunk_size: 1024 * 1024,
-            max_cached_chunks: 16,
-            prefetch_chunks: 3,
+            chunk_size: 256 * 1024,
+            max_cached_chunks: 64,
+            prefetch_chunks: 16,
             max_cached_bytes: 16 * 1024 * 1024,
-            max_prefetch_concurrency: 2,
+            max_prefetch_concurrency: 16,
             prefetch_enabled: true,
             retry_timeout: Duration::from_secs(45),
             read_timeout: Duration::from_secs(15),
@@ -90,6 +102,112 @@ pub enum SourceHealth {
         /// Human-readable failure text.
         message: String,
     },
+}
+
+/// What a buffer has asked of its source so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ReadStats {
+    /// Bytes the source has delivered.
+    pub bytes_read: u64,
+    /// Reads sent to the source.
+    pub requests: u64,
+    /// Reads given up on because the source was silent.
+    pub timeouts: u64,
+    /// Bytes delivered and then dropped without ever being handed out.
+    pub wasted_bytes: u64,
+    /// Longest single read since the previous call to
+    /// [`ReadAheadBuffer::stats`], in milliseconds.
+    pub slowest_ms: u64,
+    /// Times the source had to reconnect.
+    pub reconnects: u64,
+    /// Time spent reconnecting, in milliseconds.
+    pub reconnect_ms: u64,
+}
+
+impl ReadStats {
+    /// Sums two, keeping the longer slowest read.
+    pub(crate) fn add(&mut self, other: ReadStats) {
+        self.bytes_read += other.bytes_read;
+        self.requests += other.requests;
+        self.timeouts += other.timeouts;
+        self.wasted_bytes += other.wasted_bytes;
+        self.slowest_ms = self.slowest_ms.max(other.slowest_ms);
+        self.reconnects += other.reconnects;
+        self.reconnect_ms += other.reconnect_ms;
+    }
+}
+
+#[derive(Default)]
+struct Counters {
+    bytes_read: AtomicU64,
+    requests: AtomicU64,
+    timeouts: AtomicU64,
+    wasted_bytes: AtomicU64,
+    slowest_ms: AtomicU64,
+}
+
+/// Recent deliveries, for the speed of the source and for how long it has been
+/// silent.
+struct Meter {
+    since: Instant,
+    last: Instant,
+    done: VecDeque<(Instant, usize)>,
+}
+
+impl Meter {
+    fn new() -> Self {
+        let now = Instant::now();
+        Self {
+            since: now,
+            last: now,
+            done: VecDeque::new(),
+        }
+    }
+
+    fn started_reading(&mut self) {
+        let now = Instant::now();
+        self.forget(now);
+        if self.done.is_empty() {
+            self.since = now;
+        }
+    }
+
+    fn delivered(&mut self, bytes: usize) {
+        let now = Instant::now();
+        self.last = now;
+        self.done.push_back((now, bytes));
+        self.forget(now);
+    }
+
+    fn forget(&mut self, now: Instant) {
+        while self
+            .done
+            .front()
+            .is_some_and(|(at, _)| now.duration_since(*at) > SPEED_SPAN)
+        {
+            self.done.pop_front();
+        }
+    }
+
+    /// Bytes per second lately, unknown until something arrived.
+    fn speed(&mut self) -> Option<f64> {
+        let now = Instant::now();
+        self.forget(now);
+        if self.done.is_empty() {
+            return None;
+        }
+        let bytes: usize = self.done.iter().map(|(_, bytes)| bytes).sum();
+        let span = now
+            .duration_since(self.since)
+            .clamp(Duration::from_millis(100), SPEED_SPAN);
+        Some(bytes as f64 / span.as_secs_f64())
+    }
+}
+
+/// A sequential reader: where it last was and how many chunks it has moved on.
+struct Run {
+    at: u64,
+    length: u32,
 }
 
 struct RetryRecord {
@@ -206,6 +324,7 @@ impl HealthTracker {
 struct CacheEntry {
     data: Bytes,
     last_used: u64,
+    handed_out: bool,
 }
 
 struct CacheState {
@@ -230,19 +349,23 @@ impl CacheState {
         let tick = self.tick;
         if let Some(entry) = self.entries.get_mut(&idx) {
             entry.last_used = tick;
+            entry.handed_out = true;
             Some(entry.data.clone())
         } else {
             None
         }
     }
 
-    fn insert(&mut self, idx: u64, data: Bytes) {
+    /// Returns the bytes that left the cache, or never entered it, unused.
+    fn insert(&mut self, idx: u64, data: Bytes, handed_out: bool) -> usize {
+        let unused = if handed_out { 0 } else { data.len() };
         if self.max_bytes == 0 || data.len() > self.max_bytes {
-            return;
+            return unused;
         }
         if self.entries.contains_key(&idx) {
-            return;
+            return unused;
         }
+        let mut wasted = 0;
         while self.total_bytes + data.len() > self.max_bytes {
             let mut victim: Option<(u64, u64)> = None;
             for (key, entry) in &self.entries {
@@ -255,9 +378,12 @@ impl CacheState {
                 Some((key, _)) => {
                     if let Some(removed) = self.entries.remove(&key) {
                         self.total_bytes = self.total_bytes.saturating_sub(removed.data.len());
+                        if !removed.handed_out {
+                            wasted += removed.data.len();
+                        }
                     }
                 }
-                None => return,
+                None => return wasted + unused,
             }
         }
         self.tick = self.tick.wrapping_add(1);
@@ -267,9 +393,15 @@ impl CacheState {
             CacheEntry {
                 data,
                 last_used: self.tick,
+                handed_out,
             },
         );
         self.total_bytes += len;
+        wasted
+    }
+
+    fn contains(&self, idx: u64) -> bool {
+        self.entries.contains_key(&idx)
     }
 
     fn total_bytes(&self) -> usize {
@@ -324,6 +456,9 @@ struct Flight {
     finished: AtomicBool,
     priority: AtomicBool,
     priority_notify: Notify,
+    /// A request for it is with the source. It is then left to finish: the
+    /// source sends the data whether or not anyone still wants it.
+    in_air: AtomicBool,
 }
 
 impl Flight {
@@ -339,7 +474,13 @@ impl Flight {
             finished: AtomicBool::new(false),
             priority: AtomicBool::new(false),
             priority_notify: Notify::new(),
+            in_air: AtomicBool::new(false),
         }
+    }
+
+    /// Nobody is waiting for it and it was not read ahead for anyone.
+    fn orphaned(&self) -> bool {
+        !self.background && self.waiters.load(Ordering::SeqCst) == 0
     }
 }
 
@@ -388,8 +529,8 @@ impl Drop for WaiterGuard<'_> {
                 .foreground_waiters
                 .fetch_sub(1, Ordering::SeqCst);
         }
-        let should_cancel = !self.flight.background
-            && self.flight.waiters.load(Ordering::SeqCst) == 0
+        let should_cancel = self.flight.orphaned()
+            && !self.flight.in_air.load(Ordering::SeqCst)
             && !self.flight.finished.load(Ordering::SeqCst);
         if should_cancel {
             self.flight.cancel.cancel();
@@ -410,6 +551,10 @@ struct BufferInner {
     cache: Mutex<CacheState>,
     flights: Mutex<HashMap<u64, Arc<Flight>>>,
     semaphore: Arc<Semaphore>,
+    foreground: Arc<Semaphore>,
+    runs: Mutex<VecDeque<Run>>,
+    meter: Mutex<Meter>,
+    counters: Counters,
     health: Arc<HealthTracker>,
     retry_signal: watch::Sender<u64>,
     closed: CancellationToken,
@@ -429,7 +574,11 @@ pub struct ReadAheadBuffer {
 impl ReadAheadBuffer {
     /// Creates a buffer for `source` with the given configuration.
     pub fn new(source: Arc<dyn MediaSource>, config: ReadAheadConfig) -> Self {
-        let semaphore = Arc::new(Semaphore::new(config.max_prefetch_concurrency.max(1)));
+        let parallel = config
+            .max_prefetch_concurrency
+            .min(source.max_parallel_reads())
+            .max(1);
+        let semaphore = Arc::new(Semaphore::new(parallel));
         let (retry_signal, _rx) = watch::channel(0u64);
         Self {
             inner: Arc::new(BufferInner {
@@ -438,6 +587,10 @@ impl ReadAheadBuffer {
                 cache: Mutex::new(CacheState::new(config.max_cached_bytes)),
                 flights: Mutex::new(HashMap::new()),
                 semaphore,
+                foreground: Arc::new(Semaphore::new(FOREGROUND_READS)),
+                runs: Mutex::new(VecDeque::new()),
+                meter: Mutex::new(Meter::new()),
+                counters: Counters::default(),
                 health: HealthTracker::new(),
                 retry_signal,
                 closed: CancellationToken::new(),
@@ -466,9 +619,25 @@ impl ReadAheadBuffer {
         self.inner.health.subscribe()
     }
 
-    /// Skips the remaining backoff wait and interrupts any in-flight read so
-    /// the request is retried immediately.
+    /// What has been asked of the source. `slowest_ms` starts over.
+    pub fn stats(&self) -> ReadStats {
+        let counters = &self.inner.counters;
+        let (reconnects, spent) = self.inner.source.reconnects();
+        ReadStats {
+            bytes_read: counters.bytes_read.load(Ordering::Relaxed),
+            requests: counters.requests.load(Ordering::Relaxed),
+            timeouts: counters.timeouts.load(Ordering::Relaxed),
+            wasted_bytes: counters.wasted_bytes.load(Ordering::Relaxed),
+            slowest_ms: counters.slowest_ms.swap(0, Ordering::Relaxed),
+            reconnects,
+            reconnect_ms: spent.as_millis() as u64,
+        }
+    }
+
+    /// Skips the remaining backoff wait and asks again for everything still
+    /// outstanding. Reads already sent are kept; whichever answers first wins.
     pub fn retry_now(&self) {
+        self.inner.source.network_changed();
         let next = self.inner.retry_signal.borrow().wrapping_add(1);
         self.inner.retry_signal.send_replace(next);
         self.inner.health.reannounce();
@@ -546,13 +715,61 @@ impl ReadAheadBuffer {
         Ok(Bytes::from(out))
     }
 
+    /// How far to read ahead of a reader now at `chunk_idx`: nothing right
+    /// after a seek, then doubling while it reads on, and no further than the
+    /// source can fill in about a second.
+    fn window(&self, chunk_idx: u64) -> u64 {
+        let inner = &self.inner;
+        let length = {
+            let mut runs = lock(&inner.runs);
+            let found = runs
+                .iter()
+                .position(|run| chunk_idx == run.at || Some(chunk_idx) == run.at.checked_add(1));
+            let mut run = match found.and_then(|i| runs.remove(i)) {
+                Some(run) => run,
+                None => Run {
+                    at: chunk_idx,
+                    length: 0,
+                },
+            };
+            if chunk_idx != run.at {
+                run.at = chunk_idx;
+                run.length = run.length.saturating_add(1);
+            }
+            let length = run.length;
+            runs.push_front(run);
+            runs.truncate(TRACKED_RUNS);
+            length
+        };
+        if length == 0 {
+            return 0;
+        }
+        let chunk_size = inner.config.chunk_size.max(1);
+        let fill = match lock(&inner.meter).speed() {
+            Some(speed) => {
+                (speed * WINDOW_SPAN.as_secs_f64() / chunk_size as f64).ceil() as u64 + 1
+            }
+            None => 4,
+        };
+        let limit = inner
+            .config
+            .prefetch_chunks
+            .min(inner.source.max_parallel_reads())
+            .min(inner.config.max_cached_bytes / chunk_size / 2) as u64;
+        (1u64 << (length - 1).min(16)).min(fill.max(2)).min(limit)
+    }
+
     fn update_window(&self, chunk_idx: u64) {
-        let prefetch = self.inner.config.prefetch_chunks as u64;
-        let window_end = chunk_idx.saturating_add(prefetch);
+        let ahead = self.window(chunk_idx);
+        // Only what lies just ahead of this reader is still wanted: reads not
+        // sent yet for any other position are dropped.
+        let reach = self.inner.config.prefetch_chunks as u64;
+        let wanted = |idx: u64| idx >= chunk_idx && idx <= chunk_idx.saturating_add(reach);
         let stale: Vec<Arc<Flight>> = {
             let map = lock(&self.inner.flights);
             map.iter()
-                .filter(|(idx, _)| **idx < chunk_idx || **idx > window_end)
+                .filter(|(idx, _)| !wanted(**idx))
+                .filter(|(_, flight)| !flight.in_air.load(Ordering::SeqCst))
                 .filter(|(_, flight)| flight.foreground_waiters.load(Ordering::SeqCst) == 0)
                 .map(|(_, flight)| Arc::clone(flight))
                 .collect()
@@ -569,13 +786,13 @@ impl ReadAheadBuffer {
                 }
             }
         }
-        if prefetch == 0 || self.inner.config.max_prefetch_concurrency == 0 {
+        if ahead == 0 || self.inner.config.max_prefetch_concurrency == 0 {
             return;
         }
         let total = self.inner.source.content_length();
         let chunk_size = self.inner.config.chunk_size.max(1) as u64;
         let total_chunks = total.div_ceil(chunk_size);
-        for step in 1..=prefetch {
+        for step in 1..=ahead {
             let idx = match chunk_idx.checked_add(step) {
                 Some(idx) => idx,
                 None => break,
@@ -595,11 +812,8 @@ impl BufferInner {
             if map.contains_key(&idx) {
                 return;
             }
-            {
-                let mut cache = lock(&self.cache);
-                if cache.get(idx).is_some() {
-                    return;
-                }
+            if lock(&self.cache).contains(idx) {
+                return;
             }
             let cancel = self.closed.child_token();
             let flight = Arc::new(Flight::new(idx, cancel, true));
@@ -713,8 +927,101 @@ impl BufferInner {
             self.download_chunk(&flight, idx).await;
             drop(permit);
         } else {
+            let acquire = Arc::clone(&self.foreground).acquire_owned();
+            let permit = tokio::select! {
+                biased;
+                _ = flight.cancel.cancelled() => {
+                    self.finish_flight(&flight, idx, FlightOutcome::Cancelled, None);
+                    return;
+                }
+                permit = acquire => permit,
+            };
             self.download_chunk(&flight, idx).await;
+            drop(permit);
         }
+    }
+
+    /// Waits for `read`, giving up when the source has delivered nothing for
+    /// the silence limit. A second read joins it after a network change.
+    async fn await_read(
+        self: &Arc<Self>,
+        flight: &Flight,
+        idx: u64,
+        offset: u64,
+        len: usize,
+        budget_end: Instant,
+        retry_rx: &mut watch::Receiver<u64>,
+    ) -> AttemptOutcome {
+        let started = Instant::now();
+        lock(&self.meter).started_reading();
+        self.counters.requests.fetch_add(1, Ordering::Relaxed);
+        flight.in_air.store(true, Ordering::SeqCst);
+        let ceiling = started + self.config.read_timeout * CEILING_FACTOR;
+        // A source that ends silent reads itself may know better, such as
+        // that a disk is still spinning up.
+        let own = self.source.silence_limit().unwrap_or_default();
+        let silence = self.config.read_timeout.max(own);
+        let mut first = self.source.read_at(offset, len);
+        let mut second: Option<BoxFuture<'_, Result<Bytes, ProtocolError>>> = None;
+        let outcome = loop {
+            let heard = lock(&self.meter).last.max(started);
+            let mut give_up = (heard + silence).min(ceiling);
+            if heard == started {
+                // Nothing at all since it was sent: the retry budget holds.
+                give_up = give_up.min(budget_end);
+            }
+            let now = Instant::now();
+            if now >= give_up {
+                break AttemptOutcome::TimedOut;
+            }
+            let wake = give_up.min(now + Duration::from_millis(250));
+            tokio::select! {
+                biased;
+                _ = flight.cancel.cancelled() => break AttemptOutcome::Cancelled,
+                changed = retry_rx.changed() => {
+                    drop(changed);
+                    if second.is_some() {
+                        break AttemptOutcome::RetryNow;
+                    }
+                    second = Some(self.source.read_at(offset, len));
+                }
+                res = &mut first => match (res, second.take()) {
+                    (Err(err), Some(other)) if err.is_transient() => first = other,
+                    (res, _) => break AttemptOutcome::Read(res),
+                },
+                res = async {
+                    match second.as_mut() {
+                        Some(read) => read.await,
+                        None => std::future::pending().await,
+                    }
+                } => match res {
+                    Err(err) if err.is_transient() => second = None,
+                    res => break AttemptOutcome::Read(res),
+                },
+                _ = tokio::time::sleep_until(wake) => {
+                    if self.source.is_unreachable() && !flight.orphaned() {
+                        self.health.mark_reconnecting(idx, started, 1);
+                    }
+                }
+            }
+        };
+        match &outcome {
+            AttemptOutcome::Read(Ok(bytes)) => {
+                lock(&self.meter).delivered(bytes.len());
+                self.counters
+                    .bytes_read
+                    .fetch_add(bytes.len() as u64, Ordering::Relaxed);
+            }
+            AttemptOutcome::TimedOut => {
+                self.counters.timeouts.fetch_add(1, Ordering::Relaxed);
+            }
+            _ => {}
+        }
+        flight.in_air.store(false, Ordering::SeqCst);
+        self.counters
+            .slowest_ms
+            .fetch_max(started.elapsed().as_millis() as u64, Ordering::Relaxed);
+        outcome
     }
 
     async fn download_chunk(self: &Arc<Self>, flight: &Arc<Flight>, idx: u64) {
@@ -765,32 +1072,9 @@ impl BufferInner {
             let remaining = expected - buffer.len();
             let limit = lock(&self.request_limit).current_limit();
             let requested = remaining.min(limit).max(1);
-            let wait_budget = deadline.saturating_duration_since(now);
-            let wait = self.config.read_timeout.min(wait_budget);
-            if wait.is_zero() {
-                let err = match last_error.take() {
-                    Some(err) => err,
-                    None => ProtocolError::Timeout(self.config.read_timeout),
-                };
-                self.health.mark_failed(idx, &err);
-                self.finish_flight(flight, idx, FlightOutcome::Failed(Arc::new(err)), None);
-                return;
-            }
-
-            let read_fut = self.source.read_at(pos, requested);
-            tokio::pin!(read_fut);
-            let timeout_sleep = tokio::time::sleep(wait);
-            tokio::pin!(timeout_sleep);
-            let outcome = tokio::select! {
-                biased;
-                _ = flight.cancel.cancelled() => AttemptOutcome::Cancelled,
-                changed = retry_rx.changed() => {
-                    drop(changed);
-                    AttemptOutcome::RetryNow
-                }
-                _ = &mut timeout_sleep => AttemptOutcome::TimedOut,
-                res = &mut read_fut => AttemptOutcome::Read(res),
-            };
+            let outcome = self
+                .await_read(flight, idx, pos, requested, deadline, &mut retry_rx)
+                .await;
 
             let failure: ProtocolError = match outcome {
                 AttemptOutcome::Cancelled => {
@@ -830,6 +1114,12 @@ impl BufferInner {
             if !failure.is_transient() {
                 self.health.mark_failed(idx, &failure);
                 self.finish_flight(flight, idx, FlightOutcome::Failed(Arc::new(failure)), None);
+                return;
+            }
+            if flight.orphaned() {
+                // Not worth asking again for something nobody wants.
+                self.health.mark_cancelled(idx);
+                self.finish_flight(flight, idx, FlightOutcome::Cancelled, None);
                 return;
             }
             if matches!(failure, ProtocolError::Timeout(_)) {
@@ -1030,8 +1320,11 @@ impl BufferInner {
         cache_data: Option<Bytes>,
     ) {
         if let Some(data) = cache_data {
-            let mut cache = lock(&self.cache);
-            cache.insert(idx, data);
+            let waiting = flight.waiters.load(Ordering::SeqCst) > 0;
+            let wasted = lock(&self.cache).insert(idx, data, waiting);
+            self.counters
+                .wasted_bytes
+                .fetch_add(wasted as u64, Ordering::Relaxed);
         }
         {
             let mut map = lock(&self.flights);

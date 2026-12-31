@@ -26,10 +26,10 @@ pub(crate) struct LiveHandle {
     pub generation: u64,
 }
 
-struct Live {
-    conn: Connection,
-    tree: Tree,
-    max_read: u32,
+pub(crate) struct Live {
+    pub conn: Connection,
+    pub tree: Tree,
+    pub max_read: u32,
 }
 
 impl Live {
@@ -312,6 +312,32 @@ impl SlotLease {
             .await?;
         self.slot.touch();
         Ok(live.handle(generation))
+    }
+
+    /// A new connection beside the current one, which stays in place. The
+    /// credentials are the ones the pool already uses, and a rejection closes
+    /// the gate like any other.
+    pub async fn dial(&self) -> Result<Arc<Live>, ProtocolError> {
+        let auth = &self.slot.connect.auth;
+        if let Some(error) = auth.blocked_error().await {
+            return Err(error);
+        }
+        let dialed = connect_live(&self.config, ConnectPurpose::Normal).await;
+        if let Err(error) = &dialed {
+            auth.record_failure(error).await;
+        }
+        dialed
+    }
+
+    /// Makes a dialed connection the slot's one.
+    pub async fn adopt(&self, live: &Arc<Live>) -> u64 {
+        let mut state = self.slot.connect.state.lock().await;
+        state.live = Some(Arc::clone(live));
+        state.generation = state.generation.wrapping_add(1).max(1);
+        state.last_failure = None;
+        self.slot.connect.epoch.fetch_add(1, Ordering::SeqCst);
+        self.slot.touch();
+        state.generation
     }
 
     pub async fn invalidate(&self, failed_generation: u64) {
