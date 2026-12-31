@@ -158,7 +158,10 @@ struct PlayQueueAppleTests {
             player.title == "Harbor Lights Season 1 Episode 2" && player.status == .playing
         }
         player.previous()
-        try await until("back") { player.title == "Harbor Lights Season 1 Episode 1" }
+        try await until("back") {
+            player.title == "Harbor Lights Season 1 Episode 1" && player.status == .playing
+                && player.durationMs != nil
+        }
         // A finger still on the bar when the item changes lets go of it, and
         // the old item's time goes with it.
         player.scrubMoved(to: 0.9)
