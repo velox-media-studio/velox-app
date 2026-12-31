@@ -76,6 +76,7 @@ MODULE_ATTR_PREFIX = "org.gradle."
 COMPOSE_VERSION = "1.12.1"
 MATERIAL3_VERSION = "1.4.0"
 MATERIAL_ICONS_VERSION = "1.7.8"
+METRO_VERSION = "1.6.1"
 RUNTIME_DIRECT = [
     ("androidx.activity", "activity-compose", "1.13.1"),
     ("androidx.lifecycle", "lifecycle-runtime-compose", "2.11.1"),
@@ -87,6 +88,7 @@ RUNTIME_DIRECT = [
     ("androidx.compose.material", "material-icons-extended", MATERIAL_ICONS_VERSION),
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
+    ("dev.zacsweers.metro", "runtime", METRO_VERSION),
     ("net.java.dev.jna", "jna", "5.15.0", "aar"),
     ("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
 ]
@@ -95,6 +97,7 @@ COMPILER_DIRECT = [
     ("org.jetbrains.kotlin", "kotlin-script-runtime", KOTLIN_VERSION),
     ("org.jetbrains.kotlin", "kotlin-compose-compiler-plugin-embeddable", KOTLIN_VERSION),
     ("org.jetbrains.kotlin", "kotlin-serialization-compiler-plugin-embeddable", KOTLIN_VERSION),
+    ("dev.zacsweers.metro", "compiler", METRO_VERSION),
     ("org.jetbrains.intellij.deps", "trove4j", "1.0.20200330"),
     ("com.android.tools", "r8", "9.6.3"),
 ]
@@ -1535,13 +1538,20 @@ def compiler_paths(artifact_paths: dict[str, Path], lock: dict) -> tuple[list[Pa
         if coord.startswith("com.android.tools:r8:"):
             r8 = path
         elif coord.startswith(("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:",
-                               "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:")):
+                               "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:",
+                               "dev.zacsweers.metro:compiler:")):
             plugins.append(path)
         else:
             compiler_jars.append(path)
-    require(len(plugins) == 2, "compiler lock must include both Compose and serialization compiler plugins")
+    require(len(plugins) == 3, "compiler lock must include Compose, serialization, and Metro compiler plugins")
     require(r8 is not None, "compiler lock must include com.android.tools:r8")
     return sorted(compiler_jars), sorted(plugins), r8
+
+
+def kotlin_plugin_flags(plugins: list[Path]) -> list[str]:
+    flags = [f"-Xplugin={plugin}" for plugin in plugins]
+    flags += ["-P", "plugin:dev.zacsweers.metro.compiler:enabled=true"]
+    return flags
 
 
 def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
@@ -1557,7 +1567,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
     require(bool(sources), f"no Kotlin sources found for {variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     key = hash_parts(
-        "kotlin-v4", variant, KOTLIN_VERSION, build_py_hash(),
+        "kotlin-v5", variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
         lock_hash({k: lock[k] for k in ("runtime", "compiler")}),
         [sha256_file(p) for p in sources],
         r_jar,
@@ -1578,9 +1588,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
         )
         classes = tmp / "classes"
         classes.mkdir()
-        plugin_flags: list[str] = []
-        for plugin in plugins:
-            plugin_flags.append(f"-Xplugin={plugin}")
+        plugin_flags = kotlin_plugin_flags(plugins)
         classpath = [str(tools.android_jar), str(r_jar)] + [str(p) for p in runtime["jars"]]
         cmd = [
             tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
@@ -2147,7 +2155,7 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
             tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
             "-no-stdlib", "-no-reflect", "-jvm-target", "17",
-            *[f"-Xplugin={p}" for p in plugins],
+            *kotlin_plugin_flags(plugins),
             "-classpath", os.pathsep.join(classpath),
             "-d", str(classes),
             *[str(p) for p in test_sources],

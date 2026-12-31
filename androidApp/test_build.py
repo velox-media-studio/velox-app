@@ -243,6 +243,13 @@ class BuildScriptHardeningTests(unittest.TestCase):
         self.assertTrue(build._is_non_runtime_release_resource("META-INF/com.android.tools/r8/kotlinx-serialization-common.pro"))
         self.assertTrue(build._is_non_runtime_release_resource("DebugProbesKt.bin"))
 
+    def test_kotlin_plugin_flags_enables_metro_compiler_plugin(self):
+        flags = build.kotlin_plugin_flags([Path("/a/compose.jar"), Path("/b/metro.jar")])
+        self.assertIn("-Xplugin=/a/compose.jar", flags)
+        self.assertIn("-Xplugin=/b/metro.jar", flags)
+        self.assertIn("-P", flags)
+        self.assertIn("plugin:dev.zacsweers.metro.compiler:enabled=true", flags)
+
 
 class VersionTests(unittest.TestCase):
     def test_version_comparison(self):
