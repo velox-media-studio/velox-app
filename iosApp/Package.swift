@@ -50,7 +50,7 @@ var package = Package(
             path: ".",
             exclude: [
                 "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
-                "Velox/App", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
+                "Velox/App", "Velox/AppIcon.icon", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
                 ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
             ] + catalogs + (coreLibrary == nil ? coreSources : []),
             sources: ["Velox/Models", "Velox/Support"] + (coreLibrary == nil ? [] : coreSources),
