@@ -54,7 +54,8 @@ var package = Package(
                       "ViewRuleTests.swift"],
             sources: ["AppFolderTests.swift", "NearbyTests.swift", "ArtworkDecodingTests.swift",
                       "ArtworkPipelineTests.swift", "FormattingTests.swift",
-                      "LibraryDataRuleTests.swift", "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
+                      "LibraryDataRuleTests.swift", "LibraryPlaybackTests.swift",
+                      "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
                       "ScrubTests.swift", "SettingsTests.swift"],
             swiftSettings: swiftSettings
         ),

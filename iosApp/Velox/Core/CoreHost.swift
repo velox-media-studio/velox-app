@@ -33,6 +33,7 @@ final class CoreHost {
     private var openTask: Task<Void, Never>?
     private var waiters: [CheckedContinuation<CoreServices?, Never>] = []
     private var foreground = true
+    private var metered: Bool?
 
     init(settings: CoreSettings, secrets: any FfiSecretStore, bookmarks: any FolderBookmarks) {
         self.settings = settings
@@ -86,6 +87,12 @@ final class CoreHost {
         gate.current?.core.setForeground(foreground: value)
     }
 
+    /// Kept until the core is open.
+    func setNetworkMetered(_ value: Bool) {
+        metered = value
+        gate.current?.core.setNetworkMetered(metered: value)
+    }
+
     func networkChanged() {
         gate.current?.core.onNetworkChanged()
     }
@@ -113,6 +120,7 @@ final class CoreHost {
         }
         switch result {
         case .success(let services):
+            if let metered { services.core.setNetworkMetered(metered: metered) }
             if !foreground {
                 services.core.setForeground(foreground: false)
             }

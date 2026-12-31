@@ -136,7 +136,6 @@ public final class PlayerModel {
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
     private var pendingFastSeekMs: UInt64?
-    private var giveUpTask: Task<Void, Never>?
     private var fastSeekWorkItem: DispatchWorkItem?
     private var generation = 0
     private var openGate = PlayerOpenGate()
@@ -312,6 +311,18 @@ public final class PlayerModel {
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             close { continuation.resume() }
         }
+    }
+
+    /// Puts the player page up under `title` while the file is still being
+    /// looked for.
+    public func prepare(title: String) {
+        close()
+        prepareLoadingState(title: title)
+    }
+
+    /// The file given to `prepare(title:)` cannot be played.
+    public func failPreparing() {
+        status = .error
     }
 
     private func prepareLoadingState(title: String?) {
@@ -623,10 +634,13 @@ public final class PlayerModel {
         chapters = snapshot.chapters
         currentChapter = snapshot.currentChapter
         if let message = snapshot.errorMessage, snapshot.status == .error {
+            // With the source gone the player only says that loading failed,
+            // which would read as a damaged file.
+            let sourceGone = sourceFile != nil && connection != .ok
             errorInfo = PlayerErrorClassifier.presentation(
-                kind: snapshot.errorKind,
-                code: snapshot.errorCode,
-                message: message
+                kind: sourceGone ? nil : snapshot.errorKind,
+                code: sourceGone ? 0 : snapshot.errorCode,
+                message: sourceGone ? "stream lost" : message
             )
         } else if snapshot.status != .error {
             errorInfo = nil
@@ -638,39 +652,11 @@ public final class PlayerModel {
         if snapshot.status == .playing || snapshot.status == .paused, snapshot.positionMs > 0 {
             sourceOpens.reached(snapshot.positionMs)
         }
-        if sourceFile != nil, connection == .lost, isWaitingForData { giveUpUnlessItMoves() }
     }
 
     /// Nothing moves until more of the file arrives.
     public var isWaitingForData: Bool {
         status == .loading || status == .buffering || (seeking && status != .error)
-    }
-
-    /// A jump into what was never read waits for the source for good: the player
-    /// only reports a failure when a stream ends. A jump into what is buffered
-    /// still works, so it gets a moment first.
-    private func giveUpUnlessItMoves() {
-        guard giveUpTask == nil else { return }
-        let generation = self.generation
-        giveUpTask = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(2))
-            guard let self else { return }
-            self.giveUpTask = nil
-            // Reading may be under way again by now, without having worked.
-            if self.generation == generation, self.isWaitingForData, self.connection != .ok {
-                self.giveUpOnSource()
-            }
-        }
-    }
-
-    private func giveUpOnSource() {
-        // What the stopped session still reports is not about this page.
-        openGate.reset()
-        dropScrub()
-        status = .error
-        seeking = false
-        errorInfo = PlayerErrorClassifier.presentation(kind: nil, code: 0, message: "stream lost")
-        engine?.stop()
     }
 
     private var hasMedia: Bool { currentURL != nil || sourceFile != nil }

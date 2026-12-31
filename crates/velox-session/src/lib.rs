@@ -1,19 +1,31 @@
 //! Complete playback session service for Velox.
 
+pub mod core;
 pub mod progress;
+pub mod queue;
 pub mod session;
+pub(crate) mod shell;
 pub mod subtitles;
 
 pub use progress::{InMemoryProgressStore, ProgressSample, ProgressStore};
+pub use queue::{QueueItem, QueueStart};
 pub use session::{
-    Clock, ManualClock, MediaHold, MediaLocation, OpenRequest, PendingOpen, PlayerSession,
-    PlayingMark, SessionError, SessionOptions, StartAt, SubtitleLocation, SystemClock,
+    Clock, ManualClock, MediaHold, MediaLocation, MediaResolver, OpenRequest, PendingOpen,
+    PlayerSession, PlayingMark, ResolvedMedia, SessionError, SessionOptions, StartAt,
+    SubtitleLocation, SystemClock,
 };
 pub use subtitles::{
-    classify_subtitle_suffix, is_subtitle_extension, preferred_language, scan_companion_subtitles,
-    subtitle_language_matches, CompanionSubtitle, SubtitleTagInfo, MAX_COMPANION_SUBTITLES,
-    MAX_SUBTITLE_CACHE_BYTES, MAX_TEXT_SUBTITLE_BYTES,
+    classify_subtitle_suffix, is_subtitle_extension, match_companion_subtitles,
+    match_companion_subtitles_limited, preferred_language, scan_companion_subtitles,
+    subtitle_language_matches, CompanionEntry, CompanionMatch, CompanionProvider,
+    CompanionSubtitle, SkippedCompanionSubtitle, SubtitleTagInfo, MAX_AUTO_BITMAP_SUBTITLE_BYTES,
+    MAX_COMPANION_SUBTITLES, MAX_SUBTITLE_CACHE_BYTES, MAX_SUBTITLE_PAIR_BYTES,
+    MAX_TEXT_SUBTITLE_BYTES,
 };
+pub use velox_player::{
+    AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
+};
+pub use velox_protocol::source::BoxFuture;
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

@@ -327,8 +327,17 @@ async fn watching(kind: Kind) -> Option<(Rig, Arc<FfiCore>, Deck, u64, String)> 
 }
 
 /// Waits for the player to give up on a server that is not answering, and
-/// returns where it got to.
+/// returns where it got to. That takes no longer than what is buffered and a
+/// minute, and the error says at once that the source can't be reached.
 async fn gives_up(deck: &Deck) -> u64 {
+    let before = deck.state();
+    let buffered = Duration::from_millis(
+        before
+            .buffered_ms
+            .unwrap_or(0)
+            .saturating_sub(before.position_ms),
+    );
+    let started = std::time::Instant::now();
     let state = deck
         .wait("an error", 150, |state| {
             matches!(
@@ -337,6 +346,12 @@ async fn gives_up(deck: &Deck) -> u64 {
             )
         })
         .await;
+    let took = started.elapsed();
+    eprintln!(
+        "gave up after {took:?} with {buffered:?} buffered: {:?}",
+        state.connection
+    );
+    assert!(took <= buffered + Duration::from_secs(60), "took {took:?}");
     assert_eq!(state.status, FfiPlaybackStatus::Error, "it looks finished");
     let error = state.error.expect("an error");
     assert!(
@@ -346,13 +361,11 @@ async fn gives_up(deck: &Deck) -> u64 {
         ),
         "error {error:?}"
     );
-    // The player can stop while a last request is still being retried, so
-    // "can't connect" may follow a little later. It has to arrive.
-    let state = deck
-        .wait("can't connect", 60, |state| {
-            matches!(state.connection, FfiConnectionState::Lost { .. })
-        })
-        .await;
+    assert!(
+        matches!(state.connection, FfiConnectionState::Lost { .. }),
+        "no cause yet: {:?}",
+        state.connection
+    );
     assert!(
         state.position_ms >= 2_000 && state.position_ms < 90_000,
         "position {}",
@@ -641,11 +654,7 @@ async fn switching(kind: Kind) {
         Some(samba) => samba.count("sessions", rig.port),
         None => 0,
     };
-    let (threads, files, logins) = (
-        entries("/proc/self/task"),
-        entries("/proc/self/fd"),
-        sessions(),
-    );
+    let (threads, files, logins) = (entries("/proc/self/task"), open_files().len(), sessions());
     assert!(
         kind != Kind::Smb || logins > 0,
         "no Samba session is counted"
@@ -657,7 +666,7 @@ async fn switching(kind: Kind) {
     // Idle worker threads and pooled connections come and go; fifty files'
     // worth would not fit in this margin.
     within("threads and files back to where they were", 60, || {
-        entries("/proc/self/task") <= threads + 8 && entries("/proc/self/fd") <= files + 8
+        entries("/proc/self/task") <= threads + 8 && open_files().len() <= files + 8
     })
     .await;
     assert!(
@@ -686,6 +695,7 @@ async fn source_removed_while_playing(kind: Kind) {
         .expect("removing never finished")
         .expect("remove");
     // Past what was cached when it was removed.
+    let started = std::time::Instant::now();
     seek_now(&deck, 80_000);
     let state = deck
         .wait("settling after removal", 150, |state| {
@@ -695,10 +705,12 @@ async fn source_removed_while_playing(kind: Kind) {
                     && state.position_ms >= 81_000)
         })
         .await;
+    let took = started.elapsed();
     eprintln!(
-        "{kind:?} after removal: status {:?}, error {:?}",
-        state.status, state.error
+        "{kind:?} after removal: {took:?}, status {:?}, error {:?}, {:?}",
+        state.status, state.error, state.connection
     );
+    assert!(took <= Duration::from_secs(60), "took {took:?}");
     stop(&deck);
     let answer = deck.play(source, &path, FfiStartAt::Resume).await;
     assert!(

@@ -138,8 +138,9 @@ final class PlayerEngine: @unchecked Sendable {
         return session
     }
 
-    /// Stops playback, stops the mpv event thread, shuts the Rust session down
-    /// and then destroys mpv. No callback arrives afterwards.
+    /// Stops playback, shuts the Rust session down, stops the mpv event thread
+    /// and then destroys mpv. The session needs the player's events until it
+    /// has shut down. No callback arrives afterwards.
     private func tearDownSession() {
         let session = self.session
         let bridge = self.bridge
@@ -153,12 +154,10 @@ final class PlayerEngine: @unchecked Sendable {
             // Save the latest progress before tearing down playback.
             try? session.flush()
             try? session.stop()
+            try? session.shutdown()
         }
         bridge?.stopEventLoop()
         listener?.close()
-        if let session {
-            try? session.shutdown()
-        }
         bridge?.terminateMpv()
     }
 

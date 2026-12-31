@@ -39,8 +39,53 @@ pub enum ProxyAddrStatus {
     Rebound(SocketAddr),
 }
 
+/// One consistent snapshot of what the proxy knows about a registered source.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SourceEnd {
+    /// Whether the source is healthy at this moment.
+    pub healthy: bool,
+    /// Whether the last byte of the file was handed to the player in the most
+    /// recently started read request.
+    pub delivered_to_end: bool,
+}
+
+#[derive(Debug, Clone, Copy)]
+struct LastRequest {
+    total: u64,
+    delivered_to_end: bool,
+}
+
+#[derive(Debug, Default)]
+struct Delivery {
+    current: Option<LastRequest>,
+}
+
+impl Delivery {
+    fn begin(&mut self, _start: u64, _end: u64, total: u64) {
+        self.current = Some(LastRequest {
+            total,
+            delivered_to_end: false,
+        });
+    }
+
+    fn hand_over(&mut self, through: u64) {
+        if let Some(request) = &mut self.current {
+            if request.total > 0 && through >= request.total {
+                request.delivered_to_end = true;
+            }
+        }
+    }
+
+    fn delivered_to_end(&self) -> bool {
+        self.current.is_some_and(|request| request.delivered_to_end)
+    }
+}
+
 struct SourceEntry {
     buffer: Arc<ReadAheadBuffer>,
+    /// The single health subscription of this registration, released with it.
+    health_rx: watch::Receiver<SourceHealth>,
+    delivery: std::sync::Mutex<Delivery>,
     cancel: CancellationToken,
     filename: Option<String>,
 }
@@ -56,6 +101,9 @@ struct ProxyInner {
     ensure_lock: tokio::sync::Mutex<()>,
     shutdown: CancellationToken,
     listener_tx: mpsc::UnboundedSender<ListenerCommand>,
+    /// Cancelled and replaced to cut every open connection.
+    #[cfg(feature = "test-hooks")]
+    cut: std::sync::Mutex<CancellationToken>,
     #[cfg(test)]
     wakeups: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
@@ -100,6 +148,8 @@ impl LocalRangeProxy {
             ensure_lock: tokio::sync::Mutex::new(()),
             shutdown: CancellationToken::new(),
             listener_tx,
+            #[cfg(feature = "test-hooks")]
+            cut: std::sync::Mutex::new(CancellationToken::new()),
             #[cfg(test)]
             wakeups: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
@@ -148,9 +198,12 @@ impl LocalRangeProxy {
     ) -> (String, String) {
         let token = Uuid::new_v4().simple().to_string();
         let buffered = Arc::new(ReadAheadBuffer::new(source, buffer_cfg));
+        let health_rx = buffered.subscribe_health();
         let cancel = self.inner.shutdown.child_token();
         let entry = Arc::new(SourceEntry {
             buffer: buffered,
+            health_rx,
+            delivery: std::sync::Mutex::new(Delivery::default()),
             cancel,
             filename: filename.map(str::to_string),
         });
@@ -294,6 +347,14 @@ impl LocalRangeProxy {
         self.release_listener().await
     }
 
+    /// Closes every open connection, as a system does to a suspended app.
+    /// The listener and the registrations stay.
+    #[cfg(feature = "test-hooks")]
+    #[doc(hidden)]
+    pub fn test_cut_connections(&self) {
+        std::mem::take(&mut *lock(&self.inner.cut)).cancel();
+    }
+
     /// Returns the current health state of a registered source.
     pub fn health(&self, token: &str) -> Option<SourceHealth> {
         let buffer = {
@@ -310,6 +371,22 @@ impl LocalRangeProxy {
             registry.get(token).map(|entry| Arc::clone(&entry.buffer))
         };
         buffer.map(|buffer| buffer.subscribe_health())
+    }
+
+    /// Reads health and delivery of the last byte in one consistent snapshot.
+    /// Only the most recently started read request counts for delivery.
+    pub fn check_end(&self, token: &str) -> Option<SourceEnd> {
+        let entry = {
+            let registry = lock(&self.inner.registry);
+            registry.get(token).map(Arc::clone)
+        };
+        let entry = entry?;
+        let delivery = lock(&entry.delivery);
+        let health = entry.health_rx.borrow().clone();
+        Some(SourceEnd {
+            healthy: matches!(health, SourceHealth::Healthy),
+            delivered_to_end: delivery.delivered_to_end(),
+        })
     }
 
     /// Stops the listener and cancels all sources and active connections.
@@ -450,8 +527,17 @@ async fn run_accept_loop(
                 Ok((stream, peer)) => {
                     if peer.ip().is_loopback() {
                         let connection_inner = Arc::clone(&inner);
+                        #[cfg(feature = "test-hooks")]
+                        let cut = lock(&inner.cut).clone();
                         tokio::spawn(async move {
-                            handle_connection(stream, connection_inner).await;
+                            let serve = handle_connection(stream, connection_inner);
+                            #[cfg(feature = "test-hooks")]
+                            tokio::select! {
+                                _ = cut.cancelled() => {}
+                                _ = serve => {}
+                            }
+                            #[cfg(not(feature = "test-hooks"))]
+                            serve.await;
                         });
                     }
                     AcceptOutcome::Keep
@@ -731,6 +817,7 @@ async fn serve_source(
         return Ok(());
     }
 
+    lock(&entry.delivery).begin(start, end, total);
     let mut cursor = start;
     let mut remaining = content_len;
     let first_step = (remaining as usize).min(256 * 1024);
@@ -764,6 +851,7 @@ async fn serve_source(
     }
     cursor += take as u64;
     remaining -= take as u64;
+    lock(&entry.delivery).hand_over(cursor);
 
     while remaining > 0 {
         let step = (remaining as usize).min(256 * 1024);
@@ -778,6 +866,7 @@ async fn serve_source(
                 }
                 cursor += take as u64;
                 remaining -= take as u64;
+                lock(&entry.delivery).hand_over(cursor);
             }
             RangeRead::Data(Ok(_empty)) => {
                 tracing::warn!(
@@ -1156,6 +1245,216 @@ mod tests {
         assert!(head.starts_with("HTTP/1.1 200 OK"), "head: {head}");
         assert_eq!(body, payload);
         drop(occupied);
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+    use crate::error::ProtocolError;
+    use crate::source::BoxFuture;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use tokio::io::AsyncReadExt;
+    use tokio::net::TcpStream;
+
+    struct CutSource {
+        data: Bytes,
+        cut_at: u64,
+        broken: AtomicBool,
+    }
+
+    impl MediaSource for CutSource {
+        fn content_length(&self) -> u64 {
+            self.data.len() as u64
+        }
+
+        fn content_type(&self) -> &str {
+            "video/mp4"
+        }
+
+        fn read_at(&self, offset: u64, len: usize) -> BoxFuture<'_, Result<Bytes, ProtocolError>> {
+            let crosses_cut =
+                offset < self.cut_at && offset.saturating_add(len as u64) > self.cut_at;
+            let result =
+                if self.broken.load(Ordering::SeqCst) && (crosses_cut || offset >= self.cut_at) {
+                    Err(ProtocolError::Interrupted("connection cut".into()))
+                } else {
+                    let start = (offset as usize).min(self.data.len());
+                    let end = (start + len).min(self.data.len());
+                    Ok(self.data.slice(start..end))
+                };
+            Box::pin(async move { result })
+        }
+    }
+
+    async fn fetch_range(
+        addr: SocketAddr,
+        path: &str,
+        range: &str,
+    ) -> io::Result<(String, Vec<u8>)> {
+        let mut stream = TcpStream::connect(addr).await?;
+        let request = format!(
+            "GET {path} HTTP/1.1\r\nHost: localhost\r\nRange: {range}\r\nConnection: close\r\n\r\n"
+        );
+        stream.write_all(request.as_bytes()).await?;
+        let mut response = Vec::new();
+        let _ = timeout(Duration::from_secs(5), stream.read_to_end(&mut response)).await;
+        let pos = response
+            .windows(4)
+            .position(|window| window == b"\r\n\r\n")
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "missing header"))?;
+        Ok((
+            String::from_utf8_lossy(&response[..pos]).into_owned(),
+            response[pos + 4..].to_vec(),
+        ))
+    }
+
+    async fn wait_for(mut condition: impl FnMut() -> bool, limit: Duration) -> bool {
+        let start = std::time::Instant::now();
+        while start.elapsed() < limit {
+            if condition() {
+                return true;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        false
+    }
+
+    async fn wait_for_end(
+        proxy: &LocalRangeProxy,
+        token: &str,
+        wanted: SourceEnd,
+    ) -> Result<(), String> {
+        let start = std::time::Instant::now();
+        while start.elapsed() < Duration::from_secs(2) {
+            if proxy.check_end(token) == Some(wanted) {
+                return Ok(());
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        }
+        Err(format!(
+            "wanted {wanted:?}, got {:?}",
+            proxy.check_end(token)
+        ))
+    }
+
+    #[tokio::test]
+    async fn check_end_tracks_only_the_latest_request_and_retry_reannounces(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let proxy = LocalRangeProxy::start().await?;
+        let data = Bytes::from(vec![b'x'; 4096]);
+        let source = Arc::new(CutSource {
+            data,
+            cut_at: 2048,
+            broken: AtomicBool::new(false),
+        });
+        let config = ReadAheadConfig {
+            retry_timeout: Duration::from_secs(10),
+            ..ReadAheadConfig::passthrough()
+        };
+        let (token, url) = proxy.register_source(source.clone(), config).await;
+        let path = url
+            .strip_prefix(&format!("http://{}", proxy.addr()))
+            .unwrap_or_default();
+        let mut health = proxy
+            .subscribe_health(&token)
+            .ok_or("missing registration")?;
+        let _ = health.borrow_and_update();
+
+        // Reading the tail to inspect an index delivers the last byte, but a
+        // later request from the beginning resets delivery.
+        let (head, body) = fetch_range(proxy.addr(), path, "bytes=4090-4095").await?;
+        assert!(head.starts_with("HTTP/1.1 206"), "head: {head}");
+        assert_eq!(body.len(), 6);
+        wait_for_end(
+            &proxy,
+            &token,
+            SourceEnd {
+                healthy: true,
+                delivered_to_end: true,
+            },
+        )
+        .await?;
+        let (_, body) = fetch_range(proxy.addr(), path, "bytes=0-99").await?;
+        assert_eq!(body.len(), 100);
+        assert_eq!(
+            proxy.check_end(&token),
+            Some(SourceEnd {
+                healthy: true,
+                delivered_to_end: false,
+            })
+        );
+
+        // A cut in the middle makes the source unhealthy; recovering it does
+        // not turn the interrupted request into a completed file.
+        source.broken.store(true, Ordering::SeqCst);
+        let addr = proxy.addr();
+        let cut_path = path.to_string();
+        let cut = tokio::spawn(async move { fetch_range(addr, &cut_path, "bytes=0-4095").await });
+        assert!(
+            wait_for(
+                || matches!(
+                    *health.borrow_and_update(),
+                    SourceHealth::Reconnecting { .. }
+                ),
+                Duration::from_secs(2),
+            )
+            .await,
+            "health did not report the cut: {:?}",
+            health.borrow()
+        );
+        assert_eq!(
+            proxy.check_end(&token),
+            Some(SourceEnd {
+                healthy: false,
+                delivered_to_end: false,
+            })
+        );
+        source.broken.store(false, Ordering::SeqCst);
+        assert!(proxy.retry_now(&token));
+        assert!(
+            wait_for(
+                || *health.borrow_and_update() == SourceHealth::Healthy,
+                Duration::from_secs(2),
+            )
+            .await,
+            "health did not recover"
+        );
+        cut.abort();
+        let _ = cut.await;
+        for _ in 0..50 {
+            assert!(proxy.retry_now(&token));
+            assert!(
+                timeout(Duration::from_secs(1), health.changed())
+                    .await
+                    .is_ok_and(|changed| changed.is_ok()),
+                "retry did not reannounce health"
+            );
+            assert_eq!(*health.borrow_and_update(), SourceHealth::Healthy);
+        }
+
+        let (_, body) = fetch_range(proxy.addr(), path, "bytes=2048-2200").await?;
+        assert_eq!(body.len(), 153);
+        wait_for_end(
+            &proxy,
+            &token,
+            SourceEnd {
+                healthy: true,
+                delivered_to_end: false,
+            },
+        )
+        .await?;
+
+        proxy.unregister_source(&token).await;
+        assert_eq!(proxy.check_end(&token), None);
+        assert!(!proxy.retry_now(&token));
+        assert!(
+            timeout(Duration::from_secs(1), health.changed())
+                .await
+                .is_ok_and(|changed| changed.is_err()),
+            "health subscription was not released with the registration"
+        );
         Ok(())
     }
 }
