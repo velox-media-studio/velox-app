@@ -1,0 +1,582 @@
+package io.github.veloxmediastudio.velox.player
+
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
+import android.media.AudioManager
+import android.net.Uri
+import android.view.Surface
+import io.github.veloxmediastudio.velox.core.CoreHost
+import io.github.veloxmediastudio.velox.data.model.HdrFormat
+import io.github.veloxmediastudio.velox.data.model.PlayTarget
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import uniffi.velox_ffi.FfiChapter
+import uniffi.velox_ffi.FfiConnectionState
+import uniffi.velox_ffi.FfiHdrType
+import uniffi.velox_ffi.FfiMediaTrack
+import uniffi.velox_ffi.FfiPlayTarget
+import uniffi.velox_ffi.FfiPlaybackStatus
+import uniffi.velox_ffi.FfiPlayerListener
+import uniffi.velox_ffi.FfiPlayerPlatform
+import uniffi.velox_ffi.FfiPlayerSession
+import uniffi.velox_ffi.FfiPlayerState
+import uniffi.velox_ffi.FfiSeekMode
+import uniffi.velox_ffi.FfiStartAt
+import uniffi.velox_ffi.FfiTrackType
+import uniffi.velox_ffi.defaultPlayerConfig
+import java.io.File
+import java.util.concurrent.Executors
+
+data class PlayerPositionState(
+    val positionMs: Long = 0L,
+    val bufferedMs: Long? = null,
+    val durationMs: Long = 0L,
+)
+
+data class PlayerTrackItem(
+    val id: Long,
+    val type: FfiTrackType,
+    val title: String?,
+    val lang: String?,
+    val codec: String?,
+    val profile: String?,
+    val channels: Int?,
+    val isDefault: Boolean,
+    val isForced: Boolean,
+    val isSelected: Boolean,
+    val isExternal: Boolean,
+    val externalFilename: String?,
+    val hearingImpaired: Boolean,
+)
+
+data class PlayerChapterItem(
+    val index: Int,
+    val title: String,
+    val startMs: Long,
+)
+
+data class PlayerUiState(
+    val title: String = "",
+    val status: FfiPlaybackStatus = FfiPlaybackStatus.IDLE,
+    val paused: Boolean = false,
+    val seeking: Boolean = false,
+    val seekable: Boolean = true,
+    val speed: Double = 1.0,
+    val volume: Double = 100.0,
+    val muted: Boolean = false,
+    val videoWidth: Int = 0,
+    val videoHeight: Int = 0,
+    val videoHdr: HdrFormat = HdrFormat.Sdr,
+    val audioDelayMs: Long = 0L,
+    val subtitleDelayMs: Long = 0L,
+    val audioTracks: List<PlayerTrackItem> = emptyList(),
+    val subtitleTracks: List<PlayerTrackItem> = emptyList(),
+    val activeAudioTrackId: Long? = null,
+    val activeSubtitleTrackId: Long? = null,
+    val secondarySubtitleTrackId: Long? = null,
+    val chapters: List<PlayerChapterItem> = emptyList(),
+    val currentChapter: Int? = null,
+    val hasPrevious: Boolean = false,
+    val hasNext: Boolean = false,
+    val connectionLostSec: Int? = null,
+    val isReconnecting: Boolean = false,
+    val errorMessage: String? = null,
+    val nativeMissing: Boolean = false,
+    val canRetry: Boolean = true,
+) {
+    val isPlaying: Boolean get() = status == FfiPlaybackStatus.PLAYING && !paused
+    val isLoading: Boolean get() = status == FfiPlaybackStatus.LOADING || status == FfiPlaybackStatus.BUFFERING
+    val isEnded: Boolean get() = status == FfiPlaybackStatus.ENDED
+    val hasAtmos: Boolean
+        get() = audioTracks.firstOrNull { it.id == activeAudioTrackId }
+            ?.let { PlayerTrackFormatter.saysAtmos(it.profile, it.title) } == true
+}
+
+/**
+ * Owns the single Android `FfiPlayerSession` + `MpvAndroidBridge`, serial control executor,
+ * split UI/position state flows, AudioManager audio focus, and noisy-audio receiver.
+ */
+class PlayerController(
+    private val context: Context,
+    private val coreHost: CoreHost?,
+    private val onCloseRequested: () -> Unit,
+) {
+    private val appContext = context.applicationContext
+    private val controlExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "velox-player-control").apply { isDaemon = true }
+    }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    private val _uiState = MutableStateFlow(PlayerUiState())
+    val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
+
+    private val _position = MutableStateFlow(PlayerPositionState())
+    val position: StateFlow<PlayerPositionState> = _position.asStateFlow()
+
+    private val openGate = PlayerOpenGate()
+    private val pauseRules = SystemPauseRules()
+
+    @Volatile private var bridge: MpvAndroidBridge? = null
+    @Volatile private var session: FfiPlayerSession? = null
+    @Volatile private var currentTarget: PlayTarget? = null
+    @Volatile private var pendingSurface: Surface? = null
+
+    private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private var audioFocusRequest: AudioFocusRequest? = null
+    private var noisyReceiverRegistered = false
+
+    private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
+        when (change) {
+            AudioManager.AUDIOFOCUS_LOSS -> {
+                if (pauseRules.onAudioFocusLost(transientLoss = false, currentlyPlaying = _uiState.value.isPlaying)) {
+                    pauseInternal()
+                }
+            }
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT,
+            AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK,
+            -> {
+                if (pauseRules.onAudioFocusLost(transientLoss = true, currentlyPlaying = _uiState.value.isPlaying)) {
+                    pauseInternal()
+                }
+            }
+            AudioManager.AUDIOFOCUS_GAIN -> {
+                if (pauseRules.onAudioFocusGained()) {
+                    playInternal()
+                }
+            }
+        }
+    }
+
+    private val noisyReceiver = object : BroadcastReceiver() {
+        override fun onReceive(ctx: Context?, intent: Intent?) {
+            if (intent?.action == AudioManager.ACTION_AUDIO_BECOMING_NOISY) {
+                if (pauseRules.onAudioBecomingNoisy(_uiState.value.isPlaying)) {
+                    pauseInternal()
+                }
+            }
+        }
+    }
+
+    private val listener = object : FfiPlayerListener {
+        override fun onStateChanged(state: FfiPlayerState) {
+            val openId = state.openId.toLong()
+            if (!openGate.accepts(openId)) return
+            if (state.queue?.closeRequested == true) {
+                onCloseRequested()
+                return
+            }
+            val tracks = state.tracks.map { it.toItem() }
+            val connLostSec = when (val c = state.connection) {
+                is FfiConnectionState.Reconnecting -> c.bufferedLeftMs?.toLong()?.div(1000L)?.toInt()
+                else -> null
+            }
+            val isReconnecting = state.connection is FfiConnectionState.Reconnecting
+            val errMsg = state.error?.message ?: state.openError?.message
+
+            _uiState.update { prev ->
+                prev.copy(
+                    title = state.title?.takeIf { it.isNotBlank() } ?: prev.title,
+                    status = state.status,
+                    paused = state.paused,
+                    seeking = state.seeking,
+                    seekable = state.seekable,
+                    speed = state.speed,
+                    volume = state.volume,
+                    muted = state.isMuted,
+                    videoWidth = state.video.width.toInt(),
+                    videoHeight = state.video.height.toInt(),
+                    videoHdr = state.video.hdr.toModel(),
+                    audioDelayMs = state.audioDelayMs,
+                    subtitleDelayMs = state.subtitleDelayMs,
+                    audioTracks = tracks.filter { it.type == FfiTrackType.AUDIO },
+                    subtitleTracks = tracks.filter { it.type == FfiTrackType.SUBTITLE },
+                    activeAudioTrackId = state.activeAudioTrackId,
+                    activeSubtitleTrackId = state.activeSubtitleTrackId,
+                    secondarySubtitleTrackId = state.secondarySubtitleTrackId,
+                    chapters = state.chapters.mapIndexed { idx, ch ->
+                        PlayerChapterItem(idx, ch.title?.takeIf { it.isNotBlank() } ?: "Chapter ${idx + 1}", ch.startMs.toLong())
+                    },
+                    currentChapter = state.currentChapter?.toInt(),
+                    hasPrevious = state.queue?.hasPrevious == true,
+                    hasNext = state.queue?.hasNext == true,
+                    connectionLostSec = connLostSec,
+                    isReconnecting = isReconnecting,
+                    errorMessage = errMsg,
+                    nativeMissing = false,
+                )
+            }
+            _position.update {
+                it.copy(
+                    positionMs = state.positionMs.toLong(),
+                    bufferedMs = state.bufferedMs?.toLong(),
+                    durationMs = state.durationMs?.toLong() ?: it.durationMs,
+                )
+            }
+        }
+
+        override fun onPositionChanged(positionMs: ULong, bufferedMs: ULong?, openId: ULong) {
+            if (!openGate.accepts(openId.toLong())) return
+            _position.update {
+                it.copy(
+                    positionMs = positionMs.toLong(),
+                    bufferedMs = bufferedMs?.toLong(),
+                )
+            }
+        }
+    }
+
+    fun attachSurface(surface: Surface) {
+        pendingSurface = surface
+        controlExecutor.execute {
+            bridge?.attachSurface(surface)
+        }
+    }
+
+    fun detachSurface() {
+        pendingSurface = null
+        controlExecutor.execute {
+            bridge?.detachSurface()
+        }
+    }
+
+    fun open(target: PlayTarget) {
+        currentTarget = target
+        pauseRules.onUserAction()
+        _uiState.value = PlayerUiState(
+            title = target.displayTitle,
+            status = FfiPlaybackStatus.LOADING,
+        )
+        _position.value = PlayerPositionState(positionMs = target.startMs)
+        registerAudioSystem()
+
+        controlExecutor.execute {
+            val activeSession = ensureSession()
+            if (activeSession == null) {
+                _uiState.update {
+                    it.copy(
+                        status = FfiPlaybackStatus.ERROR,
+                        nativeMissing = true,
+                        canRetry = false,
+                    )
+                }
+                return@execute
+            }
+
+            val startAt = if (target.startMs > 0L) {
+                FfiStartAt.Position(target.startMs.toULong())
+            } else {
+                FfiStartAt.Resume
+            }
+
+            try {
+                when (target) {
+                    is PlayTarget.LocalUri -> {
+                        val uri = Uri.parse(target.uriString)
+                        val openId = if (uri.scheme == "content") {
+                            val pfd = appContext.contentResolver.openFileDescriptor(uri, "r")
+                                ?: error("Cannot open content URI")
+                            val fd = pfd.detachFd()
+                            activeSession.openFd(fd, null, target.displayTitle, startAt, false)
+                        } else {
+                            val path = uri.path ?: target.uriString
+                            activeSession.openLocal(path, null, target.displayTitle, startAt, false)
+                        }
+                        openGate.expect(openId.toLong())
+                    }
+                    is PlayTarget.Movie -> {
+                        val services = coreHost?.currentServices()
+                            ?: throw IllegalStateException("Velox core is not open")
+                        scope.launch {
+                            runCatching {
+                                val openId = activeSession.playTarget(
+                                    core = services.core,
+                                    target = FfiPlayTarget.Movie(target.movieId.toULong(), target.fileId.toULong()),
+                                    startAt = startAt,
+                                    paused = false,
+                                )
+                                openGate.expect(openId.toLong())
+                            }.onFailure { err ->
+                                _uiState.update { it.copy(status = FfiPlaybackStatus.ERROR, errorMessage = err.message) }
+                            }
+                        }
+                    }
+                    is PlayTarget.Episode -> {
+                        val services = coreHost?.currentServices()
+                            ?: throw IllegalStateException("Velox core is not open")
+                        scope.launch {
+                            runCatching {
+                                val openId = activeSession.playTarget(
+                                    core = services.core,
+                                    target = FfiPlayTarget.Episode(target.episodeId.toULong(), target.fileId.toULong()),
+                                    startAt = startAt,
+                                    paused = false,
+                                )
+                                openGate.expect(openId.toLong())
+                            }.onFailure { err ->
+                                _uiState.update { it.copy(status = FfiPlaybackStatus.ERROR, errorMessage = err.message) }
+                            }
+                        }
+                    }
+                    is PlayTarget.SourceFile -> {
+                        val services = coreHost?.currentServices()
+                            ?: throw IllegalStateException("Velox core is not open")
+                        scope.launch {
+                            runCatching {
+                                val openId = activeSession.playTarget(
+                                    core = services.core,
+                                    target = FfiPlayTarget.File(
+                                        sourceId = target.sourceId.toULong(),
+                                        path = target.path,
+                                        fileId = target.fileId?.toULong(),
+                                    ),
+                                    startAt = startAt,
+                                    paused = false,
+                                )
+                                openGate.expect(openId.toLong())
+                            }.onFailure { err ->
+                                _uiState.update { it.copy(status = FfiPlaybackStatus.ERROR, errorMessage = err.message) }
+                            }
+                        }
+                    }
+                }
+            } catch (e: Throwable) {
+                _uiState.update {
+                    it.copy(
+                        status = FfiPlaybackStatus.ERROR,
+                        errorMessage = e.message ?: e.javaClass.simpleName,
+                    )
+                }
+            }
+        }
+    }
+
+    fun togglePlayPause() {
+        pauseRules.onUserAction()
+        if (_uiState.value.isEnded) {
+            seekTo(0L, exact = true)
+            playInternal()
+            return
+        }
+        controlExecutor.execute {
+            runCatching { session?.togglePlayPause() }
+        }
+    }
+
+    fun seekTo(positionMs: Long, exact: Boolean) {
+        val clamped = positionMs.coerceAtLeast(0L)
+        _position.update { it.copy(positionMs = clamped) }
+        controlExecutor.execute {
+            val mode = if (exact) FfiSeekMode.EXACT else FfiSeekMode.FAST
+            runCatching { session?.seekTo(clamped.toULong(), mode) }
+        }
+    }
+
+    fun seekRelative(deltaMs: Long) {
+        controlExecutor.execute {
+            runCatching { session?.seekRelative(deltaMs, FfiSeekMode.EXACT) }
+        }
+    }
+
+    fun seekToChapter(index: Int) {
+        controlExecutor.execute {
+            runCatching { session?.seekToChapter(index.coerceAtLeast(0).toUInt()) }
+        }
+    }
+
+    fun setSpeed(rate: Double) {
+        val clamped = rate.coerceIn(SpeedScale.MIN_RATE, SpeedScale.MAX_RATE)
+        _uiState.update { it.copy(speed = clamped) }
+        controlExecutor.execute {
+            runCatching { session?.setSpeed(clamped) }
+        }
+    }
+
+    fun selectAudioTrack(trackId: Long) {
+        controlExecutor.execute {
+            runCatching { session?.selectAudioTrack(trackId) }
+        }
+    }
+
+    fun selectSubtitleTrack(trackId: Long?) {
+        controlExecutor.execute {
+            runCatching { session?.selectSubtitleTrack(trackId) }
+        }
+    }
+
+    fun selectSecondarySubtitle(trackId: Long?) {
+        controlExecutor.execute {
+            runCatching { session?.selectSecondarySubtitle(trackId) }
+        }
+    }
+
+    fun setAudioDelay(delayMs: Long) {
+        controlExecutor.execute {
+            runCatching { session?.setAudioDelay(delayMs) }
+        }
+    }
+
+    fun setSubtitleDelay(delayMs: Long) {
+        controlExecutor.execute {
+            runCatching { session?.setSubtitleDelay(delayMs) }
+        }
+    }
+
+    fun addExternalSubtitleUri(uri: Uri) {
+        controlExecutor.execute {
+            val active = session ?: return@execute
+            runCatching {
+                val pfd = appContext.contentResolver.openFileDescriptor(uri, "r") ?: return@execute
+                val fd = pfd.detachFd()
+                val name = uri.lastPathSegment?.substringAfterLast('/')
+                active.addSubtitleFd(fd, name, null, null, true)
+            }
+        }
+    }
+
+    fun nextItem() {
+        controlExecutor.execute { runCatching { session?.next() } }
+    }
+
+    fun previousItem() {
+        controlExecutor.execute { runCatching { session?.previous() } }
+    }
+
+    fun retry() {
+        val target = currentTarget
+        if (session != null && _uiState.value.errorMessage != null) {
+            controlExecutor.execute { runCatching { session?.retry() } }
+        } else if (target != null) {
+            open(target)
+        }
+    }
+
+    fun onBackground() {
+        if (pauseRules.onBackground(_uiState.value.isPlaying)) {
+            pauseInternal()
+        }
+        controlExecutor.execute { runCatching { session?.onBackground() } }
+    }
+
+    fun onForeground() {
+        controlExecutor.execute { runCatching { session?.onForeground() } }
+        if (pauseRules.onForeground()) {
+            playInternal()
+        }
+    }
+
+    fun stopAndClose() {
+        unregisterAudioSystem()
+        controlExecutor.execute {
+            runCatching { session?.stop() }
+            runCatching { session?.flush() }
+        }
+    }
+
+    fun shutdown() {
+        unregisterAudioSystem()
+        controlExecutor.execute {
+            val s = session
+            val b = bridge
+            session = null
+            bridge = null
+            runCatching { s?.shutdown() }
+            runCatching { b?.terminateMpv() }
+        }
+    }
+
+    private fun playInternal() {
+        controlExecutor.execute { runCatching { session?.play() } }
+    }
+
+    private fun pauseInternal() {
+        controlExecutor.execute { runCatching { session?.pause() } }
+    }
+
+    private fun ensureSession(): FfiPlayerSession? {
+        session?.let { return it }
+        FontConfigSetup.ensureConfigured(appContext)
+        if (!MpvNativeHelper.ensureLoaded()) return null
+        return try {
+            val mpvBridge = MpvAndroidBridge()
+            pendingSurface?.let { mpvBridge.attachSurface(it) }
+            val config = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
+            val cacheDir = File(appContext.cacheDir, "velox-player").apply { mkdirs() }.absolutePath
+            val lib = coreHost?.gate?.waitForLibrary(2_000L)
+            val created = if (lib != null) {
+                FfiPlayerSession.withLibrary(config, mpvBridge, listener, cacheDir, lib)
+            } else {
+                FfiPlayerSession(config, mpvBridge, listener, cacheDir)
+            }
+            mpvBridge.startEventLoop(created)
+            bridge = mpvBridge
+            session = created
+            created
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun registerAudioSystem() {
+        val am = audioManager ?: return
+        val req = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MOVIE)
+                    .build(),
+            )
+            .setOnAudioFocusChangeListener(audioFocusListener)
+            .build()
+        audioFocusRequest = req
+        runCatching { am.requestAudioFocus(req) }
+        if (!noisyReceiverRegistered) {
+            runCatching {
+                appContext.registerReceiver(noisyReceiver, IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY))
+                noisyReceiverRegistered = true
+            }
+        }
+    }
+
+    private fun unregisterAudioSystem() {
+        audioFocusRequest?.let { req -> runCatching { audioManager?.abandonAudioFocusRequest(req) } }
+        audioFocusRequest = null
+        if (noisyReceiverRegistered) {
+            runCatching { appContext.unregisterReceiver(noisyReceiver) }
+            noisyReceiverRegistered = false
+        }
+    }
+
+    private fun FfiMediaTrack.toItem(): PlayerTrackItem = PlayerTrackItem(
+        id = id,
+        type = trackType,
+        title = title,
+        lang = lang,
+        codec = codec,
+        profile = codecProfile,
+        channels = channels?.toInt(),
+        isDefault = isDefault,
+        isForced = isForced,
+        isSelected = isSelected,
+        isExternal = isExternal,
+        externalFilename = externalFilename,
+        hearingImpaired = hearingImpaired,
+    )
+
+    private fun FfiHdrType.toModel(): HdrFormat = when (this) {
+        FfiHdrType.SDR -> HdrFormat.Sdr
+        FfiHdrType.HDR10 -> HdrFormat.Hdr10
+        FfiHdrType.HDR10_PLUS -> HdrFormat.Hdr10Plus
+        FfiHdrType.HLG -> HdrFormat.Hlg
+        FfiHdrType.DOLBY_VISION -> HdrFormat.DolbyVision
+    }
+}

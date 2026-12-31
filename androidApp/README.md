@@ -1,8 +1,13 @@
 # androidApp
 
-Jetpack Compose app for Android phones and tablets. The app currently draws the movie
-detail and series pages with sample data only; Rust FFI and libmpv are not
-connected yet.
+Jetpack Compose app for Android phones and tablets, aligned with the Apple app
+(`iosApp`). It connects to the Rust core via UniFFI Kotlin bindings (`velox-ffi`)
+and plays media with `libmpv` over JNA + JNI, covering Library, Sources & Folder
+browsing, Add Source (with NSD nearby discovery, SMB, WebDAV, and SAF local
+folders), Unified Search, Settings, Source Detail, First Run, Movie/Series
+Detail, and the full gesture/panel video player. Debug builds retain sample
+fixtures when launched with scenario extras or when native `.so` libraries are
+not bundled.
 
 ## Build and check
 
@@ -11,8 +16,17 @@ project-generator dependency. Use JDK 21, Android SDK platform 37
 (`platforms;android-37.0`), and Build-Tools 37.0.0. Python 3 standard library is
 the only build-script dependency.
 
+First generate the Kotlin UniFFI bindings (gitignored under `src/main/java/uniffi/`):
+
 ```bash
-python3 androidApp/build.py debug            # debug APK (sample data + artwork)
+./scripts/generate-bindings.sh               # host-built bindings for JVM tests / APK builds
+./scripts/build-android.sh                   # full build: fetches libmpv-android, cross-compiles libvelox_ffi.so, generates bindings, builds debug APK
+```
+
+Then run the direct SDK builder:
+
+```bash
+python3 androidApp/build.py debug            # debug APK (sample fallback + artwork)
 python3 androidApp/build.py debug --install -s emulator-5554
 python3 androidApp/build.py release          # R8 release APK
 python3 androidApp/build.py test             # JVM unit tests
@@ -48,12 +62,15 @@ Useful environment variables:
 - Debug signing uses `~/.android/debug.keystore` when present; otherwise a
   debug keystore is generated under `androidApp/build/keystore/`.
 
-## Native libraries and bindings (later)
+## Native libraries and bindings
 
-Run `../scripts/build-android.sh` to build the Rust library, generate bindings,
-and invoke the debug APK build:
+Run `./scripts/build-android.sh` to fetch `libmpv-android` (`libmpv.so` +
+`fonts.conf`), cross-compile `libvelox_ffi.so` for `arm64-v8a`, `armeabi-v7a`,
+and `x86_64`, generate Kotlin UniFFI bindings, and invoke the debug APK build:
 
 - `src/main/jniLibs/<abi>/libvelox_ffi.so`
+- `src/main/jniLibs/<abi>/libmpv.so`
+- `src/main/assets/fonts.conf`
 - `src/main/java/uniffi/velox_ffi/velox_ffi.kt`
 
 ## Screenshots
