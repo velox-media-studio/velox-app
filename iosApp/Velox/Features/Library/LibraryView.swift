@@ -34,6 +34,7 @@ struct LibraryView: View {
     #endif
     #if DEBUG
     @Environment(AppModel.self) private var app
+    @AppStorage(PosterBadgeChoice.key) private var posterBadges = PosterBadgeChoice.off
     @State private var stagedSample = false
     #endif
     @ScaledMetric(relativeTo: .body) private var captionLine: CGFloat = 20
@@ -108,6 +109,7 @@ struct LibraryView: View {
             await stageSample()
             #endif
         }
+        .task(id: posterBadges) { await store.setPosterBadges(posterBadges) }
         .veloxToast(message: toast, palette: palette)
         .onChange(of: covered) { _, covered in
             if covered {

@@ -95,17 +95,10 @@ struct SourcesStrings {
 
     func hiddenFiles(_ value: UInt64) -> String { count("msg.empty.text", value) }
 
+    /// The words after a video's size; the quality badges are drawn apart.
     func badges(_ entry: FolderEntry, details: FileDetails?) -> [String] {
-        guard !entry.isFolder, entry.category == .video else { return [] }
-        var result = FileBadge.badges(in: entry.name).map { badge in
-            switch badge {
-            case .uhd: "4K"
-            case .dolbyVision: self("badge.dolbyVision")
-            case .hdr: "HDR"
-            }
-        }
-        if details?.subtitle != nil { result.append(self("badge.subtitle")) }
-        return result
+        guard !entry.isFolder, entry.category == .video, details?.subtitle != nil else { return [] }
+        return [self("badge.subtitle")]
     }
 
     func size(_ entry: FolderEntry) -> String { entry.sizeBytes.map(SourceFormat.size) ?? "" }
@@ -128,6 +121,7 @@ struct SourcesStrings {
         return joined([
             entry.name, entry.title ?? "", size(entry), duration(entry), resume(entry),
             entry.isSeen ? self("watched") : "",
+            QualityBadgeRules.spoken(QualityBadgeRules.compact(entry.badges), locale: locale),
         ] + badges(entry, details: details))
     }
 }

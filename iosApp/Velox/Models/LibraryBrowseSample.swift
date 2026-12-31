@@ -342,7 +342,15 @@ actor SampleLibraryBrowseClient: LibraryBrowseClient {
         let items = wall(query)
         let start = min(max(0, offset), items.count)
         let end = min(start + max(0, limit), items.count)
-        return WallPage(items: Array(items[start..<end]), total: items.count, revision: revision)
+        var shown = Array(items[start..<end])
+        if query.posterBadges {
+            for index in shown.indices {
+                if case .asset(let name) = shown[index].poster {
+                    shown[index].badges = SampleQuality.posters[name.replacingOccurrences(of: "art_", with: "")] ?? []
+                }
+            }
+        }
+        return WallPage(items: shown, total: items.count, revision: revision)
     }
 
     func sections(_ query: WallQuery) async throws -> [WallSection] {

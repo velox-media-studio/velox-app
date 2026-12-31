@@ -42,7 +42,8 @@ nonisolated final class CoreLibraryBrowseClient: LibraryBrowseClient, @unchecked
             let services = try await host.openServices()
             let page = try await services.library.getLibraryPage(query: FfiLibraryQuery(
                 filter: Self.filter(query), sort: query.sort.ffi, direction: query.direction.ffi,
-                limit: UInt32(clamping: limit), offset: UInt32(clamping: offset)))
+                limit: UInt32(clamping: limit), offset: UInt32(clamping: offset),
+                posterBadges: query.posterBadges))
             return WallPage(
                 items: page.items.map(WallItem.init), total: Int(clamping: page.total),
                 revision: page.revision)

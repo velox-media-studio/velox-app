@@ -122,6 +122,8 @@ struct LibraryText {
         }
         if let left = item.unwatchedEpisodes, left > 0 { parts.append(format("a11y.episodesLeft", Int(left))) }
         if !item.available { parts.append(self("a11y.offline")) }
+        let marks = QualityBadgeRules.poster(item.badges)
+        if !marks.isEmpty { parts.append(QualityBadgeRules.spoken(marks, locale: locale)) }
         return parts.joined(separator: self("a11y.separator")) + self("a11y.end")
     }
 
