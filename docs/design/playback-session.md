@@ -437,3 +437,51 @@ VELOX_MODEL_SEED=7 VELOX_MODEL_RUNS=1 …                        # repeat one se
 A failure prints the seed, the shortest history that fails the same way, and the
 log. When real use shows a new habit of the player, add it to `tests/player.rs`
 first and see the test fail.
+
+## 14. Picture, sound, subtitle style, steps, and the A-B loop
+
+For whoever builds the player page. Each settings call takes the whole group;
+the core sends only what changed. The current values are in the player state
+(`picture`, `sound`, `subtitle_style`, `loop_start_ms`, `loop_end_ms`), so
+draw the panels from the state. Values out of range are refused and nothing
+changes. Settings last as long as the session, over file changes, retries, and
+reloads. They are not saved: the app stores them and sets them again for a new
+session. `default_picture_settings`, `default_sound_settings`,
+`default_subtitle_style`, and `equalizer_band_hz` give the starting values.
+
+| Call | What it controls |
+|---|---|
+| `set_picture` | fit / fill / stretch, aspect, rotation on top of the file's own, brightness, contrast, saturation, gamma, hue (-50 to 50), HDR passthrough, deinterlace, hardware decoding |
+| `set_sound` | boost 100-200 %, night mode, ten equalizer bands (-12 to 12 dB) |
+| `set_subtitle_style` | font, size 60-180 %, lift 0-100, colour, outline 0-6, background |
+| `step_frame_forward` / `backward` | one frame; pauses first |
+| `next_subtitle_line` / `previous_subtitle_line` | jumps between lines; does nothing without a subtitle |
+| `set_loop_start` / `set_loop_end` / `clear_loop` | loops once both ends are set; cleared with the file, kept over a retry |
+| `playback_details` | codec, size, bit rate, HDR type, decoder, dropped frames, file size; read it once a second; what the player does not report is empty |
+
+`hdr_passthrough` and `hardware_decoding` are the same settings as in the
+player config, so changing the config changes them too.
+
+Sliders can call `set_sound` for every value they pass. The core sends at most
+one round of changes each 100 ms, and changes gains by filter commands, without
+rebuilding the filters. Turning a part on or off (first boost, night mode)
+rebuilds them; the sound continues. The limiter sits at the end of the filters,
+so use the boost, not a volume above 100, which is applied after it and can
+clip.
+
+Where something does not work:
+
+- **ASS subtitles** keep their own font and colours; only size and lift apply.
+- **Graphic subtitles** (PGS, VobSub) take size and lift, but not font,
+  colour, outline, or background.
+- **The second subtitle** is shown at the top with the same font and colour.
+  Size and lift do not apply to it.
+- **Passthrough output** ignores the sound settings.
+- **Deinterlacing with hardware decoding** copies each frame back and filters
+  it on the CPU. On macOS, interlaced H.264 and MPEG-2 are decoded in software
+  anyway. Not measured on Android.
+- **Next line in an embedded subtitle** reaches as far as the player has read:
+  about 30 seconds, less for very high bit rates. External subtitle files have
+  no such limit.
+- **The A-B loop** turns back when playback runs into B. A seek past B by the
+  user plays on. Setting B at or behind the current position jumps to A.
