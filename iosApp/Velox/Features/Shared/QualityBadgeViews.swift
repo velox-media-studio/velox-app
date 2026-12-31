@@ -36,6 +36,8 @@ struct QualityBadges: View {
     var size: QualityBadgeSize = .large
     var surface: QualityBadgeSurface = .page
     var output: QualityOutput? = nil
+    /// False once a lit badge has had its sweep of light.
+    var sweeps = true
     let palette: VeloxPalette
     @Environment(\.locale) private var locale
     /// Follows Dynamic Type, up to twice the size so a row never breaks.
@@ -54,7 +56,7 @@ struct QualityBadges: View {
                 ForEach(drawn, id: \.self) { badge in
                     QualityBadgeLabel(
                         badge: badge, size: size, scale: scale, surface: surface,
-                        output: badge.group == .dynamicRange ? output : nil, palette: palette
+                        output: badge.group == .dynamicRange ? output : nil, sweeps: sweeps, palette: palette
                     )
                 }
             }
@@ -71,6 +73,7 @@ private struct QualityBadgeLabel: View {
     let scale: CGFloat
     let surface: QualityBadgeSurface
     let output: QualityOutput?
+    let sweeps: Bool
     let palette: VeloxPalette
 
     var body: some View {
@@ -83,7 +86,7 @@ private struct QualityBadgeLabel: View {
             .frame(height: size.height * scale)
             .background { shape.fill(fill) }
             .overlay { if let border { shape.strokeBorder(border, lineWidth: 1) } }
-            .modifier(LitGlow(lit: output == .hdr, shape: shape, glow: palette.lamp))
+            .modifier(LitGlow(lit: output == .hdr, sweeps: sweeps, shape: shape, glow: palette.lamp))
     }
 
     private var words: Text {
@@ -152,7 +155,8 @@ private struct QualityBadgeLabel: View {
             if isRange { return palette.lampText.opacity(0.62) }
             return isNeutral ? palette.faintText.opacity(0.55) : palette.faintText
         case .artwork:
-            return isRange ? VeloxPalette.dark.lampText.opacity(0.62) : nil
+            if isRange { return VeloxPalette.dark.lampText.opacity(0.62) }
+            return isNeutral ? VeloxPalette.dark.faintText.opacity(0.55) : VeloxPalette.dark.faintText
         case .lightSelection:
             return isRange ? Color(hex: 0x855009) : Color(hex: 0x4B4842).opacity(0.45)
         }
@@ -162,13 +166,14 @@ private struct QualityBadgeLabel: View {
 /// The glow of a lit badge, with one sweep of light when it first appears.
 private struct LitGlow<Outline: Shape>: ViewModifier {
     let lit: Bool
+    let sweeps: Bool
     let shape: Outline
     let glow: Color
 
     func body(content: Content) -> some View {
         if lit {
             content
-                .overlay { LightSweep().clipShape(shape).allowsHitTesting(false) }
+                .overlay { if sweeps { LightSweep().clipShape(shape).allowsHitTesting(false) } }
                 .shadow(color: glow.opacity(0.42), radius: 6)
         } else {
             content

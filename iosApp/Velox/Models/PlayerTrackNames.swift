@@ -51,19 +51,6 @@ enum PlayerTrackNames {
         return Row(name: name, detail: join(parts, locale: locale))
     }
 
-    /// "4K Dolby Vision, Atmos"; nil when there is nothing to say.
-    static func headline(
-        width: UInt32, height: UInt32, hdr: HdrFormat?, atmos: Bool, locale: Locale
-    ) -> String? {
-        var picture: [String] = []
-        if let resolution = VeloxSpec.resolutionLabel(width: width, height: height) { picture.append(resolution) }
-        if let hdr = VeloxSpec.hdrLabel(hdr, locale: locale) { picture.append(hdr) }
-        var parts: [String] = []
-        if !picture.isEmpty { parts.append(picture.joined(separator: " ")) }
-        if atmos { parts.append(L10n.string("spec.atmos", locale: locale)) }
-        return parts.isEmpty ? nil : join(parts, locale: locale)
-    }
-
     static func saysAtmos(_ media: MediaTrack) -> Bool {
         [media.profile, media.title].contains {
             $0?.localizedCaseInsensitiveContains("atmos") == true || $0?.contains("全景声") == true
@@ -88,7 +75,7 @@ enum PlayerTrackNames {
         return text("sub.embedded", locale)
     }
 
-    private static func codecName(_ media: MediaTrack) -> String? {
+    static func codecName(_ media: MediaTrack) -> String? {
         if let profile = media.profile, profile.uppercased().hasPrefix("DTS") { return profile }
         guard let codec = media.codec?.lowercased(), !codec.isEmpty else { return nil }
         if codec.hasPrefix("pcm") { return "PCM" }

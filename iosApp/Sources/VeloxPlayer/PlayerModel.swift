@@ -148,7 +148,7 @@ public final class PlayerModel {
     /// Set at launch, before the first file is opened.
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
-    var playsOverNetwork = false
+    public internal(set) var playsOverNetwork = false
     var networkChanges = 0
     /// Seeks sent because a drag ended.
     private(set) var debugScrubSeeks = 0
