@@ -547,6 +547,8 @@ clip.
 Text subtitles always stay inside the picture, not in the black bars around it,
 and their size follows the height of the picture. When the picture fills the
 window and is cropped, they are placed and sized by the window instead.
+With the black bars cut (below), text is sized up to make up for the shorter
+picture.
 
 `set_subtitle_placement` is for a layout with room below the picture, such as
 an upright phone. With `below_picture` the picture sits at the top of the
@@ -609,6 +611,11 @@ of the seek bar frame grabber.
 - The player gets `video-crop` in source pixels, translated back from the
   file's own rotation. It is also a per-file load option, so it does not
   carry to the next file.
+- The player sizes text by the height of the picture, so `sub-scale` is
+  multiplied by the whole height over the height kept (the widths when the
+  picture is turned on its side, by the file or by the user). Text stays the
+  same size beside the people. Picture subtitles are not scaled, nor is a
+  filled window, whose text is sized by the window.
 - Results from 5 or more counted pictures are kept per file (`file_bars`,
   dropped when the file changes) and cut from the first frame. Files outside
   the library are remembered for the session. A result found before the
@@ -627,17 +634,22 @@ with a cut the picture keeps the chosen shape; a file whose keyframes are too
 sparse to give 3 different pictures is not cut; a result of a video under
 about 32 seconds never shrinks.
 
-Limit, not yet dealt with: the player lays ASS subtitles out over the cut
-picture instead of the frame they were written for. Measured with 2.39:1 in a
-1920x1080 frame, in a 1920x1080 window, with the software render API:
+Limits, not yet dealt with. The player lays text out over the cut picture
+instead of the frame it was written for, and `sub-scale` does not reach ASS
+events placed by `\pos`. Measured with 2.39:1 in a 1920x1080 frame, with the
+software render API:
 
-- Text is 74% of its size (804 / 1080), positioned or not, SRT too.
-- A `\pos` point moves towards the middle in the cut direction by
+- Plain SRT and ASS text is the same height before and after the cut in a
+  wide and in an upright window.
+- A `\pos` event's text is 74% of its size (804 / 1080).
+- Its point moves towards the middle in the cut direction by
   `bar * (1 - 2 * y / 1080)`: 92 pixels down at y = 180, 77 up at y = 840,
   up to the whole 138-pixel bar at the edges, nothing at the middle.
 - Vector drawings (`\p`) are squeezed to 74% in that direction only.
 - With 4:3 in 16:9 the same happens sideways: up to the 240-pixel bar, and
   drawings are 75% as wide.
+- Text moved below the picture (`below_picture`) is not scaled either, and is
+  74% of the size the layout asked for.
 
 Picture subtitles (PGS, VobSub) were not measured.
 

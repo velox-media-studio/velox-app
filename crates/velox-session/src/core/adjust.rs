@@ -10,9 +10,9 @@ use super::player::Sent;
 use super::*;
 use velox_player::{
     placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
-    SubtitlePlacement, SubtitleStyle, TrackType,
+    SubtitlePlacement, SubtitleStyle, TrackType, VideoFit,
 };
-use velox_preview::bars::{BarsReport, FoundBars};
+use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
 /// Least time between two rounds of changes, so that a dragged slider does not
 /// send every value it passes.
@@ -445,29 +445,55 @@ impl<R: Clone> SessionCore<R> {
         })
     }
 
-    /// What `video-crop` should be for the file in the player.
-    fn video_crop(&self) -> String {
-        let Some(attempt) = self.attempt.as_ref() else {
-            return String::new();
-        };
-        let Some(found) = attempt
+    /// The part of the picture to keep of the file in the player.
+    fn crop_rect(&self) -> Option<CropRect> {
+        let attempt = self.attempt.as_ref()?;
+        let found = attempt
             .content
             .bars
-            .filter(|_| self.adjust.picture.crop_bars)
-        else {
-            return String::new();
-        };
+            .filter(|_| self.adjust.picture.crop_bars)?;
         let mirror = &attempt.mirror;
         let params = &mirror.video_params;
         // Before the picture's size is known, what was remembered.
-        let rect = if params.width > 0 && params.height > 0 {
+        if params.width > 0 && params.height > 0 {
             found
                 .bars
                 .crop(params.width, params.height, mirror.file_rotation)
         } else {
             found.rect
-        };
-        rect.map(|rect| rect.to_string()).unwrap_or_default()
+        }
+    }
+
+    /// What `video-crop` should be.
+    fn video_crop(&self) -> String {
+        self.crop_rect()
+            .map(|rect| rect.to_string())
+            .unwrap_or_default()
+    }
+
+    /// `sub-scale` for a cut picture, `None` where the usual value stands.
+    ///
+    /// The player sizes text by the picture's height, so text would shrink
+    /// beside the people in a picture cut shorter. Filled text is sized by the
+    /// window already. Text moved below the picture keeps the size the layout
+    /// asked for, though that too still shrinks with the cut. Subtitles made of
+    /// pictures are left as they are.
+    fn cut_text_scale(&self, graphic: bool) -> Option<String> {
+        let adjust = &self.adjust;
+        if graphic || adjust.picture.fit == VideoFit::Fill || adjust.placement.below_picture {
+            return None;
+        }
+        let rect = self.crop_rect()?;
+        let mirror = &self.attempt.as_ref()?.mirror;
+        let params = &mirror.video_params;
+        if params.width == 0 || params.height == 0 {
+            return None;
+        }
+        let turn = mirror.file_rotation + i64::from(adjust.picture.rotation);
+        let factor = cut_factor(rect, params.width, params.height, turn);
+        let percent =
+            f64::from(adjust.style.size_percent) * f64::from(adjust.placement.scale_percent);
+        Some(format!("{:.2}", percent / 10_000.0 * factor))
     }
 
     /// A search for black bars found, or changed, its answer.
@@ -526,6 +552,7 @@ impl<R: Clone> SessionCore<R> {
 
     fn sync_settings(&mut self) {
         let graphic = self.shows_graphic_subtitle();
+        let text_scale = self.cut_text_scale(graphic);
         let adjust = &self.adjust;
         let font = &self.config.subtitle.font_family;
         let properties = placed_properties(
@@ -537,6 +564,10 @@ impl<R: Clone> SessionCore<R> {
         );
         let changed: Vec<_> = properties
             .into_iter()
+            .map(|(name, value)| match &text_scale {
+                Some(scale) if name == "sub-scale" => (name, scale.clone()),
+                _ => (name, value),
+            })
             .chain([("video-crop", self.video_crop())])
             .filter(|(name, value)| adjust.sent.get(name) != Some(value))
             .collect();
@@ -588,5 +619,42 @@ impl<R: Clone> SessionCore<R> {
 
     pub(super) fn on_sound_command_failed(&mut self) {
         self.adjust.stale = true;
+    }
+}
+
+/// How many times taller the whole picture stands on screen than the part kept,
+/// for a picture turned `turn` degrees: on its side, the widths are what stand.
+fn cut_factor(rect: CropRect, width: u32, height: u32, turn: i64) -> f64 {
+    let (whole, kept) = if turn.rem_euclid(180) == 90 {
+        (width, rect.width)
+    } else {
+        (height, rect.height)
+    };
+    f64::from(whole) / f64::from(kept.max(1))
+}
+
+#[cfg(test)]
+mod cut_factor_tests {
+    use super::{cut_factor, CropRect};
+
+    #[test]
+    fn the_side_that_stands_upright_decides() {
+        let rect = |width, height| CropRect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 0), 1080.0 / 804.0);
+        // Cut at the sides only, the picture stands as tall as before.
+        assert_eq!(cut_factor(rect(1440, 1080), 1920, 1080, 180), 1.0);
+        // Turned on its side, those sides are what shortens it.
+        assert_eq!(
+            cut_factor(rect(1440, 1080), 1920, 1080, 90),
+            1920.0 / 1440.0
+        );
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 270), 1.0);
+        // The file's turn and the user's add up.
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 360), 1080.0 / 804.0);
     }
 }

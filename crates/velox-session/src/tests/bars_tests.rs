@@ -7,7 +7,8 @@ use crate::core::types::TrackWrite;
 use crate::{
     BarsState, FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory,
     GrabberInfo, PictureSettings, PreviewEvent, PreviewInput, PreviewListener, PreviewPolicy,
-    PreviewSetup, Recalled, TrackMemory, UnavailableReason,
+    PreviewSetup, Recalled, SubtitlePlacement, SubtitleStyle, TrackMemory, UnavailableReason,
+    VideoFit,
 };
 use velox_preview::bars::{Bars, FoundBars};
 
@@ -489,5 +490,85 @@ fn a_result_kept_without_a_rectangle_is_completed() {
     writes_crop(&env, "1920x864+0+108");
     let completed = [Some("1920x864+0+108".to_string())];
     assert!(wait_until(Duration::from_secs(3), || kept_rects(&memory) == completed));
+    env.session.close().unwrap();
+}
+
+/// The `sub-scale` last written to the player.
+fn writes_scale(env: &TestEnv, wanted: &str) {
+    let last = || {
+        let props = env.bridge.string_props.lock().unwrap();
+        props
+            .iter()
+            .rev()
+            .find(|(name, _)| name == "sub-scale")
+            .map(|(_, value)| value.clone())
+    };
+    assert!(
+        wait_until(Duration::from_secs(3), || {
+            env.clock.advance(Duration::from_millis(200));
+            env.session.test_settle();
+            last().as_deref() == Some(wanted)
+        }),
+        "wanted {wanted}, last {:?}",
+        last()
+    );
+}
+
+#[test]
+fn text_is_drawn_larger_for_a_picture_cut_shorter() {
+    let env = test_env();
+    let _fake = search(&env);
+    open_two(&env);
+    start(&env, "a.mkv");
+    let style = SubtitleStyle {
+        size_percent: 120,
+        ..SubtitleStyle::default()
+    };
+    env.session.set_subtitle_style(style).unwrap();
+    writes_scale(&env, "1.20");
+
+    // 660 of 1080 lines are kept.
+    crop(&env, true);
+    writes_crop(&env, CROP);
+    writes_scale(&env, "1.96");
+
+    // Neither a filled window nor text below the picture is scaled.
+    let filled = PictureSettings {
+        fit: VideoFit::Fill,
+        crop_bars: true,
+        ..PictureSettings::default()
+    };
+    env.session.set_picture(filled).unwrap();
+    writes_scale(&env, "1.20");
+    crop(&env, true);
+    writes_scale(&env, "1.96");
+    let below = SubtitlePlacement {
+        below_picture: true,
+        ..SubtitlePlacement::default()
+    };
+    env.session.set_subtitle_placement(below).unwrap();
+    writes_scale(&env, "1.20");
+    env.session
+        .set_subtitle_placement(SubtitlePlacement::default())
+        .unwrap();
+    writes_scale(&env, "1.96");
+
+    // Subtitles made of pictures keep their size.
+    let tracks = r#"[{"id":1,"type":"video"},
+        {"id":1,"type":"sub","codec":"hdmv_pgs_subtitle","selected":true}]"#;
+    env.session
+        .on_property_changed("track-list", PropertyValue::Text(tracks.into()))
+        .unwrap();
+    writes_scale(&env, "1.20");
+    env.session
+        .on_property_changed(
+            "track-list",
+            PropertyValue::Text(tracks.replace("hdmv_pgs_subtitle", "subrip")),
+        )
+        .unwrap();
+    writes_scale(&env, "1.96");
+
+    crop(&env, false);
+    writes_scale(&env, "1.20");
     env.session.close().unwrap();
 }

@@ -95,6 +95,15 @@ fn assert_cut(session: &PlayerSession, name: &str, [w, h, x, y]: [u32; 4]) {
     println!("{name}: content {w}x{h}+{x}+{y} cut {cut}");
 }
 
+fn assert_sub_scale(session: &PlayerSession, name: &str, wanted: f64) {
+    until(session, name, |s| {
+        read(s, "sub-scale")
+            .parse::<f64>()
+            .is_ok_and(|scale| (scale - wanted).abs() < 0.006)
+    });
+    println!("{name}: sub-scale {}", read(session, "sub-scale"));
+}
+
 #[test]
 fn real_bars_are_cut_from_every_shape_and_restored() {
     let Some(lib) = require_libmpv() else { return };
@@ -178,14 +187,25 @@ fn real_bars_are_cut_from_every_shape_and_restored() {
                 left > 0.0 && top == 0.0
             );
 
+            // Text grows by what the picture standing on screen lost in height.
+            let [width, height, ..] = rect(&read(session, "video-crop")).unwrap();
+            let lost = if index == 2 {
+                f64::from(state.video.width) / f64::from(width)
+            } else {
+                f64::from(state.video.height) / f64::from(height)
+            };
+            assert_sub_scale(session, &name, lost);
+
             // Off and on again while paused.
             set(session, false, hardware);
             until(session, "cut removed", |s| {
                 read(s, "video-crop").is_empty()
                     || rect(&read(s, "video-crop")).is_some_and(|r| r[0] == 0)
             });
+            assert_sub_scale(session, &name, 1.0);
             set(session, true, hardware);
             assert_cut(session, &name, *content);
+            assert_sub_scale(session, &name, lost);
         }
     }
 
