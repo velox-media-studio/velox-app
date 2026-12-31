@@ -185,8 +185,14 @@ fn real_frame_steps_move_one_frame() {
     // Stepping while playing pauses first.
     session.step_frame(false).expect("step while playing");
     wait(session, "paused", |s| s.state().paused);
+    // The player plays that frame later; a seek sent before it has done so
+    // ends one frame past its target.
+    std::thread::sleep(Duration::from_millis(500));
 
     seek_paused(session, 2_000);
+    wait(session, "the exact start", |s| {
+        (number(s, "time-pos") - 2.0).abs() < 0.003
+    });
     for (backward, expected) in [(false, 2_033), (false, 2_066), (true, 2_033), (true, 2_000)] {
         session.step_frame(backward).expect("step");
         wait(session, "one frame", |s| {
