@@ -40,6 +40,7 @@ final class PlayerPageState {
     /// Grows with every touch of a control, which restarts the hiding timer.
     private(set) var interaction = 0
     var panel: PlayerPanelKind?
+    let scrub = PlayerScrubState()
     /// The half of the list tab last looked at.
     var listSection = PlaylistSection.playlist
     private(set) var locked = false
