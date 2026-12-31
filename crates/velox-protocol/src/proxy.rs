@@ -6,6 +6,7 @@ use bytes::Bytes;
 use std::collections::HashMap;
 use std::io;
 use std::net::{Ipv4Addr, SocketAddr};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use thiserror::Error;
@@ -32,8 +33,10 @@ pub enum ProxyError {
 /// Result of [`LocalRangeProxy::ensure_alive`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProxyAddrStatus {
-    /// The existing listener is reachable; the address did not change.
+    /// The existing listener is reachable.
     Unchanged,
+    /// The listener was broken and was rebuilt on the same address.
+    Restarted,
     /// The original port could not be reclaimed and the proxy is now listening
     /// on a new address.
     Rebound(SocketAddr),
@@ -88,6 +91,8 @@ struct SourceEntry {
     delivery: std::sync::Mutex<Delivery>,
     cancel: CancellationToken,
     filename: Option<String>,
+    /// The listener generation when the URL was last handed out.
+    url_generation: AtomicU64,
 }
 
 enum ListenerCommand {
@@ -99,6 +104,9 @@ struct ProxyInner {
     addr: std::sync::Mutex<SocketAddr>,
     registry: std::sync::Mutex<HashMap<String, Arc<SourceEntry>>>,
     ensure_lock: tokio::sync::Mutex<()>,
+    /// Counts the listeners given up as broken. A system that takes the
+    /// listener away takes the open connections with it.
+    generation: AtomicU64,
     shutdown: CancellationToken,
     listener_tx: mpsc::UnboundedSender<ListenerCommand>,
     /// Cancelled and replaced to cut every open connection.
@@ -110,6 +118,8 @@ struct ProxyInner {
     injected_accept_errors: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
     accept_errors_handled: std::sync::atomic::AtomicUsize,
+    #[cfg(test)]
+    injected_bind_errors: std::sync::atomic::AtomicUsize,
     #[cfg(test)]
     force_probe_failure: std::sync::atomic::AtomicBool,
 }
@@ -123,6 +133,14 @@ impl ProxyInner {
                 std::sync::atomic::Ordering::SeqCst,
                 |value| value.checked_sub(1),
             )
+            .is_ok()
+    }
+
+    fn take_injected_bind_error(&self) -> bool {
+        self.injected_bind_errors
+            .try_update(Ordering::SeqCst, Ordering::SeqCst, |value| {
+                value.checked_sub(1)
+            })
             .is_ok()
     }
 }
@@ -146,6 +164,7 @@ impl LocalRangeProxy {
             addr: std::sync::Mutex::new(addr),
             registry: std::sync::Mutex::new(HashMap::new()),
             ensure_lock: tokio::sync::Mutex::new(()),
+            generation: AtomicU64::new(0),
             shutdown: CancellationToken::new(),
             listener_tx,
             #[cfg(feature = "test-hooks")]
@@ -156,6 +175,8 @@ impl LocalRangeProxy {
             injected_accept_errors: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             accept_errors_handled: std::sync::atomic::AtomicUsize::new(0),
+            #[cfg(test)]
+            injected_bind_errors: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             force_probe_failure: std::sync::atomic::AtomicBool::new(false),
         });
@@ -206,6 +227,7 @@ impl LocalRangeProxy {
             delivery: std::sync::Mutex::new(Delivery::default()),
             cancel,
             filename: filename.map(str::to_string),
+            url_generation: AtomicU64::new(self.inner.generation.load(Ordering::SeqCst)),
         });
         lock(&self.inner.registry).insert(token.clone(), entry);
         let base = format!("http://{}/stream/{}", self.addr(), token);
@@ -229,7 +251,9 @@ impl LocalRangeProxy {
 
     /// Checks whether the current listener is reachable. If not, rebinds on the
     /// original port (keeping existing URLs valid) or, if that port is no
-    /// longer available, binds a new ephemeral port and reports it.
+    /// longer available, binds a new ephemeral port and reports it. Either way
+    /// the connections made before are to be taken for dead, see
+    /// [`Self::url_is_stale`].
     pub async fn ensure_alive(&self) -> Result<ProxyAddrStatus, ProxyError> {
         let _guard = self.inner.ensure_lock.lock().await;
         let current = self.addr();
@@ -254,11 +278,12 @@ impl LocalRangeProxy {
                 "proxy has been shut down",
             )));
         }
+        self.inner.generation.fetch_add(1, Ordering::SeqCst);
         self.release_listener().await?;
         match TcpListener::bind(current).await {
             Ok(listener) => {
                 self.send_listener(listener)?;
-                Ok(ProxyAddrStatus::Unchanged)
+                Ok(ProxyAddrStatus::Restarted)
             }
             Err(_) => {
                 let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await?;
@@ -306,7 +331,10 @@ impl LocalRangeProxy {
     pub fn url_for(&self, token: &str) -> Option<String> {
         let filename = {
             let registry = lock(&self.inner.registry);
-            registry.get(token).map(|entry| entry.filename.clone())?
+            let entry = registry.get(token)?;
+            let generation = self.inner.generation.load(Ordering::SeqCst);
+            entry.url_generation.store(generation, Ordering::SeqCst);
+            entry.filename.clone()
         };
         let base = format!("http://{}/stream/{}", self.addr(), token);
         Some(match filename {
@@ -315,6 +343,16 @@ impl LocalRangeProxy {
             }
             _ => base,
         })
+    }
+
+    /// Whether the listener was given up since the URL of `token` was last
+    /// handed out, so that a player still holding that URL has to load it
+    /// again. Call [`Self::ensure_alive`] first.
+    pub fn url_is_stale(&self, token: &str) -> bool {
+        let generation = self.inner.generation.load(Ordering::SeqCst);
+        lock(&self.inner.registry)
+            .get(token)
+            .is_some_and(|entry| entry.url_generation.load(Ordering::SeqCst) != generation)
     }
 
     /// Requests that in-flight retries for `token` skip their backoff wait and
@@ -580,7 +618,16 @@ async fn run_accept_loop(
                         Err(_) => *lock(&inner.addr),
                     };
                     drop(current);
-                    match TcpListener::bind(listen_addr).await {
+                    inner.generation.fetch_add(1, Ordering::SeqCst);
+                    #[cfg(test)]
+                    let bound = if inner.take_injected_bind_error() {
+                        Err(io::Error::from(io::ErrorKind::AddrInUse))
+                    } else {
+                        TcpListener::bind(listen_addr).await
+                    };
+                    #[cfg(not(test))]
+                    let bound = TcpListener::bind(listen_addr).await;
+                    match bound {
                         Ok(rebound) => {
                             tracing::info!(%listen_addr, "proxy listener rebound after repeated accept errors");
                             listener = Some(rebound);
@@ -1018,7 +1065,7 @@ mod tests {
         let status = proxy.ensure_alive().await?;
         let new_addr = match status {
             ProxyAddrStatus::Rebound(addr) => addr,
-            ProxyAddrStatus::Unchanged => panic!("expected rebound"),
+            other => panic!("expected rebound, got {other:?}"),
         };
         let updated = proxy.url_for(&token).ok_or("missing url")?;
         assert!(updated.starts_with(&format!("http://{new_addr}/stream/{token}/")));
@@ -1213,6 +1260,44 @@ mod tests {
         Ok(())
     }
 
+    /// The accept loop gives a listener up on its own and cannot bind again:
+    /// only `ensure_alive` brings it back.
+    #[tokio::test]
+    async fn ensure_alive_brings_back_a_listener_that_could_not_be_rebound(
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let proxy = LocalRangeProxy::start().await?;
+        let payload = Bytes::from_static(b"abcdefghijklmnopqrstuvwxyz");
+        let (token, _url) = proxy
+            .register_source(
+                Arc::new(MemorySource(payload.clone())),
+                ReadAheadConfig::default(),
+            )
+            .await;
+        let address = proxy.addr();
+        proxy.inner.injected_bind_errors.store(1, Ordering::SeqCst);
+        proxy
+            .inner
+            .injected_accept_errors
+            .store(ACCEPT_ERROR_REBIND_AFTER as usize, Ordering::SeqCst);
+        // Wakes the loop, which fails and gives the listener up.
+        let _ = TcpStream::connect(address).await;
+        timeout(Duration::from_secs(5), async {
+            while TcpStream::connect(address).await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await?;
+        assert!(proxy.url_is_stale(&token));
+        assert_eq!(proxy.ensure_alive().await?, ProxyAddrStatus::Restarted);
+        assert!(proxy.url_for(&token).is_some());
+        assert!(!proxy.url_is_stale(&token));
+        let (head, body) = fetch_body(address, &format!("/stream/{token}")).await?;
+        assert!(head.starts_with("HTTP/1.1 200 OK"), "head: {head}");
+        assert_eq!(body, payload);
+        assert_eq!(proxy.ensure_alive().await?, ProxyAddrStatus::Unchanged);
+        Ok(())
+    }
+
     #[tokio::test]
     async fn ensure_alive_reports_new_port_when_old_port_taken(
     ) -> Result<(), Box<dyn std::error::Error>> {
@@ -1236,7 +1321,7 @@ mod tests {
         let status = proxy.ensure_alive().await?;
         let new_addr = match status {
             ProxyAddrStatus::Rebound(addr) => addr,
-            ProxyAddrStatus::Unchanged => panic!("expected a rebound port"),
+            other => panic!("expected a rebound port, got {other:?}"),
         };
         assert_ne!(new_addr, old_addr);
         assert_eq!(proxy.addr(), new_addr);
