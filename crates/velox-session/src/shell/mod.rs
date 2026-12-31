@@ -66,6 +66,7 @@ pub(crate) type UrlHook = Arc<dyn Fn(&str) + Send + Sync>;
 #[derive(Default)]
 pub(crate) struct TestHooks {
     pub scan: Option<Arc<dyn Fn() + Send + Sync>>,
+    pub scan_entry: Option<Arc<dyn Fn() + Send + Sync>>,
     pub add_sub: Option<Arc<dyn Fn() + Send + Sync>>,
     pub add_subtitle_check: Option<Arc<dyn Fn() + Send + Sync>>,
     pub open_after_subscribe: Option<UrlHook>,
@@ -743,6 +744,21 @@ impl Inner {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .scan
+                .clone();
+            if let Some(hook) = hook {
+                hook();
+            }
+        }
+    }
+
+    pub(crate) fn run_scan_entry_hook(&self) {
+        #[cfg(test)]
+        {
+            let hook = self
+                .test_hooks
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .scan_entry
                 .clone();
             if let Some(hook) = hook {
                 hook();

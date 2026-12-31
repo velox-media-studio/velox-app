@@ -810,12 +810,16 @@ fn collect_local_listing(
     prefix: &str,
     video_stem_lower: &str,
     video_name_lower: &str,
-) -> Vec<CompanionEntry> {
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<CompanionEntry>> {
     let Ok(read) = fs::read_dir(parent) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let mut entries = Vec::new();
     for entry in read.flatten() {
+        if stop() {
+            return None;
+        }
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
             continue;
         };
@@ -845,7 +849,8 @@ fn collect_local_listing(
                 &name,
                 video_stem_lower,
                 video_name_lower,
-            ));
+                stop,
+            )?);
         } else if !prefix.is_empty() && !prefix.contains('/') {
             let lower = name.to_lowercase();
             if lower == video_stem_lower || lower == video_name_lower {
@@ -854,11 +859,12 @@ fn collect_local_listing(
                     &format!("{prefix}/{name}"),
                     video_stem_lower,
                     video_name_lower,
-                ));
+                    stop,
+                )?);
             }
         }
     }
-    entries
+    Some(entries)
 }
 
 /// Scans the directory containing `video` for companion subtitle files.
@@ -868,19 +874,30 @@ fn collect_local_listing(
 /// longer video filename in the same directory belongs to that longer video.
 /// At most `limit` files are returned in deterministic filename order.
 pub fn scan_companion_subtitles(video: &Path, limit: usize) -> Vec<CompanionSubtitle> {
+    scan_companion_subtitles_unless(video, limit, &|| false).unwrap_or_default()
+}
+
+/// Like [`scan_companion_subtitles`], but gives up with `None` once `stop` says
+/// so. It is asked before each directory entry: a folder can hold so many that
+/// listing it takes seconds, and a replaced scan must not keep its worker.
+pub(crate) fn scan_companion_subtitles_unless(
+    video: &Path,
+    limit: usize,
+    stop: &dyn Fn() -> bool,
+) -> Option<Vec<CompanionSubtitle>> {
     let Some(parent) = video.parent() else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let Some(video_name) = video.file_name().and_then(|s| s.to_str()) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let Some((video_stem, _)) = split_name_extension(video_name) else {
-        return Vec::new();
+        return Some(Vec::new());
     };
     let video_stem_lower = video_stem.to_lowercase();
     let video_name_lower = video_name.to_lowercase();
-    let entries = collect_local_listing(parent, "", &video_stem_lower, &video_name_lower);
-    match_companion_subtitles_limited(video_name, &entries, limit)
+    let entries = collect_local_listing(parent, "", &video_stem_lower, &video_name_lower, stop)?;
+    let found = match_companion_subtitles_limited(video_name, &entries, limit)
         .into_iter()
         .map(|matched| {
             let mut path = parent.to_path_buf();
@@ -892,7 +909,8 @@ pub fn scan_companion_subtitles(video: &Path, limit: usize) -> Vec<CompanionSubt
                 tags: matched.tags,
             }
         })
-        .collect()
+        .collect();
+    Some(found)
 }
 
 /// Writes a downloaded VobSub `.idx`/`.sub` pair under the subtitle cache with

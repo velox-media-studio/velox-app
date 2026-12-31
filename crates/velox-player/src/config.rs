@@ -290,7 +290,12 @@ impl PlayerConfig {
         opts.insert("sub-use-margins".into(), "no".into());
         opts.insert("sub-scale-with-window".into(), "no".into());
         opts.insert("embeddedfonts".into(), "yes".into());
+        // The session looks for the files that go with a video. A player that
+        // looks too lists the whole folder on every load, and while it does,
+        // the commands behind that load wait.
         opts.insert("sub-auto".into(), "no".into());
+        opts.insert("audio-file-auto".into(), "no".into());
+        opts.insert("cover-art-auto".into(), "no".into());
 
         opts.insert("alang".into(), self.preferred_audio_languages.join(","));
         opts.insert("slang".into(), self.subtitle.preferred_languages.join(","));
