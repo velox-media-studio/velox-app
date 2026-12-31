@@ -1,9 +1,8 @@
 #if os(iOS)
 import XCTest
 
-/// The player page held upright, on films opened from the app's own folder.
-/// Skipped unless `VELOX_UPRIGHT` is set and that folder holds the test films
-/// (`one.mkv`, `wide.mkv`, `tall.mkv`).
+/// The player page held upright. Skipped unless `VELOX_UPRIGHT` names a folder
+/// holding the test films (`one.mkv`, `wide.mkv`, `tall.mkv`).
 final class PlayerUprightUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
@@ -69,7 +68,7 @@ final class PlayerUprightUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
 
         element(app, "playerClose").tap()
-        XCTAssertTrue(element(app, "sourceRow-one.mkv").waitForExistence(timeout: 10))
+        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 10))
     }
 
     @MainActor
@@ -122,8 +121,12 @@ final class PlayerUprightUITests: XCTestCase {
 
     @MainActor
     func test05NoLink() throws {
-        let app = open("one.mkv", extra: ["-veloxFakeLink", "stalled"], turned: false)
-        if !isPad { turnUpright(app) }
+        // With the link gone there is no turn button; the phone itself is turned.
+        let app = open("one.mkv", extra: ["-veloxFakeLink", "stalled"], turned: !isPad)
+        if !isPad {
+            XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
+            turnUpright(app)
+        }
         let title = element(app, "playerLostTitle")
         XCTAssertTrue(title.waitForExistence(timeout: 10))
         XCTAssertTrue(element(app, "playerClose").isHittable)
@@ -172,8 +175,8 @@ final class PlayerUprightUITests: XCTestCase {
         sleep(1)
     }
 
-    /// Opens a film through the sources tab. `turned` turns the phone onto its
-    /// side once it plays, the way it is held for a wide film.
+    /// Opens one of the test films. `turned` turns the phone onto its side
+    /// once it plays, the way it is held for a wide film.
     @MainActor
     private func open(
         _ film: String, extra: [String] = [], keepControls: Bool = true, turned: Bool = true
@@ -182,29 +185,14 @@ final class PlayerUprightUITests: XCTestCase {
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-memorySecrets", "-muteForTesting", "-uiPrefs", "velox.upright.ui",
+            "-playFile", "\(environment["VELOX_UPRIGHT"] ?? "")/\(film)",
         ] + (keepControls ? ["-veloxKeepControls"] : []) + extra
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        let tab = (isPad ? app.cells : app.buttons).matching(NSPredicate(format: "label IN {'文件源','Sources'}")).firstMatch
-        if isPad && !tab.waitForExistence(timeout: 5) {
-            // The sidebar of an iPad is out when it lies down.
-            XCUIDevice.shared.orientation = .landscapeLeft
-        }
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
-        tab.tap()
-        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 20))
-        source.tap()
-        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox'")).firstMatch
-        if folder.waitForExistence(timeout: 5) { folder.tap() }
-        let row = element(app, "sourceRow-\(film)")
-        XCTAssertTrue(row.waitForExistence(timeout: 60))
-        for _ in 0..<6 where !row.isHittable { app.swipeUp() }
-        row.tap()
-        if isPad { XCUIDevice.shared.orientation = .portrait }
-        if turned && !isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        sleep(2)
+        if turned && !isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         return app
     }
 
