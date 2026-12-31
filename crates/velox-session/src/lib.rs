@@ -32,8 +32,8 @@ pub use velox_player::{
 pub use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
 };
-#[cfg(unix)]
 pub use velox_preview::bars;
+#[cfg(unix)]
 pub use velox_preview::CFrameGrabberFactory;
 pub use velox_preview::{
     FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,

@@ -117,6 +117,8 @@ pub(super) struct Content {
     pub audio_file: Option<SubtitleSourceId>,
     /// Black bars of this media, once known.
     pub bars: Option<FoundBars>,
+    /// They are to be kept for the file.
+    pub bars_keep: bool,
     pub ab_loop: velox_player::AbLoop,
     /// Position to save once the player has answered, after a jump of its own.
     pub save_jump: bool,
@@ -905,7 +907,10 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
-        attempt.content.bars = attempt.content.bars.or(bars);
+        if attempt.content.bars.is_none() {
+            attempt.content.bars = bars;
+            attempt.content.bars_keep = bars.is_some();
+        }
         attempt.start = attempt.start.settle(prepared.resume);
         if let Route::Proxy(registration) = prepared.route {
             let old = attempt.content.registration.replace(registration);

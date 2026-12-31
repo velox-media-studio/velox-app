@@ -251,6 +251,7 @@ impl<R: Clone> SessionCore<R> {
         self.pace_subtitles();
         self.pump_prefetch();
         self.sync_player();
+        self.complete_bars();
         self.sync_adjust();
         self.answer_flushes();
         self.publish();

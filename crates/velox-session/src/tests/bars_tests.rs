@@ -80,6 +80,20 @@ fn crop(env: &TestEnv, on: bool) {
 
 /// Brings the item that is loading up to its first frame.
 fn start(env: &TestEnv, name: &str) {
+    start_unsized(env, name);
+    tell_size(env);
+}
+
+fn tell_size(env: &TestEnv) {
+    let params = PropertyValue::Text(r#"{"w":1920,"h":1080}"#.into());
+    env.session
+        .on_property_changed("video-params", params)
+        .unwrap();
+    env.session.test_settle();
+}
+
+/// Like `start`, with the picture's size still to come.
+fn start_unsized(env: &TestEnv, name: &str) {
     assert!(wait_until(Duration::from_secs(3), || env
         .bridge
         .last_load()
@@ -92,10 +106,6 @@ fn start(env: &TestEnv, name: &str) {
         (
             "track-list",
             PropertyValue::Text(r#"[{"id":1,"type":"video"}]"#.into()),
-        ),
-        (
-            "video-params",
-            PropertyValue::Text(r#"{"w":1920,"h":1080}"#.into()),
         ),
     ];
     for (property, value) in properties {
@@ -424,5 +434,60 @@ fn with_pictures_switched_off_the_decoder_only_searches() {
         .load(Ordering::SeqCst)
         == 1));
     assert_eq!(events.0.lock().unwrap().len(), 1);
+    env.session.close().unwrap();
+}
+
+/// The rectangles of the results handed to the memory, in order.
+fn kept_rects(memory: &Memory) -> Vec<Option<String>> {
+    let writes = memory.writes.lock().unwrap();
+    writes
+        .iter()
+        .filter_map(|write| match write {
+            TrackWrite::Bars(found) => Some(found.rect.map(|rect| rect.to_string())),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_result_without_a_rectangle_gets_one_when_the_size_arrives() {
+    let env = test_env();
+    let _fake = search(&env);
+    let memory = Arc::new(Memory::default());
+    crop(&env, true);
+    open_remembering(&env, memory.clone());
+    start_unsized(&env, "a.mkv");
+    settles_on(&env, FOUND);
+    assert!(wait_until(Duration::from_secs(3), || kept_rects(&memory) == [None]));
+    tell_size(&env);
+    writes_crop(&env, CROP);
+    let both = [None, Some(CROP.to_string())];
+    assert!(
+        wait_until(Duration::from_secs(3), || kept_rects(&memory) == both),
+        "{:?}",
+        kept_rects(&memory)
+    );
+    env.session.close().unwrap();
+}
+
+#[test]
+fn a_result_kept_without_a_rectangle_is_completed() {
+    let env = test_env();
+    let _fake = search(&env);
+    let bars = Bars {
+        top: 0.1,
+        bottom: 0.1,
+        ..Bars::default()
+    };
+    let memory = Arc::new(Memory {
+        bars: Some(FoundBars { bars, rect: None }),
+        ..Memory::default()
+    });
+    crop(&env, true);
+    open_remembering(&env, memory.clone());
+    start(&env, "a.mkv");
+    writes_crop(&env, "1920x864+0+108");
+    let completed = [Some("1920x864+0+108".to_string())];
+    assert!(wait_until(Duration::from_secs(3), || kept_rects(&memory) == completed));
     env.session.close().unwrap();
 }

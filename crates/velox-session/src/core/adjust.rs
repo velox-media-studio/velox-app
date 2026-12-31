@@ -487,7 +487,36 @@ impl<R: Clone> SessionCore<R> {
                 .crop(params.width, params.height, mirror.file_rotation),
         };
         attempt.content.bars = Some(found);
+        attempt.content.bars_keep = report.keep;
         if report.keep {
+            self.emit(Effect::Remember {
+                media,
+                write: TrackWrite::Bars(found),
+            });
+        }
+    }
+
+    /// Bars that came, or were kept, before the picture's size was known have
+    /// no rectangle. Works it out, and keeps it again so that the next open
+    /// cuts from the first frame.
+    pub(super) fn complete_bars(&mut self) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let content = &mut attempt.content;
+        let Some(found) = content.bars.as_mut().filter(|found| found.rect.is_none()) else {
+            return;
+        };
+        let params = &attempt.mirror.video_params;
+        let rect = found
+            .bars
+            .crop(params.width, params.height, attempt.mirror.file_rotation);
+        if rect.is_none() {
+            return;
+        }
+        found.rect = rect;
+        let found = *found;
+        if let Some(media) = content.media.filter(|_| content.bars_keep) {
             self.emit(Effect::Remember {
                 media,
                 write: TrackWrite::Bars(found),

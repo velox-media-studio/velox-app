@@ -236,7 +236,7 @@ impl Inner {
                 Some((media, survey)) if *media == f.media => Some(Arc::clone(survey)),
                 _ => {
                     let survey = Arc::new(Mutex::new(match f.bars {
-                        Some(bars) => BarSurvey::remembered(bars),
+                        Some(bars) => BarSurvey::remembered(bars, duration_ms),
                         None => BarSurvey::new(duration_ms),
                     }));
                     state.survey = Some((f.media, Arc::clone(&survey)));

@@ -33,10 +33,17 @@ impl Picture {
     }
 }
 
+const LENGTH: u64 = 1_000_000;
+
+/// The time of the nth picture, well inside a video `LENGTH` long.
+fn at(n: usize) -> u64 {
+    100_000 + n as u64 * 1_000
+}
+
 fn find(pictures: &[Picture]) -> Bars {
-    let mut finder = BarFinder::new();
-    for (time, picture) in pictures.iter().enumerate() {
-        finder.add(time as u64, picture.1, picture.2, &picture.0);
+    let mut finder = BarFinder::new(LENGTH);
+    for (n, picture) in pictures.iter().enumerate() {
+        finder.add(at(n), picture.1, picture.2, &picture.0);
     }
     finder.finish()
 }
@@ -104,9 +111,9 @@ fn black_and_very_dark_openings_do_not_count() {
         // A small logo on black: far under a fifth of the picture.
         Picture::black().rect(270, 150, 100, 60, 200),
     ];
-    let mut finder = BarFinder::new();
-    for (time, picture) in pictures.iter().enumerate() {
-        finder.add(time as u64, W, H, &picture.0);
+    let mut finder = BarFinder::new(LENGTH);
+    for (n, picture) in pictures.iter().enumerate() {
+        finder.add(at(n), W, H, &picture.0);
     }
     assert_eq!(finder.counted(), 0);
     assert!(finder.finish().is_none());
@@ -188,23 +195,66 @@ fn a_side_needs_three_pictures_and_two_in_five() {
 
 #[test]
 fn a_published_result_only_shrinks() {
-    let mut finder = BarFinder::new();
-    for time in 0..5 {
+    let mut finder = BarFinder::new(LENGTH);
+    for n in 0..5 {
         let picture = Picture::barred(60, 60, 0, 0);
-        assert!(!finder.add(time, W, H, &picture.0));
+        assert!(!finder.add(at(n), W, H, &picture.0));
     }
     assert_eq!(finder.result(), None);
     assert_eq!(finder.finish().top, cut(60, H));
 
     let deeper = Picture::barred(90, 90, 0, 0);
-    assert!(!finder.add(10, W, H, &deeper.0));
+    assert!(!finder.add(200_000, W, H, &deeper.0));
+    assert!(!finder.add(300_000, W, H, &deeper.0));
     let shallower = Picture::barred(40, 60, 0, 0);
-    assert!(finder.add(11, W, H, &shallower.0));
+    assert!(!finder.add(400_000, W, H, &shallower.0));
+    assert!(finder.add(500_000, W, H, &shallower.0));
     assert_eq!(finder.result().unwrap().top, cut(40, H));
     assert_eq!(finder.result().unwrap().bottom, cut(60, H));
+}
+
+#[test]
+fn a_bar_shrinks_only_for_two_pictures_far_apart() {
+    let mut finder = BarFinder::new(LENGTH);
+    for n in 0..8 {
+        finder.add(at(n), W, H, &Picture::barred(60, 60, 0, 0).0);
+    }
+    finder.finish();
     let full = Picture::filled(W, H, 100);
-    assert!(finder.add(12, W, H, &full.0));
+    // One picture, and another too close to it.
+    assert!(!finder.add(400_000, W, H, &full.0));
+    assert!(!finder.add(429_999, W, H, &full.0));
+    assert_eq!(finder.result().unwrap().top, cut(60, H));
+    // Far enough from the first, but less deep: as far as both go.
+    assert!(finder.add(430_000, W, H, &Picture::barred(30, 30, 0, 0).0));
+    assert_eq!(finder.result().unwrap().top, cut(30, H));
+    // Now two full pictures are far apart.
+    assert!(finder.add(500_000, W, H, &full.0));
     assert!(finder.result().unwrap().is_none());
+}
+
+#[test]
+fn pictures_at_the_ends_say_nothing() {
+    let barred = Picture::barred(46, 46, 0, 0);
+    let full = Picture::filled(W, H, 100);
+    let mut finder = BarFinder::new(LENGTH);
+    // A full opening seen before the survey is done, and credits after it.
+    finder.add(0, W, H, &full.0);
+    finder.add(29_999, W, H, &full.0);
+    finder.add(970_001, W, H, &full.0);
+    for n in 0..8 {
+        finder.add(at(n), W, H, &barred.0);
+    }
+    assert_eq!(finder.counted(), 8);
+    assert_eq!(finder.finish().top, cut(46, H));
+    assert!(!finder.add(20_000, W, H, &full.0));
+    assert!(!finder.add(990_000, W, H, &full.0));
+    assert_eq!(finder.result().unwrap().top, cut(46, H));
+
+    // Inside them, one full picture of the eight is enough to cut nothing.
+    let mut pictures = eight(|| Picture::barred(46, 46, 0, 0));
+    pictures[0] = Picture::filled(W, H, 100);
+    assert!(find(&pictures).is_none());
 }
 
 #[test]
@@ -214,24 +264,66 @@ fn a_remembered_result_shrinks_and_never_grows() {
         bottom: 0.1,
         ..Bars::default()
     };
-    let mut finder = BarFinder::seeded(remembered);
+    let mut finder = BarFinder::seeded(remembered, LENGTH);
     assert_eq!(finder.result(), Some(remembered));
-    assert!(!finder.add(0, W, H, &Picture::barred(90, 90, 0, 0).0));
-    assert!(finder.add(1, W, H, &Picture::filled(W, H, 100).0));
+    assert!(!finder.add(100_000, W, H, &Picture::barred(90, 90, 0, 0).0));
+    assert!(!finder.add(10_000, W, H, &Picture::filled(W, H, 100).0));
+    assert!(!finder.add(200_000, W, H, &Picture::filled(W, H, 100).0));
+    assert!(finder.add(300_000, W, H, &Picture::filled(W, H, 100).0));
     assert!(finder.finish().is_none());
 }
 
 #[test]
 fn a_time_seen_before_is_not_counted_twice() {
-    let mut finder = BarFinder::new();
+    let mut finder = BarFinder::new(LENGTH);
     let picture = Picture::barred(46, 46, 0, 0);
     for _ in 0..8 {
-        finder.add(4000, W, H, &picture.0);
+        finder.add(400_000, W, H, &picture.0);
     }
     assert_eq!(finder.counted(), 1);
     // A picture of another size is left out too.
-    finder.add(5000, 320, 180, &Picture::filled(320, 180, 100).0);
+    finder.add(500_000, 320, 180, &Picture::filled(320, 180, 100).0);
     assert_eq!(finder.counted(), 1);
+}
+
+#[test]
+fn a_side_speaks_for_the_opposite_one_when_they_are_alike() {
+    // Below, only one dark picture reaches the edge the top is agreed on.
+    let dark = |nearest: u32| {
+        let mut pictures: Vec<_> = (0..7).map(|_| Picture::barred(46, 80, 0, 0)).collect();
+        pictures.push(Picture::barred(46, nearest, 0, 0));
+        find(&pictures)
+    };
+    assert_eq!(dark(48).top, cut(46, H));
+    assert_eq!(dark(48).bottom, cut(48, H));
+    assert_eq!(dark(49).bottom, 0.0);
+    // The same from left to right.
+    let mut pictures: Vec<_> = (0..7).map(|_| Picture::barred(0, 0, 100, 80)).collect();
+    pictures.push(Picture::barred(0, 0, 80, 80));
+    assert_eq!(find(&pictures).left, cut(80, W));
+}
+
+#[test]
+fn a_dark_video_whose_bar_is_not_agreed_on_is_looked_at_further() {
+    let mut survey = BarSurvey::new(1_000_000);
+    let mut places = 0;
+    // Each picture's content starts somewhere else, never at the edge.
+    while let Some(time) = survey.next_request(&[]) {
+        survey.add(time, W, H, &Picture::barred(46 + places * 4, 0, 0, 0).0);
+        survey.looked(time);
+        places += 1;
+    }
+    assert_eq!(places as usize, SURVEY_MAX);
+
+    // Agreed on after all: no more than the first eight.
+    let mut survey = BarSurvey::new(1_000_000);
+    let mut places = 0;
+    while let Some(time) = survey.next_request(&[]) {
+        survey.add(time, W, H, &Picture::barred(46, 46, 0, 0).0);
+        survey.looked(time);
+        places += 1;
+    }
+    assert_eq!(places, 8);
 }
 
 /// The rules written out the slow way, to compare with.
@@ -273,19 +365,24 @@ fn naive(pictures: &[Picture]) -> Bars {
         return Bars::default();
     };
     let lengths = [first.2, first.2, first.1, first.1];
-    for side in 0..4 {
-        let Some(least) = boxes.iter().map(|b| b[side]).min() else {
-            continue;
-        };
+    if boxes.is_empty() {
+        return Bars::default();
+    }
+    let least = |side: usize| boxes.iter().map(|b| b[side]).min().unwrap_or(0);
+    let agreed = |side: usize| {
         let agreeing = boxes
             .iter()
-            .filter(|b| b[side].abs_diff(least) <= 1)
+            .filter(|b| b[side].abs_diff(least(side)) <= 1)
             .count();
-        if agreeing >= 3
-            && agreeing as f64 >= 0.4 * boxes.len() as f64
-            && f64::from(least) >= 0.015 * f64::from(lengths[side])
+        agreeing >= 3 && agreeing as f64 >= 0.4 * boxes.len() as f64
+    };
+    for (side, other) in [(0, 1), (1, 0), (2, 3), (3, 2)] {
+        let least_here = least(side);
+        let alike = least_here.abs_diff(least(other)) <= 2;
+        if (agreed(side) || (alike && agreed(other)))
+            && f64::from(least_here) >= 0.015 * f64::from(lengths[side])
         {
-            out[side] = f64::from(least + 1) / f64::from(lengths[side]);
+            out[side] = f64::from(least_here + 1) / f64::from(lengths[side]);
         }
     }
     Bars {
@@ -389,10 +486,12 @@ fn a_remembered_survey_asks_for_nothing() {
         top: 0.1,
         ..Bars::default()
     };
-    let mut survey = BarSurvey::remembered(bars);
+    let mut survey = BarSurvey::remembered(bars, 100_000);
     assert_eq!(survey.next_request(&[]), None);
     assert_eq!(survey.news(), None);
-    survey.add(0, W, H, &Picture::filled(W, H, 100).0);
+    survey.add(20_000, W, H, &Picture::filled(W, H, 100).0);
+    assert_eq!(survey.news(), None);
+    survey.add(60_000, W, H, &Picture::filled(W, H, 100).0);
     assert!(survey.news().unwrap().bars.is_none());
 }
 

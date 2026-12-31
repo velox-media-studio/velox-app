@@ -3,7 +3,9 @@
 use super::*;
 use std::path::PathBuf;
 use std::process::Command;
-use velox_session::{BarsState, CFrameGrabberFactory, PictureSettings, SubtitleLocation};
+use velox_session::{
+    BarsState, CFrameGrabberFactory, GrabberFactory, PictureSettings, SubtitleLocation,
+};
 
 fn ffmpeg(args: &[&str]) {
     let status = Command::new("ffmpeg")
@@ -96,6 +98,12 @@ fn assert_cut(session: &PlayerSession, name: &str, [w, h, x, y]: [u32; 4]) {
 #[test]
 fn real_bars_are_cut_from_every_shape_and_restored() {
     let Some(lib) = require_libmpv() else { return };
+    // Only the playback library built for the apps can fetch pictures.
+    let decoder = CFrameGrabberFactory::from_library(Path::new(&lib));
+    if decoder.create().is_err() {
+        eprintln!("skipped: the player library has no frame functions");
+        return;
+    }
     let dir = TestDir::new("bars");
     let letterbox = boxed(&dir, "lb.mp4", "640x268", "640:360:0:46", "", "yuv420p");
     let pillarbox = boxed(&dir, "pb.mp4", "480x360", "640:360:80:0", "", "yuv420p");
@@ -129,10 +137,7 @@ fn real_bars_are_cut_from_every_shape_and_restored() {
     let store = Arc::new(InMemoryProgressStore::new());
     let harness = RealSession::new(&lib, dir.path(), store, vec![]).expect("start mpv");
     let session: &PlayerSession = harness.session.as_deref().expect("session");
-    let decoder = std::env::var_os("VELOX_LIBMPV").expect("VELOX_LIBMPV");
-    session.set_bar_search(Arc::new(CFrameGrabberFactory::from_library(Path::new(
-        &decoder,
-    ))));
+    session.set_bar_search(Arc::new(decoder));
 
     let cases = [
         (&letterbox, [640, 268, 0, 46], (640, 268)),

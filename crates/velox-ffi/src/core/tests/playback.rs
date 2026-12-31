@@ -711,7 +711,7 @@ async fn progress_of_an_unscanned_file_survives_the_first_scan() {
     let screen = Screen::new(&app, &core);
 
     screen.play(source, "Movies/new.mkv").await.unwrap();
-    assert_eq!(screen.player.last_options(), "pause=no");
+    assert_eq!(screen.player.last_options(), "video-crop=,pause=no");
     screen.watch_two_minutes();
     screen.stop();
     assert_eq!(
@@ -724,7 +724,10 @@ async fn progress_of_an_unscanned_file_survives_the_first_scan() {
     let file_id = listed.file_id.expect("a record");
 
     screen.play(source, "Movies/new.mkv").await.unwrap();
-    assert_eq!(screen.player.last_options(), "start=120.000,pause=no");
+    assert_eq!(
+        screen.player.last_options(),
+        "start=120.000,video-crop=,pause=no"
+    );
     screen.stop();
 
     core.start_scan(source, None).unwrap();
@@ -753,7 +756,10 @@ async fn remote_progress_is_kept_for_next_time() {
     assert_eq!(position(&listed.progress), Some(120_000));
 
     screen.play(source, "Clips/a.mkv").await.unwrap();
-    assert_eq!(screen.player.last_options(), "start=120.000,pause=no");
+    assert_eq!(
+        screen.player.last_options(),
+        "start=120.000,video-crop=,pause=no"
+    );
     screen.shutdown();
 }
 

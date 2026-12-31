@@ -588,22 +588,31 @@ of the seek bar frame grabber.
 - A row or column is content when more than 0.5% of its pixels are brighter
   than 24 of 255. A picture with no content line, or whose content is under
   20% of its area, is not counted.
+- Pictures from the first and last 3% of the file are left out altogether:
+  openings and credits often fill a frame the film does not.
 - A side is cut only when at least 3 counted pictures, and at least 40% of
   them, have the thinnest bar seen on that side (within 1 pixel), and the bar
-  is at least 1.5% of the picture. Later pictures can only make a bar
-  thinner. So subtitles burnt into a bar, and passages that fill the whole
-  frame, are never cut away.
+  is at least 1.5% of the picture. When the thinnest bars of two opposite
+  sides differ by 2 pixels or less, one agreed side speaks for the other, so
+  a dark film is not cut on one side only. One full picture among those the
+  result is first made from keeps the whole frame.
+- A published result only gets smaller, and only when two pictures at least
+  30 seconds apart both show content in the bar; it shrinks as far as both do.
+  So subtitles burnt into a bar, and passages that fill the whole frame, are
+  not cut away once two have been seen.
 - 8 pictures are taken at 8% to 90% of the file, up to 24 when fewer than 5
-  count. Pictures taken for the seek bar count too. With the seek bar
-  pictures switched off, the grabber is opened for the search and closed
-  after it. Network files wait for the buffer, except when the setting is
-  turned on during playback.
+  count, or when some side has a bar in every picture but too few agree on
+  it. Pictures taken for the seek bar count too. With the seek bar pictures
+  switched off, the grabber is opened for the search and closed after it.
+  Network files wait for the buffer, except when the setting is turned on
+  during playback.
 - The player gets `video-crop` in source pixels, translated back from the
   file's own rotation. It is also a per-file load option, so it does not
   carry to the next file.
 - Results from 5 or more counted pictures are kept per file (`file_bars`,
   dropped when the file changes) and cut from the first frame. Files outside
-  the library are remembered for the session.
+  the library are remembered for the session. A result found before the
+  picture's size is known is kept again, with its rectangle, once it is.
 
 `PlayerState.bars` is `Unknown`, `Finding`, `NotFound` or `Found` with the
 part of each side that is black, standing as the file says. Audio-only,
@@ -615,7 +624,22 @@ the coded size.
 
 Limits: an aspect override chosen by the user applies to the whole frame, so
 with a cut the picture keeps the chosen shape; a file whose keyframes are too
-sparse to give 3 different pictures is not cut.
+sparse to give 3 different pictures is not cut; a result of a video under
+about 32 seconds never shrinks.
+
+Limit, not yet dealt with: the player lays ASS subtitles out over the cut
+picture instead of the frame they were written for. Measured with 2.39:1 in a
+1920x1080 frame, in a 1920x1080 window, with the software render API:
+
+- Text is 74% of its size (804 / 1080), positioned or not, SRT too.
+- A `\pos` point moves towards the middle in the cut direction by
+  `bar * (1 - 2 * y / 1080)`: 92 pixels down at y = 180, 77 up at y = 840,
+  up to the whole 138-pixel bar at the edges, nothing at the middle.
+- Vector drawings (`\p`) are squeezed to 74% in that direction only.
+- With 4:3 in 16:9 the same happens sideways: up to the 240-pixel bar, and
+  drawings are 75% as wide.
+
+Picture subtitles (PGS, VobSub) were not measured.
 
 ### External audio files
 

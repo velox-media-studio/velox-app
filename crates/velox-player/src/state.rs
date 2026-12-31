@@ -599,7 +599,6 @@ pub fn parse_chapter_list(text: &str) -> Option<Vec<Chapter>> {
     Some(chapters)
 }
 
-/// Parses mpv's JSON `video-params` value.
 /// The `dw` and `dh` of `video-out-params`.
 pub fn parse_display_size(json: &str) -> Option<Option<(u32, u32)>> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
@@ -612,6 +611,7 @@ pub fn parse_display_size(json: &str) -> Option<Option<(u32, u32)>> {
     Some(side("dw").zip(side("dh")))
 }
 
+/// Parses mpv's JSON `video-params` value.
 pub fn parse_video_params(text: &str) -> Option<RawVideoParams> {
     let value: Value = serde_json::from_str(text).ok()?;
     let obj = value.as_object()?;
