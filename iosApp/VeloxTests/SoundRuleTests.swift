@@ -97,4 +97,12 @@ struct SoundRuleTests {
         #expect(read.boost == 200)
         #expect(read.equalizer == EqualizerPreset.flat.gains)
     }
+
+    @Test func aSettingThatWasNotStoredLeavesTheOthers() throws {
+        let stored = Data(#"{"boost":150,"equalizer":[1,1,1,1,1,1,1,1,1,1]}"#.utf8)
+        let read = try JSONDecoder().decode(SoundChoice.self, from: stored)
+        #expect(read.boost == 150)
+        #expect(read.equalizer == Array(repeating: 1, count: 10))
+        #expect(read.night == SoundChoice().night)
+    }
 }

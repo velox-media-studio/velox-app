@@ -101,4 +101,14 @@ struct PictureRuleTests {
         #expect(PictureRules.pinched(from: 100, to: 86) == .fit)
         #expect(PictureRules.pinched(from: 0, to: 86) == nil)
     }
+
+    @Test func aPictureSettingThatWasNotStoredLeavesTheOthers() throws {
+        let stored = Data(#"{"fit":"stretch","brightness":10,"hardwareDecoding":false}"#.utf8)
+        let read = try JSONDecoder().decode(PictureGeneral.self, from: stored)
+        #expect(read.fit == .stretch)
+        #expect(read.brightness == 10)
+        #expect(!read.hardwareDecoding)
+        #expect(read.hdrPassthrough == PictureGeneral().hdrPassthrough)
+        #expect(read.deinterlace == PictureGeneral().deinterlace)
+    }
 }

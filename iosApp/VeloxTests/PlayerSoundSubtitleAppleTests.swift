@@ -161,10 +161,12 @@ extension SharedPlayerTests.SourcePlayAppleTests {
         nonisolated static let stages: [Stage] = [
             Stage(name: "mac-16x9", window: CGSize(width: 1180, height: 760), clip: (320, 180), controls: SubtitleLift.mac),
             Stage(name: "mac-239", window: CGSize(width: 1180, height: 760), clip: (430, 180), controls: SubtitleLift.mac),
+            Stage(name: "mac-239-stretch", window: CGSize(width: 1180, height: 760), clip: (430, 180), controls: SubtitleLift.mac, fit: .stretch),
             Stage(name: "mac-fill", window: CGSize(width: 1180, height: 760), clip: (430, 180), controls: SubtitleLift.mac, fit: .fill),
             Stage(name: "mac-180", window: CGSize(width: 1180, height: 760), clip: (320, 180), controls: SubtitleLift.mac, size: 180),
             Stage(name: "phone-16x9", window: CGSize(width: 874, height: 402), clip: (320, 180), controls: SubtitleLift.phoneSideways),
             Stage(name: "phone-239", window: CGSize(width: 874, height: 402), clip: (430, 180), controls: SubtitleLift.phoneSideways),
+            Stage(name: "phone-239-stretch", window: CGSize(width: 874, height: 402), clip: (430, 180), controls: SubtitleLift.phoneSideways, fit: .stretch),
             Stage(name: "phone-fill", window: CGSize(width: 874, height: 402), clip: (320, 180), controls: SubtitleLift.phoneSideways, fit: .fill),
             Stage(name: "phone-180", window: CGSize(width: 874, height: 402), clip: (430, 180), controls: SubtitleLift.phoneSideways, size: 180),
         ]
@@ -177,14 +179,12 @@ extension SharedPlayerTests.SourcePlayAppleTests {
                 let before = try await clearance("\(stage.name)-down", window: stage.window)
                 let fitted = PlayerStage.fitted(
                     width: stage.window.width, height: stage.window.height,
-                    aspect: stage.fit == .fit
-                        ? Double(stage.clip.width) / Double(stage.clip.height)
-                        : stage.window.width / stage.window.height)
-                let picture = CGRect(
-                    x: (stage.window.width - fitted.width) / 2, y: (stage.window.height - fitted.height) / 2,
-                    width: fitted.width, height: fitted.height)
+                    aspect: Double(stage.clip.width) / Double(stage.clip.height))
+                let picture = SubtitleLift.seen(
+                    window: stage.window, fitted: CGSize(width: fitted.width, height: fitted.height),
+                    fit: stage.fit, stage: .full)
                 let lift = SubtitleLift.percent(
-                    window: stage.window, picture: picture, controls: stage.controls, byWindow: stage.fit == .fill,
+                    window: stage.window, picture: picture, controls: stage.controls,
                     scale: Double(stage.size) / 100)
                 player.placeSubtitles(belowPicture: false, pictureOnTop: false, scalePercent: 100, minLift: lift)
                 let after = try await clearance("\(stage.name)-up", window: stage.window)

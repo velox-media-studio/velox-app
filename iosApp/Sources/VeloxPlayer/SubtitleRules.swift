@@ -35,6 +35,17 @@ public struct SubtitleChoice: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// A setting that was not stored keeps its default.
+    public init(from decoder: any Decoder) throws {
+        let stored = try decoder.container(keyedBy: CodingKeys.self)
+        position = try stored.value(.position, or: position)
+        size = try stored.value(.size, or: size)
+        color = try stored.value(.color, or: color)
+        outline = try stored.value(.outline, or: outline)
+        backing = try stored.value(.backing, or: backing)
+        face = try stored.value(.face, or: face)
+    }
+
     /// The outline width the player is asked for.
     public var playerOutline: Double {
         Double(outline) * SubtitleRules.outlineUnit
@@ -93,21 +104,33 @@ public enum SubtitleLift {
     /// with their size.
     static let marginLines = 34.0
 
+    /// Where the picture is seen on a page that is not held upright. `fitted` is
+    /// its size when it fits the window; filling or stretched it covers the
+    /// whole layer. `stage` moves the layer about the middle of the window.
+    public static func seen(
+        window: CGSize, fitted: CGSize, fit: PictureFit, stage: PlayerStage
+    ) -> CGRect {
+        let drawn = fit == .fit ? fitted : window
+        let width = drawn.width * stage.scale
+        let height = drawn.height * stage.scale
+        return CGRect(
+            x: (window.width - width) / 2 + stage.offsetX,
+            y: (window.height - height) / 2 + stage.offsetY, width: width, height: height)
+    }
+
     /// The least position, 0 to 100, to a tenth. `picture` is where the picture is seen in
-    /// the window, `controls` how far up from the window's bottom edge the
-    /// subtitles have to stay, and `byWindow` whether the player places them by
-    /// the window rather than the picture. `scale` is the size of the text, 1
+    /// the window and `controls` how far up from the window's bottom edge the
+    /// subtitles have to stay. `scale` is the size of the text, 1
     /// for 100 %. `styled` tracks bring their own margin, which may be none.
     public static func percent(
-        window: CGSize, picture: CGRect, controls: Double, byWindow: Bool,
+        window: CGSize, picture: CGRect, controls: Double,
         scale: Double = 1, styled: Bool = false
     ) -> Double {
-        let area = byWindow ? CGRect(origin: .zero, size: window) : picture
-        guard controls > 0, area.height > 0 else { return 0 }
-        let needed = area.maxY - (window.height - controls)
-        let margin = styled ? 0 : area.height * marginLines / 720 * scale
+        guard controls > 0, picture.height > 0 else { return 0 }
+        let needed = picture.maxY - (window.height - controls)
+        let margin = styled ? 0 : picture.height * marginLines / 720 * scale
         guard needed > margin else { return 0 }
-        let share = (needed - margin) / (area.height - margin)
+        let share = (needed - margin) / (picture.height - margin)
         return min(max((share * 1000).rounded(.up) / 10, 0), 100)
     }
 }

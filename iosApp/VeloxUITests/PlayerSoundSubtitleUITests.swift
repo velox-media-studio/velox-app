@@ -2,8 +2,7 @@
 import XCTest
 
 /// The sound and subtitle panels, and subtitles giving way to the controls, on
-/// films in the app's own folder. Skipped unless `VELOX_SOUND` is set and that
-/// folder holds `talk.mkv` and `styled.mkv`.
+/// two films. Skipped unless `VELOX_SOUND` names a folder that holds `talk.mkv` and `styled.mkv`.
 final class PlayerSoundSubtitleUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
@@ -155,34 +154,22 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         }
     }
 
-    /// Opens a film through the sources tab, lying down.
+    /// Opens one of the test films by its path, lying down.
     @MainActor
     private func open(_ film: String, keep: Bool, keepControls: Bool = true) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
             "-memorySecrets", "-muteForTesting", "-uiPrefs", "velox.sound.ui",
+            "-playFile", "\(environment["VELOX_SOUND"] ?? "")/\(film)",
         ] + (keepControls ? ["-veloxKeepControls"] : []) + (keep ? ["-uiKeepPrefs"] : [])
-        // The sidebar of an iPad is out when it lies down.
-        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
-        let tab = (isPad ? app.cells : app.buttons).matching(NSPredicate(format: "label IN {'文件源','Sources'}")).firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
-        tab.tap()
-        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 20))
-        source.tap()
-        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox'")).firstMatch
-        if folder.waitForExistence(timeout: 5) { folder.tap() }
-        let row = element(app, "sourceRow-\(film)")
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-'")).firstMatch
-            .waitForExistence(timeout: 60))
-        // The list is lazy and the film may be further down.
-        for _ in 0..<8 where !(row.exists && row.isHittable) { app.swipeUp() }
-        row.tap()
-        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
         sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
         if !element(app, "playerProgress").exists { tapPicture(app) }
         XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
         return app

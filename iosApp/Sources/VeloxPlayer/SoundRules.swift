@@ -10,6 +10,14 @@ public struct SoundChoice: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// A setting that was not stored keeps its default.
+    public init(from decoder: any Decoder) throws {
+        let stored = try decoder.container(keyedBy: CodingKeys.self)
+        boost = try stored.value(.boost, or: boost)
+        night = try stored.value(.night, or: night)
+        equalizer = try stored.value(.equalizer, or: equalizer)
+    }
+
     /// Stored values brought back into range.
     var checked: SoundChoice {
         var sound = self

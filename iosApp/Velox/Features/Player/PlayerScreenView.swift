@@ -334,11 +334,8 @@ struct PlayerScreenView: View {
             picture = tall.picture
         } else {
             let shown = stageKey(kind, size: size, safe: safe)
-            let width = shown.picture.width * shown.stage.scale
-            let height = shown.picture.height * shown.stage.scale
-            picture = CGRect(
-                x: (size.width - width) / 2 + shown.stage.offsetX,
-                y: (size.height - height) / 2 + shown.stage.offsetY, width: width, height: height)
+            picture = SubtitleLift.seen(
+                window: size, fitted: shown.picture, fit: model.picture.general.fit, stage: shown.stage)
         }
         let controls = switch kind {
         case .phoneSideways: SubtitleLift.phoneSideways
@@ -350,8 +347,6 @@ struct PlayerScreenView: View {
         let codec = model.tracks.first { $0.type == .subtitle && $0.id == model.activeSubtitleTrackId }?.codec
         place.minLift = SubtitleLift.percent(
             window: size, picture: picture, controls: controls,
-            // A panel moves the whole layer, which is then what `picture` is.
-            byWindow: model.picture.general.fit == .fill && page.panel == nil,
             scale: Double(model.subtitleStyle.size) * Double(place.scale) / 10_000,
             styled: SubtitleRules.keepsOwnStyle(codec: codec))
         return place

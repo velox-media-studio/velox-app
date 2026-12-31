@@ -38,7 +38,7 @@ struct SubtitleRuleTests {
 
     @Test func subtitlesOnAFullScreenPictureGoAboveTheControls() {
         let lift = SubtitleLift.percent(
-            window: phone, picture: CGRect(origin: .zero, size: phone), controls: 122, byWindow: false)
+            window: phone, picture: CGRect(origin: .zero, size: phone), controls: 122)
         // The margin is 402 × 34 / 720 and the rest of the way is the share.
         let margin = 402.0 * 34 / 720
         let bottom = margin + (402 - margin) * lift / 100
@@ -47,8 +47,11 @@ struct SubtitleRuleTests {
 
     @Test func aBarUnderThePictureCountsTowardsTheRoom() {
         let picture = CGRect(x: 0, y: 40, width: 874, height: 322)
-        let barred = SubtitleLift.percent(window: phone, picture: picture, controls: 122, byWindow: false)
-        let filled = SubtitleLift.percent(window: phone, picture: picture, controls: 122, byWindow: true)
+        let barred = SubtitleLift.percent(window: phone, picture: picture, controls: 122)
+        let filled = SubtitleLift.percent(
+            window: phone,
+            picture: SubtitleLift.seen(window: phone, fitted: picture.size, fit: .fill, stage: .full),
+            controls: 122)
         #expect(barred > 0 && barred < filled)
         let margin = 322.0 * 34 / 720
         #expect(40 + margin + (322 - margin) * barred / 100 >= 122)
@@ -57,27 +60,27 @@ struct SubtitleRuleTests {
     @Test func wideBarsNeedNoLift() {
         let picture = CGRect(x: 0, y: 300, width: 390, height: 219)
         let window = CGSize(width: 390, height: 844)
-        #expect(SubtitleLift.percent(window: window, picture: picture, controls: 136, byWindow: false) == 0)
+        #expect(SubtitleLift.percent(window: window, picture: picture, controls: 136) == 0)
     }
 
     @Test func noControlsNoLift() {
         let picture = CGRect(origin: .zero, size: phone)
-        #expect(SubtitleLift.percent(window: phone, picture: picture, controls: 0, byWindow: false) == 0)
-        #expect(SubtitleLift.percent(window: phone, picture: .zero, controls: 122, byWindow: false) == 0)
+        #expect(SubtitleLift.percent(window: phone, picture: picture, controls: 0) == 0)
+        #expect(SubtitleLift.percent(window: phone, picture: .zero, controls: 122) == 0)
     }
 
     @Test func aStyledTrackIsLiftedAsIfItHadNoMargin() {
         let picture = CGRect(origin: .zero, size: phone)
         let styled = SubtitleLift.percent(
-            window: phone, picture: picture, controls: 122, byWindow: false, styled: true)
+            window: phone, picture: picture, controls: 122, styled: true)
         #expect(styled == (122 / 402 * 1000.0).rounded(.up) / 10)
     }
 
     @Test func largerTextHasALargerMarginAndSoNeedsLessLift() {
         let picture = CGRect(origin: .zero, size: phone)
-        let usual = SubtitleLift.percent(window: phone, picture: picture, controls: 122, byWindow: false)
+        let usual = SubtitleLift.percent(window: phone, picture: picture, controls: 122)
         let large = SubtitleLift.percent(
-            window: phone, picture: picture, controls: 122, byWindow: false, scale: 1.8)
+            window: phone, picture: picture, controls: 122, scale: 1.8)
         let margin = 402.0 * 34 / 720 * 1.8
         #expect(large < usual)
         #expect(margin + (402 - margin) * large / 100 >= 122)
@@ -96,5 +99,14 @@ struct SubtitleRuleTests {
         #expect(SubtitleStore(defaults: defaults).choice == store.choice)
         store.choice.size = 10
         #expect(SubtitleStore(defaults: defaults).choice.size == 60)
+    }
+
+    @Test func aSettingThatWasNotStoredLeavesTheOthers() throws {
+        let stored = Data(#"{"position":20,"size":130,"color":16769357,"outline":5,"backing":"black"}"#.utf8)
+        let read = try JSONDecoder().decode(SubtitleChoice.self, from: stored)
+        #expect(read.position == 20 && read.size == 130 && read.outline == 5)
+        #expect(read.color == 0xFFE14D)
+        #expect(read.backing == .black)
+        #expect(read.face == SubtitleChoice().face)
     }
 }
