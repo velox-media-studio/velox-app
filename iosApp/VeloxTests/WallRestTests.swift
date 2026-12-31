@@ -49,8 +49,8 @@ private struct Wall {
         if let atRest = rest.moved(offset: offset, scrollable: scrollable) { await store.setAtRest(atRest) }
     }
 
-    mutating func phase(idle: Bool) async {
-        if let atRest = rest.phase(idle: idle) { await store.setAtRest(atRest) }
+    mutating func phase(_ motion: WallRest.Motion) async {
+        if let atRest = rest.phase(motion) { await store.setAtRest(atRest) }
     }
 
     func recognizeOne() async {
@@ -66,7 +66,7 @@ struct WallRestTests {
     @Test func aWallThatFitsTheWindowShowsNewTitles() async {
         var wall = await Wall()
         await wall.moved(to: 24, scrollable: 0)
-        await wall.phase(idle: true)
+        await wall.phase(.still)
         await wall.recognizeOne()
         #expect(wall.store.shift == 0)
         #expect(wall.store.item(at: 0)?.id == 100)
@@ -74,9 +74,9 @@ struct WallRestTests {
 
     @Test func aPhaseThatCameBeforeTheGeometryDoesNotStick() async {
         var wall = await Wall()
-        // The first layout: idle is reported while the offset is not yet right.
+        // The first layout: the phase says still while the offset is not yet right.
         await wall.moved(to: 40, scrollable: 900)
-        await wall.phase(idle: true)
+        await wall.phase(.still)
         await wall.moved(to: 0, scrollable: 900)
         await wall.recognizeOne()
         #expect(wall.rest.atRest == true)
@@ -92,15 +92,28 @@ struct WallRestTests {
         #expect(wall.store.item(at: 0)?.id == watched)
     }
 
+    /// What an iPad reports when the page opens: a scroll of the system's own
+    /// that never ends, while the wall stays where it is.
+    @Test func aScrollWithNoEndDoesNotHoldTitlesBack() async {
+        var wall = await Wall()
+        await wall.moved(to: 0, scrollable: 0)
+        await wall.phase(.scripted)
+        await wall.moved(to: 0, scrollable: 900)
+        await wall.recognizeOne()
+        #expect(wall.rest.atRest == true)
+        #expect(wall.store.item(at: 0)?.id == 100)
+    }
+
     @Test func theAnswerIsOnlyGivenWhenItChanges() {
         var rest = WallRest()
-        #expect(rest.phase(idle: true) == nil)
+        #expect(rest.phase(.still) == nil)
         #expect(rest.moved(offset: 0, scrollable: 900) == true)
         #expect(rest.moved(offset: 0.5, scrollable: 900) == nil)
         #expect(rest.moved(offset: 30, scrollable: 900) == false)
         #expect(rest.moved(offset: 60, scrollable: 900) == nil)
-        #expect(rest.phase(idle: false) == nil)
+        #expect(rest.phase(.touched) == nil)
         #expect(rest.moved(offset: 0, scrollable: 900) == nil)
-        #expect(rest.phase(idle: true) == true)
+        #expect(rest.phase(.still) == true)
+        #expect(rest.phase(.touched) == false)
     }
 }

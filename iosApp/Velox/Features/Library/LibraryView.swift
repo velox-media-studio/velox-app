@@ -330,7 +330,12 @@ struct LibraryView: View {
                 scroll.pinned = false
                 scroll.reveal()
             }
-            tell(scroll.rest.phase(idle: phase == .idle))
+            let motion: WallRest.Motion = switch phase {
+            case .idle: .still
+            case .animating: .scripted
+            default: .touched
+            }
+            tell(scroll.rest.phase(motion))
         }
         .onChange(of: store.total) { scrolled(metrics) }
         .onChange(of: store.sections) { scrolled(metrics) }
