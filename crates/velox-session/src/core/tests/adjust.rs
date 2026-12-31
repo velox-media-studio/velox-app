@@ -4,7 +4,7 @@ use super::super::*;
 use super::regression::world;
 use super::world::{Op, World};
 use crate::session::StartAt;
-use velox_player::{PictureSettings, SeekMode, SoundSettings, SubtitleStyle};
+use velox_player::{PictureSettings, SeekMode, SoundSettings, SubtitlePlacement, SubtitleStyle};
 
 const LOCAL_30S: u32 = 0;
 const PROXY_90S: u32 = 1;
@@ -460,4 +460,39 @@ fn an_embedded_subtitle_is_read_further_ahead() {
     world.must(Command::SelectSubtitle(None));
     world.settle_all();
     assert_eq!(options(&world, mark, "demuxer-readahead-secs"), ["1"]);
+}
+
+#[test]
+fn the_subtitle_placement_is_sent_without_a_load_and_stays() {
+    let placement = SubtitlePlacement {
+        below_picture: true,
+        scale_percent: 200,
+    };
+    let mut world = loaded(PROXY_90S);
+    world.must(Command::Pause);
+    world.settle_all();
+    let mark = world.log.len();
+    adjust(&mut world, AdjustCommand::SubtitlePlacement(placement));
+    assert_eq!(options(&world, mark, "video-align-y"), ["-1"]);
+    assert_eq!(options(&world, mark, "sub-scale"), ["2.00"]);
+    assert_eq!(ran(&world, mark, "Load"), Vec::<String>::new());
+
+    let mark = world.log.len();
+    for command in [Command::Retry, Command::Next] {
+        world.must(command);
+        world.settle_all();
+        world.play(500);
+        assert_eq!(world.core.state().subtitle_placement, placement);
+    }
+    // The player keeps its options, so nothing is sent back.
+    assert_eq!(options(&world, mark, "video-align-y"), Vec::<String>::new());
+
+    let out_of_range = AdjustCommand::SubtitlePlacement(SubtitlePlacement {
+        scale_percent: 401,
+        ..placement
+    });
+    assert!(world
+        .core
+        .command(world.now, Command::Adjust(out_of_range))
+        .is_err());
 }

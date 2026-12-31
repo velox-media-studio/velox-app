@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 use velox_player::{
     Deinterlace, MpvBridge, PictureSettings, PlaybackStatus, SeekMode, SoundSettings,
-    SubtitleBackground, SubtitleStyle, VideoFit,
+    SubtitleBackground, SubtitlePlacement, SubtitleStyle, VideoFit,
 };
 use velox_session::{InMemoryProgressStore, PlayerSession, StartAt, SubtitleLocation};
 
@@ -326,6 +326,39 @@ fn wraps(session: &PlayerSession, time: Duration) -> (usize, u64) {
         std::thread::sleep(Duration::from_millis(20));
     }
     (count, furthest)
+}
+
+#[test]
+fn real_subtitle_placement_changes_while_paused_and_stays() {
+    let Some((dir, harness)) = start("adjust-placement") else {
+        return;
+    };
+    let session = harness.session();
+    let path = video(&dir, 10);
+    open(session, path.clone(), 321, true);
+    let open_id = session.state().open_id;
+    session
+        .set_subtitle_placement(SubtitlePlacement {
+            below_picture: true,
+            scale_percent: 200,
+        })
+        .expect("place");
+    wait_number(session, "video-align-y", -1.0);
+    wait_property(session, "sub-use-margins", "yes");
+    wait_property(session, "sub-ass-force-margins", "yes");
+    wait_number(session, "sub-scale", 2.0);
+    assert_eq!(session.state().open_id, open_id);
+
+    open(session, path, 322, true);
+    assert_eq!(number(session, "video-align-y"), -1.0);
+    assert_eq!(number(session, "sub-scale"), 2.0);
+
+    session
+        .set_subtitle_placement(SubtitlePlacement::default())
+        .expect("back");
+    wait_number(session, "video-align-y", 0.0);
+    wait_property(session, "sub-use-margins", "no");
+    wait_number(session, "sub-scale", 1.0);
 }
 
 #[test]
