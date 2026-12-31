@@ -1037,6 +1037,31 @@ fn an_item_listed_as_manual_is_never_started_by_itself() {
 }
 
 #[test]
+fn another_film_in_the_list_waits_for_repeat_all() {
+    let mut films = vec![
+        queue_item("film", 1, false),
+        queue_item("other", 2, false),
+        queue_item("extra", 3, true),
+    ];
+    films[1].plays_on_its_own = crate::PlaysOnItsOwn::WhenRepeatingOrShuffling;
+
+    let mut rig = Rig::new();
+    open_list(&mut rig, films.clone(), 0);
+    finish(&mut rig);
+    let state = queue(&rig);
+    assert_eq!(state.current_key.as_deref(), Some("film"));
+    assert!(state.finished && state.has_next);
+
+    let mut rig = Rig::new();
+    open_list(&mut rig, films, 0);
+    rig.must(Command::SetQueueMode(velox_player::QueueMode::RepeatAll));
+    for expected in ["other", "film", "other"] {
+        finish(&mut rig);
+        assert_eq!(queue(&rig).current_key.as_deref(), Some(expected));
+    }
+}
+
+#[test]
 fn repeating_all_wraps_past_manual_items() {
     let mut rig = Rig::new();
     open_list(&mut rig, parts_and_an_extra(), 0);

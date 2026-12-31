@@ -403,6 +403,13 @@ fn stopping_during_a_retry_loads_nothing() {
     assert!(wait_until(Duration::from_secs(10), || {
         file.again.load(Ordering::SeqCst) == 1
     }));
+    env.session.retry().unwrap();
+    assert!(
+        !wait_until(Duration::from_millis(300), || {
+            file.again.load(Ordering::SeqCst) > 1
+        }),
+        "a second tap starts nothing"
+    );
     env.session.stop().unwrap();
     assert!(reaches(&env, PlaybackStatus::Idle));
     env.session.test_settle();

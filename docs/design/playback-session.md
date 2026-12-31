@@ -74,6 +74,7 @@ Terms:
 | `Publish`, `PublishPosition` | Tell listeners | In order, outside the lock |
 | `Release(resource)` | Let go of it, exactly once | After effects before it |
 | `RetrySource(registration)` | Skip the backoff, then announce the health again | Any |
+| `HoldSubtitles(held)` | Make network subtitle reads wait, or let them go on | Any |
 | `Discard(handles)` | Drop `R` handles outside the lock | Any |
 | `Reply{request, result}` | Answer a waiting caller | Any |
 | `Closed` | Everything is done. Last effect ever | Last |
@@ -115,8 +116,9 @@ Resolving → Preparing → Loading → Loaded → Ended
 | `Loaded` | end refuted, or `EndFile` with an error | `PlayFailed` at the last real position |
 | `Loaded` | proxy moved | new attempt at the same position |
 | `Ended` | seek, play, repeat | `Loaded`; a failed seek returns to `Ended` |
-| `OpenFailed` | `Play`, `Retry` | new attempt, resolves again, same requested start |
-| `PlayFailed` | `Play`, `Retry` | new attempt with the same media at the last position; resolves again if the source changed |
+| `OpenFailed` | `Play`, `Retry` | new attempt, resolves with `resolve_again`, same requested start |
+| `PlayFailed` | `Play`, `Retry` | from a network source: new attempt, resolves with `resolve_again`, at the last position. A local file: the same media at the last position; resolves again if the source changed |
+| `Loading`, `Loaded` with the source failed | `Retry` | from a network source: as for `PlayFailed`. Otherwise `RetrySource` |
 | any | `Stop`, `Close`, another open | none; saved, silenced, retired |
 
 Shown status: `Resolving` and `Preparing` are `Opening` (`Loading` in a reload),
@@ -225,6 +227,19 @@ position. A position the user dragged to during the start counts as their seek.
 position, else the requested start. A retry therefore starts where the user
 dragged to, even if nothing there was ever shown, while the saved progress stays
 at what was really seen.
+
+**Retrying a network file** connects again, because the connection or the
+password it was opened with may be out of date. `MediaResolver::resolve_again`
+does that with the password saved now, so a retry after the user updated it
+works. It makes one attempt: while the source is still down or the password is
+still wrong, the status is `Error` again at once, `open_error.category` says why
+(`Unauthorized` for a password), and another retry can follow. A second retry
+while the first is under way does nothing; `stop`, `close` and another open end
+it. A retry keeps the list and its order, the queue mode, the sleep timer, what
+happens after playback, the chosen audio track and subtitles, both delays and
+the speed. It goes back to the last position, or to where the user last asked to
+be. Seeking is refused while the status is `Error`, as before. A retry of a local
+file is unchanged.
 
 **Seeking while the player cannot.** After the player closed the file at its end,
 or while a reload is on its way, a seek loads the media again from the target
@@ -375,6 +390,8 @@ hanging job is given up, and:
 - Public functions do not report player failures. A refused speed, mute, or track
   goes back in the state; a refused option is logged and sent with the next update.
 - `play` after a failure retries. `retry` at the end plays from the start.
+- Retrying a file from a network source opens it from the source again, under a
+  new media handle and URL, instead of reusing the old ones.
 - The speed becomes 1x with every explicit open, and stays within a queue.
 - An unknown duration never counts as nearly watched.
 - An end reported before the file was loaded is an error.
@@ -445,7 +462,7 @@ builds the list around it.
 
 | Target | The list |
 | --- | --- |
-| Movie | Its parts in order, then the other videos in its folder |
+| Movie | Its parts in order, then the other movies and videos in its folder |
 | Episode | Every episode of the show that has a file, across seasons. A special lists the specials only |
 | File | The videos of its folder, in name order |
 
@@ -454,11 +471,20 @@ with that file alone and grows once the folder has been read; if the folder
 cannot be read it stays as it is. A movie nobody has started, opened without a
 `file_id`, starts at its first part.
 
-**What plays by itself.** Parts, episodes and folder videos follow each other.
-Videos beside a movie play only when picked (`plays_on_its_own` is false), so
-after the last part `finished` is true although `has_next` still is. The queue
-mode, `set_after_playback` and the sleep timer change what happens at the end of
-an item.
+**What plays by itself.** `plays_on_its_own` on each queue item says whether
+the list moves on to it without the user picking it. Picking, `next` and
+`previous` reach every item, except that shuffle skips `Never`.
+
+| Value | Which items | In order and repeat off | Repeat all, shuffle |
+| --- | --- | --- | --- |
+| `Always` | A movie's parts, episodes, the videos of a folder list | Played | Played |
+| `WhenRepeatingOrShuffling` | Other movies and videos in a movie's folder, after its parts | Stops before them | Played |
+| `Never` | Trailers, featurettes, samples and other extras | Stops before them | Skipped |
+
+So when the last part ends in order, `finished` is true although `has_next`
+still is. A video beside a movie counts as an extra by its name; anything else
+may be another movie. The queue mode, `set_after_playback` and the sleep timer
+change what happens at the end of an item.
 
 **Which file an item plays** is decided when it is loaded, not when the list is
 built. The started item plays `file_id`, or without one the usual choice. A later item takes
@@ -477,3 +503,38 @@ counting down sends no states; ask `refresh_sleep_remaining`.
 **Saving after a seek.** The target is saved once playback gets 100 ms past it,
 or 500 ms pass without an end showing up, since a broken source can look like
 one. Leaving (stop, another open, background) saves it at once.
+
+## 15. Subtitles beside a video on a network source
+
+For users of the FFI. A video from an SMB or WebDAV source gets the subtitle
+files beside it as a local one does: the same names, languages, subfolders and
+limits (`subtitles.rs`). Nothing has to be called for that. The video starts
+first and the subtitles are added when they arrive; a subtitle the user has
+chosen, or turned off, is left alone. The next item of a list does the same.
+
+- The names come from the kept folder listing if it has the video, otherwise the
+  folder is listed once. A subtitle added since the listing was kept is found
+  only after the folder has been read again.
+- A text file is read up to 10 MB (a local one up to 20 MB).
+- A picture subtitle (PGS, VobSub) is fetched on its own only in a preferred
+  language, or when the local rules would show it for want of anything better,
+  and only up to 150 MB in all for one video.
+- Reads wait while playback needs the source: while loading or buffering, just
+  after a seek, and while little is buffered ahead.
+- A source that fails or a broken file is passed over without an error.
+- Closing, opening something else and removing the source stop the reads, and
+  nothing is added afterwards.
+
+**Offering the rest.** `companion_subtitles()` lists the files that were found
+but are not among the tracks, each with `name`, `title`, `language`, `kind`
+(`Text`, `Pgs`, `VobSub`), `size_bytes` and `reason`
+(`LanguageNotPreferred`, `OverDownloadLimit`, `TooLarge`, `Failed`). It is empty
+for a local file and until the folder has been listed, so read it when showing
+the subtitle menu. `size_bytes` is `None` when the source does not tell.
+
+`download_companion_subtitle(path)` fetches one and selects it. It blocks until
+the track is shown, so call it off the main thread. Unlike the automatic reads it
+returns the reason when it fails. While it runs, the entry's `downloaded_bytes`
+is set; ask `companion_subtitles()` again to follow it.
+`cancel_companion_download(path)` ends it, and the blocked call returns
+`Cancelled`. Asking for another file cancels the one under way.
