@@ -204,7 +204,9 @@ struct PlayerScreenView: View {
             }
 
             // Waiting is said in the middle of what the panel leaves free.
-            status(stalled: stalled, covered: covered(kind, place: place))
+            status(
+                stalled: stalled, keys: showsKeys(kind, taken: side, stalled: stalled),
+                covered: covered(kind, place: place))
 
             chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
 
@@ -497,7 +499,11 @@ struct PlayerScreenView: View {
     }
 
     private var waiting: Bool {
-        model.isDownloading || model.status == .loading || model.status == .buffering
+        #if DEBUG
+        // Buffering with a picture, which a local file does not stay in.
+        if PlayerPageState.argument("-veloxFakeBuffering"), model.durationMs != nil { return true }
+        #endif
+        return model.isDownloading || model.status == .loading || model.status == .buffering
             // The connection first: waiting for data changes with every seek,
             // and only matters here once the source is in trouble.
             || (model.connection != .ok && model.isWaitingForData)
@@ -548,12 +554,27 @@ struct PlayerScreenView: View {
         #endif
     }
 
+    private func chromeShown(_ kind: PlayerLayoutKind) -> Bool {
+        // Held upright, the panel covers the lower part; the controls give way.
+        controlsShown && !(kind == .phoneUpright && page.panel != nil)
+    }
+
+    private func hasTransport(stalled: Bool) -> Bool {
+        !showsError && !stalled && !model.isDownloading
+    }
+
+    /// Rewind, play and forward: once there is a picture, and also while it
+    /// buffers. Not while the progress bar is dragged.
+    private func showsKeys(_ kind: PlayerLayoutKind, taken: Bool, stalled: Bool) -> Bool {
+        chromeShown(kind) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            && !model.position.isScrubbing
+    }
+
     @ViewBuilder private func chrome(
         _ kind: PlayerLayoutKind, safe: EdgeInsets, taken: Double, stalled: Bool
     ) -> some View {
-        // Held upright, the panel covers the lower part; the controls give way.
-        let shown = controlsShown && !(kind == .phoneUpright && page.panel != nil)
-        let transport = !showsError && !stalled && !model.isDownloading
+        let shown = chromeShown(kind)
+        let transport = hasTransport(stalled: stalled)
         ZStack {
             if shown, taken == 0 {
                 LinearGradient(
@@ -569,7 +590,8 @@ struct PlayerScreenView: View {
             if shown {
                 PlayerControls(
                     model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
-                    showsTransport: transport, busy: waiting && spinning, onClose: close, locale: locale)
+                    showsTransport: transport, showsKeys: showsKeys(kind, taken: taken > 0, stalled: stalled),
+                    busy: waiting && spinning, onClose: close, locale: locale)
             }
         }
         .animation(.easeInOut(duration: 0.2), value: shown)
@@ -697,7 +719,7 @@ struct PlayerScreenView: View {
             .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    @ViewBuilder private func status(stalled: Bool, covered: EdgeInsets) -> some View {
+    @ViewBuilder private func status(stalled: Bool, keys: Bool, covered: EdgeInsets) -> some View {
         if model.isDownloading {
             downloadingPage(covered: covered)
         } else if showsError {
@@ -719,7 +741,7 @@ struct PlayerScreenView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playerLost")
-        } else if waiting, spinning {
+        } else if waiting, spinning, !keys {
             PlayerSpinner(text: model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))
