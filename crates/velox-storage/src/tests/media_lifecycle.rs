@@ -1608,6 +1608,10 @@ fn resume_position_uses_same_ownership_and_duration_guard() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe d2 duration");

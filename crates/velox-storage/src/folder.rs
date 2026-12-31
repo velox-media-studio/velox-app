@@ -1,10 +1,13 @@
-use crate::util::normalize_folder_path;
+use crate::quality::quality_from_row;
+use crate::util::{file_name_of_locator, normalize_folder_path};
 use crate::{StorageError, VeloxDatabase};
 use rusqlite::params;
 use velox_model::library::{FolderFile, PlayState};
 
 pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
-        SELECT id, locator, in_library, duration_ms
+        SELECT id, locator, in_library, duration_ms, probed, width, height, hdr_format,
+               has_hdr10_plus, best_audio, best_audio_channels, frame_rate_milli,
+               audio_channels
         FROM present_files
         WHERE source_id = ?1 AND folder = ?2
     ),
@@ -26,7 +29,10 @@ pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
            CASE WHEN ff.in_library != 0 AND mf.movie_id IS NULL THEN fe.episode_title ELSE NULL END,
            ps.position_ms, ps.duration_ms, ps.watched,
            ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec,
-           ff.duration_ms
+           ff.duration_ms,
+           ff.probed, ff.width, ff.height, ff.hdr_format, ff.has_hdr10_plus,
+           ff.best_audio, ff.best_audio_channels, ff.frame_rate_milli,
+           ff.audio_channels
     FROM folder_files ff
     LEFT JOIN movie_files mf ON mf.file_id = ff.id
     LEFT JOIN movies m ON m.id = mf.movie_id
@@ -53,6 +59,7 @@ impl VeloxDatabase {
         let rows = stmt.query_map(params![source_id as i64, folder], |row| {
             let file_id: i64 = row.get(0)?;
             let locator: String = row.get(1)?;
+            let quality = quality_from_row(row, 12, file_name_of_locator(&locator))?;
             let movie_id = row.get::<_, Option<i64>>(2)?.map(|v| v as u64);
             let movie_title: Option<String> = row.get(3)?;
             let episode_id = row.get::<_, Option<i64>>(4)?.map(|v| v as u64);
@@ -85,6 +92,7 @@ impl VeloxDatabase {
                 progress,
                 watched: false,
                 duration_ms,
+                quality,
             })
         })?;
         let mut results = Vec::new();

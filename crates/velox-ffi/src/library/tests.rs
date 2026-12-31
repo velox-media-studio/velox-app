@@ -213,6 +213,10 @@ fn seed_database(path: &Path) -> SeedIds {
                 is_external: false,
                 external_path: None,
             }],
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe movie file");
@@ -411,6 +415,7 @@ async fn open_creates_parent_directory_and_queries_return_library_data() {
             direction: FfiSortDirection::Asc,
             limit: 10,
             offset: 0,
+            poster_badges: false,
         })
         .await
         .expect("filtered page");
@@ -1500,6 +1505,10 @@ fn ffi_types_are_send_sync_and_track_kind_maps() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
         LibraryFolderRule {
             path: "".into(),

@@ -78,6 +78,9 @@ impl FfiPlayerSession {
             options,
         )
         .map_err(session_error)?;
-        Ok(Arc::new(Self { inner }))
+        Ok(Arc::new(Self {
+            inner,
+            library: Some(Arc::clone(&library.db)),
+        }))
     }
 }

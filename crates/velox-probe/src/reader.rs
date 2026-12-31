@@ -114,6 +114,26 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Up to `len` bytes at `offset` out of what has already been read, never
+    /// asking the source for more. Shorter, or empty, where it was not read.
+    pub(crate) fn cached(&self, offset: u64, len: usize) -> Vec<u8> {
+        let mut out = Vec::new();
+        let mut pos = offset;
+        while out.len() < len {
+            let in_page = (pos % PAGE_SIZE) as usize;
+            let Some(page) = self.pages.get(&(pos / PAGE_SIZE)) else {
+                break;
+            };
+            let Some(rest) = page.data.get(in_page..).filter(|rest| !rest.is_empty()) else {
+                break;
+            };
+            let take = rest.len().min(len - out.len());
+            out.extend_from_slice(&rest[..take]);
+            pos = pos.saturating_add(take as u64);
+        }
+        out
+    }
+
     /// Read up to `len` bytes at `offset`. The returned vector is shorter when
     /// the file ends early. Never allocates based on an untrusted declared size:
     /// callers pass bounded lengths and this method is also guarded.

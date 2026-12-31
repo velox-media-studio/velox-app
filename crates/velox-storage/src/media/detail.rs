@@ -1,4 +1,5 @@
 use super::*;
+use crate::quality::{badges_by_file, best_badges};
 
 impl VeloxDatabase {
     /// Returns complete file information including tracks and source state.
@@ -38,6 +39,7 @@ impl VeloxDatabase {
                         probed_bit_rate,
                     ),
                     has_atmos,
+                    badges: Vec::new(),
                     source_name,
                     source_available,
                     tracks: Vec::new(),
@@ -49,6 +51,9 @@ impl VeloxDatabase {
             return Ok(None);
         };
         detail.tracks = crate::tracks::load_tracks(&conn, file_id)?;
+        detail.badges = badges_by_file(&conn, &[file_id])?
+            .remove(&file_id)
+            .unwrap_or_default();
         Ok(Some(detail))
     }
 
@@ -136,13 +141,16 @@ impl VeloxDatabase {
                     has_atmos,
                     bit_rate_bps,
                     tracks: Vec::new(),
+                    badges: Vec::new(),
                 });
             }
             list
         };
         let file_ids: Vec<u64> = versions.iter().map(|version| version.file.id).collect();
         let tracks = load_tracks_for_files(&conn, &file_ids)?;
+        let mut badges = badges_by_file(&conn, &file_ids)?;
         for version in &mut versions {
+            version.badges = badges.remove(&version.file.id).unwrap_or_default();
             version.resume_position_ms =
                 resume_position_on(&conn, version.file.id)?.map(|position| position.position_ms);
             version.tracks = tracks.get(&version.file.id).cloned().unwrap_or_default();
@@ -434,6 +442,7 @@ impl VeloxDatabase {
                     hdr_format: chosen.and_then(|file| file.candidate.hdr_format),
                     has_atmos: chosen.is_some_and(|file| file.has_atmos),
                     bit_rate_bps: chosen.and_then(|file| file.candidate.bit_rate_bps),
+                    badges: Vec::new(),
                 });
             }
             let episode_count = episode_items.len() as u32;
@@ -460,6 +469,40 @@ impl VeloxDatabase {
             .get(&(MediaRef::Show(show_id), ImageKind::Logo))
             .cloned();
         let next_up = show_next_up(&conn, show_id)?;
+        let chosen: Vec<u64> = season_details
+            .iter()
+            .flat_map(|season| season.episodes.iter().filter_map(|item| item.file_id))
+            .collect();
+        let badges = badges_by_file(&conn, &chosen)?;
+        let main_file = next_up
+            .as_ref()
+            .filter(|next| next.action.available)
+            .map(|next| next.action.file_id);
+        let show_badges = match main_file.and_then(|id| badges.get(&id)) {
+            Some(found) => found.clone(),
+            None => {
+                // Nothing to play: the best file of the whole show.
+                let all: Vec<&EpisodeFile> = files_by_episode.values().flatten().collect();
+                let ids: Vec<u64> = all.iter().map(|file| file.file_id).collect();
+                let by_file = badges_by_file(&conn, &ids)?;
+                let online = all.iter().any(|file| file.source_available);
+                best_badges(
+                    all.iter()
+                        .filter(|file| file.source_available == online)
+                        .filter_map(|file| by_file.get(&file.file_id)),
+                )
+                .cloned()
+                .unwrap_or_default()
+            }
+        };
+        for item in season_details
+            .iter_mut()
+            .flat_map(|s| s.episodes.iter_mut())
+        {
+            if let Some(id) = item.file_id {
+                item.badges = badges.get(&id).cloned().unwrap_or_default();
+            }
+        }
         Ok(Some(ShowDetail {
             show,
             seasons: season_details,
@@ -468,6 +511,7 @@ impl VeloxDatabase {
             backdrop,
             logo,
             next_up,
+            badges: show_badges,
         }))
     }
 

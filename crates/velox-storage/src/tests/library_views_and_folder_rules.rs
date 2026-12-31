@@ -1367,6 +1367,10 @@ fn movie_versions_default_selection_action_and_fields() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe a");
@@ -1383,6 +1387,10 @@ fn movie_versions_default_selection_action_and_fields() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe b");
@@ -1413,6 +1421,10 @@ fn movie_versions_default_selection_action_and_fields() {
             bit_rate_bps: Some(50_000_000),
             has_atmos: true,
             tracks: tracks.clone(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe c");
@@ -1594,6 +1606,10 @@ fn probe_tracks_atmos_and_second_subtitle_preferences() {
             bit_rate_bps: Some(18_000_000),
             has_atmos: true,
             tracks: tracks.clone(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe");
@@ -1652,6 +1668,10 @@ fn probe_tracks_atmos_and_second_subtitle_preferences() {
                 bit_rate_bps: Some(18_000_000),
                 has_atmos: true,
                 tracks: bad_tracks,
+                frame_rate_milli: None,
+                has_hdr10_plus: false,
+                best_audio: None,
+                best_audio_channels: None,
             },
         ),
         Err(StorageError::InvalidData(_))
@@ -1737,6 +1757,10 @@ fn show_next_up_matches_continue_and_season_progress() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe ep2");
@@ -2501,6 +2525,10 @@ fn randomized_folder_rules_and_ui_fields_match_model() {
                 bit_rate_bps: bit_rate,
                 has_atmos,
                 tracks: tracks.clone(),
+                frame_rate_milli: None,
+                has_hdr10_plus: false,
+                best_audio: None,
+                best_audio_channels: None,
             };
             db.write_file_probe(*file_id, &probe).expect("probe");
             probes.insert(

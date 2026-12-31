@@ -13,6 +13,10 @@ fn probe(width: u32, height: u32, hdr: HdrFormat) -> FileProbe {
         bit_rate_bps: None,
         has_atmos: false,
         tracks: Vec::new(),
+        frame_rate_milli: None,
+        has_hdr10_plus: false,
+        best_audio: None,
+        best_audio_channels: None,
     }
 }
 
@@ -124,6 +128,10 @@ fn unified_selection_prefers_online_then_quality_and_offline_recent() {
             bit_rate_bps: Some(80_000_000),
             has_atmos: true,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe long");
@@ -694,6 +702,10 @@ fn show_resolution_duration_prefers_selected_file_then_progress_then_runtime() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe ep1");
@@ -710,6 +722,10 @@ fn show_resolution_duration_prefers_selected_file_then_progress_then_runtime() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe ep2");

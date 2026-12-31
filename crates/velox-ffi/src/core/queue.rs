@@ -1244,6 +1244,7 @@ mod tests {
                 progress: None,
                 watched: false,
                 duration_ms: None,
+                quality: None,
             })
             .collect();
         FolderSnapshot {

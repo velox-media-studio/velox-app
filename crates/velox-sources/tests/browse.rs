@@ -95,6 +95,10 @@ async fn snapshot_filters_counts_hides_system_and_merges_db_metadata() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     );
     let _ = scan;
