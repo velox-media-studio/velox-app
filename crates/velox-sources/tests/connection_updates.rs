@@ -820,3 +820,51 @@ fn smb_username_with_domain_prefix_is_split_when_domain_empty() {
         other => panic!("expected credentials, got {other:?}"),
     }
 }
+
+#[tokio::test]
+async fn folders_listed_while_adding_a_source_are_found_once_it_is_saved() {
+    let _limit = time_limit();
+    let clock = FakeClock::new(1_700_000_000);
+    let server = start_plain(auth_webdav_handler()).await;
+    let (manager, db) = real_manager(&clock, MemorySecretStore::new());
+    let address = format!("http://{}/dav", server.addr);
+    let draft = || {
+        Draft::new(SourceKind::Webdav, &address)
+            .with_username("alice")
+            .with_password("pw1")
+    };
+    let found = || {
+        let query = velox_model::library::SearchQuery {
+            text: "a".into(),
+            scope: None,
+            limit: 20,
+        };
+        let results = db.search(db.begin_search(), &query).expect("search");
+        results
+            .files
+            .items
+            .into_iter()
+            .map(|file| file.path)
+            .collect::<Vec<_>>()
+    };
+
+    let dropped = manager.connect(draft()).await.unwrap();
+    dropped.suggest_folders().await;
+    drop(dropped);
+
+    let connection = manager.connect(draft()).await.unwrap();
+    connection.suggest_folders().await;
+    assert!(
+        found().is_empty(),
+        "nothing is kept before the source is saved"
+    );
+    let asked = server.requests.load(Ordering::SeqCst);
+    connection.save("NAS", false, &[]).await.unwrap();
+    assert_eq!(
+        server.requests.load(Ordering::SeqCst),
+        asked,
+        "saving asks the source nothing"
+    );
+    // One hit: nothing was kept for the connection that was not saved.
+    assert_eq!(found(), ["movies/a.mkv"]);
+}

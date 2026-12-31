@@ -1279,4 +1279,28 @@ mod tests {
         let mut listing = VecDeque::from([snapshot(&["b.mkv"], true)]);
         assert!(videos_beside(&mut listing, "Clips/a.mkv").await.is_none());
     }
+
+    #[test]
+    fn only_extras_beside_a_movie_wait_to_be_picked() {
+        for name in [
+            "Harbor-trailer.mkv",
+            "Behind the Scenes.mkv",
+            "Making Of.mp4",
+            "deleted.scenes 2.mkv",
+            "Interviews.mkv",
+        ] {
+            assert_eq!(
+                plays_beside("Harbor (2019)", name),
+                PlaysOnItsOwn::Never,
+                "{name}"
+            );
+        }
+        for name in ["Lantern (2004).mkv", "The Interview (2001).mkv", "clip.mkv"] {
+            assert_eq!(
+                plays_beside("Harbor (2019)", name),
+                PlaysOnItsOwn::WhenRepeatingOrShuffling,
+                "{name}"
+            );
+        }
+    }
 }
