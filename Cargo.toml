@@ -15,6 +15,7 @@ members = [
     "crates/velox-sources",
     "crates/velox-ffi",
     "crates/velox-mediaserver",
+    "crates/velox-preview",
 ]
 
 [workspace.package]
