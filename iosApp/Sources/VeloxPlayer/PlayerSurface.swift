@@ -30,6 +30,8 @@ import AppKit
 @MainActor
 public final class PlayerLayerHost {
     let layer: CAMetalLayer
+    /// Only in builds that keep a playback record.
+    let recorder: PlaybackRecorder?
     private weak var owner: PlayerSurfaceView?
     private var candidates: [WeakSurfaceView] = []
     private var orderByView: [ObjectIdentifier: UInt64] = [:]
@@ -48,7 +50,8 @@ public final class PlayerLayerHost {
     }
 
     init() {
-        let metalLayer = CAMetalLayer()
+        recorder = PlaybackRecorder.isSwitchedOn ? PlaybackRecorder() : nil
+        let metalLayer = PacedMetalLayer(frames: recorder?.frames)
         metalLayer.delegate = nil
         // Non-zero before the first open: mpv will not create a surface for a
         // zero-sized layer.
