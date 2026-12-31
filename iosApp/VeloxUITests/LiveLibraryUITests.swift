@@ -476,6 +476,8 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     private func openLibrary(_ app: XCUIApplication) {
         let entry = tab(app, "媒体库")
+        // The tab bar shrinks on a scrolled page.
+        if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(entry.waitForExistence(timeout: 30))
         entry.tap()
     }
@@ -526,7 +528,10 @@ final class LiveLibraryUITests: XCTestCase {
         }
         source.tap()
         // The share may stand between the server and its folders.
-        if !row(app, "Movies").waitForExistence(timeout: 10), row(app, "demo").exists { row(app, "demo").tap() }
+        if !row(app, "Movies").waitForExistence(timeout: 10) {
+            app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier ==[c] 'sourceRow-demo'")).firstMatch.tap()
+        }
         XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 20))
         row(app, "Movies").tap()
     }
