@@ -1307,7 +1307,7 @@ fn deleting_media_cleans_genres_credits_images_including_cascade() {
 }
 
 #[test]
-fn deleting_movie_or_show_transfers_track_preferences_to_target() {
+fn deleting_movie_or_show_transfers_track_choices_to_target() {
     let _serial = serial_test_guard();
     let t = TestDb::new();
     let db = t.inner();
@@ -1350,17 +1350,11 @@ fn deleting_movie_or_show_transfers_track_preferences_to_target() {
         .expect("c")
         .item
         .expect("c item");
-    let pref_a = TrackPreference {
-        scope_id: format!("movie:{}", movie_a.id),
-        preferred_audio_lang: Some("jpn".to_string()),
-        preferred_audio_track_id: Some(1),
-        preferred_subtitle_lang: Some("eng".to_string()),
-        preferred_subtitle_track_id: Some(2),
-        subtitles_enabled: true,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
+    let save = |scope: TrackScope, title: &str| {
+        db.save_track_choice(&scope, TrackSlot::Audio, &choice(title))
+            .expect("save choice");
     };
-    db.save_track_preference(&pref_a).expect("pref a");
+    save(TrackScope::Movie(movie_a.id), "a");
     db.link_files(
         &[batch.new_file_ids[0]],
         &FileTarget::Movie(movie_b.id),
@@ -1368,38 +1362,14 @@ fn deleting_movie_or_show_transfers_track_preferences_to_target() {
     )
     .expect("move a to b");
     assert!(db.get_movie(movie_a.id).expect("a gone").is_none());
-    let moved = db
-        .get_track_preference(&format!("movie:{}", movie_b.id))
-        .expect("pref b")
-        .expect("moved pref");
-    assert_eq!(moved.preferred_audio_lang.as_deref(), Some("jpn"));
-    assert!(db
-        .get_track_preference(&format!("movie:{}", movie_a.id))
-        .expect("old pref")
-        .is_none());
+    assert_eq!(
+        chosen_audio(db, TrackScope::Movie(movie_b.id)),
+        Some(choice("a"))
+    );
+    assert_eq!(chosen_audio(db, TrackScope::Movie(movie_a.id)), None);
 
-    let pref_b = TrackPreference {
-        scope_id: format!("movie:{}", movie_b.id),
-        preferred_audio_lang: Some("fra".to_string()),
-        preferred_audio_track_id: Some(3),
-        preferred_subtitle_lang: None,
-        preferred_subtitle_track_id: None,
-        subtitles_enabled: false,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
-    };
-    db.save_track_preference(&pref_b).expect("pref b replace");
-    let pref_c = TrackPreference {
-        scope_id: format!("movie:{}", movie_c.id),
-        preferred_audio_lang: Some("spa".to_string()),
-        preferred_audio_track_id: Some(4),
-        preferred_subtitle_lang: None,
-        preferred_subtitle_track_id: None,
-        subtitles_enabled: true,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
-    };
-    db.save_track_preference(&pref_c).expect("pref c");
+    save(TrackScope::Movie(movie_b.id), "b");
+    save(TrackScope::Movie(movie_c.id), "c");
     db.link_files(
         &[batch.new_file_ids[2]],
         &FileTarget::Movie(movie_b.id),
@@ -1407,15 +1377,12 @@ fn deleting_movie_or_show_transfers_track_preferences_to_target() {
     )
     .expect("move c to b");
     assert!(db.get_movie(movie_c.id).expect("c gone").is_none());
-    let kept = db
-        .get_track_preference(&format!("movie:{}", movie_b.id))
-        .expect("pref b kept")
-        .expect("pref b exists");
-    assert_eq!(kept.preferred_audio_lang.as_deref(), Some("fra"));
-    assert!(db
-        .get_track_preference(&format!("movie:{}", movie_c.id))
-        .expect("pref c gone")
-        .is_none());
+    // The target's own choice wins, and the old one is gone.
+    assert_eq!(
+        chosen_audio(db, TrackScope::Movie(movie_b.id)),
+        Some(choice("b"))
+    );
+    assert_eq!(chosen_audio(db, TrackScope::Movie(movie_c.id)), None);
 
     let show_a = db
         .write_show_match(
@@ -1443,17 +1410,7 @@ fn deleting_movie_or_show_transfers_track_preferences_to_target() {
         .expect("show b")
         .item
         .expect("show b item");
-    db.save_track_preference(&TrackPreference {
-        scope_id: format!("show:{}", show_a.id),
-        preferred_audio_lang: Some("deu".to_string()),
-        preferred_audio_track_id: Some(5),
-        preferred_subtitle_lang: None,
-        preferred_subtitle_track_id: None,
-        subtitles_enabled: true,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
-    })
-    .expect("pref show a");
+    save(TrackScope::Show(show_a.id), "show a");
     db.write_show_match(
         &[ShowFile {
             file_id: batch.new_file_ids[3],
@@ -1466,12 +1423,8 @@ fn deleting_movie_or_show_transfers_track_preferences_to_target() {
     .expect("move show a to b");
     assert!(db.get_show(show_a.id).expect("show a").is_none());
     assert_eq!(
-        db.get_track_preference(&format!("show:{}", show_b.id))
-            .expect("show pref")
-            .expect("moved")
-            .preferred_audio_lang
-            .as_deref(),
-        Some("deu")
+        chosen_audio(db, TrackScope::Show(show_b.id)),
+        Some(choice("show a"))
     );
 }
 

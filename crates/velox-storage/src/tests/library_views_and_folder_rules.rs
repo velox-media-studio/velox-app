@@ -541,23 +541,16 @@ fn revision_bumps_only_for_visible_library_writes() {
         db.save_play_state(file1, 120_000, 600_000, false, 100)
             .expect("play same");
     });
-    check_revision(db, "save_track_preference", false, || {
-        db.save_track_preference(&TrackPreference {
-            scope_id: "rev-scope".to_string(),
-            preferred_audio_lang: Some("eng".to_string()),
-            preferred_audio_track_id: Some(1),
-            preferred_subtitle_lang: None,
-            preferred_subtitle_track_id: None,
-            preferred_subtitle_lang_2: None,
-            preferred_subtitle_track_id_2: None,
-            subtitles_enabled: true,
-        })
-        .expect("pref");
+    check_revision(db, "save_track_choice", false, || {
+        db.save_track_choice(&TrackScope::Movie(1), TrackSlot::Audio, &choice("rev"))
+            .expect("choice");
     });
-    check_revision(db, "delete_track_preference", false, || {
-        assert!(db
-            .delete_track_preference("rev-scope")
-            .expect("delete pref"));
+    check_revision(db, "forget_track_choices", false, || {
+        db.forget_track_choices(&TrackScope::Movie(1))
+            .expect("forget");
+    });
+    check_revision(db, "set_file_audio_delay", false, || {
+        db.set_file_audio_delay(file1, 100).expect("delay");
     });
     check_revision(db, "set_setting", false, || {
         db.set_setting("rev-key", "value").expect("setting");
@@ -1535,7 +1528,7 @@ fn movie_versions_default_selection_action_and_fields() {
 }
 
 #[test]
-fn probe_tracks_atmos_and_second_subtitle_preferences() {
+fn probe_tracks_atmos_and_external_subtitle() {
     let _serial = serial_test_guard();
     let t = TestDb::new();
     let db = t.inner();
@@ -1626,19 +1619,6 @@ fn probe_tracks_atmos_and_second_subtitle_preferences() {
         Some("subs/English: SDH.srt")
     );
     assert!(version.tracks[2].is_external);
-
-    let pref = TrackPreference {
-        scope_id: "movie:tracks".to_string(),
-        preferred_audio_lang: Some("jpn".to_string()),
-        preferred_audio_track_id: Some(2),
-        preferred_subtitle_lang: Some("eng".to_string()),
-        preferred_subtitle_track_id: Some(3),
-        preferred_subtitle_lang_2: Some("chi".to_string()),
-        preferred_subtitle_track_id_2: Some(4),
-        subtitles_enabled: true,
-    };
-    db.save_track_preference(&pref).expect("save pref");
-    assert_eq!(db.get_track_preference("movie:tracks").unwrap(), Some(pref));
 
     let bad_tracks = vec![velox_model::library::FileTrack {
         kind: TrackKind::Subtitle,

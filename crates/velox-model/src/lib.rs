@@ -3,6 +3,7 @@ use serde::{Deserialize, Serialize};
 pub mod browse;
 pub mod library;
 pub mod quality;
+pub mod tracks;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MediaKind {
@@ -51,16 +52,4 @@ pub struct MediaItem {
     pub duration_ms: u64,
     pub hdr_format: HdrFormat,
     pub audio_tag: Option<AudioCodecTag>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize)]
-pub struct TrackPreference {
-    pub scope_id: String,
-    pub preferred_audio_lang: Option<String>,
-    pub preferred_audio_track_id: Option<i64>,
-    pub preferred_subtitle_lang: Option<String>,
-    pub preferred_subtitle_track_id: Option<i64>,
-    pub preferred_subtitle_lang_2: Option<String>,
-    pub preferred_subtitle_track_id_2: Option<i64>,
-    pub subtitles_enabled: bool,
 }

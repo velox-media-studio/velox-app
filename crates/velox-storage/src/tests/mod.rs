@@ -25,7 +25,8 @@ use std::sync::mpsc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use velox_model::library::*;
-use velox_model::{HdrFormat, TrackPreference};
+use velox_model::tracks::{TrackChoice, TrackScope, TrackSlot};
+use velox_model::HdrFormat;
 
 static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
 static TEST_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -936,41 +937,6 @@ fn watched_flag_survives_rewatch_until_explicitly_cleared() {
         .expect("row");
     assert!(watched.watched);
     assert_eq!(watched.position_ms, 0);
-}
-
-#[test]
-fn track_preferences_can_be_read_back() {
-    let _serial = serial_test_guard();
-    let t = TestDb::new();
-    let db = t.inner();
-    let pref = TrackPreference {
-        scope_id: "episode:42".to_string(),
-        preferred_audio_lang: Some("jpn".to_string()),
-        preferred_audio_track_id: Some(3),
-        preferred_subtitle_lang: Some("eng".to_string()),
-        preferred_subtitle_track_id: Some(7),
-        subtitles_enabled: true,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
-    };
-    db.save_track_preference(&pref).expect("save pref");
-    assert_eq!(
-        db.get_track_preference("episode:42").expect("read pref"),
-        Some(pref.clone())
-    );
-    let updated = TrackPreference {
-        preferred_subtitle_lang: None,
-        subtitles_enabled: false,
-        ..pref
-    };
-    db.save_track_preference(&updated).expect("update pref");
-    assert_eq!(
-        db.get_track_preference("episode:42").expect("read pref"),
-        Some(updated)
-    );
-    assert_eq!(db.get_track_preference("missing").expect("missing"), None);
-    assert!(db.delete_track_preference("episode:42").expect("delete"));
-    assert_eq!(db.get_track_preference("episode:42").expect("gone"), None);
 }
 
 #[test]
@@ -5551,3 +5517,18 @@ impl Find for VeloxDatabase {
 }
 
 mod search_page;
+
+/// A track choice whose title says which one it is.
+fn choice(title: &str) -> TrackChoice {
+    TrackChoice::Track(velox_model::tracks::TrackDescription {
+        language: Some("ja".into()),
+        title: Some(title.into()),
+        ..Default::default()
+    })
+}
+
+fn chosen_audio(db: &VeloxDatabase, scope: TrackScope) -> Option<TrackChoice> {
+    db.track_choices(&scope).expect("choices").audio
+}
+
+mod choices;

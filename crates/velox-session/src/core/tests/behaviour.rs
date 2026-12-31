@@ -308,6 +308,8 @@ fn a_load_becomes_one_command_with_file_options() {
         secondary_subtitle: LoadTrack::Auto,
         audio_delay_ms: -250,
         subtitle_delay_ms: 0,
+        audio_languages: None,
+        subtitle_languages: None,
     };
     let calls = PlayerCommand::Load(Box::new(params)).bridge_calls();
     let title = BridgeCall::SetString("force-media-title".into(), "Title, with comma".into());

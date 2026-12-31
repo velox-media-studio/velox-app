@@ -1,5 +1,6 @@
 //! Public session types and the shared playback service handle.
 
+use crate::core::types::{Recalled, TrackWrite};
 use crate::progress::ProgressStore;
 use crate::shell::Inner;
 pub use crate::shell::PendingOpen;
@@ -144,6 +145,15 @@ pub struct ResolvedMedia {
     pub preview_identity: Option<PreviewIdentity>,
     /// The server converts the file while it plays.
     pub transcoded: bool,
+    track_memory: Option<Arc<dyn TrackMemory>>,
+}
+
+/// Keeps the track choices and delays of one media. Both calls may block: they
+/// run off the player's threads.
+pub trait TrackMemory: Send + Sync {
+    fn recall(&self) -> Recalled;
+    /// A failure is logged and otherwise ignored.
+    fn write(&self, write: TrackWrite) -> Result<(), String>;
 }
 
 /// Something that must stay alive while a local file is current, for example a
@@ -165,7 +175,18 @@ impl ResolvedMedia {
             playing_mark: None,
             preview_identity: None,
             transcoded: false,
+            track_memory: None,
         }
+    }
+
+    /// Lets the session remember the tracks chosen for this media.
+    pub fn with_track_memory(mut self, memory: Arc<dyn TrackMemory>) -> Self {
+        self.track_memory = Some(memory);
+        self
+    }
+
+    pub(crate) fn track_memory(&self) -> Option<Arc<dyn TrackMemory>> {
+        self.track_memory.clone()
     }
 
     pub fn with_preview_identity(mut self, identity: PreviewIdentity) -> Self {

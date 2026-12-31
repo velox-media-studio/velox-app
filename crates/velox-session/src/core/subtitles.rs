@@ -11,6 +11,7 @@ use super::*;
 use crate::subtitles::{
     infer_subtitle_metadata, CompanionEntry, SkipReason, SkippedCompanionSubtitle,
 };
+use velox_model::tracks::TrackSlot;
 use velox_player::{PlaybackStatus, SubtitleRole, TrackType};
 
 /// Buffered media required before subtitles may use the connection.
@@ -76,6 +77,22 @@ pub(super) struct Added {
 }
 
 impl Added {
+    pub(super) fn title(&self) -> &str {
+        &self.title
+    }
+
+    pub(super) fn language(&self) -> Option<&str> {
+        self.language.as_deref()
+    }
+
+    pub(super) fn forced(&self) -> bool {
+        self.forced
+    }
+
+    pub(super) fn sort_name(&self) -> &str {
+        &self.sort_name
+    }
+
     fn companion(file: SubtitleFile, facts: Facts<'_>, title: &str, auto: bool) -> Self {
         Self {
             file,
@@ -244,6 +261,7 @@ impl<R: Clone> SessionCore<R> {
             _ => return,
         }
         self.add_waiting();
+        let preferences = self.subtitle_preferences(true);
         let Some(attempt) = self.attempt.as_ref() else {
             return;
         };
@@ -276,13 +294,16 @@ impl<R: Clone> SessionCore<R> {
         }
         if subtitles.stage == Stage::Listing {
             subtitles.stage = Stage::Fetching;
-            subtitles.queue = rank_remote(
+            let mut ranked = rank_remote(
                 &content.filename,
                 &subtitles.entries,
-                &self.config.subtitle.preferred_languages,
+                &preferences,
                 self.options.companion_limit,
-            )
-            .into();
+            );
+            content
+                .memory
+                .put_remembered_tag_first(&content.filename, &mut ranked);
+            subtitles.queue = ranked.into();
             if subtitles.relisted {
                 let (files, skipped) = (&subtitles.files, &subtitles.skipped);
                 subtitles.queue.retain(|candidate| {
@@ -342,15 +363,22 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn add_waiting(&mut self) {
+        let waiting = |added: &Added| added.state == AddState::Waiting;
+        if !self
+            .attempt
+            .as_ref()
+            .is_some_and(|a| a.content.subtitles.files.iter().any(waiting))
+        {
+            return;
+        }
+        // A remembered choice goes before the usual automatic selection.
+        self.apply_memory();
+        let preferences = self.subtitle_preferences(false);
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
         let content = &mut attempt.content;
         let files = &mut content.subtitles.files;
-        let waiting = |added: &Added| added.state == AddState::Waiting;
-        if !files.iter().any(waiting) {
-            return;
-        }
         if content.subtitle == Wish::Auto && !content.subtitles.user_choice {
             let embedded = attempt.mirror.tracks.iter().find(|track| {
                 track.track_type == TrackType::Subtitle
@@ -364,7 +392,7 @@ impl<R: Clone> SessionCore<R> {
                     .filter(|(_, added)| added.auto && waiting(added))
                     .map(|(index, added)| (index, added.facts())),
                 embedded.and_then(|track| track.lang.as_deref()),
-                &self.config.subtitle.preferred_languages,
+                &preferences,
             );
             if let Some(index) = best {
                 content.subtitle = Wish::File(files[index].file.file);
@@ -528,6 +556,7 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn on_step_done(&mut self, step: Step, record: JobRecord, result: JobResult) {
+        let preferences = self.subtitle_preferences(true);
         let Some(attempt) = self.attempt.as_mut() else {
             return self.release_result(record, result);
         };
@@ -552,10 +581,9 @@ impl<R: Clone> SessionCore<R> {
                         Added::companion(found.file, facts, &found.tags.description, true)
                     })
                     .collect();
-                let preferences = &self.config.subtitle.preferred_languages;
                 added.sort_by_cached_key(|added| {
                     (
-                        sort_key(added.facts(), preferences),
+                        sort_key(added.facts(), &preferences),
                         added.file.path.clone(),
                     )
                 });
@@ -658,6 +686,7 @@ impl<R: Clone> SessionCore<R> {
         if select && user.choice == content.subtitles.choice {
             content.subtitle = Wish::File(id);
             content.subtitles.user_choice = true;
+            content.memory.settle(TrackSlot::Subtitle);
         }
         if answer_now {
             self.reply(user.request, Ok(()));
@@ -734,6 +763,7 @@ impl<R: Clone> SessionCore<R> {
                 let content = &mut attempt.content;
                 content.subtitle = Wish::File(file);
                 content.subtitles.user_choice = true;
+                content.memory.settle(TrackSlot::Subtitle);
                 content.subtitles.choice += 1;
             }
         }
@@ -819,6 +849,10 @@ impl<R: Clone> SessionCore<R> {
                 .map_or(Wish::Track(id), Wish::File),
         };
         content.subtitles.user_choice = true;
+        content.memory.settle(match role {
+            SubtitleRole::Primary => TrackSlot::Subtitle,
+            SubtitleRole::Secondary => TrackSlot::SecondarySubtitle,
+        });
         let previous = match role {
             SubtitleRole::Primary => {
                 content.subtitles.choice += 1;

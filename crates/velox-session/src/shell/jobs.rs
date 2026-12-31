@@ -12,6 +12,9 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use velox_player::{OpenErrorCategory, OpenErrorInfo};
 
+/// How long a load waits for track choices still being written.
+const RECALL_PATIENCE: std::time::Duration = std::time::Duration::from_secs(2);
+
 pub(super) fn failed(
     error: impl std::fmt::Display,
     category: velox_player::OpenErrorCategory,
@@ -159,11 +162,18 @@ impl super::Inner {
                 message: "media is no longer available".into(),
             });
         };
+        // Read here, right before the load, so that a choice just made in the
+        // item before counts, also for a prefetched one.
+        let recalled = media.track_memory().map(|memory| {
+            self.track_writer.flush(RECALL_PATIENCE);
+            Box::new(memory.recall())
+        });
         match &media.location {
             MediaLocation::LocalPath(path) => JobResult::Prepared(Prepared {
                 url: path.to_string_lossy().into_owned(),
                 route: Route::Direct,
                 resume: resume_saved,
+                recalled,
             }),
             MediaLocation::Fd { .. } => {
                 if cancel.is_cancelled() {
@@ -179,6 +189,7 @@ impl super::Inner {
                             url,
                             route: Route::Descriptor(descriptor),
                             resume: resume_saved,
+                            recalled,
                         })
                     }
                     Err(message) => failed(message, OpenErrorCategory::Other),
@@ -211,6 +222,7 @@ impl super::Inner {
                         url,
                         route: Route::Proxy(registration),
                         resume: resume_saved,
+                        recalled,
                     });
                 }
                 if cancel.is_cancelled() {
@@ -264,6 +276,7 @@ impl super::Inner {
                     url,
                     route: Route::Proxy(id),
                     resume: resume_saved,
+                    recalled,
                 })
             }
         }

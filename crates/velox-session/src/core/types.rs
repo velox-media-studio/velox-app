@@ -9,6 +9,7 @@ use crate::session::StartAt;
 use crate::subtitles::{CompanionEntry, SubtitleTagInfo};
 use std::path::PathBuf;
 use thiserror::Error;
+use velox_model::tracks::{TrackChoice, TrackChoices, TrackSlot};
 use velox_player::{
     AfterPlayback, ConnectionLostKind, OpenErrorInfo, PlayerConfig, PlayerEvent, PlayerState,
     QueueMode, SeekMode, SleepTimer,
@@ -171,6 +172,8 @@ pub enum Command<R> {
     SelectAudio(i64),
     SelectSubtitle(Option<i64>),
     SelectSecondarySubtitle(Option<i64>),
+    /// Forgets the track choices kept for what is playing.
+    ForgetTrackChoices,
     AddSubtitle {
         request: RequestId,
         source: SubtitleSourceId,
@@ -365,6 +368,28 @@ pub struct Prepared {
     pub route: Route,
     /// Saved position and duration of the requested file, unless completed.
     pub resume: Option<(u64, Option<u64>)>,
+    /// What was chosen before for this media, when it keeps track choices.
+    pub recalled: Option<Box<Recalled>>,
+}
+
+/// What was chosen before for a media.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Recalled {
+    pub choices: TrackChoices,
+    /// Delays kept for this very file.
+    pub audio_delay_ms: i64,
+    pub subtitle_delay_ms: i64,
+}
+
+/// A change to what is kept for a media.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TrackWrite {
+    Choice(TrackSlot, TrackChoice),
+    /// Zero removes what was kept.
+    AudioDelay(i64),
+    SubtitleDelay(i64),
+    /// Drops the choices; the delays of the file stay.
+    Forget,
 }
 
 /// What the proxy knows at the moment the player reports the end.
@@ -446,6 +471,9 @@ pub struct LoadParams {
     pub audio: LoadTrack,
     pub subtitle: LoadTrack,
     pub secondary_subtitle: LoadTrack,
+    /// Languages to prefer for this file only, instead of the settings.
+    pub audio_languages: Option<String>,
+    pub subtitle_languages: Option<String>,
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
 }
@@ -536,6 +564,11 @@ pub enum Effect<R> {
         open_id: u64,
     },
     Release(Resource),
+    /// Keep a change to the track choices or delays of `media`.
+    Remember {
+        media: MediaId,
+        write: TrackWrite,
+    },
     /// Playback needs the connection, or no longer does: subtitle downloads
     /// wait while this is true.
     HoldSubtitles(bool),

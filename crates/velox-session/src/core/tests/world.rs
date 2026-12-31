@@ -8,6 +8,7 @@ use super::player::FakePlayer;
 use super::sources::*;
 use crate::progress::ProgressSample;
 use crate::subtitles::{CompanionEntry, SubtitleTagInfo};
+use velox_model::tracks::TrackChoices;
 use velox_player::{ConnectionLostKind, EndFileReason, OpenErrorCategory, OpenErrorInfo};
 
 pub type Check = Result<(), String>;
@@ -93,7 +94,12 @@ pub struct World {
     pub timer: Option<u64>,
     pub ledger: BTreeMap<Resource, Life>,
     pub requests: BTreeMap<RequestId, Option<Result<(), RequestError>>>,
-    medias: BTreeMap<MediaId, u32>,
+    pub(super) medias: BTreeMap<MediaId, u32>,
+    /// The choices of the one scope every item here belongs to.
+    pub choices: TrackChoices,
+    /// Audio and subtitle delay kept per source, as per file.
+    pub delays: BTreeMap<u32, (i64, i64)>,
+    pub writes: Vec<TrackWrite>,
     pub oracle: Oracle,
     pub log: Vec<String>,
     pub verbose: bool,
@@ -123,6 +129,9 @@ impl World {
             ledger: BTreeMap::new(),
             requests: BTreeMap::new(),
             medias: BTreeMap::new(),
+            choices: TrackChoices::default(),
+            delays: BTreeMap::new(),
+            writes: Vec::new(),
             oracle: Oracle::default(),
             log: Vec::new(),
             verbose: false,
@@ -453,6 +462,15 @@ impl World {
                 JobResult::Prepared(Prepared {
                     url,
                     route,
+                    recalled: {
+                        let (audio_delay_ms, subtitle_delay_ms) =
+                            self.delays.get(&source).copied().unwrap_or_default();
+                        Some(Box::new(Recalled {
+                            choices: self.choices.clone(),
+                            audio_delay_ms,
+                            subtitle_delay_ms,
+                        }))
+                    },
                     resume: saved
                         .filter(|sample| !sample.completed)
                         .map(|sample| (sample.position_ms, sample.duration_ms)),
@@ -598,6 +616,19 @@ impl World {
             }
             match effect {
                 Effect::HoldSubtitles(_) => {}
+                Effect::Remember { media, write } => {
+                    self.must_live(Resource::Media(media), "remember")?;
+                    let source = self.medias[&media];
+                    match write.clone() {
+                        TrackWrite::Choice(slot, choice) => self.choices.set(slot, choice),
+                        TrackWrite::Forget => self.choices = TrackChoices::default(),
+                        TrackWrite::AudioDelay(ms) => self.delays.entry(source).or_default().0 = ms,
+                        TrackWrite::SubtitleDelay(ms) => {
+                            self.delays.entry(source).or_default().1 = ms
+                        }
+                    }
+                    self.writes.push(write);
+                }
                 Effect::Player { id, command } => {
                     self.check_player_command(&command)?;
                     self.oracle.sending(&command);

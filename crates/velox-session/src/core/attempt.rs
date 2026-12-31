@@ -1,6 +1,7 @@
 //! Attempts: opening one file from resolution to the load command, and who
 //! owns the resources involved.
 
+use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
 use super::subtitles::{Subtitles, Wish};
@@ -119,6 +120,7 @@ pub(super) struct Content {
     pub subtitles: Subtitles,
     /// Track choices waiting for the tracks of a media resolved again.
     pub restore: Option<Box<Restore>>,
+    pub memory: Memory,
 }
 
 /// Track numbers only mean something for the file they came from, so they are
@@ -537,6 +539,10 @@ impl<R: Clone> SessionCore<R> {
                     }
                     _ => None,
                 };
+                // What plays now is what stays.
+                content
+                    .memory
+                    .settle_playing(content.audio, &content.subtitle, &content.secondary);
                 content.restore = Some(Box::new(Restore {
                     subtitle: track(&mut content.subtitle),
                     secondary: track(&mut content.secondary),
@@ -872,7 +878,9 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
-    fn on_prepared(&mut self, prepared: Prepared) {
+    fn on_prepared(&mut self, mut prepared: Prepared) {
+        let recalled = prepared.recalled.take();
+        let remember = self.config.remember_tracks;
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
@@ -887,6 +895,10 @@ impl<R: Clone> SessionCore<R> {
                 return self.prepare();
             }
         }
+        if let Some(attempt) = self.attempt.as_mut() {
+            attempt.content.take_recalled(recalled.filter(|_| remember));
+        }
+        self.flush_memory();
         self.load(prepared);
     }
 
@@ -901,6 +913,9 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
+        let hints = attempt
+            .content
+            .load_hints(attempt.origin.file_id, &self.config);
         let content = &mut attempt.content;
         let params = Box::new(LoadParams {
             attempt: attempt.id,
@@ -915,9 +930,17 @@ impl<R: Clone> SessionCore<R> {
             volume,
             muted,
             video,
-            audio: content.audio.map_or(LoadTrack::Auto, LoadTrack::Id),
-            subtitle: content.subtitle.for_load(),
-            secondary_subtitle: content.secondary.for_load(),
+            audio: content.audio.map_or(hints.audio, LoadTrack::Id),
+            subtitle: match content.subtitle {
+                Wish::Auto => hints.subtitle,
+                _ => content.subtitle.for_load(),
+            },
+            secondary_subtitle: match content.secondary {
+                Wish::Auto => hints.secondary,
+                _ => content.secondary.for_load(),
+            },
+            audio_languages: hints.audio_languages,
+            subtitle_languages: hints.subtitle_languages,
             audio_delay_ms: content.audio_delay_ms,
             subtitle_delay_ms: content.subtitle_delay_ms,
         });

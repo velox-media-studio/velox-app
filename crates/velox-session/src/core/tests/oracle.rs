@@ -562,9 +562,18 @@ impl World {
             .attempt
             .as_ref()
             .map(|attempt| &attempt.origin.key);
+        // What was kept for the file being played comes back with it.
+        let kept = self
+            .core
+            .attempt
+            .as_ref()
+            .and_then(|attempt| attempt.content.media)
+            .and_then(|media| self.medias.get(&media))
+            .and_then(|source| self.delays.get(source));
         ensure!(
             state.audio_delay_ms == 0
-                || (key == oracle.delay.0.as_ref() && state.audio_delay_ms == oracle.delay.1),
+                || (key == oracle.delay.0.as_ref() && state.audio_delay_ms == oracle.delay.1)
+                || kept.is_some_and(|delays| delays.0 == state.audio_delay_ms),
             "the delay of another file is used"
         );
         self.check_queue(&state)?;

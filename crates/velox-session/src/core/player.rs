@@ -702,6 +702,8 @@ impl<R: Clone> SessionCore<R> {
         if kind == QueryKind::Full {
             attempt.ready = true;
             self.restore_choices();
+            self.flush_memory();
+            self.apply_memory();
             self.sync_secondary_subtitle();
         }
         let Some(attempt) = self.attempt.as_mut() else {

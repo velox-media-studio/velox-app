@@ -604,6 +604,44 @@ is set; ask `companion_subtitles()` again to follow it.
 `cancel_companion_download(path)` ends it, and the blocked call returns
 `Cancelled`. Asking for another file cancels the one under way.
 
+## 17. Remembered tracks
+
+What the user picks for audio, subtitle or second subtitle is kept for the
+whole show, movie or folder, and delays are kept per file.
+
+**Scope.** An episode belongs to its show, every version and part of a movie to
+the movie, and any other file to its folder (source and folder path). Extras are
+not linked to a movie or show, so they go by folder. A file opened without a
+source has no memory.
+
+**When it is saved.** Only the three select commands save, at the moment they
+are given; "subtitles off" is a choice too. Automatic selection, the restore of
+a reload and the choices carried between items save nothing. The write happens
+on its own thread and a failure is only logged. A delay set back to zero removes
+its record. `forget_track_choices` drops the choices of what is playing and
+leaves delays. With `remember_tracks` off nothing is read or saved, and what is
+stored stays.
+
+**How it is used.** The resolver gives the media a `TrackMemory`, read right
+before the load. The load names the track numbers when the file is the one the
+choice was made in, and otherwise the languages. Once the tracks are known each
+candidate is scored (`core/track_match.rs`); the fields count in this order:
+
+1. the very track of the very file,
+2. language (no match at all when it differs, Simplified and Traditional
+   included),
+3. commentary, forced and hearing-impaired marks,
+4. title,
+5. external or embedded, and the tag in an external file's name,
+6. codec family and channels,
+7. place among its kind.
+
+Tracks without a language match only by the same title or tag, or the same place
+among the same number of tracks. Without a match the usual automatic selection
+applies. A remembered external subtitle also goes first in the ranking of
+subtitle files, within the usual download limits. When both subtitles come to
+the same one, only the main one is shown. A reload keeps what is selected.
+
 ## Seek bar pictures
 
 With a preview set, the session opens a decoder for the current media once its
