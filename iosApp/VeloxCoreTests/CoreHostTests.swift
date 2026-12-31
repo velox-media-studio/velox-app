@@ -88,6 +88,9 @@ extension CoreSuite {
         @Test func onlyOrdinaryLaunchesOpenTheCore() {
             #expect(CoreLaunch.opensCore(arguments: ["Velox"], environment: [:]))
             #expect(CoreLaunch.opensCore(arguments: ["Velox", "-memorySecrets"], environment: [:]))
+            #expect(CoreLaunch.opensCore(
+                arguments: ["Velox", "-veloxKeepControls", "-uiPrefs", "x", "-uiKeepPrefs"], environment: [:]
+            ))
             for argument in ["-uiCase", "-uiPage", "-snapshot", "-veloxSelfTest", "-veloxQuitTest", "-playFile"] {
                 #expect(!CoreLaunch.opensCore(arguments: ["Velox", argument, "x"], environment: [:]))
             }
