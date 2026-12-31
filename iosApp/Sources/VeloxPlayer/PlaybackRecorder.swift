@@ -51,7 +51,7 @@ final class PlaybackRecorder {
     private var speed = 1.0
     private let started = ProcessInfo.processInfo.systemUptime
     private var sampled: (uptime: Double, cpu: Double)?
-    private static let writing = DispatchQueue(label: "velox-playback-record", qos: .utility)
+    private nonisolated static let writing = DispatchQueue(label: "velox-playback-record", qos: .utility)
 
     /// Called with each state from the player.
     func follow(_ model: PlayerModel, _ snapshot: PlayerSnapshot) {
