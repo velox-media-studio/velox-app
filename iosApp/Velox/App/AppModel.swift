@@ -67,6 +67,9 @@ final class AppModel {
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         PlayerModel.shared.pictureStore = PictureStore(defaults: SourcesSession.debugDefaults(configuration))
         scrubPictures = ScrubPicturePreference(defaults: SourcesSession.debugDefaults(configuration))
+        #if os(iOS)
+        PlayerOrientation.shared.defaults = SourcesSession.debugDefaults(configuration)
+        #endif
         #else
         appearance = AppearancePreference(defaults: .standard)
         scrubPictures = ScrubPicturePreference(defaults: .standard)

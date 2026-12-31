@@ -10,6 +10,8 @@ struct PlayerTimeline: View {
     let model: PlayerModel
     let page: PlayerPageState
     let locale: Locale
+    /// Brings the times in from the ends of the view.
+    var timeInset = 0.0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// True while a finger is on the bar. SwiftUI puts it back however the
     /// gesture stops, also when it reports no end.
@@ -34,6 +36,7 @@ struct PlayerTimeline: View {
                     identifier: "playerDuration")
             }
             .padding(.top, -10)
+            .padding(.horizontal, timeInset)
         }
         // Time runs from left to right in every language.
         .environment(\.layoutDirection, .leftToRight)

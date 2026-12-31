@@ -181,7 +181,10 @@ final class PlayerTouchView: UIView {
             let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(pressed(_:)))
             command.wantsPriorityOverSystemBehavior = true
             // Holding L would go round the loop again and again.
-            if input == "l" { command.repeatBehavior = .nonRepeatable }
+            // iOS 18 has no such setter and would throw, whatever the header says.
+            if input == "l", command.responds(to: #selector(setter: UIKeyCommand.repeatBehavior)) {
+                command.repeatBehavior = .nonRepeatable
+            }
             return command
         }
     }
@@ -279,14 +282,18 @@ struct PlayerVolumeHost: UIViewRepresentable {
     func updateUIView(_ uiView: UIView, context: Context) {}
 }
 
-/// Turns the phone for the player and puts it back afterwards.
+/// Turns the phone for the player and puts it back afterwards. `PlayerTurning`
+/// says which way.
 @MainActor
 final class PlayerOrientation {
     static let shared = PlayerOrientation()
+    /// Where the direction last picked with the turn button is kept.
+    private static let directionKey = "player.turn"
 
     /// What the root view controller allows; nil leaves the app's own rule.
     private(set) var mask: UIInterfaceOrientationMask?
-    private var rotation = PlayerRotation()
+    var defaults = UserDefaults.standard
+    private var turning = PlayerTurning(videoIsUpright: nil, remembered: nil, device: nil)
     private var before: UIInterfaceOrientation?
     private let turns = SingleObserver()
     private var release: Task<Void, Never>?
@@ -295,6 +302,19 @@ final class PlayerOrientation {
 
     private var scene: UIWindowScene? {
         UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+    }
+
+    private var remembered: PlayerDirection? {
+        defaults.string(forKey: Self.directionKey).flatMap(PlayerDirection.init)
+    }
+
+    /// Lying flat or upside down says nothing.
+    private static func direction(_ orientation: UIDeviceOrientation) -> PlayerDirection? {
+        switch orientation {
+        case .portrait: .upright
+        case .landscapeLeft, .landscapeRight: .sideways
+        default: nil
+        }
     }
 
     func playerOpened(videoIsUpright: Bool?) {
@@ -306,29 +326,37 @@ final class PlayerOrientation {
             if let videoIsUpright { videoShape(isUpright: videoIsUpright) }
             return
         }
-        rotation = PlayerRotation()
-        rotation.videoIsUpright = videoIsUpright ?? false
         before = scene.effectiveGeometry.interfaceOrientation
         UIDevice.current.beginGeneratingDeviceOrientationNotifications()
+        turning = PlayerTurning(
+            videoIsUpright: videoIsUpright, remembered: remembered,
+            device: Self.direction(UIDevice.current.orientation))
         turns.start(UIDevice.orientationDidChangeNotification) { [weak self] in
-            guard let self else { return }
-            let orientation = UIDevice.current.orientation
-            guard orientation.isLandscape || orientation.isPortrait else { return }
-            self.rotation.deviceTurned(sideways: orientation.isLandscape)
+            guard let self, let direction = Self.direction(UIDevice.current.orientation) else { return }
+            self.turning.deviceTurned(direction)
             self.apply(turning: nil)
         }
-        apply(turning: rotation.allowed == .landscape ? .landscape : nil)
+        apply(turning: PlayerTurning.opening(videoIsUpright: videoIsUpright ?? false, remembered: remembered))
+    }
+
+    /// The turn button.
+    func turn() {
+        guard isPhone, before != nil, let scene else { return }
+        let landscape = scene.effectiveGeometry.interfaceOrientation.isLandscape
+        let direction = turning.press(shown: landscape ? .sideways : .upright)
+        defaults.set(direction.rawValue, forKey: Self.directionKey)
+        apply(turning: direction)
     }
 
     func videoShape(isUpright: Bool) {
-        guard isPhone, before != nil, rotation.videoIsUpright != isUpright else { return }
-        rotation.videoIsUpright = isUpright
-        apply(turning: isUpright ? beforeMask : .landscape)
+        guard isPhone, before != nil,
+              let direction = turning.videoShape(isUpright: isUpright, remembered: remembered) else { return }
+        apply(turning: direction)
     }
 
     func setLocked(_ locked: Bool) {
         guard isPhone, before != nil else { return }
-        rotation.locked = locked
+        turning.locked = locked
         apply(turning: nil)
     }
 
@@ -355,11 +383,10 @@ final class PlayerOrientation {
         }
     }
 
-    private func apply(turning: UIInterfaceOrientationMask?) {
-        switch rotation.allowed {
-        case .app: mask = nil
-        case .landscape: mask = .landscape
+    private func apply(turning direction: PlayerDirection?) {
+        switch turning.allowed {
         case .free: mask = .allButUpsideDown
+        case .only(let only): mask = Self.mask(only)
         case .held:
             switch scene?.effectiveGeometry.interfaceOrientation {
             case .landscapeLeft: mask = .landscapeLeft
@@ -367,7 +394,11 @@ final class PlayerOrientation {
             default: mask = .portrait
             }
         }
-        update(turning: turning)
+        update(turning: direction.map(Self.mask))
+    }
+
+    private static func mask(_ direction: PlayerDirection) -> UIInterfaceOrientationMask {
+        direction == .upright ? .portrait : .landscape
     }
 
     private func update(turning: UIInterfaceOrientationMask?) {

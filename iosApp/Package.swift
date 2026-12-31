@@ -37,6 +37,7 @@ var package = Package(
                 "PlayerGestures.swift",
                 "PlayerLifecycle.swift",
                 "PlayerRules.swift",
+                "PlayerTurning.swift",
                 "PlaylistRules.swift",
                 "PreviewFrames.swift",
                 "PreviewPlacement.swift",
@@ -45,6 +46,7 @@ var package = Package(
                 "ScrubDrag.swift",
                 "SourceOpenTracker.swift",
                 "SystemPauseRules.swift",
+                "UprightLayout.swift",
             ],
             swiftSettings: swiftSettings
         ),
@@ -95,6 +97,7 @@ var package = Package(
                 "PlayerLifecycleTests.swift",
                 "PlayerRuleTests.swift",
                 "PlayerTrackNameTests.swift",
+                "PlayerTurningTests.swift",
                 "PlaylistRuleTests.swift",
                 "PreviewLogicTests.swift",
                 "ScrubDragTests.swift",
@@ -105,6 +108,7 @@ var package = Package(
                 "SourceSetupTests.swift",
                 "StatusBarClaimsTests.swift",
                 "SystemPauseTests.swift",
+                "UprightLayoutTests.swift",
                 "WallRestTests.swift",
             ],
             swiftSettings: swiftSettings

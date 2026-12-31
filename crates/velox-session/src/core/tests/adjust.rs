@@ -467,6 +467,7 @@ fn the_subtitle_placement_is_sent_without_a_load_and_stays() {
     let placement = SubtitlePlacement {
         below_picture: true,
         scale_percent: 200,
+        ..Default::default()
     };
     let mut world = loaded(PROXY_90S);
     world.must(Command::Pause);

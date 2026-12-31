@@ -74,13 +74,16 @@ pub struct FfiSubtitleStyle {
     pub background: FfiSubtitleBackground,
 }
 
-/// Where text subtitles go, as the layout asks.
+/// Where the picture and text subtitles go, as the layout asks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct FfiSubtitlePlacement {
     /// Put the picture at the top and let text subtitles use the bar below it.
     pub below_picture: bool,
     /// 50 to 400, on top of the style's own size.
     pub scale_percent: u32,
+    /// Keep the picture at the top wherever the subtitles go.
+    #[uniffi(default = false)]
+    pub picture_on_top: bool,
 }
 
 /// Fields the player does not report are `None`.
@@ -349,6 +352,7 @@ impl From<SubtitlePlacement> for FfiSubtitlePlacement {
         Self {
             below_picture: value.below_picture,
             scale_percent: value.scale_percent,
+            picture_on_top: value.picture_on_top,
         }
     }
 }
@@ -358,6 +362,7 @@ impl From<FfiSubtitlePlacement> for SubtitlePlacement {
         Self {
             below_picture: value.below_picture,
             scale_percent: value.scale_percent,
+            picture_on_top: value.picture_on_top,
         }
     }
 }

@@ -177,6 +177,7 @@ final class PlayerEngine: @unchecked Sendable {
         paused: Bool = false,
         fileId: UInt64? = nil,
         picture: FfiPictureSettings,
+        subtitles: FfiSubtitlePlacement,
         completion: @escaping @Sendable (UInt64?, String?) -> Void
     ) {
         controlQueue.async { [weak self] in
@@ -185,6 +186,7 @@ final class PlayerEngine: @unchecked Sendable {
                 let session = try self.preparedSession()
                 // Before the file, so that no frame shows any other way.
                 try? session.setPicture(picture: picture)
+                try? session.setSubtitlePlacement(placement: subtitles)
                 let openId = try session.openLocal(
                     path: path,
                     fileId: fileId,
@@ -206,6 +208,7 @@ final class PlayerEngine: @unchecked Sendable {
         _ request: PlayRequest,
         paused: Bool,
         picture: FfiPictureSettings,
+        subtitles: FfiSubtitlePlacement,
         completion: @escaping @Sendable (Result<UInt64, FfiSourceError>) -> Void
     ) {
         controlQueue.async { [weak self] in
@@ -217,6 +220,7 @@ final class PlayerEngine: @unchecked Sendable {
                 return completion(.failure(.Other))
             }
             try? session.setPicture(picture: picture)
+            try? session.setSubtitlePlacement(placement: subtitles)
             let start: FfiStartAt
             switch request.startAt {
             case .resume: start = .resume

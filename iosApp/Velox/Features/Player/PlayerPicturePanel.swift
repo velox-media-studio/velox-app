@@ -23,6 +23,8 @@ extension PlayerPageState {
 struct PlayerPicturePanel: View {
     let model: PlayerModel
     let locale: Locale
+    /// Decoding beside the rest, on an iPad held upright.
+    var columns = false
 
     /// Grows each time a slider comes to the middle, for the tap under the finger.
     @State private var snaps = 0
@@ -38,17 +40,30 @@ struct PlayerPicturePanel: View {
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
 
     var body: some View {
-        let general = model.picture.general
+        if columns {
+            PlayerColumns {
+                fit
+                shape
+                colour
+            } second: {
+                decoding
+            }
+        } else {
+            fit
+            shape
+            colour
+            decoding
+        }
+    }
+
+    private var fit: some View {
         PlayerSegments(
             titles: PictureFit.allCases.map { text("picture.fit.\($0.rawValue)") },
             identifiers: PictureFit.allCases.map { "playerFit-\($0.rawValue)" },
-            selected: PictureFit.allCases.firstIndex(of: general.fit) ?? 0
+            selected: PictureFit.allCases.firstIndex(of: model.picture.general.fit) ?? 0
         ) { index in
             model.setPicture { $0.general.fit = PictureFit.allCases[index] }
         }
-        shape
-        colour
-        decoding
     }
 
     @ViewBuilder private var shape: some View {
