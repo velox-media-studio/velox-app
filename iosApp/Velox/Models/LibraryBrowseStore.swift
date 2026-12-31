@@ -394,3 +394,34 @@ final class LibraryBrowseStore {
         }
     }
 }
+
+/// Whether the wall rests at its top, which is when titles held back above it
+/// may appear. The scroll geometry and the scroll phase each say a part of it,
+/// in either order, so both are taken as they come.
+struct WallRest {
+    /// Nil until the two have said enough to tell.
+    private(set) var atRest: Bool?
+    private var idle = true
+    private var atTop: Bool?
+
+    /// `offset` is how far the wall is scrolled and `scrollable` how far it
+    /// can be; a wall that fits the window is always at its top.
+    /// Returns the answer when it changes.
+    mutating func moved(offset: CGFloat, scrollable: CGFloat) -> Bool? {
+        atTop = offset <= 1 || scrollable <= 1
+        return settle()
+    }
+
+    /// Returns the answer when it changes.
+    mutating func phase(idle: Bool) -> Bool? {
+        self.idle = idle
+        return settle()
+    }
+
+    private mutating func settle() -> Bool? {
+        let next = idle ? atTop : false
+        guard let next, next != atRest else { return nil }
+        atRest = next
+        return next
+    }
+}

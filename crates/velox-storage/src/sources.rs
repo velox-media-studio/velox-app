@@ -272,12 +272,13 @@ fn source_from_row(row: &Row<'_>) -> rusqlite::Result<Source> {
         last_scan_message: row.get(10)?,
         created_at_epoch_sec: row.get(11)?,
         last_connected_at_epoch_sec: row.get(12)?,
+        first_full_scan_at_epoch_sec: row.get(13)?,
     })
 }
 
 const SOURCE_COLUMNS: &str = "id, kind, name, address, options, credential_ref, \
     sort_order, available, last_scan_status, last_scan_at_epoch_sec, last_scan_message, \
-    created_at_epoch_sec, last_connected_at_epoch_sec";
+    created_at_epoch_sec, last_connected_at_epoch_sec, first_full_scan_at_epoch_sec";
 
 fn load_source(conn: &Connection, id: u64) -> Result<Option<Source>, StorageError> {
     let sql = format!(
@@ -762,6 +763,22 @@ impl VeloxDatabase {
         bump_revision(&tx)?;
         tx.commit()?;
         Ok(true)
+    }
+
+    /// Records that a scan of the whole source has finished, listing and
+    /// recognizing both. Only the first time is kept. The mark lives as long
+    /// as the source's titles: removing keeps it, purging deletes it.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn record_first_full_scan(&self, source_id: u64) -> Result<(), StorageError> {
+        let conn = self.write_conn()?;
+        conn.execute(
+            "UPDATE sources SET first_full_scan_at_epoch_sec = ?1
+             WHERE id = ?2 AND removed_at_epoch_sec IS NULL
+               AND first_full_scan_at_epoch_sec IS NULL",
+            params![now_epoch_sec(), source_id as i64],
+        )?;
+        Ok(())
     }
 
     /// Updates the persisted last-connected timestamp for an active source.

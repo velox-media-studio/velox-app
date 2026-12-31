@@ -1617,6 +1617,13 @@ pub struct FfiSource {
     pub last_scan_status: Option<FfiScanStatus>,
     pub last_scan_message: Option<String>,
     pub created_at_epoch_sec: i64,
+    /// Whether the whole source has ever been scanned to the end: every folder
+    /// listed and every title recognized. `last_scan_status` already says
+    /// completed once the folders are listed, while titles are still arriving,
+    /// so use this to tell a first scan from a later one. A source without any
+    /// video counts once scanned. Failed, cancelled and one-folder scans do
+    /// not set it, and nothing unsets it while the source keeps its titles.
+    pub first_scan_done: bool,
 }
 
 impl From<model::Source> for FfiSource {
@@ -1634,6 +1641,7 @@ impl From<model::Source> for FfiSource {
             last_scan_status: value.last_scan_status.map(Into::into),
             last_scan_message: value.last_scan_message,
             created_at_epoch_sec: value.created_at_epoch_sec,
+            first_scan_done: value.first_full_scan_at_epoch_sec.is_some(),
         }
     }
 }
