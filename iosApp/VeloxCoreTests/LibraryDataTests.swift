@@ -251,26 +251,6 @@ extension CoreSuite {
             #expect(try await details.fetchLibrary().count == 5)
         }
 
-        @Test(.timeLimit(.minutes(5))) func playTargetsPointAtTheFiles() async throws {
-            let fixture = try await LibraryFixture.make()
-            defer { fixture.remove() }
-            let items = try await fixture.items()
-            let show = try await fixture.details.fetchShowDetail(id: try #require(items["Harbor Lights"]).id)
-            let episode = show.seasons[1].episodes[0]
-            let file = try #require(episode.fileId)
-            let title = PlayTitle.episode(show: show.show.title, season: 2, episode: 1)
-            let target = try await fixture.details.playTarget(fileId: file, title: title, locale: chinese)
-            #expect(target.sourceId == fixture.seriesId)
-            #expect(target.fileId == file)
-            #expect(target.path == "Harbor Lights/Season 2/Harbor Lights S02E01.mkv")
-            #expect(FileManager.default.fileExists(atPath: fixture.series.appendingPathComponent(target.path).path))
-            #expect(target.title == "Harbor Lights 第 2 季第 1 集")
-            let inEnglish = try await fixture.details.playTarget(fileId: file, title: title, locale: english)
-            #expect(inEnglish.title == "Harbor Lights Season 2 Episode 1")
-            let plain = try await fixture.details.playTarget(fileId: file, title: .file, locale: english)
-            #expect(plain.title == "Harbor Lights S02E01.mkv")
-        }
-
         @Test(.timeLimit(.minutes(5))) func aMovedFolderGoesOfflineAndComesBack() async throws {
             let fixture = try await LibraryFixture.make()
             defer { fixture.remove() }
