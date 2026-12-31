@@ -558,6 +558,8 @@ Where something does not work:
 - **The second subtitle** is shown at the top with the same font and colour.
   Size and lift do not apply to it.
 - **Passthrough output** ignores the sound settings.
+- **Deinterlacing** is `auto` unless set: only frames marked as interlaced are
+  filtered, and progressive video gets no filter.
 - **Deinterlacing with hardware decoding** copies each frame back and filters
   it on the CPU. On macOS, interlaced H.264 and MPEG-2 are decoded in software
   anyway. Not measured on Android.

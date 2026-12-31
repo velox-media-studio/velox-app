@@ -167,12 +167,15 @@ final class PlayerEngine: @unchecked Sendable {
         startAt: FfiStartAt = .beginning,
         paused: Bool = false,
         fileId: UInt64? = nil,
+        picture: FfiPictureSettings,
         completion: @escaping @Sendable (UInt64?, String?) -> Void
     ) {
         controlQueue.async { [weak self] in
             guard let self else { completion(nil, "Player session unavailable."); return }
             do {
                 let session = try self.preparedSession()
+                // Before the file, so that no frame shows any other way.
+                try? session.setPicture(picture: picture)
                 let openId = try session.openLocal(
                     path: path,
                     fileId: fileId,
@@ -193,6 +196,7 @@ final class PlayerEngine: @unchecked Sendable {
     func openTarget(
         _ request: PlayRequest,
         paused: Bool,
+        picture: FfiPictureSettings,
         completion: @escaping @Sendable (Result<UInt64, FfiSourceError>) -> Void
     ) {
         controlQueue.async { [weak self] in
@@ -203,6 +207,7 @@ final class PlayerEngine: @unchecked Sendable {
             } catch {
                 return completion(.failure(.Other))
             }
+            try? session.setPicture(picture: picture)
             let start: FfiStartAt
             switch request.startAt {
             case .resume: start = .resume
