@@ -43,7 +43,6 @@ public struct SourceOpenTracker: Sendable {
     private var lastTicket = 0
     private var wanted = Wanted.nothing
     private var reopened = 0
-    private var reachedMs: UInt64?
 
     public init() {}
 
@@ -52,7 +51,6 @@ public struct SourceOpenTracker: Sendable {
         lastTicket += 1
         wanted = .ticket(lastTicket)
         reopened = 0
-        reachedMs = nil
         return lastTicket
     }
 
@@ -78,15 +76,5 @@ public struct SourceOpenTracker: Sendable {
             reopened += 1
             return .reopen
         }
-    }
-
-    /// Playback got this far.
-    public mutating func reached(_ positionMs: UInt64) { reachedMs = positionMs }
-
-    /// Where to start when the same file is opened again after a failure:
-    /// where it got to, otherwise where it was asked to start.
-    public func restart(_ asked: SourcePlayStart) -> SourcePlayStart {
-        guard let reachedMs, reachedMs > 0 else { return asked }
-        return .position(reachedMs)
     }
 }

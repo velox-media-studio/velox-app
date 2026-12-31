@@ -107,6 +107,11 @@ private actor Gauge {
         let special = PlayTitle.episode(show: "Harbor Lights", season: 0, episode: 2)
         #expect(special.text(fileName: "a.mkv", locale: chinese) == "Harbor Lights 特别篇第 2 集")
         #expect(PlayTitle.movie("Amber Lantern").text(fileName: "a.mkv", locale: english) == "Amber Lantern")
+        let part = PlayTitle.movie("Amber Lantern", part: 2)
+        #expect(part.text(fileName: "a.mkv", locale: chinese) == "Amber Lantern 第 2 段")
+        #expect(part.text(fileName: "a.mkv", locale: english) == "Amber Lantern Part 2")
+        let both = PlayTitle.episode(show: "Harbor Lights", season: 1, episode: 5, end: 6)
+        #expect(both.text(fileName: "a.mkv", locale: chinese) == "Harbor Lights 第 1 季第 5–6 集")
         #expect(PlayTitle.file.text(fileName: "a.mkv", locale: english) == "a.mkv")
     }
 

@@ -85,19 +85,6 @@ nonisolated final class CoreLibraryClient: LibraryClient {
         return try await fetchShowDetail(id: id)
     }
 
-    /// What to hand the player for a file.
-    func playTarget(fileId: UInt64, title: PlayTitle, locale: Locale) async throws -> LibraryPlayTarget {
-        let detail = try await libraryCall {
-            let services = try await host.openServices()
-            return try await services.library.getFileDetail(fileId: fileId)
-        }
-        let text = await title.text(fileName: detail.fileName, locale: locale)
-        return LibraryPlayTarget(
-            sourceId: detail.file.sourceId,
-            path: detail.file.locator.split(separator: "/").joined(separator: "/"),
-            fileId: fileId, title: text)
-    }
-
     /// A file in full, with its tracks: what an episode list leaves out.
     func fileDetail(fileId: UInt64) async throws -> (file: LibraryFile, tracks: [MediaTrack]) {
         try await libraryCall {

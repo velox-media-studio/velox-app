@@ -2084,6 +2084,40 @@
         }
       }
     },
+    "play.title.episodeRange": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ Season %2$lld Episodes %3$lld–%4$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 第 %2$lld 季第 %3$lld–%4$lld 集"
+          }
+        }
+      }
+    },
+    "play.title.part": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ Part %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 第 %2$lld 段"
+          }
+        }
+      }
+    },
     "play.title.special": {
       "extractionState": "manual",
       "localizations": {
@@ -2097,6 +2131,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "%1$@ 特别篇第 %2$lld 集"
+          }
+        }
+      }
+    },
+    "play.title.specialRange": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ Specials %2$lld–%3$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%1$@ 特别篇第 %2$lld–%3$lld 集"
           }
         }
       }

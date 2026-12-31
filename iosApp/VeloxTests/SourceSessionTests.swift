@@ -38,17 +38,52 @@ struct SourcePlayingTests {
         #expect((session.toast == nil) == plays)
     }
 
-    @Test func theOtherVideosAreTheWholeFolderInTheOrderOnScreen() async {
+    @Test func theTappedFileIsAskedForAsAFile() async {
         let client = ScriptedClient()
         let session = makeSession(client)
         var requests: [SourcePlayRequest] = []
         session.onPlay = { requests.append($0) }
-        var snapshot = listing(["e3.mkv", "e2.mkv", "e1.mkv"], folders: ["extras"])
-        snapshot.entries.append(FolderEntry(name: "notes.txt", path: "media/notes.txt", isFolder: false, category: .other))
-        let model = await loaded(client, snapshot)
-        session.play(model.entries[2], in: model, resume: true)
-        #expect(requests.first?.file.name == "e2.mkv")
-        #expect(requests.first?.others.map(\.name) == ["e3.mkv", "e1.mkv"])
+        let model = await loaded(client, listing(["e2.mkv", "e1.mkv"], folders: ["extras"]))
+        session.play(model.entries[2], in: model, resume: false)
+        let context = requests.first?.playerContext
+        #expect(context?.target == .file(
+            sourceId: testFolder.sourceId, path: "media/e1.mkv", fileId: model.entries[2].fileId))
+        #expect(context?.title == "e1.mkv" && context?.fromStart == true)
+    }
+
+    @Test func playingAllStartsAtTheFirstByNameHoweverThePageIsSorted() async {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        var requests: [SourcePlayRequest] = []
+        session.onPlay = { requests.append($0) }
+        session.preferences.sort(by: .name)
+        #expect(session.order.descending)
+        session.playAll(testFolder)
+        await until { !client.listings.isEmpty }
+        // It reads the folder by name itself, not in the page's order.
+        #expect(client.orders.last == FolderOrder())
+        client.listings[0].feed.send(listing(["e1.mkv", "e2.mkv"], folders: ["extras"]))
+        client.listings[0].feed.finish()
+        await until { !requests.isEmpty }
+        #expect(requests.first?.file.name == "e1.mkv")
+    }
+
+    @Test func aVideoFoundBySearchIsAskedForAsAFileInItsFolder() async {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        var requests: [SourcePlayRequest] = []
+        session.onPlay = { requests.append($0) }
+        let found = SearchFile(
+            sourceId: testFolder.sourceId, sourceName: "s", path: "media/e2.mkv", fileId: nil,
+            isDirectory: false, sizeBytes: 1, owner: nil, available: true)
+        let playing = Task { await session.playFound(found) }
+        await until { !client.listings.isEmpty }
+        client.listings[0].feed.send(listing(["e1.mkv", "e2.mkv"]))
+        #expect(await playing.value == nil)
+        let context = requests.first?.playerContext
+        #expect(context?.title == "e2.mkv" && context?.fromStart == false)
+        #expect(context?.target == .file(
+            sourceId: testFolder.sourceId, path: "media/e2.mkv", fileId: requests.first?.file.fileId))
     }
 }
 

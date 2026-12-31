@@ -138,6 +138,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var errorCode: Int64 = 0
     var chapters: [PlayerChapterInfo] = []
     var currentChapter: UInt32?
+    var queue: FfiQueueState?
+    var openError: FfiOpenError?
 
     init() {}
 
@@ -207,5 +209,7 @@ struct PlayerSnapshot: Sendable, Equatable {
         }
         chapters = state.chapters.map { PlayerChapterInfo(title: $0.title, startMs: $0.startMs) }
         currentChapter = state.currentChapter
+        queue = state.queue
+        openError = state.openError
     }
 }

@@ -37,11 +37,8 @@ struct PlayerScreenView: View {
             if model.isDownloading {
                 downloadingOverlay
             } else if showsError {
-                if let playback = app?.playback, let problem = playback.problem {
-                    // The file was never found, so there is no source to name.
-                    sourceErrorOverlay(problem, source: "", name: model.title ?? "") { playback.retry() }
-                } else if let file = model.sourceFile, let problem = sourceProblem {
-                    sourceErrorOverlay(problem, file: file)
+                if let problem = sourceProblem {
+                    sourceErrorOverlay(problem, file: model.sourceFile)
                 } else {
                     errorOverlay
                 }
@@ -80,7 +77,8 @@ struct PlayerScreenView: View {
 
     /// A file of a source that had loaded and then failed.
     private var brokeWhilePlaying: Bool {
-        model.sourceFile != nil && model.sourceFailure == nil && model.status == .error
+        model.sourceFile != nil && model.sourceFailure == nil && model.openError == nil
+            && model.status == .error
     }
 
     /// The player only knows that the stream broke; the source knows why.
@@ -96,14 +94,16 @@ struct PlayerScreenView: View {
 
     private var sourceProblem: PlaybackProblem? {
         if let failure = model.sourceFailure { return PlaybackProblem(SourceError(failure)) }
+        if let error = model.openError { return PlaybackProblem(error.category) }
         return sourceError.flatMap(PlaybackProblem.init)
     }
 
     private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
 
-    private func sourceErrorOverlay(_ problem: PlaybackProblem, file: SourceFileRequest) -> some View {
-        let source = app?.sources.store.state.source(file.sourceId).map(sourceStrings.sourceName) ?? ""
-        let name = file.path.split(separator: "/").last.map(String.init) ?? file.title
+    private func sourceErrorOverlay(_ problem: PlaybackProblem, file: PlayingSourceFile?) -> some View {
+        let source = file.flatMap { app?.sources.store.state.source($0.sourceId) }
+            .map(sourceStrings.sourceName) ?? ""
+        let name = file?.path.split(separator: "/").last.map(String.init) ?? model.title ?? ""
         return sourceErrorOverlay(problem, source: source, name: name) { model.retry() }
     }
 
@@ -314,7 +314,7 @@ struct PlayerScreenView: View {
                     .multilineTextAlignment(.center)
                     .accessibilityIdentifier("playerErrorMessage")
                 // A source's detail would show the address the file streams from.
-                if !info.detail.isEmpty, model.sourceFile == nil {
+                if !info.detail.isEmpty, model.openRequest == nil {
                     DisclosureGroup(isExpanded: $showErrorDetails) {
                         VStack(alignment: .leading, spacing: 8) {
                             Text(verbatim: info.detail)
