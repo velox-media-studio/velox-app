@@ -73,6 +73,8 @@ extension SourcePlayAppleTests {
 
         @Test func anotherItemTakesNothingOfTheOneBeforeItAlong() {
             let player = PlayerModel.shared
+            // Another suite may have left a drag behind on the shared player.
+            player.position.scrub = Scrub()
             player.position.positionMs = 5_000
             player.position.bufferedMs = 6_000
             _ = player.position.scrub.move(to: 0.9, durationMs: 8_000)
