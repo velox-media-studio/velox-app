@@ -82,12 +82,18 @@ pub struct CoreItem<R> {
     pub key: String,
     pub title: String,
     pub file_id: Option<u64>,
+    /// The item before it does not go on to it by itself.
+    pub manual: bool,
     pub source: R,
 }
 
 impl<R> Keyed for CoreItem<R> {
     fn key(&self) -> &str {
         &self.key
+    }
+
+    fn manual(&self) -> bool {
+        self.manual
     }
 }
 
@@ -122,6 +128,13 @@ pub enum Command<R> {
         start: QueueStart,
         start_at: StartAt,
         paused: bool,
+    },
+    /// Drops one item. Removing the current one leaves it playing.
+    RemoveItem(String),
+    /// Like `ReplaceQueue`, for the list opened as `open_id` only.
+    ReplaceQueueFor {
+        open_id: u64,
+        items: Vec<CoreItem<R>>,
     },
     ReplaceQueue(Vec<CoreItem<R>>),
     MoveItem {
@@ -304,6 +317,8 @@ pub struct Resolved {
     pub media: MediaId,
     pub filename: String,
     pub companions: CompanionKind,
+    /// The library file that was picked, when the resolver chooses one.
+    pub file_id: Option<u64>,
 }
 
 /// How the player reaches the media. Decides who owns what.

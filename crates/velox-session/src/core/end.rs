@@ -112,9 +112,10 @@ impl<R: Clone> SessionCore<R> {
             .take()
             .filter(|seek| !seek.initial && !seek.replay)
             .map(|seek| seek.target_ms);
-        if let Some((was, target)) = attempt.unseen.take() {
-            attempt.mirror.position_ms = was;
-            wanted = Some(target);
+        if let Some(unseen) = attempt.unseen.take() {
+            attempt.mirror.position_ms = unseen.was;
+            // A seek still pending is the newer wish.
+            wanted = wanted.or(Some(unseen.target));
         }
         // What is left of a local file does not reach further than before.
         attempt.wanted_ms = wanted.filter(|_| !attempt.content.local);
@@ -154,15 +155,16 @@ impl<R: Clone> SessionCore<R> {
             AfterPlayback::Pause => self.paused.want = true,
             AfterPlayback::Next => {
                 let again = self.repeats_current();
-                if !again && !self.order.has_next() {
+                let next = self.order.peek_auto_key();
+                if !again && next.is_none() {
                     self.finished = true;
                     self.cancel_prefetch();
                 } else if !self.wait_to_start(again) {
                     self.last_auto_start = Some(self.now);
-                    if again {
-                        self.replay();
-                    } else {
-                        self.advance();
+                    match next {
+                        _ if again => self.replay(),
+                        Some(key) => self.advance_to(key),
+                        None => {}
                     }
                 }
             }
@@ -200,11 +202,11 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
-    fn repeats_current(&self) -> bool {
+    fn repeats_current(&mut self) -> bool {
         self.order.current.is_some()
             && match self.order.mode {
                 QueueMode::RepeatOne => true,
-                QueueMode::RepeatAll => self.order.items.len() == 1,
+                QueueMode::RepeatAll => self.order.peek_auto_key() == self.order.current,
                 _ => false,
             }
     }
@@ -224,6 +226,15 @@ impl<R: Clone> SessionCore<R> {
         if let Some(key) = self.order.next_key() {
             self.open_key(key);
         }
+    }
+
+    /// Moves on by itself to `key`, which `peek_auto_key` named.
+    fn advance_to(&mut self, key: String) {
+        self.order.remember_current_for_history();
+        if self.order.mode == QueueMode::Shuffle {
+            self.order.next_key();
+        }
+        self.open_key(key);
     }
 
     /// Makes `key` current and opens it.
@@ -271,20 +282,21 @@ impl<R: Clone> SessionCore<R> {
         // Any edit may change which item follows, especially after a removal
         // or in shuffle mode, so the early resolution is let go.
         self.cancel_prefetch();
-        if self.order.has_next() {
+        if self.order.peek_auto_key().is_some() {
             self.finished = false;
         }
         self.queue_dirty = true;
     }
 
     /// Whether playback goes on to another item by itself.
-    fn wants_next(&self) -> bool {
+    fn wants_next(&mut self) -> bool {
         self.after == AfterPlayback::Next
             && self.sleep.timer != SleepTimer::EndOfItem
             && !self.repeats_current()
     }
 
     pub(super) fn pump_prefetch(&mut self) {
+        let wanted = self.wants_next();
         let Some(attempt) = &self.attempt else {
             return;
         };
@@ -298,11 +310,11 @@ impl<R: Clone> SessionCore<R> {
             || left > PREFETCH_MS
             || self.prefetch.is_some()
             || self.closing
-            || !self.wants_next()
+            || !wanted
         {
             return;
         }
-        let Some(key) = self.order.peek_next_key() else {
+        let Some(key) = self.order.peek_auto_key() else {
             return;
         };
         if self.order.current.as_ref() == Some(&key) || self.prefetch_failed.as_ref() == Some(&key)
