@@ -16,6 +16,7 @@ use velox_player::{
     AfterPlayback, MpvBridge, PlayerConfig, PlayerError, PlayerEvent, PlayerListener, PlayerState,
     PropertyValue, QueueMode,
 };
+use velox_preview::PreviewIdentity;
 use velox_protocol::source::BoxFuture;
 use velox_protocol::HttpClient;
 use velox_protocol::MediaSource;
@@ -65,6 +66,22 @@ struct UrlResolver {
 }
 
 impl MediaResolver for UrlResolver {
+    fn resolve_beside<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        Box::pin(async move {
+            let resolved = self.resolve(cancel).await?;
+            Ok(resolved.with_preview_identity(PreviewIdentity {
+                source: "url".into(),
+                path: self.url.clone(),
+                // The session puts the size of the opened source here.
+                size: 0,
+                modified: None,
+            }))
+        })
+    }
+
     fn resolve<'a>(
         &'a self,
         cancel: CancellationToken,
@@ -212,6 +229,7 @@ impl PlayerSession {
 
     /// Saves progress when entering background without waiting for the writer.
     pub fn on_background(&self) -> Result<(), SessionError> {
+        self.inner.background_preview();
         self.inner.send_command(Command::Background)
     }
 
@@ -232,7 +250,21 @@ impl PlayerSession {
 
     /// Notifies the session that the app returned to the foreground.
     pub fn on_foreground(&self) -> Result<(), SessionError> {
+        self.inner.foreground_preview();
         self.inner.send_command(Command::Foreground)
+    }
+
+    /// What has been asked of the sources being read through the proxy.
+    /// Read-only, apart from `slowest_ms` starting over.
+    pub fn read_stats(&self) -> velox_protocol::ReadStats {
+        let proxy = self
+            .inner
+            .resources
+            .proxy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone();
+        proxy.map(|proxy| proxy.read_stats()).unwrap_or_default()
     }
 
     /// Notifies the session that the network changed. Non-blocking.

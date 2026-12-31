@@ -142,6 +142,24 @@ impl FakeSource {
 }
 
 impl MediaSource for FakeSource {
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    fn network_changed(&self) {}
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (0, std::time::Duration::ZERO)
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }
@@ -330,13 +348,12 @@ async fn sequential_64mb_downloads_at_most_file_plus_one_chunk() {
 }
 
 #[tokio::test]
-async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
+async fn seek_keeps_sent_reads_and_new_position_is_fast() {
     let payload = patterned(16 * 1024);
     let source = FakeSource::new(payload.clone());
     let state = Arc::clone(&source.state);
     {
         let mut delays = lock(&state.delay_for);
-        delays.insert(1024, Duration::from_secs(60));
         delays.insert(2048, Duration::from_secs(60));
     }
     let config = ReadAheadConfig {
@@ -352,12 +369,13 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
     };
     let buffer = ReadAheadBuffer::new(Arc::new(source), config);
 
-    let first = buffer.read_range(0, 1024).await.unwrap();
-    assert_eq!(first, payload.slice(0..1024));
+    // Reading on from the first chunk is what starts the read-ahead.
+    let first = buffer.read_range(0, 2048).await.unwrap();
+    assert_eq!(first, payload.slice(0..2048));
     let started_old = tokio::time::timeout(
         Duration::from_secs(1),
         wait_until(Duration::from_secs(1), || {
-            lock(&state.started).contains(&1024)
+            lock(&state.started).contains(&2048)
         }),
     )
     .await
@@ -371,15 +389,14 @@ async fn seek_cancels_old_prefetch_and_new_position_is_fast() {
         .unwrap();
     assert!(started.elapsed() < Duration::from_secs(20));
     assert_eq!(moved, payload.slice(10 * 1024..11 * 1024));
-    let cancelled = tokio::time::timeout(
-        Duration::from_secs(20),
-        wait_until(Duration::from_secs(20), || {
-            lock(&state.cancelled).contains(&1024)
-        }),
-    )
-    .await
-    .unwrap();
-    assert!(cancelled, "old prefetch was not cancelled");
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    // What was already asked for still arrives, so it is left to finish.
+    assert!(!lock(&state.cancelled).contains(&2048));
+    assert!(
+        !lock(&state.started).contains(&3072),
+        "the old position was asked for again"
+    );
+    buffer.close();
 }
 
 #[tokio::test]
@@ -476,7 +493,14 @@ async fn reconnect_three_times_then_hash_matches_through_proxy() {
     let state = Arc::clone(&source.state);
     let proxy = LocalRangeProxy::start().await.unwrap();
     let (token, url) = proxy
-        .register_source(Arc::new(source), ReadAheadConfig::default())
+        .register_source(
+            Arc::new(source),
+            // One request for the whole file, so the call count is exact.
+            ReadAheadConfig {
+                chunk_size: 1024 * 1024,
+                ..ReadAheadConfig::default()
+            },
+        )
         .await;
     let addr = proxy.addr();
     let path = url
@@ -709,11 +733,11 @@ async fn unregister_closes_connection_and_cancels_download_promptly() {
 }
 
 #[tokio::test]
-async fn client_disconnect_cancels_pending_read() {
+async fn client_disconnect_keeps_the_read_already_sent() {
     let payload = patterned(4096);
     let source = FakeSource::new(payload.clone());
     let state = Arc::clone(&source.state);
-    lock(&state.delay_for).insert(0, Duration::from_secs(10));
+    lock(&state.delay_for).insert(0, Duration::from_millis(500));
     let config = ReadAheadConfig {
         chunk_size: 4096,
         prefetch_chunks: 0,
@@ -732,14 +756,10 @@ async fn client_disconnect_cancels_pending_read() {
     let started = wait_until(Duration::from_secs(1), || lock(&state.started).contains(&0)).await;
     assert!(started, "source read did not start");
     drop(stream);
-    let cancelled = wait_until(Duration::from_secs(1), || {
-        lock(&state.cancelled).contains(&0)
-    })
-    .await;
-    assert!(
-        cancelled,
-        "pending read kept running after client disconnected"
-    );
+    // The data is on its way, so the read finishes and fills the cache.
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(!lock(&state.cancelled).contains(&0));
+    assert_eq!(state.calls.load(Ordering::SeqCst), 1);
     proxy.unregister_source(&_token).await;
 }
 
@@ -913,10 +933,10 @@ async fn local_file_keeps_handle_and_reads_concurrently() {
 
 #[tokio::test(start_paused = true)]
 async fn prefetch_hang_times_out_and_foreground_reader_retries() {
-    let payload = patterned(2048);
+    let payload = patterned(3072);
     let source = FakeSource::new(payload.clone());
     let state = Arc::clone(&source.state);
-    lock(&state.delay_once).insert(1024, Duration::from_secs(3600));
+    lock(&state.delay_once).insert(2048, Duration::from_secs(3600));
     let config = ReadAheadConfig {
         chunk_size: 1024,
         prefetch_chunks: 1,
@@ -935,18 +955,19 @@ async fn prefetch_hang_times_out_and_foreground_reader_retries() {
         }
     });
 
-    let first = buffer.read_range(0, 1024).await.unwrap();
-    assert_eq!(first, payload.slice(0..1024));
+    // Reading on from the first chunk is what starts the read-ahead.
+    let first = buffer.read_range(0, 2048).await.unwrap();
+    assert_eq!(first, payload.slice(0..2048));
     loop {
-        if lock(&state.started).contains(&1024) {
+        if lock(&state.started).contains(&2048) {
             break;
         }
         tokio::task::yield_now().await;
     }
     let start = tokio::time::Instant::now();
-    let got = buffer.read_range(1024, 1024).await.unwrap();
+    let got = buffer.read_range(2048, 1024).await.unwrap();
     let elapsed = start.elapsed();
-    assert_eq!(got, payload.slice(1024..2048));
+    assert_eq!(got, payload.slice(2048..3072));
     assert!(elapsed >= Duration::from_millis(100), "elapsed {elapsed:?}");
     assert_eq!(buffer.health(), SourceHealth::Healthy);
     tokio::task::yield_now().await;
@@ -963,10 +984,10 @@ async fn prefetch_hang_times_out_and_foreground_reader_retries() {
     assert!(healthy > 0);
     assert!(lock(&state.requests)
         .iter()
-        .any(|(offset, _)| *offset == 1024));
+        .any(|(offset, _)| *offset == 2048));
     let calls = lock(&state.requests)
         .iter()
-        .filter(|(offset, _)| *offset == 1024)
+        .filter(|(offset, _)| *offset == 2048)
         .count();
     assert_eq!(calls, 2);
 }
@@ -1102,6 +1123,24 @@ struct ProgressThenErrorSource {
 }
 
 impl MediaSource for ProgressThenErrorSource {
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    fn network_changed(&self) {}
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (0, std::time::Duration::ZERO)
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }

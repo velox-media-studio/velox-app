@@ -1,0 +1,144 @@
+//! Seek bar pictures for the apps. The frames are decoded by the playback
+//! library itself, so the platform brings only the listener.
+
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::Arc;
+
+use velox_session::{
+    CFrameGrabberFactory, GrabOptions, PreviewEvent, PreviewListener, PreviewPolicy, PreviewSetup,
+    UnavailableReason,
+};
+
+use crate::{panic_message, session_error, FfiPlayerSession, VeloxFfiError};
+
+/// A picture for the seek bar.
+#[derive(Debug, Clone, uniffi::Record)]
+pub struct FfiPreviewPicture {
+    /// The open it belongs to, as in the player state.
+    pub open_id: u64,
+    /// The position that was asked for.
+    pub for_ms: u64,
+    /// The position of the picture itself.
+    pub time_ms: u64,
+    pub jpeg: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// Why there is no picture to show.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPreviewUnavailable {
+    AudioOnly,
+    NotSeekable,
+    UnknownDuration,
+    Transcoding,
+    Disabled,
+    Unsupported,
+    ReadFailed,
+}
+
+impl From<UnavailableReason> for FfiPreviewUnavailable {
+    fn from(reason: UnavailableReason) -> Self {
+        match reason {
+            UnavailableReason::AudioOnly => Self::AudioOnly,
+            UnavailableReason::NotSeekable => Self::NotSeekable,
+            UnavailableReason::UnknownDuration => Self::UnknownDuration,
+            UnavailableReason::Transcoding => Self::Transcoding,
+            UnavailableReason::Disabled => Self::Disabled,
+            UnavailableReason::Unsupported => Self::Unsupported,
+            UnavailableReason::ReadFailed => Self::ReadFailed,
+        }
+    }
+}
+
+/// Called on a thread of its own, one call at a time.
+#[uniffi::export(callback_interface)]
+pub trait FfiPreviewListener: Send + Sync {
+    fn on_picture(&self, picture: FfiPreviewPicture);
+    fn on_unavailable(&self, open_id: u64, reason: FfiPreviewUnavailable);
+}
+
+struct Adapter(Box<dyn FfiPreviewListener>);
+
+impl PreviewListener for Adapter {
+    fn on_preview(&self, event: PreviewEvent) {
+        let delivered = catch_unwind(AssertUnwindSafe(|| match event {
+            PreviewEvent::Picture {
+                open_id,
+                for_ms,
+                time_ms,
+                jpeg,
+                width,
+                height,
+            } => self.0.on_picture(FfiPreviewPicture {
+                open_id,
+                for_ms,
+                time_ms,
+                jpeg: Arc::unwrap_or_clone(jpeg),
+                width,
+                height,
+            }),
+            PreviewEvent::Unavailable { open_id, reason } => {
+                self.0.on_unavailable(open_id, reason.into())
+            }
+        }));
+        if let Err(payload) = delivered {
+            let message = panic_message(payload);
+            tracing::error!(%message, "native preview listener panicked");
+        }
+    }
+}
+
+/// What the user and the device allow.
+#[derive(Debug, Clone, Copy, uniffi::Record)]
+pub struct FfiPreviewPolicy {
+    #[uniffi(default = true)]
+    pub enabled: bool,
+    /// Turn off on a mobile network, on low power or when the device is hot.
+    /// The picture under the finger is fetched all the same.
+    #[uniffi(default = true)]
+    pub fetch_ahead: bool,
+}
+
+#[uniffi::export]
+impl FfiPlayerSession {
+    /// Turns seek bar pictures on, or off with `None`. A playback library
+    /// without the frame functions answers `Unsupported`.
+    pub fn set_preview_listener(
+        &self,
+        listener: Option<Box<dyn FfiPreviewListener>>,
+    ) -> Result<(), VeloxFfiError> {
+        let setup = listener.map(|listener| PreviewSetup {
+            factory: Arc::new(CFrameGrabberFactory::new()),
+            listener: Arc::new(Adapter(listener)),
+            options: GrabOptions::default(),
+        });
+        self.inner.set_preview(setup).map_err(session_error)
+    }
+
+    /// The finger is at `position_ms` on the seek bar. Does not block.
+    pub fn preview_at(&self, position_ms: u64) {
+        self.inner.preview_at(position_ms);
+    }
+
+    /// The finger was lifted.
+    pub fn preview_end(&self) {
+        self.inner.preview_end();
+    }
+
+    pub fn set_preview_policy(&self, policy: FfiPreviewPolicy) {
+        self.inner.set_preview_policy(PreviewPolicy {
+            enabled: policy.enabled,
+            fetch_ahead: policy.fetch_ahead,
+        });
+    }
+
+    /// Bytes the kept pictures take on disk.
+    pub fn preview_cache_size(&self) -> u64 {
+        self.inner.preview_cache_size()
+    }
+
+    pub fn clear_preview_cache(&self) {
+        self.inner.clear_preview_cache();
+    }
+}

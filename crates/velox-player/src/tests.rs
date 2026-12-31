@@ -30,14 +30,7 @@ fn platform_defaults_cover_all_platforms() {
     assert_eq!(ios.get("terminal").map(String::as_str), Some("no"));
     assert_eq!(ios.get("idle").map(String::as_str), Some("yes"));
     assert_eq!(ios.get("force-window").map(String::as_str), Some("yes"));
-    assert_eq!(
-        ios.get("sub-font").map(String::as_str),
-        Some(if cfg!(target_env = "sim") {
-            "Hiragino Sans"
-        } else {
-            "PingFang SC"
-        })
-    );
+    assert_eq!(ios.get("sub-font").map(String::as_str), Some("PingFang SC"));
 
     let mac = platform_defaults(PlayerPlatform::Macos);
     assert_eq!(mac.get("ao").map(String::as_str), Some("coreaudio"));

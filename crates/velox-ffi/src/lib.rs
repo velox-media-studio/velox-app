@@ -17,6 +17,8 @@ mod adjust;
 #[cfg(target_os = "android")]
 mod android_jni;
 mod library;
+mod preview;
+pub use preview::{FfiPreviewListener, FfiPreviewPicture, FfiPreviewPolicy, FfiPreviewUnavailable};
 mod quality;
 mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
@@ -282,6 +284,21 @@ impl From<AudioOutputMode> for FfiAudioOutputMode {
             AudioOutputMode::Passthrough => FfiAudioOutputMode::Passthrough,
         }
     }
+}
+
+/// Counts of what a player has read from network sources. Numbers only.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct SourceReadStats {
+    pub bytes_read: u64,
+    pub requests: u64,
+    /// Reads given up on because the source was silent.
+    pub timeouts: u64,
+    /// Bytes read and dropped unused.
+    pub wasted_bytes: u64,
+    /// Longest read since the previous call, in milliseconds.
+    pub slowest_ms: u64,
+    pub reconnects: u64,
+    pub reconnect_ms: u64,
 }
 
 /// Subtitle rendering configuration.
@@ -1453,6 +1470,21 @@ impl FfiPlayerSession {
     /// Thread-safe; does not block.
     pub fn on_foreground(&self) -> Result<(), VeloxFfiError> {
         self.inner.on_foreground().map_err(session_error)
+    }
+
+    /// Counts of what has been read from network sources, for diagnostics.
+    /// Thread-safe; does not block.
+    pub fn source_read_stats(&self) -> SourceReadStats {
+        let stats = self.inner.read_stats();
+        SourceReadStats {
+            bytes_read: stats.bytes_read,
+            requests: stats.requests,
+            timeouts: stats.timeouts,
+            wasted_bytes: stats.wasted_bytes,
+            slowest_ms: stats.slowest_ms,
+            reconnects: stats.reconnects,
+            reconnect_ms: stats.reconnect_ms,
+        }
     }
 
     /// Notifies the session that the network changed so pending retries skip

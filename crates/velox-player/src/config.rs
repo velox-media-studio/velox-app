@@ -136,19 +136,6 @@ pub fn default_platform() -> PlayerPlatform {
     }
 }
 
-/// Default subtitle font for iOS/iOS Simulator.
-///
-/// iOS Simulator only exposes the hidden `.PingFang UI` collection, which
-/// libass' CoreText font provider cannot enumerate, so Chinese falls back to
-/// tofu boxes there. Hiragino Sans is a public CJK-capable system font present
-/// on both the simulator runtime and devices; real devices keep PingFang SC.
-fn ios_sub_font() -> &'static str {
-    if cfg!(target_env = "sim") {
-        "Hiragino Sans"
-    } else {
-        "PingFang SC"
-    }
-}
 /// Central table of initial platform-specific `libmpv` options.
 ///
 /// Window/surface integration options are expected to change here when the
@@ -168,7 +155,7 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
             // the session non-mixable, which future lock-screen controls and
             // interruption handling rely on.
             opts.insert("audio-exclusive".into(), "yes".into());
-            opts.insert("sub-font".into(), ios_sub_font().into());
+            opts.insert("sub-font".into(), "PingFang SC".into());
         }
         PlayerPlatform::Macos => {
             apple_embedded_defaults(&mut opts);
@@ -223,7 +210,7 @@ impl PlayerConfig {
             audio_mode: AudioOutputMode::Auto,
             enable_hdr_passthrough: true,
             hdr_compute_peak: true,
-            cache_secs: 30,
+            cache_secs: 120,
             demuxer_max_bytes_mb: 128,
             preferred_audio_languages: Vec::new(),
             subtitle: SubtitleConfig {
@@ -345,5 +332,15 @@ fn yes_no(v: bool) -> String {
         "yes".into()
     } else {
         "no".into()
+    }
+}
+
+#[cfg(test)]
+mod read_ahead_tests {
+    use super::*;
+
+    #[test]
+    fn reads_two_minutes_ahead_on_network_media() {
+        assert_eq!(PlayerConfig::default().cache_secs, 120);
     }
 }

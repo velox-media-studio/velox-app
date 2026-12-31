@@ -806,6 +806,24 @@ pub(super) fn fail_error(kind: FailKind) -> ProtocolError {
 }
 
 impl MediaSource for FakeSource {
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    fn network_changed(&self) {}
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (0, std::time::Duration::ZERO)
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }
