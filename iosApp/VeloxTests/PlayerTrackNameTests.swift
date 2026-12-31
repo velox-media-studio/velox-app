@@ -42,6 +42,20 @@ struct PlayerTrackNameTests {
             == .init(name: "国语", detail: "AAC 立体声，原声"))
     }
 
+    @Test func aTitleThatOnlyRestatesTheTrackIsLeftOut() {
+        func detail(_ title: String, _ language: String) -> String {
+            PlayerTrackNames.audio(audio(language: language, title: title), locale: chinese).detail
+        }
+        #expect(detail("国语 5.1", "chi") == "AAC 立体声")
+        #expect(detail("English Stereo", "eng") == "AAC 立体声")
+        #expect(detail("English (Original)", "eng") == "AAC 立体声，English (Original)")
+    }
+
+    @Test func aSubtitleFileWithoutALanguageGoesByItsName() {
+        let found = subtitle(language: nil, title: "srt", external: "film.srt")
+        #expect(PlayerTrackNames.subtitle(found, locale: chinese) == .init(name: "film.srt", detail: "外挂 .srt"))
+    }
+
     @Test func subtitlesSayWhereTheyComeFrom() {
         func row(_ track: PlayerTrackNames.Track) -> PlayerTrackNames.Row {
             PlayerTrackNames.subtitle(track, locale: chinese)

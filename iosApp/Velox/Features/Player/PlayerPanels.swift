@@ -247,7 +247,7 @@ struct PlayerPanel: View {
         .padding(.top, -14)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 52), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 6)], spacing: 6) {
             ForEach(SpeedScale.presets, id: \.self) { preset in
                 let chosen = abs(rate - preset) < 0.001
                 Button {

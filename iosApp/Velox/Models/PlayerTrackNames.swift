@@ -29,7 +29,7 @@ enum PlayerTrackNames {
         }
         if let channels = VeloxSpec.channelLabel(media.channels, locale: locale) { words.append(channels) }
         var detail = words.joined(separator: " ")
-        if let title, title != name {
+        if let title, title != name, !restates(title, media: media, locale: locale) {
             detail = join([detail, title], locale: locale)
         }
         return Row(name: name, detail: detail)
@@ -37,7 +37,11 @@ enum PlayerTrackNames {
 
     static func subtitle(_ track: Track, locale: Locale) -> Row {
         let media = track.media
-        let name = TrackSummary.name(of: media, subtitle: true, locale: locale)
+        var name = TrackSummary.name(of: media, subtitle: true, locale: locale)
+        // A file picked or found beside the film may say no language at all.
+        if media.isExternal, media.language == nil, plainTitle(track) == nil, let file = track.fileName {
+            name = (file as NSString).lastPathComponent
+        }
         var parts: [String] = [subtitleKind(track, locale: locale)]
         if media.isForced { parts.append(text("sub.forced", locale)) }
         if track.hearingImpaired { parts.append(text("sub.hearing", locale)) }
@@ -104,6 +108,25 @@ enum PlayerTrackNames {
 
     private static func isCommentary(_ title: String) -> Bool {
         ["commentary", "讲解", "评论", "解说"].contains { title.localizedCaseInsensitiveContains($0) }
+    }
+
+    /// An audio title made only of the language and the format ("国语 5.1",
+    /// "English Stereo"), which the row says already.
+    private static func restates(_ title: String, media: MediaTrack, locale: Locale) -> Bool {
+        var known = ["dolby", "digital", "atmos", "truehd", "dts-hd", "dts", "master audio", "surround", "stereo",
+                     "mono", "e-ac-3", "eac3", "ac-3", "ac3", "aac", "flac", "opus", "ddp", "dd+", "audio",
+                     "chinese", "mandarin", "cantonese", "english", "japanese", "国语", "普通话", "中文", "粤语",
+                     "英语", "英文", "日语", "日文", "立体声", "单声道", "全景声", "声道", "原盘", "音轨",
+                     "7.1", "5.1", "2.0", "1.0"]
+        if let code = media.language {
+            known += [locale, Locale(identifier: "en"), Locale(identifier: code)]
+                .compactMap { $0.localizedString(forIdentifier: code)?.lowercased() }
+        }
+        var rest = title.lowercased()
+        for word in known.sorted(by: { $0.count > $1.count }) {
+            rest = rest.replacingOccurrences(of: word, with: "")
+        }
+        return !rest.contains { $0.isLetter || $0.isNumber }
     }
 
     /// A subtitle title that only says the language again ("中文", "English").
