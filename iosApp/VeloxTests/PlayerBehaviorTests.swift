@@ -334,9 +334,11 @@ struct PlayerOpenIdentityTests {
         #expect(await wait { model.debugDragSeeks == before + 1 })
         #expect(ContinuousClock.now - started >= .milliseconds(400))
 
-        // The seek before has not landed: the next one waits for it. Its own
-        // reports have to be in before the state is set by hand.
+        // Every report from the player puts back what it knows of this local
+        // file, so what is set by hand has to wait for the last seek's reports.
+        // The seek before has not landed: the next one waits for it.
         try await Task.sleep(for: .seconds(1))
+        model.playsOverNetwork = true
         model.seeking = true
         model.scrubMoved(to: 0.25)
         try await Task.sleep(for: .milliseconds(700))
@@ -345,6 +347,8 @@ struct PlayerOpenIdentityTests {
         #expect(await wait { model.debugDragSeeks == before + 2 })
 
         // Lifting the finger seeks to the exact place, once, and nothing follows.
+        try await Task.sleep(for: .seconds(1))
+        model.playsOverNetwork = true
         model.scrubMoved(to: 0.5)
         model.scrubEnded(at: 0.5)
         try await Task.sleep(for: .milliseconds(700))
