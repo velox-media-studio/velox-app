@@ -21,6 +21,9 @@ const JUMP_CHECK_MS: u64 = 300;
 /// The player loops only when it runs into the end point. A loop end set this
 /// close ahead of the shown position, or behind it, starts the loop by a seek.
 const LOOP_MARGIN_MS: u64 = 500;
+/// How far a local file is read ahead for the lines of an embedded subtitle.
+/// Less than a network stream, which has drops to ride out.
+const SUBTITLE_AHEAD_SECS: u32 = 30;
 
 const NOT_LOADED: CommandError = CommandError::InvalidState("no media is loaded");
 const NOT_SEEKABLE: CommandError = CommandError::InvalidState("stream is not seekable");
@@ -40,7 +43,7 @@ pub(super) struct Adjust {
     /// A command to a filter failed, so `applied` is a guess.
     stale: bool,
     loop_sent: [String; 2],
-    /// Whether the player reads as far ahead as for a network stream.
+    /// Whether the player reads ahead for an embedded subtitle.
     reading_ahead: bool,
     next_send: u64,
     waiting: bool,
@@ -342,7 +345,11 @@ impl<R: Clone> SessionCore<R> {
         });
         if embedded != self.adjust.reading_ahead {
             self.adjust.reading_ahead = embedded;
-            let seconds = if embedded { self.config.cache_secs } else { 1 };
+            let seconds = if embedded {
+                self.config.cache_secs.min(SUBTITLE_AHEAD_SECS)
+            } else {
+                1
+            };
             self.set_property("demuxer-readahead-secs", seconds.to_string());
         }
     }
