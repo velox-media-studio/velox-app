@@ -381,6 +381,11 @@
         "bytes": 3149
       },
       {
+        "coordinate": "net.java.dev.jna:jna:5.15.0",
+        "official_url": "https://repo1.maven.org/maven2/net/java/dev/jna/jna/5.15.0/jna-5.15.0.aar",
+        "sha256": "3ca530b982fa7a31f060fc532c986a92beade90ce605c8df20a18a8b9ce85f8b"
+      },
+      {
         "coordinate": "org.jetbrains.kotlin:kotlin-stdlib:2.5.0",
         "official_url": "https://repo1.maven.org/maven2/org/jetbrains/kotlin/kotlin-stdlib/2.5.0/kotlin-stdlib-2.5.0.jar",
         "sha256": "6163cdd7e635d01bf9f0329f9b4e7f67bb46454497c235e82d129fee470183a7",

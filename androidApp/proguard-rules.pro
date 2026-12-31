@@ -33,3 +33,16 @@
 }
 # androidx.window loads vendor extension classes by reflection at runtime.
 -dontwarn androidx.window.**
+# JNA and UniFFI generated bindings
+-dontwarn java.awt.**
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keepclassmembers class * extends com.sun.jna.Structure {
+    public <fields>;
+    public <methods>;
+}
+-keep class uniffi.velox_ffi.** { *; }
+-keep class io.github.veloxmediastudio.velox.player.MpvNativeHelper {
+    public static native <methods>;
+}
+-keep class io.github.veloxmediastudio.velox.player.MpvLibrary** { *; }
