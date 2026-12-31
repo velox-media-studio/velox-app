@@ -7,15 +7,13 @@ use tokio_util::sync::CancellationToken;
 use velox_model::library::{SourceInput, SourceKind};
 use velox_scan::{scan_source, ScanOptions, ScanOutcome};
 use velox_storage::VeloxDatabase;
+use velox_test_support::ScratchDir;
 
 #[ignore]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn scale_100k_videos_5000_folders_first_and_second_scan() {
-    let id = std::process::id();
-    let path = std::env::temp_dir().join(format!("velox_scan_scale_{id}.sqlite"));
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    let dir = ScratchDir::new(env!("CARGO_TARGET_TMPDIR"), "velox_scan_scale");
+    let path = dir.db();
     let db = Arc::new(VeloxDatabase::open(&path).expect("open scale db"));
     let source = db
         .create_source(&SourceInput {
@@ -99,19 +97,13 @@ async fn scale_100k_videos_5000_folders_first_and_second_scan() {
         );
     }
     drop(db);
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
 }
 
 #[ignore]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn scale_100k_videos_top_folder_rename_zero_stats() {
-    let id = std::process::id();
-    let path = std::env::temp_dir().join(format!("velox_scan_rename_scale_{id}.sqlite"));
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    let dir = ScratchDir::new(env!("CARGO_TARGET_TMPDIR"), "velox_scan_rename_scale");
+    let path = dir.db();
     let db = Arc::new(VeloxDatabase::open(&path).expect("open scale db"));
     let source = db
         .create_source(&SourceInput {
@@ -198,19 +190,13 @@ async fn scale_100k_videos_top_folder_rename_zero_stats() {
         );
     }
     drop(db);
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
 }
 
 #[ignore]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn scale_5000_folders_nfo_and_image_rescan_writes_nothing() {
-    let id = std::process::id();
-    let path = std::env::temp_dir().join(format!("velox_scan_attach_scale_{id}.sqlite"));
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
+    let dir = ScratchDir::new(env!("CARGO_TARGET_TMPDIR"), "velox_scan_attach_scale");
+    let path = dir.db();
     let db = Arc::new(VeloxDatabase::open(&path).expect("open scale db"));
     let source = db
         .create_source(&SourceInput {
@@ -290,7 +276,4 @@ async fn scale_5000_folders_nfo_and_image_rescan_writes_nothing() {
     );
     drop(raw);
     drop(db);
-    let _ = std::fs::remove_file(&path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
 }

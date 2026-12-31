@@ -8,7 +8,7 @@
 //! actors. Every kind of query is timed on its own and again while a scan is
 //! writing.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use rusqlite::{params, Connection};
 use velox_model::library::{ScannedFile, SearchQuery, SearchScope};
 use velox_storage::{StorageError, VeloxDatabase};
-use velox_test_support::thread_cpu_time;
+use velox_test_support::{thread_cpu_time, ScratchDir};
 
 const MOVIES: usize = 10_000;
 const SHOWS: usize = 1_000;
@@ -86,11 +86,8 @@ fn mix(value: usize) -> usize {
     value.wrapping_mul(2_654_435_761) >> 7
 }
 
-fn database_path(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("velox_search_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
-    dir.join("library.sqlite")
+fn scratch(tag: &str) -> ScratchDir {
+    ScratchDir::new(env!("CARGO_TARGET_TMPDIR"), &format!("velox_search_{tag}"))
 }
 
 /// Writes the library straight into the tables; the next open builds the keys.
@@ -399,7 +396,8 @@ fn time_to_supersede(db: &Arc<VeloxDatabase>) -> Duration {
 #[test]
 #[ignore = "release-only timing run on a large library"]
 fn search_stays_fast_on_a_large_library() {
-    let path = database_path("large");
+    let dir = scratch("large");
+    let path = dir.db();
     let start = Instant::now();
     populate(&path);
     println!("rows written in {:.1?}", start.elapsed());
@@ -442,7 +440,6 @@ fn search_stays_fast_on_a_large_library() {
         assert!(result[1] < MAX_LIMIT, "{label}: max {:?}", result[1]);
     }
     drop(db);
-    let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
 }
 
 #[test]
@@ -451,7 +448,8 @@ fn keeping_search_keys_does_not_slow_scans_much() {
     let mut times = [Duration::MAX; 2];
     for attempt in 0..3 {
         for (index, keys) in [true, false].into_iter().enumerate() {
-            let path = database_path(&format!("scan_{attempt}_{keys}"));
+            let dir = scratch(&format!("scan_{attempt}_{keys}"));
+            let path = dir.db();
             let db = VeloxDatabase::open(&path).expect("open");
             let conn = Connection::open(&path).expect("raw");
             conn.execute_batch(
@@ -477,7 +475,6 @@ fn keeping_search_keys_does_not_slow_scans_much() {
             }
             times[index] = times[index].min(write_batches(&db, 50));
             drop(db);
-            let _ = std::fs::remove_dir_all(path.parent().expect("parent"));
         }
     }
     println!(

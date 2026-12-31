@@ -3,22 +3,26 @@
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
+use velox_test_support::ScratchDir;
 
 /// One megabyte a commit, so 400 MB of log if it is never restarted.
 const COMMITS: usize = 400;
 
 #[test]
 fn the_log_stays_small_while_readers_take_turns() {
-    let dir = std::env::temp_dir().join(format!("velox_wal_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).expect("dir");
-    let path = dir.join("library.sqlite");
+    // Small enough for the system's temporary directory, and named by process so
+    // that two checkouts can run it at once.
+    let dir = ScratchDir::new(
+        std::env::temp_dir(),
+        &format!("velox_wal_{}", std::process::id()),
+    );
+    let path = dir.db();
     let db = VeloxDatabase::open(&path).expect("open");
     db.write_conn()
         .expect("write")
         .execute_batch("CREATE TABLE scratch (id INTEGER PRIMARY KEY, data BLOB)")
         .expect("table");
-    let wal = dir.join("library.sqlite-wal");
+    let wal = path.with_extension("sqlite-wal");
 
     let stop = AtomicBool::new(false);
     let largest = std::thread::scope(|scope| {
@@ -53,7 +57,6 @@ fn the_log_stays_small_while_readers_take_turns() {
         largest
     });
     drop(db);
-    let _ = std::fs::remove_dir_all(&dir);
     println!("largest log: {} MB", largest >> 20);
     assert!(largest < 160 << 20, "the log reached {} MB", largest >> 20);
 }
