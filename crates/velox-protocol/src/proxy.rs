@@ -1108,7 +1108,7 @@ mod tests {
         assert_eq!(wakeups_before, wakeups_after, "listener loop kept spinning");
 
         let status = proxy.ensure_alive().await?;
-        assert_eq!(status, ProxyAddrStatus::Unchanged);
+        assert_eq!(status, ProxyAddrStatus::Restarted);
         assert_eq!(proxy.addr(), old_addr);
         let old_path = url
             .strip_prefix(&format!("http://{old_addr}"))
@@ -1151,7 +1151,7 @@ mod tests {
             .force_probe_failure
             .store(true, std::sync::atomic::Ordering::SeqCst);
         let status = proxy.ensure_alive().await?;
-        assert_eq!(status, ProxyAddrStatus::Unchanged);
+        assert_eq!(status, ProxyAddrStatus::Restarted);
         assert_eq!(proxy.addr(), old_addr);
         let path = url
             .strip_prefix(&format!("http://{old_addr}"))
