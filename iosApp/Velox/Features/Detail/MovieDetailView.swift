@@ -826,32 +826,21 @@ struct MovieDetailLoadedView: View {
         return parts
     }
 
-    private var specLabels: [String] {
-        guard let metadata = selectedVersion?.file.metadata else { return [] }
-        return VeloxSpec.specLabels(for: metadata, locale: locale)
-    }
-
     private var specsRow: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: 8) {
                 specBadges
                 qualityControl
             }
             VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 14) { specBadges }
+                specBadges
                 qualityControl
             }
         }
     }
 
     private var specBadges: some View {
-        ForEach(specLabels, id: \.self) { label in
-            Text(verbatim: label)
-                .veloxFont(.spec)
-                .foregroundStyle(palette.secondaryText)
-                .lineLimit(1)
-                .accessibilityIdentifier("specBadge")
-        }
+        QualityBadges(badges: selectedVersion?.badges ?? [], palette: palette)
     }
 
     @ViewBuilder
@@ -1376,11 +1365,19 @@ struct VersionRow: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: title)
-                    .veloxFont(.rowTitle)
-                    .foregroundStyle(palette.text)
-                    .lineLimit(1)
-                    .accessibilityIdentifier("versionTitle")
+                if let title = QualityBadgeRules.plainTitle(
+                    version.badges, fileName: MovieDetailScreen.fileName(version.file.locator)
+                ) {
+                    Text(verbatim: title)
+                        .veloxFont(.rowTitle)
+                        .foregroundStyle(palette.text)
+                        .lineLimit(1)
+                        .accessibilityIdentifier("versionTitle")
+                } else {
+                    QualityBadges(badges: version.badges, size: .medium, palette: palette)
+                        .accessibilityIdentifier("versionTitle")
+                        .padding(.vertical, 1)
+                }
                 Text(verbatim: subtitle)
                     .veloxFont(.caption)
                     .foregroundStyle(palette.secondaryText)
@@ -1393,14 +1390,6 @@ struct VersionRow: View {
         .padding(.vertical, compact ? 13 : 10)
         .frame(minHeight: compact ? 52 : 44)
         .contentShape(Rectangle())
-    }
-
-    private var title: String {
-        VeloxSpec.versionTitle(
-            for: version.file.metadata,
-            fileName: MovieDetailScreen.fileName(version.file.locator),
-            locale: locale
-        )
     }
 
     private var subtitle: String {

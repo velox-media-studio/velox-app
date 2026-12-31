@@ -360,9 +360,13 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         guard !entry.isFolder, entry.category == .video, !entry.isAudio else { return nil }
         let name = entry.name
         let uhd = name.contains("2160p")
-        let tags = FileBadge.badges(in: name)
+        let tags = SampleQuality.badges(fileName: name)
         var picture = uhd ? "3840 × 1608" : "1920 × 1080"
-        if tags.contains(.dolbyVision) { picture += "，杜比视界" } else if tags.contains(.hdr) { picture += "，HDR" }
+        if tags.contains(.dolbyVision) {
+            picture += "，杜比视界"
+        } else if tags.contains(where: { $0.group == .dynamicRange }) {
+            picture += "，HDR"
+        }
         let audio = name.contains("TrueHD") ? "TrueHD 7.1" : name.contains("DDP") ? "DD+ 5.1" : "AAC 立体声"
         let hasSubtitle = SampleTree.subtitled.contains { name.hasPrefix($0) }
         return FileDetails(video: picture, audio: audio, subtitle: hasSubtitle ? "同名 .srt，简体中文" : nil)

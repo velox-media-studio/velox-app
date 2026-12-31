@@ -146,6 +146,7 @@ nonisolated struct FolderEntry: Sendable, Hashable, Identifiable {
     var watched: Bool = false
     var durationMs: UInt64? = nil
     var thumbnail: FolderThumbnail? = nil
+    var badges: [QualityBadge] = []
 
     var id: String { path }
 }

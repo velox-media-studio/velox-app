@@ -234,6 +234,11 @@ struct EntryInfo {
 
     var seen: Bool { !entry.isFolder && entry.isSeen }
 
+    /// A list has room for the resolution and the dynamic range.
+    var quality: [QualityBadge] {
+        entry.isFolder ? [] : QualityBadgeRules.compact(entry.badges)
+    }
+
     var folderDetail: String {
         strings.joined([strings.summary(summary), entry.inLibrary == true ? strings("inLibrary") : ""])
     }
@@ -297,6 +302,10 @@ struct PhoneRow: View {
 
     private var detailLine: some View {
         FlowLayout(spacing: 5) {
+            if !info.quality.isEmpty {
+                QualityBadges(badges: info.quality, size: .small, palette: palette)
+                    .frame(minHeight: 17.4)
+            }
             // One text, so that the comma between them keeps its full width.
             if info.entry.resumeMs != nil {
                 let size = Text(verbatim: info.strings("list.separator", info.videoDetail, ""))
@@ -398,8 +407,9 @@ struct TableRow: View {
             } else if entry.inLibrary == true {
                 small(info.strings("inLibrary"))
             }
-        } else if entry.title != nil || entry.resumeMs != nil || !info.badges.isEmpty {
+        } else if entry.title != nil || entry.resumeMs != nil || !info.badges.isEmpty || !info.quality.isEmpty {
             HStack(spacing: 5) {
+                QualityBadges(badges: info.quality, size: .small, palette: palette).fixedSize()
                 if let title = entry.title { small(title).padding(.trailing, 3) }
                 if entry.resumeMs != nil {
                     Text(verbatim: info.strings.resume(entry))
@@ -456,6 +466,7 @@ struct FolderCard: View {
                 .foregroundStyle(info.seen ? palette.dimText : palette.text)
                 .frame(minHeight: 19)
             HStack(spacing: 5) {
+                QualityBadges(badges: info.quality, size: .small, palette: palette).fixedSize()
                 Text(verbatim: detail)
                     .sourceFont(12, style: .caption)
                     .foregroundStyle(palette.dimText)
