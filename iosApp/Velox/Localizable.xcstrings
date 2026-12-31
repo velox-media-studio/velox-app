@@ -1948,6 +1948,23 @@
         }
       }
     },
+    "player.error.openFailed": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t open this video. Try again. If it keeps happening, check that the source is still connected."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能打开这个视频，可以重试。如果一直这样，看看来源是不是还连着。"
+          }
+        }
+      }
+    },
     "player.error.other": {
       "extractionState": "manual",
       "localizations": {

@@ -10,6 +10,10 @@
 	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>To find and connect to your NAS and shared folders at home.</string>
+	<key>CADisableMinimumFrameDurationOnPhone</key>
+	<true/>
+	<key>VeloxPlaybackRecord</key>
+	<string>$(VELOX_PLAYBACK_RECORD)</string>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>

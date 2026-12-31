@@ -14,6 +14,8 @@ use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleL
 uniffi::setup_scaffolding!();
 
 mod adjust;
+#[cfg(target_os = "android")]
+mod android_jni;
 mod library;
 mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.

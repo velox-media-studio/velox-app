@@ -44,7 +44,6 @@ import io.github.veloxmediastudio.velox.data.model.LibraryEntryType
 import io.github.veloxmediastudio.velox.data.model.MovieDetail
 import io.github.veloxmediastudio.velox.data.model.ShowDetail
 import io.github.veloxmediastudio.velox.ui.screens.DetailScreen
-import io.github.veloxmediastudio.velox.ui.screens.EmptyTopLevelScreen
 import io.github.veloxmediastudio.velox.ui.screens.LibraryScreen
 import io.github.veloxmediastudio.velox.ui.screens.PlayerPlaceholderScreen
 import io.github.veloxmediastudio.velox.ui.screens.SeriesScreen
@@ -177,6 +176,28 @@ fun VeloxApp(
                     onExit()
                 }
             }
+            val scope = androidx.compose.runtime.rememberCoroutineScope()
+            val browseClient = remember(launch.scenario) {
+                if (io.github.veloxmediastudio.velox.BuildConfig.DEBUG) {
+                    runCatching {
+                        Class.forName("io.github.veloxmediastudio.velox.sample.SampleLibraryBrowseClient")
+                            .getConstructor(String::class.java)
+                            .newInstance(launch.scenario) as io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
+                    }.getOrDefault(io.github.veloxmediastudio.velox.data.model.EmptyLibraryBrowseClient)
+                } else {
+                    io.github.veloxmediastudio.velox.data.model.EmptyLibraryBrowseClient
+                }
+            }
+            val libraryStore = remember(browseClient) {
+                io.github.veloxmediastudio.velox.data.LibraryBrowseStore(browseClient, scope)
+            }
+            androidx.compose.runtime.DisposableEffect(libraryStore) {
+                libraryStore.start()
+                onDispose { libraryStore.stop() }
+            }
+            val libraryState by libraryStore.state.collectAsStateWithLifecycle()
+            var pastHero by remember { androidx.compose.runtime.mutableStateOf(false) }
+
             SharedTransitionLayout {
                 val sharedScope = this
                 NavDisplay(
@@ -186,26 +207,44 @@ fun VeloxApp(
                     onBack = goBack,
                     entryProvider = entryProvider {
                         entry<LibraryKey> { _ ->
-                            val vm: LoadViewModel<List<LibraryEntry>> = viewModel(
-                                key = "library-${launch.scenario.orEmpty()}",
-                                factory = factory { LoadViewModel { client.libraryEntries() } },
-                            )
-                            val state by vm.state.collectAsStateWithLifecycle()
                             val animated = LocalNavAnimatedContentScope.current
                             TopLevelScaffold(selected = TopTab.Library, onSelect = { tab ->
                                 backStack.clear()
                                 backStack.add(when (tab) { TopTab.Library -> LibraryKey; TopTab.Sources -> SourcesKey; TopTab.Search -> SearchKey })
                             }) {
-                                LibraryScreen(
-                                    state = state,
-                                    onOpenEntry = { entry ->
-                                        backStack.add(
-                                            if (entry.type == LibraryEntryType.Movie) DetailKey(entry.id) else SeriesKey(entry.id),
-                                        )
-                                    },
-                                    sharedTransitionScope = sharedScope,
-                                    animatedContentScope = animated,
-                                )
+                                Box(Modifier.fillMaxSize()) {
+                                    LibraryScreen(
+                                        state = libraryState,
+                                        missingMetadataKey = false,
+                                        showSettingsButton = false,
+                                        onOpenSettings = {},
+                                        onOpenSources = {
+                                            backStack.clear()
+                                            backStack.add(SourcesKey)
+                                        },
+                                        onOpenMovie = { id -> backStack.add(DetailKey(id)) },
+                                        onOpenShow = { id -> backStack.add(SeriesKey(id)) },
+                                        onPlayContinue = { item ->
+                                            backStack.add(PlayerKey(item.title, item.fileId, item.action.startMs))
+                                        },
+                                        onSelectCategory = libraryStore::setCategory,
+                                        onToggleUnwatched = libraryStore::toggleUnwatched,
+                                        onToggleLongUnwatched = libraryStore::toggleLongUnwatched,
+                                        onToggle4K = libraryStore::toggleUhd4K,
+                                        onToggleHdr = libraryStore::toggleHdr,
+                                        onSelectYear = libraryStore::setYear,
+                                        onSelectGenre = libraryStore::setGenre,
+                                        onSelectSort = libraryStore::setSort,
+                                        onClearFilters = libraryStore::clearFilters,
+                                        onRetry = { libraryStore.reload(silent = false) },
+                                        onRetryOffline = libraryStore::retryOffline,
+                                        onDismissStillOffline = libraryStore::dismissStillOfflineNotice,
+                                        onLoadMore = libraryStore::loadMoreIfNeeded,
+                                        onPastHeroChanged = { pastHero = it },
+                                        sharedTransitionScope = sharedScope,
+                                        animatedContentScope = animated,
+                                    )
+                                }
                             }
                         }
                         entry<SourcesKey> { _ ->
@@ -213,7 +252,7 @@ fun VeloxApp(
                                 backStack.clear()
                                 backStack.add(when (tab) { TopTab.Library -> LibraryKey; TopTab.Sources -> SourcesKey; TopTab.Search -> SearchKey })
                             }) {
-                                EmptyTopLevelScreen(stringResource(R.string.nav_sources))
+                                Box(Modifier.fillMaxSize())
                             }
                         }
                         entry<SearchKey> { _ ->
@@ -221,7 +260,7 @@ fun VeloxApp(
                                 backStack.clear()
                                 backStack.add(when (tab) { TopTab.Library -> LibraryKey; TopTab.Sources -> SourcesKey; TopTab.Search -> SearchKey })
                             }) {
-                                EmptyTopLevelScreen(stringResource(R.string.nav_search))
+                                Box(Modifier.fillMaxSize())
                             }
                         }
                         entry<DetailKey> { key ->

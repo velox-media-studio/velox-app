@@ -1,0 +1,65 @@
+// Calls that adjust what is playing: the A-B loop and single frames. Each one
+// goes to the player's queue, so nothing is waited for on the main thread.
+import Foundation
+@preconcurrency import VeloxCoreBindings
+
+extension PlayerModel {
+    /// Whether points can be set and frames stepped back.
+    public var canLoop: Bool {
+        seekable && durationMs != nil && status != .loading && status != .error && status != .idle
+    }
+
+    public var canStepForward: Bool {
+        durationMs != nil && status != .loading && status != .error && status != .idle
+    }
+
+    /// Sets or clears the points at what is shown now. `done` hears what came
+    /// of it.
+    public func pressLoop(_ press: LoopPress, done: @escaping @MainActor (LoopOutcome) -> Void) {
+        guard canLoop, let duration = durationMs else { return done(.unavailable) }
+        let shown = position.shownMs
+        engine?.perform { session in
+            // Read here, behind the calls of earlier presses: two quick presses
+            // must not both work on the loop from before the first.
+            let state = session.state()
+            let old = ABLoop(start: state.loopStartMs, end: state.loopEndMs)
+            var (new, outcome) = LoopRules.press(press, at: shown, loop: old, durationMs: duration)
+            do {
+                for call in LoopRules.calls(from: old, to: new) {
+                    switch call {
+                    case .start(let ms): try session.setLoopStart(positionMs: ms)
+                    case .end(let ms): try session.setLoopEnd(positionMs: ms)
+                    case .clear: try session.clearLoop()
+                    }
+                }
+                // Close before B the player has already stopped there, and
+                // taking B away then looks to the core like a file cut short.
+                // A seek to where it is makes it read on.
+                if let oldEnd = old.end, new.end == nil, state.positionMs < oldEnd {
+                    try session.seekTo(positionMs: state.positionMs, mode: .exact)
+                }
+            } catch {
+                outcome = .unavailable
+            }
+            let said = outcome
+            DispatchQueue.main.async { MainActor.assumeIsolated { done(said) } }
+        }
+    }
+
+    /// Pauses and shows the frame beside this one. False when the step before
+    /// is still on its way.
+    @discardableResult
+    public func stepFrame(backward: Bool) -> Bool {
+        guard backward ? canLoop : canStepForward,
+              framePacer.allows(position: position.positionMs, now: ProcessInfo.processInfo.systemUptime)
+        else { return false }
+        engine?.perform { session in
+            if backward {
+                try? session.stepFrameBackward()
+            } else {
+                try? session.stepFrameForward()
+            }
+        }
+        return true
+    }
+}

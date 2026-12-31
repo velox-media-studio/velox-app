@@ -448,6 +448,9 @@ struct PlayerScreenView: View {
             page.flash(PlayerHUD(icon: "gauge.with.needle", text: SpeedScale.label(rate) + "×"))
         case .togglePanel:
             if page.panel == nil { page.open(.tabs(.subtitles)) } else { page.closePanel() }
+        case .previousFrame: page.stepFrame(model, backward: true, locale: locale)
+        case .nextFrame: page.stepFrame(model, backward: false, locale: locale)
+        case .loop: page.pressLoop(model, .cycle, locale: locale)
         case .next, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
@@ -842,6 +845,7 @@ struct PlayerScreenView: View {
         case .permissionDenied: key = "player.error.permissionDenied"
         case .unsupportedFormat: key = "player.error.unsupportedFormat"
         case .damagedFile: key = "player.error.damagedFile"
+        case .openFailed: key = "player.error.openFailed"
         case .other: key = "player.error.other"
         }
         return L10n.string(key, locale: locale)

@@ -6,7 +6,7 @@ import XCTest
 /// a film of an hour or more with chapters, two audio tracks and subtitles, and
 /// `broken.mkv`, which is not a video.
 ///
-/// `test07NextAndTheList` needs `VELOX_LIST` set and `clip-01.mp4` to
+/// `test08NextAndTheList` needs `VELOX_LIST` set and `clip-01.mp4` to
 /// `clip-04.mp4`, some minutes long, in the app's own folder.
 final class PlayerUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }

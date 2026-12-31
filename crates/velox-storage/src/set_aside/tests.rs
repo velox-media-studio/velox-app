@@ -2,6 +2,8 @@ use super::*;
 use crate::VeloxDatabase;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod carry;
+
 struct Folder(PathBuf);
 
 impl Folder {

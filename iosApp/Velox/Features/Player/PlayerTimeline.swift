@@ -52,6 +52,8 @@ struct PlayerTimeline: View {
         let starts = model.chapters.map(\.startMs)
         let played = share(shown, of: duration)
         let buffered = share(model.position.bufferedMs ?? 0, of: duration)
+        let loopStart = duration > 0 ? model.loopStartMs : nil
+        let loopEnd = duration > 0 ? model.loopEndMs : nil
         return GeometryReader { geometry in
             let width = geometry.size.width
             let length = max(width - inset * 2, 0)
@@ -78,6 +80,12 @@ struct PlayerTimeline: View {
                 .mask(ChapterGaps(shares: ChapterMarks.gaps(starts: starts, durationMs: duration))
                     .fill(style: FillStyle(eoFill: true)))
                 .offset(x: inset)
+                if let loopStart {
+                    PlayerLoopMarks(
+                        a: inset + length * share(loopStart, of: duration),
+                        b: loopEnd.map { inset + length * share($0, of: duration) },
+                        barWidth: width, height: geometry.size.height, thickness: thick ? 9 : 4)
+                }
                 Circle()
                     .fill(Color(hex: 0xFFF4DF))
                     .frame(width: 12, height: 12)
@@ -110,7 +118,9 @@ struct PlayerTimeline: View {
                         .frame(width: bubbleWidth)
                         .offset(x: ChapterMarks.bubbleCenter(
                             x: inset + length * share(pointed, of: duration),
-                            barWidth: width, bubbleWidth: bubbleWidth) - bubbleWidth / 2, y: -34)
+                            barWidth: width, bubbleWidth: bubbleWidth) - bubbleWidth / 2,
+                            // Above the tags of a loop.
+                            y: loopStart == nil ? -34 : -54)
                         .allowsHitTesting(false)
                 }
             }
@@ -124,9 +134,7 @@ struct PlayerTimeline: View {
         .onDisappear { model.scrubCancelled() }
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: L10n.string("player.progress", locale: locale)))
-        .accessibilityValue(Text(verbatim: String(
-            format: L10n.template("player.progressValue", locale: locale),
-            VeloxFormat.clock(milliseconds: shown), VeloxFormat.clock(milliseconds: duration))))
+        .accessibilityValue(Text(verbatim: spokenValue(shown: shown, duration: duration)))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: model.skip(by: 10_000)
@@ -136,6 +144,19 @@ struct PlayerTimeline: View {
             page.show()
         }
         .accessibilityIdentifier("playerProgress")
+    }
+
+    private func spokenValue(shown: UInt64, duration: UInt64) -> String {
+        var value = String(
+            format: L10n.template("player.progressValue", locale: locale),
+            VeloxFormat.clock(milliseconds: shown), VeloxFormat.clock(milliseconds: duration))
+        if let start = model.loopStartMs, let end = model.loopEndMs {
+            let range = String(
+                format: L10n.string("loop.range", locale: locale, table: "Player"),
+                VeloxFormat.clock(milliseconds: start), VeloxFormat.clock(milliseconds: end))
+            value += ", " + range
+        }
+        return value
     }
 
     private func bubble(at milliseconds: UInt64, starts: [UInt64]) -> some View {
