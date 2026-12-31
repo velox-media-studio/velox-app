@@ -31,7 +31,6 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import io.github.veloxmediastudio.velox.ui.components.Sort
 import io.github.veloxmediastudio.velox.ui.components.ArrowDownward
@@ -48,11 +47,12 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -92,10 +92,31 @@ import io.github.veloxmediastudio.velox.ui.format.formatRemaining
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
 import io.github.veloxmediastudio.velox.ui.theme.PlayInk
-import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
+import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 import java.text.DateFormatSymbols
 import java.util.Locale
+import kotlinx.coroutines.flow.distinctUntilChanged
+
+private val HeroScrimBrush = Brush.verticalGradient(
+    0f to Color.Black.copy(alpha = 0.15f),
+    0.5f to Color.Black.copy(alpha = 0.35f),
+    1f to Color.Black.copy(alpha = 0.85f),
+)
+
+private val LibraryCategories = listOf(
+    WallCategory.All to R.string.lib_cat_all,
+    WallCategory.Movie to R.string.lib_cat_movies,
+    WallCategory.Show to R.string.lib_cat_shows,
+    WallCategory.Animation to R.string.lib_cat_animation,
+)
+
+private val LibrarySortOptions = listOf(
+    WallSort.AddedAt to R.string.lib_sort_added,
+    WallSort.Title to R.string.lib_sort_title,
+    WallSort.Year to R.string.lib_sort_year,
+    WallSort.Rating to R.string.lib_sort_rating,
+)
 
 @Composable
 fun LibraryScreen(
@@ -126,21 +147,33 @@ fun LibraryScreen(
 ) {
     val colors = LocalVeloxColors.current
     val gridState = rememberLazyGridState()
-    val split = state.continueSplit
+    val split = remember(state.continueWatching, state.query.isFiltered, state.overview.scan) {
+        state.continueSplit
+    }
     val hasHero = split.hero != null
+    val currentOnPastHeroChanged by rememberUpdatedState(onPastHeroChanged)
+    val currentOnLoadMore by rememberUpdatedState(onLoadMore)
 
-    val pastHero by remember(hasHero) {
-        derivedStateOf {
-            hasHero && (gridState.firstVisibleItemIndex > 1 || gridState.firstVisibleItemScrollOffset > 520)
+    // Track scroll thresholds via snapshotFlow so scrolling never recomposes LibraryScreen.
+    LaunchedEffect(gridState, hasHero) {
+        if (!hasHero) {
+            currentOnPastHeroChanged(false)
+            return@LaunchedEffect
         }
+        snapshotFlow {
+            gridState.firstVisibleItemIndex > 1 || gridState.firstVisibleItemScrollOffset > 520
+        }
+            .distinctUntilChanged()
+            .collect { currentOnPastHeroChanged(it) }
     }
-    LaunchedEffect(pastHero) { onPastHeroChanged(pastHero) }
 
-    val lastVisible by remember {
-        derivedStateOf { gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0 }
-    }
-    LaunchedEffect(lastVisible, state.items.size) {
-        if (state.items.isNotEmpty()) onLoadMore(lastVisible)
+    LaunchedEffect(gridState, state.items.size) {
+        if (state.items.isEmpty()) return@LaunchedEffect
+        snapshotFlow {
+            gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
+        }
+            .distinctUntilChanged()
+            .collect { currentOnLoadMore(it) }
     }
 
     BoxWithConstraints(Modifier.fillMaxSize().background(colors.g)) {
@@ -192,7 +225,7 @@ fun LibraryScreen(
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     // Header row
-                    item(span = { GridItemSpan(maxLineSpan) }, key = "header") {
+                    item(span = { GridItemSpan(maxLineSpan) }, key = "header", contentType = "header") {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -218,14 +251,14 @@ fun LibraryScreen(
 
                     // First-scan progress banner
                     state.overview.scan?.let { scan ->
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "scan-banner") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "scan-banner", contentType = "scan-banner") {
                             ScanProgressBanner(scan)
                         }
                     }
 
                     // Offline sources banner
                     if (state.overview.offlineSources.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "offline-banner") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "offline-banner", contentType = "offline-banner") {
                             OfflineSourcesBanner(
                                 sources = state.overview.offlineSources,
                                 retrying = state.retryingOffline,
@@ -238,7 +271,7 @@ fun LibraryScreen(
 
                     // Continue Watching Hero
                     split.hero?.let { hero ->
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "hero") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "hero", contentType = "hero") {
                             LibraryHeroCard(
                                 item = hero,
                                 image = split.heroImage,
@@ -253,7 +286,7 @@ fun LibraryScreen(
 
                     // Continue Watching Row ("Also")
                     if (split.others.isNotEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "continue-row") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "continue-row", contentType = "continue-row") {
                             ContinueWatchingRow(
                                 items = split.others,
                                 onPlay = onPlayContinue,
@@ -265,7 +298,7 @@ fun LibraryScreen(
 
                     // Filter & Sort bar
                     if (state.overview.allCount > 0 || state.query.isFiltered) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "filter-bar") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "filter-bar", contentType = "filter-bar") {
                             LibraryFilterBar(
                                 state = state,
                                 onSelectCategory = onSelectCategory,
@@ -283,7 +316,7 @@ fun LibraryScreen(
 
                     // Empty content states inside library
                     if (state.items.isEmpty()) {
-                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty-wall") {
+                        item(span = { GridItemSpan(maxLineSpan) }, key = "empty-wall", contentType = "empty-wall") {
                             when {
                                 state.query.isFiltered -> {
                                     InlineEmptyCard(
@@ -322,6 +355,7 @@ fun LibraryScreen(
                         itemsIndexed(
                             items = state.items,
                             key = { _, item -> "${item.mediaType.name}-${item.id}" },
+                            contentType = { _, _ -> "poster" },
                         ) { _, item ->
                             WallPosterCard(
                                 item = item,
@@ -357,7 +391,7 @@ private fun LibraryHeroCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(224.dp)
-            .clip(RoundedCornerShape(VeloxRadii.card))
+            .clip(VeloxShapes.card)
             .clickable(role = Role.Button, onClick = onPlay),
     ) {
         ArtImage(
@@ -369,13 +403,7 @@ private fun LibraryHeroCard(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0f to Color.Black.copy(alpha = 0.15f),
-                        0.5f to Color.Black.copy(alpha = 0.35f),
-                        1f to Color.Black.copy(alpha = 0.85f),
-                    ),
-                ),
+                .background(HeroScrimBrush),
         )
         Column(
             modifier = Modifier
@@ -421,7 +449,7 @@ private fun LibraryHeroCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(3.dp)
-                        .clip(RoundedCornerShape(2.dp))
+                        .clip(VeloxShapes.bar)
                         .background(Color.White.copy(alpha = 0.25f)),
                 ) {
                     Box(
@@ -438,7 +466,7 @@ private fun LibraryHeroCard(
             ) {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(Color.White)
                         .clickable(role = Role.Button, onClick = onPlay)
                         .padding(horizontal = 16.dp, vertical = 8.dp),
@@ -454,7 +482,7 @@ private fun LibraryHeroCard(
                 }
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(Color.White.copy(alpha = 0.16f))
                         .clickable(role = Role.Button, onClick = onDetails)
                         .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -486,7 +514,11 @@ private fun ContinueWatchingRow(
             style = VeloxType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
         )
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            items(items, key = { "${it.key.mediaType}-${it.key.id}-${it.fileId}" }) { item ->
+            items(
+                items = items,
+                key = { "${it.key.mediaType}-${it.key.id}-${it.fileId}" },
+                contentType = { "continue" },
+            ) { item ->
                 Column(
                     modifier = Modifier
                         .width(196.dp)
@@ -497,7 +529,7 @@ private fun ContinueWatchingRow(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(16f / 9f)
-                            .clip(RoundedCornerShape(VeloxRadii.thumb)),
+                            .clip(VeloxShapes.thumb),
                     ) {
                         ArtImage(
                             imageRef = item.pauseFrame ?: item.still ?: item.backdrop ?: item.poster,
@@ -581,15 +613,10 @@ private fun LibraryFilterBar(
                 modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val categories = listOf(
-                    WallCategory.All to stringResource(R.string.lib_cat_all),
-                    WallCategory.Movie to stringResource(R.string.lib_cat_movies),
-                    WallCategory.Show to stringResource(R.string.lib_cat_shows),
-                    WallCategory.Animation to stringResource(R.string.lib_cat_animation),
-                )
-                for ((cat, label) in categories) {
+                for ((cat, labelRes) in LibraryCategories) {
                     val count = state.overview.count(cat)
                     if (cat == WallCategory.All || count > 0 || q.category == cat) {
+                        val label = stringResource(labelRes)
                         FilterPill(
                             text = if (count > 0) "$label · $count" else label,
                             selected = q.category == cat,
@@ -601,9 +628,9 @@ private fun LibraryFilterBar(
             Box {
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(colors.sf)
-                        .border(0.5.dp, colors.hl, RoundedCornerShape(VeloxRadii.pill))
+                        .border(0.5.dp, colors.hl, VeloxShapes.pill)
                         .clickable { sortMenuOpen = true }
                         .padding(horizontal = 12.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -618,13 +645,7 @@ private fun LibraryFilterBar(
                     )
                 }
                 DropdownMenu(expanded = sortMenuOpen, onDismissRequest = { sortMenuOpen = false }) {
-                    val sortOptions = listOf(
-                        WallSort.AddedAt to R.string.lib_sort_added,
-                        WallSort.Title to R.string.lib_sort_title,
-                        WallSort.Year to R.string.lib_sort_year,
-                        WallSort.Rating to R.string.lib_sort_rating,
-                    )
-                    for ((sortOpt, labelRes) in sortOptions) {
+                    for ((sortOpt, labelRes) in LibrarySortOptions) {
                         DropdownMenuItem(
                             text = {
                                 Text(
@@ -719,9 +740,9 @@ private fun FilterPill(
     val colors = LocalVeloxColors.current
     Box(
         modifier = Modifier
-            .clip(RoundedCornerShape(VeloxRadii.pill))
+            .clip(VeloxShapes.pill)
             .background(if (selected) colors.lp else colors.sf)
-            .border(0.5.dp, if (selected) colors.lp else colors.hl, RoundedCornerShape(VeloxRadii.pill))
+            .border(0.5.dp, if (selected) colors.lp else colors.hl, VeloxShapes.pill)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 6.dp),
     ) {
@@ -754,7 +775,7 @@ private fun WallPosterCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .alpha(if (item.available) 1f else 0.34f)
+            .then(if (item.available) Modifier else Modifier.alpha(0.34f))
             .clickable(role = Role.Button, onClick = onClick)
             .semantics {
                 contentDescription = desc
@@ -766,17 +787,18 @@ private fun WallPosterCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
-                .clip(RoundedCornerShape(VeloxRadii.poster))
+                .clip(VeloxShapes.poster)
                 .then(sharedModifier),
         ) {
             if (item.poster != null) {
                 ArtImage(imageRef = item.poster, modifier = Modifier.fillMaxSize(), minWidthPx = 360)
             } else {
                 // TextPoster fallback when no poster artwork is available
+                val fallbackBrush = remember(colors.rs, colors.sf) { Brush.linearGradient(listOf(colors.rs, colors.sf)) }
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .background(Brush.linearGradient(listOf(colors.rs, colors.sf)))
+                        .background(fallbackBrush)
                         .padding(10.dp),
                     contentAlignment = Alignment.BottomStart,
                 ) {
@@ -796,7 +818,7 @@ private fun WallPosterCard(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
                         .padding(6.dp)
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(Color.Black.copy(alpha = 0.72f))
                         .padding(horizontal = 7.dp, vertical = 2.dp),
                 ) {
@@ -917,7 +939,7 @@ private fun OfflineSourcesBanner(
                 )
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(colors.lp)
                         .clickable(enabled = !retrying, onClick = onRetry)
                         .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -978,7 +1000,7 @@ private fun LibraryEmptyBlock(
             Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                    .clip(VeloxShapes.pill)
                     .background(colors.lp)
                     .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 24.dp, vertical = 12.dp),
@@ -1007,7 +1029,7 @@ private fun InlineEmptyCard(
             Text(body, color = colors.t2, style = VeloxType.small, textAlign = TextAlign.Center)
             Box(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                    .clip(VeloxShapes.pill)
                     .background(colors.lp)
                     .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -1020,13 +1042,15 @@ private fun InlineEmptyCard(
 
 @Composable
 private fun formatStoppedWhen(epochSec: Long): String {
-    val nowSec = System.currentTimeMillis() / 1000L
-    return when (val whenStopped = StoppedWhen.of(epochSec, nowSec)) {
+    val whenStopped = remember(epochSec) {
+        StoppedWhen.of(epochSec, System.currentTimeMillis() / 1000L)
+    }
+    return when (whenStopped) {
         StoppedWhen.Today -> stringResource(R.string.lib_stopped_today)
         StoppedWhen.LastNight -> stringResource(R.string.lib_stopped_last_night)
         StoppedWhen.Yesterday -> stringResource(R.string.lib_stopped_yesterday)
         is StoppedWhen.Weekday -> {
-            val names = DateFormatSymbols.getInstance().weekdays
+            val names = remember { DateFormatSymbols.getInstance().weekdays }
             names.getOrNull(whenStopped.dayOfWeek).orEmpty().ifBlank { stringResource(R.string.lib_stopped_yesterday) }
         }
         is StoppedWhen.CalendarDate -> "${whenStopped.month}/${whenStopped.day}"
@@ -1043,7 +1067,7 @@ fun ContinueAccessoryBar(
     val colors = LocalVeloxColors.current
     GlassCard(
         strong = true,
-        shape = RoundedCornerShape(VeloxRadii.pill),
+        shape = VeloxShapes.pill,
         modifier = modifier.clickable(role = Role.Button, onClick = onPlay),
     ) {
         Row(

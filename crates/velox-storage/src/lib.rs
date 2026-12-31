@@ -13,6 +13,7 @@ mod media_info;
 mod overview;
 mod playlist;
 mod progress;
+mod quality;
 mod readings;
 mod review;
 mod schema;

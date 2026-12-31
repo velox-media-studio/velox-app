@@ -25,7 +25,8 @@ nonisolated extension PlayerContext {
         return PlayerContext(
             title: title.text(fileName: item.file?.fileName ?? item.title, locale: locale),
             startMs: item.action.startMs, qualityLabelKey: "detail.original",
-            target: target, file: item.file.map { PlayFileHint($0) }, videoIsUpright: item.file?.metadata.isUpright)
+            target: target, file: item.file.map { PlayFileHint($0) }, videoIsUpright: item.file?.metadata.isUpright,
+            showTitle: item.show?.title)
     }
 
     /// `picked` is the version the user chose on the page, if they did.
@@ -54,7 +55,7 @@ nonisolated extension PlayerContext {
             title: title.text(fileName: item.fileName ?? "", locale: locale), startMs: startMs,
             qualityLabelKey: "detail.original",
             target: .episode(episodeId: item.episode.id, fileId: nil),
-            file: item.file.map { PlayFileHint($0) })
+            file: item.file.map { PlayFileHint($0) }, showTitle: show.title)
     }
 }
 

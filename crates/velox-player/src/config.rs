@@ -290,6 +290,9 @@ impl PlayerConfig {
         opts.insert("sub-use-margins".into(), "no".into());
         opts.insert("sub-scale-with-window".into(), "no".into());
         opts.insert("embeddedfonts".into(), "yes".into());
+        // The player starts with it off; the picture settings start at auto,
+        // which filters only frames marked interlaced.
+        opts.insert("deinterlace".into(), "auto".into());
         // The session looks for the files that go with a video. A player that
         // looks too lists the whole folder on every load, and while it does,
         // the commands behind that load wait.

@@ -31,6 +31,7 @@ const ID_TRACK_TYPE: u32 = 0x83;
 const ID_FLAG_DEFAULT: u32 = 0x88;
 const ID_FLAG_FORCED: u32 = 0x55AA;
 const ID_NAME: u32 = 0x536E;
+const ID_DEFAULT_DURATION: u32 = 0x23E383;
 const ID_LANGUAGE: u32 = 0x22B59C;
 const ID_LANGUAGE_BCP47: u32 = 0x22B59D;
 const ID_CODEC_ID: u32 = 0x86;
@@ -86,6 +87,8 @@ struct Element {
 
 #[derive(Debug, Default, Clone)]
 struct MkvTrack {
+    /// Nanoseconds per frame.
+    default_duration: Option<u64>,
     track_number: u64,
     track_uid: u64,
     track_type: u64,
@@ -125,6 +128,8 @@ struct State {
     cluster_tracks: Vec<(u64, usize)>,
     audio_targets: Vec<(usize, String)>,
     video_target: Option<(usize, String, usize)>,
+    /// HEVC video tracks as (index, NAL length size).
+    hevc_tracks: Vec<(usize, usize)>,
     frames: HashMap<usize, Vec<u8>>,
     mkv_tracks: Vec<MkvTrack>,
 }
@@ -260,6 +265,8 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
             state.data.partial = true;
         }
     }
+
+    peek_hdr10_plus(reader, &mut state);
 
     if !state.tracks_seen && state.data.tracks.is_empty() {
         state.data.partial = true;
@@ -698,6 +705,10 @@ async fn parse_track_entry(
                 let b = read_body_capped(reader, &ch, 1024).await?;
                 t.name = utf8_trim(&b);
             }
+            ID_DEFAULT_DURATION => {
+                let b = read_body_capped(reader, &ch, 8).await?;
+                t.default_duration = be_uint(&b).filter(|ns| *ns > 0);
+            }
             ID_LANGUAGE => {
                 let b = read_body_capped(reader, &ch, 64).await?;
                 t.language = utf8_trim(&b);
@@ -939,6 +950,9 @@ fn resolve_tracks(state: &mut State) {
                 }
                 info.width = w;
                 info.height = h;
+                info.frame_rate_milli = m
+                    .default_duration
+                    .and_then(|ns| u32::try_from((1_000_000_000_000 + ns / 2) / ns).ok());
                 if info.hdr.is_none() {
                     info.hdr = hdr_from_transfer(
                         m.color_transfer
@@ -1012,6 +1026,10 @@ fn resolve_tracks(state: &mut State) {
                 .push((idx, info.codec.clone().unwrap_or_default()));
         }
         state.cluster_tracks.push((m.track_number, idx));
+        if info.kind == TrackKind::Video && info.codec.as_deref() == Some("hevc") {
+            let length_size = m.codec_private.get(21).map_or(4, |b| (b & 3) as usize + 1);
+            state.hevc_tracks.push((idx, length_size));
+        }
         state.data.tracks.push(info);
     }
     // Store hevc length size for video frame parsing from CodecPrivate.
@@ -1456,6 +1474,63 @@ async fn parse_first_cluster(
     Ok(())
 }
 
+/// A Dolby Vision track can carry HDR10+ as well, which only its frames say.
+/// Looks at the first frame when the bytes are already here, so that no file
+/// costs another read.
+fn peek_hdr10_plus(reader: &Reader<'_>, state: &mut State) {
+    let Some(cluster) = state.first_cluster.as_ref() else {
+        return;
+    };
+    for &(idx, length_size) in &state.hevc_tracks {
+        let Some(track) = state.data.tracks.get_mut(idx) else {
+            continue;
+        };
+        if track.hdr != Some(HdrFormat::DolbyVision) || track.has_hdr10_plus {
+            continue;
+        }
+        let Some(&(number, _)) = state.cluster_tracks.iter().find(|(_, i)| *i == idx) else {
+            continue;
+        };
+        let bytes = reader.cached(cluster.data_offset, 256 * 1024);
+        if let Some(frame) = first_frame_of(&bytes, number) {
+            let nals = length_prefixed_nals(frame, length_size);
+            track.has_hdr10_plus = inspect_hevc_nals(&nals).hdr10plus;
+        }
+    }
+}
+
+/// The start of the first unlaced block of one track in a Cluster's body,
+/// which may be cut off anywhere.
+fn first_frame_of(mut bytes: &[u8], track_number: u64) -> Option<&[u8]> {
+    for _ in 0..4096 {
+        let id_len = bytes.first()?.leading_zeros() as usize + 1;
+        if id_len > 4 {
+            return None;
+        }
+        let id = bytes
+            .get(..id_len)?
+            .iter()
+            .fold(0u32, |id, b| (id << 8) | u32::from(*b));
+        let (size, size_len) = parse_ebml_size(bytes.get(id_len..)?)?;
+        let body = bytes.get(id_len + size_len..)?;
+        // A BlockGroup is entered, not skipped.
+        if id == 0xA0 {
+            bytes = body;
+            continue;
+        }
+        let size = usize::try_from(size?).ok()?;
+        if id == 0xA3 || id == 0xA1 {
+            let block = &body[..size.min(body.len())];
+            let (number, len) = parse_track_number(block)?;
+            if number == track_number {
+                return block.get(len + 3..);
+            }
+        }
+        bytes = body.get(size..)?;
+    }
+    None
+}
+
 fn all_targets_found(state: &State) -> bool {
     let audio_done = state
         .audio_targets
@@ -1695,6 +1770,7 @@ fn apply_frame_analysis(state: &mut State) {
                         track.hdr = Some(HdrFormat::DolbyVision);
                         track.profile = Some("Dolby Vision".into());
                     }
+                    track.has_hdr10_plus |= finfo.hdr10plus;
                     if finfo.hdr10plus && track.hdr != Some(HdrFormat::DolbyVision) {
                         track.hdr = Some(HdrFormat::Hdr10Plus);
                     }

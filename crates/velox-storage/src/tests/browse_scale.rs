@@ -120,6 +120,7 @@ fn wall_queries_on_a_large_library_stay_under_50ms_in_debug() {
             direction: SortDirection::Asc,
             limit: 60,
             offset: 100,
+            poster_badges: false,
         };
         let page = timings.time(name, || db.get_library_page_at(&query, NOW).expect("page"));
         assert!(page.total > 100, "{name}: {}", page.total);

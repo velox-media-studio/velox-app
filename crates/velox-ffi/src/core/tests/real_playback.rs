@@ -14,6 +14,8 @@ use crate::{
     FfiPlayerSession, FfiPlayerState, FfiPropertyFormat, FfiStartAt, VeloxFfiError,
 };
 
+use crate::quality::FfiQualityBadge;
+
 pub(super) struct Mpv(pub(super) Arc<RealMpvBridge>);
 
 fn bridged<T>(result: Result<T, String>) -> Result<T, VeloxFfiError> {
@@ -118,6 +120,82 @@ async fn a_webdav_file_really_plays() {
     assert_eq!(state.open_id, open_id);
     assert_eq!(state.duration_ms, Some(6_000));
     assert!(state.current_url.unwrap().starts_with("http://127.0.0.1:"));
+
+    block_in_place(|| {
+        session.shutdown().unwrap();
+        mpv.quit();
+        pump.join().unwrap();
+    });
+}
+
+/// Needs `ffmpeg`, which the playback checks install next to `libmpv`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_playback_details_carry_badges_of_what_plays() {
+    let Some(library) = require_libmpv() else {
+        return;
+    };
+    let app = App::new();
+    let movie = app.dir.join("sixty.mp4");
+    let made = std::process::Command::new("ffmpeg")
+        .args(["-v", "error", "-f", "lavfi", "-i"])
+        .arg("testsrc2=size=1280x720:rate=60")
+        .args(["-f", "lavfi", "-i"])
+        .arg("anullsrc=channel_layout=5.1:sample_rate=48000")
+        .args(["-t", "6", "-c:v", "libx264", "-preset", "ultrafast"])
+        .args([
+            "-pix_fmt",
+            "yuv420p",
+            "-c:a",
+            "aac",
+            "-movflags",
+            "+faststart",
+        ])
+        .arg(&movie)
+        .status()
+        .expect("ffmpeg");
+    assert!(made.success(), "ffmpeg");
+    let clips = Clips::serving(std::fs::read(&movie).unwrap()).await;
+    let core = app.open().await;
+    let source = clips.add_to(&core).await;
+    let mpv = Arc::new(RealMpvBridge::new(&library).expect("libmpv"));
+    let session = block_in_place(|| {
+        FfiPlayerSession::with_library(
+            default_player_config(FfiPlayerPlatform::Linux),
+            Box::new(Mpv(Arc::clone(&mpv))),
+            Box::new(Silent),
+            app.dir.join("subtitles").to_string_lossy().into(),
+            core.library(),
+        )
+    })
+    .expect("session");
+    let pump = mpv.spawn_pump(Arc::new(Events(Arc::clone(&session))));
+
+    session
+        .open_source_file(
+            Arc::clone(&core),
+            source,
+            "Clips/a.mkv".into(),
+            None,
+            None,
+            FfiStartAt::Beginning,
+            false,
+        )
+        .await
+        .unwrap();
+    let expected = vec![
+        FfiQualityBadge::Hd720,
+        FfiQualityBadge::Surround51,
+        FfiQualityBadge::FrameRate { fps: 60 },
+    ];
+    let mut seen = Vec::new();
+    for _ in 0..400 {
+        seen = block_in_place(|| session.playback_details()).badges;
+        if seen == expected {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+    }
+    assert_eq!(seen, expected);
 
     block_in_place(|| {
         session.shutdown().unwrap();

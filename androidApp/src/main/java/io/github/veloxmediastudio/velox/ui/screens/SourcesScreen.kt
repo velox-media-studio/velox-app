@@ -25,7 +25,6 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import io.github.veloxmediastudio.velox.ui.components.ViewList
 import androidx.compose.material.icons.filled.Add
@@ -53,6 +52,7 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -96,8 +96,24 @@ import io.github.veloxmediastudio.velox.ui.format.formatDuration
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
-import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
+import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+
+private val FolderSortOptions = listOf(
+    FolderSortField.Name to R.string.src_sort_name,
+    FolderSortField.Modified to R.string.src_sort_modified,
+    FolderSortField.Size to R.string.src_sort_size,
+    FolderSortField.Duration to R.string.src_sort_duration,
+)
+
+@Immutable
+private data class FolderHomeSlice(
+    val source: SourceItem?,
+    val isPinned: Boolean,
+    val undoBanner: UndoBanner?,
+)
 
 @Composable
 fun SourcesHomeScreen(
@@ -112,6 +128,9 @@ fun SourcesHomeScreen(
 ) {
     val colors = LocalVeloxColors.current
     val state by session.state.collectAsStateWithLifecycle()
+    val localSources = remember(state.sources) { state.localSources }
+    val remoteSources = remember(state.sources) { state.remoteSources }
+    val pinnedPairs = remember(state.pinnedFolders) { state.pinnedFolders.chunked(2) }
 
     Box(Modifier.fillMaxSize().background(colors.g)) {
         LazyColumn(
@@ -119,7 +138,7 @@ fun SourcesHomeScreen(
             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 100.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            item(key = "header") {
+            item(key = "header", contentType = "header") {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
@@ -147,17 +166,17 @@ fun SourcesHomeScreen(
             }
 
             // Pinned folders
-            if (state.pinnedFolders.isNotEmpty()) {
-                item(key = "pinned-title") {
+            if (pinnedPairs.isNotEmpty()) {
+                item(key = "pinned-title", contentType = "section-title") {
                     Text(
                         text = stringResource(R.string.src_pinned),
                         color = colors.t2,
                         style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
-                item(key = "pinned-grid") {
+                item(key = "pinned-grid", contentType = "pinned-grid") {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        state.pinnedFolders.chunked(2).forEach { pair ->
+                        pinnedPairs.forEach { pair ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -178,7 +197,7 @@ fun SourcesHomeScreen(
             }
 
             // Local device folders section
-            item(key = "local-section") {
+            item(key = "local-section", contentType = "source-group") {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = stringResource(R.string.src_this_device),
@@ -187,18 +206,18 @@ fun SourcesHomeScreen(
                     )
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            state.localSources.forEachIndexed { index, src ->
+                            localSources.forEachIndexed { index, src ->
                                 SourceRow(
                                     source = src,
                                     scan = state.scans[src.id],
                                     onOpen = { onOpenFolder(FolderRef(src.id, "")) },
                                     onInspect = { onOpenSourceDetail(src.id) },
                                 )
-                                if (index < state.localSources.lastIndex) {
+                                if (index < localSources.lastIndex) {
                                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
                                 }
                             }
-                            if (state.localSources.isNotEmpty()) {
+                            if (localSources.isNotEmpty()) {
                                 Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
                             }
                             Row(
@@ -209,8 +228,8 @@ fun SourcesHomeScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                             ) {
-                                Icon(Icons.Default.Folder, contentDescription = null, tint = colors.lp, modifier = Modifier.size(20.dp))
-                                Text(stringResource(R.string.src_choose_folder), color = colors.lp, style = VeloxType.body)
+                                Icon(Icons.Default.Folder, contentDescription = null, tint = colors.lpt, modifier = Modifier.size(20.dp))
+                                Text(stringResource(R.string.src_choose_folder), color = colors.lpt, style = VeloxType.body)
                             }
                             Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
                             Row(
@@ -230,25 +249,25 @@ fun SourcesHomeScreen(
             }
 
             // Network sources section
-            if (state.remoteSources.isNotEmpty()) {
-                item(key = "remote-title") {
+            if (remoteSources.isNotEmpty()) {
+                item(key = "remote-title", contentType = "section-title") {
                     Text(
                         text = stringResource(R.string.src_network_sources),
                         color = colors.t2,
                         style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
-                item(key = "remote-card") {
+                item(key = "remote-card", contentType = "source-group") {
                     GlassCard(modifier = Modifier.fillMaxWidth()) {
                         Column {
-                            state.remoteSources.forEachIndexed { index, src ->
+                            remoteSources.forEachIndexed { index, src ->
                                 SourceRow(
                                     source = src,
                                     scan = state.scans[src.id],
                                     onOpen = { onOpenFolder(FolderRef(src.id, "")) },
                                     onInspect = { onOpenSourceDetail(src.id) },
                                 )
-                                if (index < state.remoteSources.lastIndex) {
+                                if (index < remoteSources.lastIndex) {
                                     Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
                                 }
                             }
@@ -398,12 +417,25 @@ fun FolderPageScreen(
 ) {
     val colors = LocalVeloxColors.current
     val scope = rememberCoroutineScope()
-    val homeState by session.state.collectAsStateWithLifecycle()
-    val prefsMap by session.prefs.collectAsStateWithLifecycle()
-    val prefs = prefsMap[ref.sourceId] ?: session.prefsFor(ref.sourceId)
-    val source = homeState.sources.firstOrNull { it.id == ref.sourceId }
+    val homeSlice by remember(session, ref) {
+        session.state
+            .map { s ->
+                FolderHomeSlice(
+                    source = s.sources.firstOrNull { it.id == ref.sourceId },
+                    isPinned = s.pinnedFolders.any { it.sourceId == ref.sourceId && it.path == ref.path },
+                    undoBanner = s.undoBanner,
+                )
+            }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = FolderHomeSlice(null, false, null))
+    val prefs by remember(session, ref.sourceId) {
+        session.prefs
+            .map { it[ref.sourceId] ?: session.prefsFor(ref.sourceId) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = session.prefsFor(ref.sourceId))
+    val source = homeSlice.source
     val title = ref.name.ifEmpty { source?.name ?: stringResource(R.string.sources_title) }
-    val isPinned = homeState.pinnedFolders.any { it.sourceId == ref.sourceId && it.path == ref.path }
+    val isPinned = homeSlice.isPinned
 
     val model = remember(ref) { FolderBrowseModel(session.client, scope, ref) }
     val state by model.state.collectAsStateWithLifecycle()
@@ -467,12 +499,7 @@ fun FolderPageScreen(
                                 session.updatePrefs(ref.sourceId) { it.copy(showAll = !it.showAll) }
                             },
                         )
-                        for ((field, labelRes) in listOf(
-                            FolderSortField.Name to R.string.src_sort_name,
-                            FolderSortField.Modified to R.string.src_sort_modified,
-                            FolderSortField.Size to R.string.src_sort_size,
-                            FolderSortField.Duration to R.string.src_sort_duration,
-                        )) {
+                        for ((field, labelRes) in FolderSortOptions) {
                             val active = prefs.order.field == field
                             DropdownMenuItem(
                                 text = {
@@ -540,7 +567,7 @@ fun FolderPageScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 6.dp)
-                        .clip(RoundedCornerShape(VeloxRadii.thumb))
+                        .clip(VeloxShapes.thumb)
                         .background(colors.sf)
                         .padding(horizontal = 12.dp, vertical = 8.dp),
                     verticalAlignment = Alignment.CenterVertically,
@@ -580,7 +607,7 @@ fun FolderPageScreen(
                                 Text(stringResource(R.string.src_hidden_files_note, hidden.toInt()), color = colors.t2, style = VeloxType.small)
                                 Box(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                                        .clip(VeloxShapes.pill)
                                         .background(colors.lp)
                                         .clickable { session.updatePrefs(ref.sourceId) { it.copy(showAll = true) } }
                                         .padding(horizontal = 18.dp, vertical = 8.dp),
@@ -600,7 +627,11 @@ fun FolderPageScreen(
                         verticalArrangement = Arrangement.spacedBy(12.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(entries, key = { it.path }) { entry ->
+                        items(
+                            items = entries,
+                            key = { it.path },
+                            contentType = { if (it.isFolder) "folder" else "file" },
+                        ) { entry ->
                             FolderGridItem(
                                 entry = entry,
                                 summary = state.summaries[entry.path],
@@ -623,7 +654,11 @@ fun FolderPageScreen(
                         contentPadding = PaddingValues(bottom = 100.dp),
                         modifier = Modifier.fillMaxSize(),
                     ) {
-                        items(entries, key = { it.path }) { entry ->
+                        items(
+                            items = entries,
+                            key = { it.path },
+                            contentType = { if (it.isFolder) "folder" else "file" },
+                        ) { entry ->
                             FolderListRow(
                                 entry = entry,
                                 summary = state.summaries[entry.path],
@@ -657,7 +692,7 @@ fun FolderPageScreen(
             }
         }
 
-        homeState.undoBanner?.let { banner ->
+        homeSlice.undoBanner?.let { banner ->
             UndoBannerBar(
                 banner = banner,
                 onUndo = session::undoLastAction,
@@ -712,7 +747,7 @@ private fun FolderListRow(
             Box(
                 modifier = Modifier
                     .size(44.dp)
-                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                    .clip(VeloxShapes.thumb)
                     .background(colors.sf),
                 contentAlignment = Alignment.Center,
             ) {
@@ -728,7 +763,7 @@ private fun FolderListRow(
                 modifier = Modifier
                     .width(64.dp)
                     .aspectRatio(16f / 10f)
-                    .clip(RoundedCornerShape(6.dp))
+                    .clip(VeloxShapes.small)
                     .background(colors.sf),
                 contentAlignment = Alignment.Center,
             ) {
@@ -838,7 +873,7 @@ private fun FolderGridItem(
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(16f / 10f)
-                .clip(RoundedCornerShape(VeloxRadii.thumb))
+                .clip(VeloxShapes.thumb)
                 .background(colors.sf),
             contentAlignment = Alignment.Center,
         ) {
@@ -894,7 +929,7 @@ private fun FolderErrorView(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                        .clip(VeloxShapes.pill)
                         .background(colors.lp)
                         .clickable(onClick = onRetry)
                         .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -904,7 +939,7 @@ private fun FolderErrorView(
                 if (error is SourceError.WrongPassword || error is SourceError.CertificateUntrusted || error is SourceError.CertificateChanged) {
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(VeloxRadii.pill))
+                            .clip(VeloxShapes.pill)
                             .background(colors.sf)
                             .clickable(onClick = onOpenSettings)
                             .padding(horizontal = 20.dp, vertical = 10.dp),
@@ -932,7 +967,7 @@ private fun UndoBannerBar(
         "marked_unwatched" -> stringResource(R.string.src_toast_marked_unwatched)
         else -> banner.messageKey
     }
-    GlassCard(strong = true, shape = RoundedCornerShape(VeloxRadii.pill), modifier = modifier) {
+    GlassCard(strong = true, shape = VeloxShapes.pill, modifier = modifier) {
         Row(
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,

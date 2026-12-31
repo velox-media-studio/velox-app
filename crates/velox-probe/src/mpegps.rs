@@ -183,6 +183,9 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
         info.channels = s.channels;
         info.width = s.width;
         info.height = s.height;
+        if info.kind == TrackKind::Video {
+            info.frame_rate_milli = sequence_frame_rate_milli(&s.sample);
+        }
         data.tracks.push(info);
     }
 
@@ -358,6 +361,36 @@ fn classify_pes(code: u8, payload: &[u8]) -> (u32, Option<TrackKind>, String, Op
     } else {
         (code as u32, None, String::new(), None)
     }
+}
+
+/// The frame rate an MPEG-1 or MPEG-2 sequence header states.
+pub(crate) fn sequence_frame_rate_milli(buf: &[u8]) -> Option<u32> {
+    let seq = find_start_code(buf, 0xB3)?;
+    let base: u32 = match buf.get(seq.checked_add(7)?)? & 0x0f {
+        1 => 23_976,
+        2 => 24_000,
+        3 => 25_000,
+        4 => 29_970,
+        5 => 30_000,
+        6 => 50_000,
+        7 => 59_940,
+        8 => 60_000,
+        _ => return None,
+    };
+    // MPEG-2 scales the code by a fraction in its sequence extension.
+    let extension = buf
+        .get(seq..)
+        .and_then(|rest| find_start_code(rest, 0xB5))
+        .and_then(|at| buf.get(seq + at + 4..seq + at + 10))
+        .filter(|body| body[0] >> 4 == 1);
+    Some(match extension {
+        Some(body) => {
+            let n = u32::from((body[5] >> 5) & 0x03);
+            let d = u32::from(body[5] & 0x1f);
+            base * (n + 1) / (d + 1)
+        }
+        None => base,
+    })
 }
 
 fn parse_mpeg_video_header(buf: &[u8]) -> Option<(String, Option<u32>, Option<u32>)> {

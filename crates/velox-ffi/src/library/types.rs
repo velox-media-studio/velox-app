@@ -5,6 +5,8 @@ use velox_model::library as model;
 use velox_model::{HdrFormat, TrackPreference};
 
 /// How a media source is accessed.
+use crate::quality::{ffi_badges, FfiQualityBadge};
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiSourceKind {
     Local,
@@ -737,6 +739,9 @@ pub struct FfiMovieVersion {
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
     pub tracks: Vec<FfiFileTrack>,
+    /// What to draw next to it, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<model::MovieVersion> for FfiMovieVersion {
@@ -755,6 +760,7 @@ impl From<model::MovieVersion> for FfiMovieVersion {
             has_atmos: value.has_atmos,
             bit_rate_bps: value.bit_rate_bps,
             tracks: value.tracks.into_iter().map(Into::into).collect(),
+            badges: ffi_badges(value.badges),
         }
     }
 }
@@ -772,6 +778,9 @@ pub struct FfiFileDetail {
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
     pub tracks: Vec<FfiFileTrack>,
+    /// What to draw next to it, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<model::FileDetail> for FfiFileDetail {
@@ -787,6 +796,7 @@ impl From<model::FileDetail> for FfiFileDetail {
             has_atmos: value.has_atmos,
             bit_rate_bps: value.bit_rate_bps,
             tracks: value.tracks.into_iter().map(Into::into).collect(),
+            badges: ffi_badges(value.badges),
         }
     }
 }
@@ -889,6 +899,9 @@ pub struct FfiEpisodeWithProgress {
     pub hdr_format: Option<FfiHdrFormat>,
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
+    /// What to draw next to it, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<model::EpisodeWithProgress> for FfiEpisodeWithProgress {
@@ -911,6 +924,7 @@ impl From<model::EpisodeWithProgress> for FfiEpisodeWithProgress {
             hdr_format: value.hdr_format.map(Into::into),
             has_atmos: value.has_atmos,
             bit_rate_bps: value.bit_rate_bps,
+            badges: ffi_badges(value.badges),
         }
     }
 }
@@ -971,6 +985,9 @@ pub struct FfiShowDetail {
     pub backdrop: Option<FfiArtRef>,
     pub logo: Option<FfiArtRef>,
     pub next_up: Option<FfiNextUp>,
+    /// What to draw next to it, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<model::ShowDetail> for FfiShowDetail {
@@ -983,6 +1000,7 @@ impl From<model::ShowDetail> for FfiShowDetail {
             backdrop: value.backdrop.map(Into::into),
             logo: value.logo.map(Into::into),
             next_up: value.next_up.map(Into::into),
+            badges: ffi_badges(value.badges),
         }
     }
 }
@@ -1027,6 +1045,9 @@ pub struct FfiLibraryItem {
     pub progress_percent: Option<u8>,
     pub season_count: Option<u32>,
     pub unwatched_episodes: Option<u32>,
+    /// What to draw next to it, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<model::LibraryItem> for FfiLibraryItem {
@@ -1049,6 +1070,7 @@ impl From<model::LibraryItem> for FfiLibraryItem {
             progress_percent: value.progress_percent,
             season_count: value.season_count,
             unwatched_episodes: value.unwatched_episodes,
+            badges: ffi_badges(value.badges),
         }
     }
 }
@@ -1155,6 +1177,9 @@ pub struct FfiLibraryQuery {
     pub direction: FfiSortDirection,
     pub limit: u32,
     pub offset: u32,
+    /// Put 8K, 4K and dynamic range badges on each card, for posters.
+    #[uniffi(default = false)]
+    pub poster_badges: bool,
 }
 
 impl Default for FfiLibraryQuery {
@@ -1165,6 +1190,7 @@ impl Default for FfiLibraryQuery {
             direction: FfiSortDirection::Desc,
             limit: 50,
             offset: 0,
+            poster_badges: false,
         }
     }
 }
@@ -1177,6 +1203,7 @@ impl From<FfiLibraryQuery> for model::LibraryQuery {
             direction: value.direction.into(),
             limit: value.limit as usize,
             offset: value.offset as usize,
+            poster_badges: value.poster_badges,
         }
     }
 }

@@ -8,6 +8,8 @@ use crate::library::{FfiFolderKind, FfiPlayState, FfiScanStatus, FfiSourceKind};
 use super::errors::FfiCertificate;
 
 /// Settings for opening the core.
+use crate::quality::{ffi_badges, FfiQualityBadge};
+
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiCoreConfig {
     pub database_path: String,
@@ -204,11 +206,23 @@ pub struct FfiFolderEntry {
     pub progress: Option<FfiPlayState>,
     pub watched: bool,
     pub duration_ms: Option<u64>,
+    /// Videos only; empty for folders and other files.
+    #[uniffi(default = [])]
+    pub badges: Vec<FfiQualityBadge>,
 }
 
 impl From<sources::FolderEntry> for FfiFolderEntry {
     fn from(value: sources::FolderEntry) -> Self {
+        // Worked out here, for the rows that are handed over.
+        let badges = match value.category {
+            Some(sources::FileCategory::Video) => ffi_badges(velox_metadata::file_badges(
+                &value.name,
+                value.quality.as_ref(),
+            )),
+            _ => Vec::new(),
+        };
         Self {
+            badges,
             name: value.name,
             path: value.path,
             is_folder: value.is_folder,

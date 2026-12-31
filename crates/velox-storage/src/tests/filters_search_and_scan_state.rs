@@ -80,6 +80,10 @@ fn facets_match_every_filter_and_resolution_rule() {
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe missing width");
@@ -324,6 +328,10 @@ fn show_resolution_and_hdr_counts_are_independent_and_combined_filter_uses_one_f
             bit_rate_bps: None,
             has_atmos: false,
             tracks: Vec::new(),
+            frame_rate_milli: None,
+            has_hdr10_plus: false,
+            best_audio: None,
+            best_audio_channels: None,
         },
     )
     .expect("probe hdr only");

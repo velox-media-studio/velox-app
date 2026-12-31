@@ -458,6 +458,14 @@ impl Inner {
             .state()
     }
 
+    pub(crate) fn current_file_id(&self) -> Option<u64> {
+        self.state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .core
+            .current_file_id()
+    }
+
     pub(crate) fn queue_contents(&self) -> QueueContents {
         let state = self
             .state

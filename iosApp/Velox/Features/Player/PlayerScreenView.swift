@@ -82,10 +82,15 @@ struct PlayerScreenView: View {
         .onChange(of: model.status == .ended) { _, ended in
             if ended, !page.locked { page.show() }
         }
-        .onChange(of: model.video) { _, video in
+        // Not on a change of rotation alone: turning the picture leaves the
+        // phone as it is.
+        .onChange(of: VideoSize(
+            item: model.queue?.currentKey, width: model.video.width, height: model.video.height)
+        ) { _, _ in
             #if os(iOS)
             if let upright = PlayerRotation.isUpright(
-                width: video.width, height: video.height, rotation: video.rotation) {
+                width: model.video.width, height: model.video.height,
+                rotation: model.video.rotation - Int32(model.picture.shape.rotation)) {
                 PlayerOrientation.shared.videoShape(isUpright: upright)
             }
             #endif
@@ -110,6 +115,12 @@ struct PlayerScreenView: View {
         .task(id: HidingTimer(delay: hideDelay, interaction: page.interaction, visible: page.controlsVisible)) {
             await hideAfterDelay()
         }
+    }
+
+    private struct VideoSize: Equatable {
+        var item: String?
+        var width: UInt32
+        var height: UInt32
     }
 
     private static let subtitleTypes = ["srt", "ass", "ssa", "vtt", "sub", "sup"]
@@ -172,7 +183,9 @@ struct PlayerScreenView: View {
     }
 
     private func stageKey(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> StageKey {
-        let aspect = model.video.aspect ?? 16.0 / 9
+        let aspect = PictureRules.shownAspect(
+            file: model.video.aspect ?? 16.0 / 9, turnedOnSide: abs(model.video.rotation % 180) == 90,
+            choice: model.picture, window: size.height > 0 ? size.width / size.height : 0)
         let panel: PlayerStage.Panel = page.panel == nil ? .none : panelPlace(kind, size: size, safe: safe).taken
         let fitted = PlayerStage.fitted(width: size.width, height: size.height, aspect: aspect)
         return StageKey(
@@ -363,6 +376,8 @@ struct PlayerScreenView: View {
                 page.flash(volumeHUD(value))
             case .revealUnlock:
                 page.revealUnlock()
+            case .pinch(let fit):
+                if !showsError { page.setFit(fit, model, locale: locale) }
             }
         }
     }

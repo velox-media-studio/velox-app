@@ -11,11 +11,11 @@ mod input;
 mod language_markers;
 mod numbering;
 mod protected_titles;
-mod release;
+pub(crate) mod release;
 mod roman_seasons;
 mod title_checks;
 mod titles;
-mod tokens;
+pub(crate) mod tokens;
 
 pub(crate) use release::{legacy_audio_tag, legacy_hdr_tag};
 
