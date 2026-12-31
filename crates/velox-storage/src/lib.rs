@@ -185,7 +185,9 @@ impl VeloxDatabase {
     /// Opens or initializes the library database at `path`, applying migrations.
     ///
     /// Before the first release, a database built from an older form of the
-    /// schema is renamed, kept beside the new one, and replaced.
+    /// schema is replaced by a new one that takes over its rows. The old one is
+    /// renamed and kept beside it. If the rows cannot be taken over, the new
+    /// database starts empty.
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
