@@ -1239,3 +1239,47 @@ fn progress_goes_to_the_file_the_resolver_picked() {
     );
     assert_eq!(rig.saved, [(20_000, false)]);
 }
+
+#[test]
+fn a_retry_after_a_failed_open_saves_only_positions_the_player_reported() {
+    let mut rig = Rig::new();
+    rig.must(Command::OpenQueue {
+        items: vec![queue_item("a", 1, false)],
+        start: 0.into(),
+        start_at: StartAt::Beginning,
+        paused: false,
+    });
+    rig.must(Command::SeekTo {
+        position_ms: 90_000,
+        mode: SeekMode::Exact,
+    });
+    let (job, _) = rig.jobs.pop_front().expect("the resolve job");
+    rig.feed(Input::JobDone {
+        job,
+        result: JobResult::Failed(crate::OpenErrorInfo {
+            category: crate::OpenErrorCategory::Unreachable,
+            message: "unreachable".into(),
+        }),
+    });
+    rig.must(Command::Retry);
+    // The file cannot seek, so the player ends up elsewhere.
+    rig.position = 30_000;
+    rig.seekable = false;
+    let (job, _) = rig.jobs.pop_front().expect("the second resolve");
+    rig.feed(Input::JobDone {
+        job,
+        result: JobResult::Resolved(Resolved {
+            file_id: Some(9),
+            media: MediaId(job.0),
+            filename: "a.mp4".into(),
+            companions: CompanionKind::None,
+        }),
+    });
+    load_current(&mut rig);
+    assert!(rig.sent.iter().any(
+        |command| matches!(command, PlayerCommand::Load(load) if load.start_ms == Some(90_000))
+    ));
+    let entry = rig.entry;
+    rig.end_file(entry, EndFileReason::Quit, 0);
+    assert_eq!(rig.saved, [(30_000, false)]);
+}

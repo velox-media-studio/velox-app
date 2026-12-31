@@ -391,7 +391,9 @@ impl<R: Clone> SessionCore<R> {
             }
             None => attempt.resume_rule(),
         };
-        let chosen = attempt.wanted_ms.is_some() || attempt.held_seek.is_some();
+        // Only a seek that ran out of data has a last real position to fall back
+        // on; one held while the file was still opening has shown nothing yet.
+        let chosen = attempt.wanted_ms.is_some();
         self.retry_subtitles();
         let Some(attempt) = &self.attempt else {
             return;
