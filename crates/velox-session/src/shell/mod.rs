@@ -9,6 +9,7 @@ mod network;
 mod notifier;
 mod pending;
 mod player;
+pub(crate) mod preview;
 mod release;
 mod resources;
 mod store;
@@ -58,6 +59,9 @@ const LISTENER_GRACE: Duration = Duration::from_secs(1);
 /// How long `close` waits for worker threads to finish.
 const WORKER_GRACE: Duration = Duration::from_millis(200);
 
+/// How long `close` waits for the seek bar pictures to stop.
+const PREVIEW_GRACE: Duration = Duration::from_millis(800);
+
 /// A test hook that is told the URL it runs for.
 #[cfg(test)]
 pub(crate) type UrlHook = Arc<dyn Fn(&str) + Send + Sync>;
@@ -106,6 +110,8 @@ pub(crate) struct Inner {
     player_handle: Mutex<Option<JoinHandle<()>>>,
     pub public_handles: AtomicUsize,
     weak_self: OnceLock<Weak<Inner>>,
+    preview: preview::Slot,
+    preview_cache: OnceLock<Arc<velox_preview::PreviewCache>>,
     #[cfg(test)]
     pub test_hooks: Mutex<TestHooks>,
     /// True while subtitle downloads have to stand aside for playback.
@@ -184,6 +190,8 @@ impl Inner {
             player_handle: Mutex::new(None),
             public_handles: AtomicUsize::new(1),
             weak_self: OnceLock::new(),
+            preview: preview::Slot::default(),
+            preview_cache: OnceLock::new(),
             #[cfg(test)]
             test_hooks: Mutex::new(TestHooks::default()),
             subtitle_hold: tokio::sync::watch::Sender::new(false),
@@ -287,7 +295,7 @@ impl Inner {
         claim: Option<&CancellationToken>,
         command: Command<Handle>,
     ) -> Result<u64, SessionError> {
-        let (open_id, released) = {
+        let (open_id, released, retired) = {
             let mut state = self
                 .state
                 .lock()
@@ -309,9 +317,11 @@ impl Inner {
             let open_id = state.core.open_id();
             let released = self.follow_current(&state);
             self.dispatch_locked(&mut state, effects);
-            (open_id, released)
+            let retired = self.follow_preview(&state);
+            (open_id, released, retired)
         };
         self.step_cv.notify_all();
+        preview::settle(retired);
         drop(released);
         self.flush_synthetic_jobs();
         Ok(open_id)
@@ -321,7 +331,7 @@ impl Inner {
         if self.closed.load(Ordering::SeqCst) {
             return;
         }
-        let released = {
+        let (released, retired) = {
             let mut state = self
                 .state
                 .lock()
@@ -332,9 +342,10 @@ impl Inner {
             let effects = state.core.handle(self.now_ms(), input);
             let released = self.follow_current(&state);
             self.dispatch_locked(&mut state, effects);
-            released
+            (released, self.follow_preview(&state))
         };
         self.step_cv.notify_all();
+        preview::settle(retired);
         drop(released);
         self.flush_synthetic_jobs();
     }
@@ -653,6 +664,10 @@ impl Inner {
         if let Some(release) = self.release.get() {
             release.stop_and_join(closed && release_drained);
         }
+
+        // The decoder is closed, and its reads are over, before the runtime
+        // goes.
+        self.close_preview(remaining.min(PREVIEW_GRACE));
 
         // A close that timed out may have left the current media in place.
         self.release_current();

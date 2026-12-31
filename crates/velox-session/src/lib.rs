@@ -31,6 +31,11 @@ pub use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
 };
 pub use velox_protocol::source::BoxFuture;
+pub use shell::preview::{PreviewPolicy, PreviewSetup};
+pub use velox_preview::{
+    FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,
+    PreviewEvent, PreviewIdentity, PreviewInput, PreviewListener, UnavailableReason,
+};
 
 #[cfg(test)]
 pub(crate) mod tests;
