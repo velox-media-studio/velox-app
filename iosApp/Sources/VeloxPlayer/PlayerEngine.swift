@@ -187,11 +187,11 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
-    /// Opens a file of a source. The session is made on the control queue; the
-    /// connecting happens on the core's threads, so that `stop` is not held up.
-    func openSource(
-        _ file: SourceFileRequest,
-        startAt: SourcePlayStart,
+    /// Opens a target of a source or the library. The session is made on the
+    /// control queue; the connecting happens on the core's threads, so that
+    /// `stop` is not held up.
+    func openTarget(
+        _ request: PlayRequest,
         paused: Bool,
         completion: @escaping @Sendable (Result<UInt64, FfiSourceError>) -> Void
     ) {
@@ -204,21 +204,38 @@ final class PlayerEngine: @unchecked Sendable {
                 return completion(.failure(.Other))
             }
             let start: FfiStartAt
-            switch startAt {
+            switch request.startAt {
             case .resume: start = .resume
             case .beginning: start = .beginning
             case .position(let milliseconds): start = .position(positionMs: milliseconds)
             }
             Task.detached {
                 do {
-                    let openId = try await session.openSourceFile(
-                        core: file.core, sourceId: file.sourceId, path: file.path, fileId: file.fileId,
-                        title: file.title, startAt: start, paused: paused)
+                    let openId = try await session.playTarget(
+                        core: request.core, target: request.target, startAt: start, paused: paused)
                     completion(.success(openId))
                 } catch {
                     completion(.failure(error as? FfiSourceError ?? .Other))
                 }
             }
+        }
+    }
+
+    /// The items of the list; nil when they could not be read.
+    func queueContents(core: FfiCore, completion: @escaping @Sendable (sending FfiQueueContents?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let session = self?.session else { return completion(nil) }
+            Task.detached {
+                completion(try? await session.queueContents(core: core))
+            }
+        }
+    }
+
+    /// Runs `command` on the session, in turn with everything else asked of it.
+    func perform(_ command: @escaping @Sendable (FfiPlayerSession) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let session = self?.session else { return }
+            command(session)
         }
     }
 

@@ -10,6 +10,8 @@ mod controls;
 mod edges;
 #[path = "real_mpv/open_edges.rs"]
 mod open_edges;
+#[path = "real_mpv/placement.rs"]
+mod placement;
 #[path = "support/real_mpv.rs"]
 mod support;
 
@@ -87,6 +89,15 @@ impl RealSession {
         preferred: Vec<&str>,
     ) -> Result<Self, String> {
         let bridge = Arc::new(RealMpvBridge::new(lib)?);
+        Self::with_bridge(bridge, cache_dir, store, preferred)
+    }
+
+    fn with_bridge(
+        bridge: Arc<RealMpvBridge>,
+        cache_dir: &Path,
+        store: Arc<dyn ProgressStore>,
+        preferred: Vec<&str>,
+    ) -> Result<Self, String> {
         let mut config = PlayerConfig::for_platform(PlayerPlatform::Linux);
         config.subtitle.preferred_languages = preferred.into_iter().map(String::from).collect();
         let mut options = SessionOptions::new(config, cache_dir.join("cache"));

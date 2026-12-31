@@ -65,7 +65,7 @@ struct LiveShareAppleTests {
         try capture(view, "01-folder")
 
         let first = try await entry("Harbor Morning 1080p.mp4", in: folder, host: host)
-        #expect(app.play(SourcePlayRequest(folder: folder, file: first, others: [], resume: false)))
+        #expect(app.play(SourcePlayRequest(folder: folder, file: first, resume: false)))
         _ = try await untilPicture()
         PlayerModel.shared.seek(to: 90_000)
         // Before the controls hide themselves.
@@ -84,7 +84,7 @@ struct LiveShareAppleTests {
             var times: [Int] = []
             for _ in 0..<5 {
                 let start = ContinuousClock.now
-                #expect(app.play(SourcePlayRequest(folder: folder, file: file, others: [], resume: false)))
+                #expect(app.play(SourcePlayRequest(folder: folder, file: file, resume: false)))
                 let time = try await untilPicture(since: start)
                 times.append(time)
                 app.dismissPlayer()
@@ -127,12 +127,18 @@ struct LiveShareAppleTests {
         let connection = try await CoreSourceSetupClient(host: host).startConnect(draft).result()
         let source = try await connection.save(name: "Demo share", checkOnOpen: false, selections: [])
 
-        player.openSourceFile(SourceFileRequest(
-            core: services.core, sourceId: source.id, path: "Movies/Mountain Railway 2160p.mp4",
-            fileId: nil, title: "Mountain Railway"))
+        player.open(PlayRequest(
+            core: services.core,
+            target: .file(sourceId: source.id, path: "Movies/1 Short.mp4", fileId: nil), title: "1 Short.mp4"))
+        _ = try await untilPicture()
+        // The second of the list, with a mode of its own: both must survive.
+        try await until("the folder is listed") { player.queueItems.count == 2 }
+        player.setQueueMode(.repeatOne)
+        player.next()
+        try await until("the second") { player.queue?.index == 1 && player.title == "2 Long.mp4" }
         _ = try await untilPicture()
         try await server("stop")
-        player.seek(to: 127_000)
+        player.seek(to: 250_000)
         var last = ""
         let start = ContinuousClock.now
         while player.status != .error, ContinuousClock.now - start < .seconds(100) {
@@ -145,13 +151,30 @@ struct LiveShareAppleTests {
         #expect(player.status == .error)
 
         try await server("start")
+        let retried = ContinuousClock.now
         player.retry()
         _ = try await untilPicture()
-        #expect(player.position.positionMs >= 126_000)
+        print("velox-lost retried in \(ContinuousClock.now - retried) at \(player.position.positionMs)")
+        #expect(player.position.positionMs >= 249_000)
+        #expect(player.queue?.index == 1 && player.queue?.total == 2)
+        #expect(player.queue?.mode == .repeatOne && player.title == "2 Long.mp4")
+        try await Task.sleep(for: .seconds(3))
+        #expect(player.status == .playing && player.position.positionMs >= 251_000)
 
         await withCheckedContinuation { continuation in player.shutdown { continuation.resume() } }
         player.library = nil
         host.shutdown()
+    }
+
+    private func until(_ what: String, _ condition: () -> Bool) async throws {
+        let start = ContinuousClock.now
+        while !condition() {
+            guard ContinuousClock.now - start < .seconds(30) else {
+                Issue.record("timed out: \(what)")
+                throw CancellationError()
+            }
+            try await Task.sleep(for: .milliseconds(20))
+        }
     }
 
     private func server(_ command: String) async throws {

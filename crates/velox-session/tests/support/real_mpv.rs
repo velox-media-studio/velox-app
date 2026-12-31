@@ -4,6 +4,7 @@
 use libloading::Library;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -95,7 +96,25 @@ struct Fns {
     mpv_error_string: unsafe extern "C" fn(c_int) -> *const c_char,
 }
 
+const MPV_RENDER_PARAM_INVALID: c_int = 0;
+const MPV_RENDER_PARAM_API_TYPE: c_int = 1;
+const MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME: c_int = 12;
+const MPV_RENDER_PARAM_SW_SIZE: c_int = 17;
+const MPV_RENDER_PARAM_SW_FORMAT: c_int = 18;
+const MPV_RENDER_PARAM_SW_STRIDE: c_int = 19;
+const MPV_RENDER_PARAM_SW_POINTER: c_int = 20;
+
+#[repr(C)]
+struct MpvRenderParam {
+    kind: c_int,
+    data: *mut c_void,
+}
+
 pub struct RealMpvBridge {
+    /// Set by `draw_into_windows`: render in software instead of nowhere.
+    windowed: AtomicBool,
+    /// The software render context, or zero.
+    render: AtomicUsize,
     _library: Library,
     handle: usize,
     fns: Fns,
@@ -189,6 +208,8 @@ impl RealMpvBridge {
             return Err("mpv_create returned null".to_string());
         }
         Ok(Self {
+            windowed: AtomicBool::new(false),
+            render: AtomicUsize::new(0),
             _library: library,
             handle: handle as usize,
             fns,
@@ -244,6 +265,81 @@ impl RealMpvBridge {
         let rows = data.chunks(stride).take(height);
         let packed = rows.flat_map(|row| &row[..width * 4]).copied().collect();
         Ok((width, height, packed))
+    }
+
+    /// Call before `initialize`: the player then draws through the render API,
+    /// so that `render_window` can show what a window of any size would.
+    #[allow(dead_code)]
+    pub fn draw_into_windows(&self) {
+        self.windowed.store(true, Ordering::SeqCst);
+    }
+
+    fn create_render_context(&self) -> Result<(), String> {
+        type Create =
+            unsafe extern "C" fn(*mut *mut c_void, *mut c_void, *mut MpvRenderParam) -> c_int;
+        let create = load_fn!(self._library, b"mpv_render_context_create\0", Create);
+        let mut params = [
+            MpvRenderParam {
+                kind: MPV_RENDER_PARAM_API_TYPE,
+                data: c"sw".as_ptr().cast_mut().cast(),
+            },
+            MpvRenderParam {
+                kind: MPV_RENDER_PARAM_INVALID,
+                data: std::ptr::null_mut(),
+            },
+        ];
+        let mut context = std::ptr::null_mut();
+        let code = unsafe { create(&mut context, self.handle(), params.as_mut_ptr()) };
+        self.check(code, "render_context_create")?;
+        self.render.store(context as usize, Ordering::SeqCst);
+        Ok(())
+    }
+
+    /// What a window of this size shows now, as rows of RGBX.
+    #[allow(dead_code)]
+    pub fn render_window(&self, width: usize, height: usize) -> Result<Vec<u8>, String> {
+        type Update = unsafe extern "C" fn(*mut c_void) -> u64;
+        type Render = unsafe extern "C" fn(*mut c_void, *mut MpvRenderParam) -> c_int;
+        let update = load_fn!(self._library, b"mpv_render_context_update\0", Update);
+        let render = load_fn!(self._library, b"mpv_render_context_render\0", Render);
+        let context = self.render.load(Ordering::SeqCst) as *mut c_void;
+        if context.is_null() {
+            return Err("no render context".to_string());
+        }
+        // libmpv prefers rows and a buffer aligned to 64 bytes.
+        let mut stride = (width * 4).next_multiple_of(64);
+        let mut buffer = vec![0_u8; stride * height + 64];
+        let start = buffer.as_ptr().align_offset(64);
+        let mut size = [width as c_int, height as c_int];
+        let mut block: c_int = 0;
+        let param = |kind, data| MpvRenderParam { kind, data };
+        let mut params = [
+            param(MPV_RENDER_PARAM_SW_SIZE, size.as_mut_ptr().cast()),
+            param(
+                MPV_RENDER_PARAM_SW_FORMAT,
+                c"rgb0".as_ptr().cast_mut().cast(),
+            ),
+            param(
+                MPV_RENDER_PARAM_SW_STRIDE,
+                (&mut stride as *mut usize).cast(),
+            ),
+            param(
+                MPV_RENDER_PARAM_SW_POINTER,
+                buffer[start..].as_mut_ptr().cast(),
+            ),
+            param(
+                MPV_RENDER_PARAM_BLOCK_FOR_TARGET_TIME,
+                (&mut block as *mut c_int).cast(),
+            ),
+            param(MPV_RENDER_PARAM_INVALID, std::ptr::null_mut()),
+        ];
+        let code = unsafe {
+            update(context);
+            render(context, params.as_mut_ptr())
+        };
+        self.check(code, "render_context_render")?;
+        let rows = buffer[start..].chunks(stride).take(height);
+        Ok(rows.flat_map(|row| &row[..width * 4]).copied().collect())
     }
 
     /// Starts the mpv event pump thread delivering events to `sink`.
@@ -346,10 +442,15 @@ impl MpvBridge for RealMpvBridge {
     }
 
     fn initialize(&self) -> Result<(), String> {
-        self.raw_option("vo", "null")?;
+        let windowed = self.windowed.load(Ordering::SeqCst);
+        self.raw_option("vo", if windowed { "libmpv" } else { "null" })?;
         self.raw_option("ao", "null")?;
         let code = unsafe { (self.fns.mpv_initialize)(self.handle()) };
-        self.check(code, "initialize")
+        self.check(code, "initialize")?;
+        if windowed {
+            self.create_render_context()?;
+        }
+        Ok(())
     }
 
     fn observe_property(&self, name: &str, format: PropertyFormat) -> Result<(), String> {
@@ -420,6 +521,14 @@ impl MpvBridge for RealMpvBridge {
 impl Drop for RealMpvBridge {
     fn drop(&mut self) {
         let handle = self.handle();
+        // The render context has to go before the player.
+        let context = self.render.swap(0, Ordering::SeqCst) as *mut c_void;
+        if !context.is_null() {
+            type Free = unsafe extern "C" fn(*mut c_void);
+            if let Ok(free) = unsafe { self._library.get::<Free>(b"mpv_render_context_free\0") } {
+                unsafe { free(context) };
+            }
+        }
         if !handle.is_null() {
             unsafe { (self.fns.mpv_terminate_destroy)(handle) };
         }

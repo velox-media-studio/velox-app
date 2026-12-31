@@ -92,7 +92,12 @@ impl PictureSettings {
     pub fn properties(&self) -> Vec<(&'static str, String)> {
         let fill = self.fit == VideoFit::Fill;
         let stretch = self.fit == VideoFit::Stretch;
+        // Filling pushes the picture past the window's edges, and subtitles
+        // placed by the picture would leave with it: place them by the window.
+        let by_window = if fill { "yes" } else { "no" };
         vec![
+            ("sub-use-margins", by_window.into()),
+            ("sub-scale-with-window", by_window.into()),
             ("panscan", if fill { "1.0" } else { "0.0" }.into()),
             ("keepaspect", if stretch { "no" } else { "yes" }.into()),
             // "no" follows the file from mpv 0.40 on. Up to 0.39 it meant

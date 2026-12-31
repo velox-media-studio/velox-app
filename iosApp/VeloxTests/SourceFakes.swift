@@ -97,6 +97,7 @@ nonisolated struct Refused: Error {}
 nonisolated final class ScriptedClient: SourcesClient, LocalFolderAdding, @unchecked Sendable {
     private let lock = NSLock()
     private var _listings: [ScriptedListing] = []
+    private var _orders: [FolderOrder] = []
     private var _counts: [ScriptedSummaries] = []
     private var _sourceRequests = 0
     private var _items: [SourceItem] = []
@@ -107,6 +108,7 @@ nonisolated final class ScriptedClient: SourcesClient, LocalFolderAdding, @unche
     private var _failsUndo = false
 
     var listings: [ScriptedListing] { lock.withLock { _listings } }
+    var orders: [FolderOrder] { lock.withLock { _orders } }
     var counts: [ScriptedSummaries] { lock.withLock { _counts } }
     var sourceRequests: Int { lock.withLock { _sourceRequests } }
     var items: [SourceItem] {
@@ -159,7 +161,10 @@ nonisolated final class ScriptedClient: SourcesClient, LocalFolderAdding, @unche
 
     func openFolder(_ folder: FolderRef, order: FolderOrder, showAll: Bool) -> any FolderListing {
         let listing = ScriptedListing(folder: folder)
-        lock.withLock { _listings.append(listing) }
+        lock.withLock {
+            _orders.append(order)
+            _listings.append(listing)
+        }
         return listing
     }
 
