@@ -74,6 +74,9 @@ struct SettingsScreen: View {
     var body: some View {
         if let close, oneColumn {
             SettingsPhoneView(close: close)
+                #if os(iOS)
+                .background(SettingsTabBar())
+                #endif
         } else {
             SettingsSplitView(close: close)
         }
@@ -129,6 +132,15 @@ private struct SettingsPhoneView: View {
 
 /// A scrolling page on the page colour.
 struct SettingsPage<Content: View>: View {
+    /// Below the last row, clear of the home indicator where there is one.
+    private var bottom: CGFloat {
+        #if os(iOS)
+        66
+        #else
+        32
+        #endif
+    }
+
     var top: CGFloat
     var leading: CGFloat = 20
     var trailing: CGFloat = 20
@@ -141,8 +153,12 @@ struct SettingsPage<Content: View>: View {
                 .padding(.leading, leading)
                 .padding(.trailing, trailing)
                 .padding(.top, top)
-                .padding(.bottom, 32)
+                .padding(.bottom, bottom)
         }
+        #if os(iOS)
+        // The tab bar slides away under these pages but keeps its room.
+        .ignoresSafeArea(.container, edges: .bottom)
+        #endif
         .background(VeloxPalette.palette(for: colorScheme).background.ignoresSafeArea())
     }
 }

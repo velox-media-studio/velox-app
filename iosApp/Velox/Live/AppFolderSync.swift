@@ -1,13 +1,12 @@
-// Keeps the app's own folder in the library: adds it as a source once, and has
-// it scanned when its content changed.
+// Keeps the app's own folder in the library while there is a video in it: adds
+// and removes the source, and has it scanned when its content changed.
 #if canImport(Darwin)
 import Foundation
-import Observation
 @preconcurrency import VeloxCoreBindings
 
 /// What is remembered about the app's folder between launches.
 nonisolated struct AppFolderMemory: Codable, Equatable {
-    /// The source was added. After that only the user adds or removes it.
+    /// The source has been there since the folder last had no video.
     var added = false
     /// The content that was scanned last.
     var scanned: String?
@@ -24,34 +23,35 @@ nonisolated struct AppFolderMemory: Codable, Equatable {
     }
 }
 
-@Observable
 final class AppFolderSync {
-    /// `nil` until the folder was looked at.
-    private(set) var hasContent: Bool?
-
-    @ObservationIgnored private let root: URL
-    @ObservationIgnored private let file: URL
-    @ObservationIgnored private let services: () async -> CoreServices?
+    private let root: URL
+    private let file: URL
+    private let services: () async -> CoreServices?
+    /// The core reports nothing when a source is removed.
+    private let removed: () -> Void
     /// Goes through every file, so it is never called on the main thread.
-    @ObservationIgnored private let read: @Sendable (URL) -> FolderStamp?
-    @ObservationIgnored private var watcher: FolderWatcher?
-    @ObservationIgnored private(set) var settle: FolderSettle?
+    private let read: @Sendable (URL) -> FolderStamp?
+    private var watcher: FolderWatcher?
+    private(set) var settle: FolderSettle?
 
     init(
         root: URL, file: URL, services: @escaping () async -> CoreServices?,
-        read: @escaping @Sendable (URL) -> FolderStamp? = { FolderStamp.read($0) }
+        read: @escaping @Sendable (URL) -> FolderStamp? = { FolderStamp.read($0) },
+        removed: @escaping () -> Void = {}
     ) {
         self.root = root
         self.file = file
         self.services = services
         self.read = read
+        self.removed = removed
     }
 
-    /// Adds the source if that was never done, then follows the folder.
+    /// Matches the source to what is in the folder, then follows the folder.
     func start() async {
         guard settle == nil, let services = await services() else { return }
-        hasContent = await look().map { !$0.isEmpty }
-        await addOnce(services)
+        // A folder that cannot be read is left as it is. A failure is tried
+        // again with the next change or launch.
+        if let stamp = await look() { _ = try? await match(stamp, services) }
         let root = root
         let read = read
         let watcher = FolderWatcher(root: root) { [weak self] in
@@ -61,10 +61,7 @@ final class AppFolderSync {
         settle = FolderSettle(
             scanned: AppFolderMemory.load(file).scanned,
             read: { read(root) },
-            observe: { [weak self] stamp in
-                watcher.watch(stamp)
-                await self?.looked(stamp)
-            },
+            observe: { watcher.watch($0) },
             scan: { [weak self] stamp in await self?.scan(stamp, services) ?? false }
         )
         await check()
@@ -92,45 +89,53 @@ final class AppFolderSync {
         read(root)
     }
 
-    private func looked(_ stamp: FolderStamp) {
-        let content = !stamp.isEmpty
-        if hasContent != content { hasContent = content }
+    /// Adds or removes the source as the content asks for. Returns the id of a
+    /// source that was there already and stays.
+    private func match(_ stamp: FolderStamp, _ services: CoreServices) async throws -> UInt64? {
+        let source = try await services.sources.list().first { $0.displayAddress == appFolderAddress }
+        var memory = AppFolderMemory.load(file)
+        let hasVideo = stamp.hasVideo
+        var kept: UInt64?
+        switch AppFolderRule.step(hasVideo: hasVideo, hasSource: source != nil, added: memory.added) {
+        case .add:
+            try await add(services)
+            // Saving scans.
+            memory.scanned = stamp.signature
+        case .remove:
+            // Watch progress stays in the core for when it is added again.
+            if let source {
+                try await services.sources.remove(sourceId: source.id)
+                removed()
+            }
+        case .keep:
+            kept = source?.id
+        }
+        memory.added = hasVideo
+        memory.save(file)
+        return kept
     }
 
-    private func addOnce(_ services: CoreServices) async {
-        var memory = AppFolderMemory.load(file)
-        guard !memory.added else { return }
-        // Before saving, which scans: what comes afterwards is still new.
-        let stamp = await look()
-        do {
-            let draft = SourceDraft(kind: .local, address: appFolderAddress)
-            let connection = try await services.sources.startConnect(draft: draft.ffi).result()
-            if connection.info().existingSourceId == nil {
-                _ = try await connection.save(
-                    name: "Velox", checkOnOpen: true,
-                    selections: [FfiFolderSelection(path: "", kind: .auto)])
-                memory.scanned = stamp?.signature
-            }
-            memory.added = true
-            memory.save(file)
-        } catch {
-            // Tried again with the next launch.
-        }
+    private func add(_ services: CoreServices) async throws {
+        let draft = SourceDraft(kind: .local, address: appFolderAddress)
+        let connection = try await services.sources.startConnect(draft: draft.ffi).result()
+        guard connection.info().existingSourceId == nil else { return }
+        _ = try await connection.save(
+            name: "Velox", checkOnOpen: true,
+            selections: [FfiFolderSelection(path: "", kind: .auto)])
     }
 
     private func scan(_ stamp: FolderStamp, _ services: CoreServices) async -> Bool {
         do {
-            let sources = try await services.sources.list()
-            // Removed by the user: nothing to keep up to date.
-            if let source = sources.first(where: { $0.displayAddress == appFolderAddress }) {
+            // Nothing to keep up to date without a source.
+            if let id = try await match(stamp, services) {
                 // A scan asked for while one runs is dropped, and the running
                 // one may be past the new files.
                 while services.core.scanStates().contains(where: {
-                    $0.sourceId == source.id && !ScanState($0).phase.isFinal
+                    $0.sourceId == id && !ScanState($0).phase.isFinal
                 }) {
                     try await Task.sleep(for: .seconds(1))
                 }
-                try services.core.startScan(sourceId: source.id, path: nil)
+                try services.core.startScan(sourceId: id, path: nil)
             }
         } catch {
             return false
