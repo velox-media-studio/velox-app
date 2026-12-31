@@ -1,9 +1,14 @@
 //! Player configuration, public playback state, and the native mpv bridge contract.
 
+pub mod adjust;
 pub mod bridge;
 pub mod config;
 pub mod state;
 
+pub use adjust::{
+    AbLoop, AudioDetails, Deinterlace, FilterCommand, PictureSettings, PlaybackDetails,
+    SoundSettings, SubtitleBackground, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
+};
 pub use bridge::{
     EndFileReason, MpvBridge, PlayerError, PlayerEvent, PlayerListener, PropertyFormat,
     PropertyValue, SeekMode,

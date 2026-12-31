@@ -69,6 +69,8 @@ nonisolated struct BonjourResolver: NearbyResolving {
     var timeout: TimeInterval = 5
     /// UI tests announce their servers from the machine the app runs on.
     var listsThisDevice = false
+    /// When set, every other host is left out like this device is.
+    var onlyHosts: [String]? = nil
 
     func resolve(_ service: NearbyService) async -> NearbyTarget? {
         let request = ResolveRequest()
@@ -80,6 +82,7 @@ nonisolated struct BonjourResolver: NearbyResolving {
     }
 
     func isThisDevice(_ host: String) async -> Bool {
+        if let onlyHosts { return !onlyHosts.contains { NearbyRules.sameHost($0, host) } }
         guard !listsThisDevice else { return false }
         var buffer = [CChar](repeating: 0, count: 256)
         guard gethostname(&buffer, buffer.count - 1) == 0 else { return false }

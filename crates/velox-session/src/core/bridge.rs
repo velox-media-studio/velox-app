@@ -86,6 +86,7 @@ impl PlayerCommand {
             Self::SetOption { name, value } => set(name, value),
             Self::Query(kind) => BridgeCall::Read(kind.properties()),
             Self::Fence(number) => set(FENCE_PROPERTY, number.to_string()),
+            Self::Run(args) => BridgeCall::Command(args.clone()),
         };
         vec![one]
     }

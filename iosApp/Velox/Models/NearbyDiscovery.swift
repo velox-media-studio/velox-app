@@ -1,6 +1,7 @@
 // Turns the services announced on the local network into the list of servers
 // the "add source" page shows. Foundation only, so that it is tested everywhere.
 import Foundation
+import Synchronization
 
 nonisolated enum NearbyServiceType: String, CaseIterable, Sendable {
     case smb = "_smb._tcp"
@@ -57,6 +58,19 @@ nonisolated protocol NearbyResolving: Sendable {
     func isThisDevice(_ host: String) async -> Bool
 }
 
+/// Carries "look this one up again, now" from the page to the search.
+nonisolated final class NearbyAsks: Sendable {
+    private let listener = Mutex<(@Sendable (NearbyServer.ID) -> Void)?>(nil)
+
+    func listen(_ handler: (@Sendable (NearbyServer.ID) -> Void)?) {
+        listener.withLock { $0 = handler }
+    }
+
+    func ask(_ id: NearbyServer.ID) {
+        listener.withLock { $0 }?(id)
+    }
+}
+
 nonisolated enum NearbyRules {
     /// The address in the form the connection form takes.
     static func address(_ type: NearbyServiceType, target: NearbyTarget, path: String?) -> String {
@@ -83,9 +97,24 @@ nonisolated enum NearbyRules {
         plain(one).lowercased() == plain(other).lowercased()
     }
 
+    /// How long to wait after a lookup that got no answer, the first time being
+    /// `attempt` 0.
+    static func retryDelay(_ attempt: Int) -> Duration {
+        let early: [Duration] = [.seconds(2), .seconds(5), .seconds(10)]
+        return attempt < early.count ? early[attempt] : .seconds(30)
+    }
+
+    /// The row of a server whose address is not known yet.
+    static func pendingID(_ service: NearbyService) -> NearbyServer.ID {
+        "pending \(service.type.kind.rawValue) \(service.name)"
+    }
+
     /// One row per machine and kind, SMB first, then by name. Where a machine
-    /// offers WebDAV both ways, the encrypted one is kept.
-    static func servers(_ found: [(NearbyService, NearbyTarget)]) -> [NearbyServer] {
+    /// offers WebDAV both ways, the encrypted one is kept. `pending` are those
+    /// with no address yet: their row has an empty one.
+    static func servers(
+        _ found: [(NearbyService, NearbyTarget)], pending: [NearbyService] = []
+    ) -> [NearbyServer] {
         let preferred = found.sorted { one, other in
             let ranks = (rank(one.0.type), rank(other.0.type))
             if ranks.0 != ranks.1 { return ranks.0 < ranks.1 }
@@ -102,6 +131,11 @@ nonisolated enum NearbyRules {
                 id: key, name: service.name,
                 address: address(service.type, target: target, path: service.path), kind: kind
             ))
+        }
+        var named = Set(preferred.map { pendingID($0.0) })
+        for service in pending where named.insert(pendingID(service)).inserted {
+            servers.append(NearbyServer(
+                id: pendingID(service), name: service.name, address: "", kind: service.type.kind))
         }
         return servers.sorted { one, other in
             if (one.kind == .smb) != (other.kind == .smb) { return one.kind == .smb }
@@ -123,6 +157,7 @@ nonisolated enum NearbyRules {
 
     /// A source of the same kind on the same host is already there.
     static func isAdded(_ server: NearbyServer, sources: [SourceItem]) -> Bool {
+        guard !server.address.isEmpty else { return false }
         let host = SourceSetupRules.host(of: server.address)
         return sources.contains {
             $0.kind == server.kind && sameHost(SourceSetupRules.host(of: $0.displayAddress), host)
@@ -157,7 +192,14 @@ actor NearbyDiscovery {
     private let output: AsyncStream<NearbyUpdate>.Continuation
     private var announced: [NearbyServiceType: Set<NearbyService>] = [:]
     private var resolved: [NearbyService: NearbyTarget] = [:]
+    /// One task per service without an address: it asks, waits and asks again.
     private var resolving: [NearbyService: Task<Void, Never>] = [:]
+    /// Those being asked right now, as against waiting for the next time.
+    private var asking: Set<NearbyService> = []
+    /// Those that did not answer at least once.
+    private var unanswered: Set<NearbyService> = []
+    /// Announced by the device the app runs on.
+    private var mine: Set<NearbyService> = []
     private var denied = false
     private var reported = NearbyUpdate()
     private var pending: Task<Void, Never>?
@@ -176,11 +218,13 @@ actor NearbyDiscovery {
     /// is no longer read.
     static func updates(
         browser: any NearbyBrowsing, resolver: any NearbyResolving,
+        asks: NearbyAsks? = nil,
         sleep: @escaping Sleep = { try await Task.sleep(for: $0) }
     ) -> AsyncStream<NearbyUpdate> {
         AsyncStream(bufferingPolicy: .bufferingNewest(1)) { continuation in
             let discovery = NearbyDiscovery(resolver: resolver, sleep: sleep, output: continuation)
             let events = browser.events()
+            asks?.listen { id in Task { await discovery.askNow(id) } }
             let task = Task {
                 for await event in events {
                     await discovery.receive(event)
@@ -188,6 +232,7 @@ actor NearbyDiscovery {
                 await discovery.stop()
             }
             continuation.onTermination = { _ in
+                asks?.listen(nil)
                 task.cancel()
                 Task { await discovery.stop() }
             }
@@ -208,9 +253,12 @@ actor NearbyDiscovery {
             for (service, task) in resolving where service.type == type && !services.contains(service) {
                 task.cancel()
                 resolving[service] = nil
+                asking.remove(service)
             }
-            // One that did not resolve before is tried again here.
-            for service in services where resolved[service] == nil && resolving[service] == nil {
+            unanswered = unanswered.filter { $0.type != type || services.contains($0) }
+            mine = mine.filter { $0.type != type || services.contains($0) }
+            for service in services
+            where resolved[service] == nil && resolving[service] == nil && !mine.contains(service) {
                 resolve(service)
             }
         }
@@ -219,19 +267,49 @@ actor NearbyDiscovery {
 
     private func resolve(_ service: NearbyService) {
         let resolver = resolver
+        let sleep = sleep
         resolving[service] = Task { [weak self] in
-            var target = await resolver.resolve(service)
-            if let found = target, await resolver.isThisDevice(found.host) { target = nil }
-            guard !Task.isCancelled else { return }
-            await self?.finished(service, target)
+            var attempt = 0
+            while !Task.isCancelled {
+                await self?.began(service)
+                let target = await resolver.resolve(service)
+                var own = false
+                if let target { own = await resolver.isThisDevice(target.host) }
+                guard !Task.isCancelled, await self?.finished(service, target, own: own) == false else { return }
+                try? await sleep(NearbyRules.retryDelay(attempt))
+                attempt += 1
+            }
         }
     }
 
-    private func finished(_ service: NearbyService, _ target: NearbyTarget?) {
-        resolving[service] = nil
-        guard !stopped, let target, announced[service.type]?.contains(service) == true else { return }
-        resolved[service] = target
+    private func began(_ service: NearbyService) {
+        guard !Task.isCancelled else { return }
+        asking.insert(service)
+    }
+
+    /// Whether there is nothing more to ask about this one.
+    private func finished(_ service: NearbyService, _ target: NearbyTarget?, own: Bool) -> Bool {
+        // A task that was replaced must not speak for its successor.
+        guard !Task.isCancelled, !stopped, announced[service.type]?.contains(service) == true else { return true }
+        asking.remove(service)
+        if let target {
+            resolving[service] = nil
+            unanswered.remove(service)
+            if own { mine.insert(service) } else { resolved[service] = target }
+        } else {
+            unanswered.insert(service)
+        }
         reportSoon()
+        return target != nil
+    }
+
+    /// The person wants this one now: no more waiting. The waits start over.
+    private func askNow(_ id: NearbyServer.ID) {
+        guard !stopped else { return }
+        for service in unanswered where NearbyRules.pendingID(service) == id && !asking.contains(service) {
+            resolving[service]?.cancel()
+            resolve(service)
+        }
     }
 
     private func reportSoon() {
@@ -247,7 +325,10 @@ actor NearbyDiscovery {
     private func report() {
         pending = nil
         let update = NearbyUpdate(
-            servers: NearbyRules.servers(resolved.map { ($0.key, $0.value) }), denied: denied)
+            servers: NearbyRules.servers(
+                resolved.map { ($0.key, $0.value) },
+                pending: unanswered.sorted { ($0.type.rawValue, $0.name) < ($1.type.rawValue, $1.name) }),
+            denied: denied)
         guard !stopped, update != reported else { return }
         reported = update
         output.yield(update)
@@ -260,6 +341,7 @@ actor NearbyDiscovery {
         pending = nil
         resolving.values.forEach { $0.cancel() }
         resolving = [:]
+        asking = []
         output.finish()
     }
 }

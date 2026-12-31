@@ -334,6 +334,30 @@ struct SourceSetupTests {
                     ]))
     }
 
+    @Test(arguments: [
+        // Picked from the list and left alone: the name it announces.
+        (true, nil, "老家 WebDAV"),
+        // The address was changed afterwards: no longer that server.
+        (true, "http://other.local:8080", "Home"),
+        // Typed by hand.
+        (false, "http://old-home.local:18492", "Home"),
+    ] as [(Bool, String?, String)])
+    func aSourceFromTheListKeepsTheServersName(picks: Bool, typed: String?, name: String) async {
+        let client = FakeClient()
+        let model = SourceSetupModel(client: client)
+        if picks {
+            model.choose(NearbyServer(id: "a", name: "老家 WebDAV", address: "http://old-home.local:18492", kind: .webdav))
+        } else {
+            model.chooseNetworkShare()
+        }
+        if let typed { model.address = typed }
+        model.connect()
+        let connection = FakeConnection()
+        client.attempts[0].gate.open(.success(connection))
+        await model.connectTask?.value
+        #expect(model.sourceName == name)
+    }
+
     @Test func savingWithoutFoldersUsesTheHostAsName() async {
         let connection = FakeConnection()
         connection.info = DraftInfo(canonicalAddress: "https://me@nas.example:8443/dav")

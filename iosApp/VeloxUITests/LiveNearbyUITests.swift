@@ -164,7 +164,7 @@ final class LiveNearbyUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
-            "-veloxKeepControls", "-appearance", appearance,
+            "-veloxKeepControls", "-flatGlass", "-appearance", appearance,
         ]
         app.launch()
         return app

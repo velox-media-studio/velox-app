@@ -7,6 +7,8 @@ private final class ManualScheduler: ArtworkScheduler {
     private(set) var now: TimeInterval = 0
     private var timers: [Int: (due: TimeInterval, action: () -> Void)] = [:]
     private var next = 0
+    /// Timers that have neither run nor been cancelled.
+    var pending: Int { timers.count }
 
     func after(_ seconds: TimeInterval, _ action: @escaping () -> Void) -> () -> Void {
         next += 1
@@ -369,7 +371,8 @@ struct ArtworkPipelineTests {
         bench.clock.advance(1)
         #expect(bench.fetches.count == 2)
         bench.fetches[1].answer(.failure(error))
-        await bench.idle()
+        // Only once the next try is set up does moving the clock bring it.
+        await bench.until { bench.clock.pending == 1 }
         #expect(watcher.states == ["\(error)"], "told once, not on every attempt")
         bench.clock.advance(30)
         #expect(bench.fetches.count == 3)

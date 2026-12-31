@@ -1,5 +1,6 @@
 //! Threaded shell around [`crate::core::SessionCore`].
 
+mod adjust;
 mod api;
 mod controls;
 pub(crate) mod descriptors;

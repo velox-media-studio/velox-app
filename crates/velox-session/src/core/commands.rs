@@ -20,6 +20,7 @@ impl<R: Clone> SessionCore<R> {
             };
         }
         match command {
+            Command::Adjust(command) => self.check_adjust(command),
             Command::Open(spec) => check_target(&spec.target),
             Command::OpenQueue { items, start, .. } => {
                 QueueOrder::resolve_start(items, start).map(|_| ())
@@ -215,6 +216,7 @@ impl<R: Clone> SessionCore<R> {
                 }
             }
             Command::SelectAudio(id) => {
+                self.bake_sound();
                 if let Some(attempt) = self.attempt.as_mut() {
                     let previous = attempt.content.audio.replace(id);
                     attempt.mirror.select_audio(id);
@@ -246,6 +248,7 @@ impl<R: Clone> SessionCore<R> {
                     .as_ref()
                     .is_some_and(|a| a.phase == Phase::Loaded)
                 {
+                    self.bake_sound();
                     self.send(PlayerCommand::ReloadAudio, Sent::Other);
                 }
             }
@@ -258,6 +261,7 @@ impl<R: Clone> SessionCore<R> {
             Command::NetworkChanged => self.retry_source(),
             Command::Flush(request) => self.flush(request),
             Command::Close => self.close(),
+            Command::Adjust(command) => self.run_adjust(command),
         }
     }
 
@@ -466,9 +470,13 @@ impl<R: Clone> SessionCore<R> {
     }
 
     /// Sends what changed, and what the player refused last time.
-    fn update_config(&mut self, config: PlayerConfig) {
+    pub(super) fn update_config(&mut self, config: PlayerConfig) {
         let previous = self.config.to_mpv_options();
         for (name, value) in config.to_mpv_options() {
+            // Belongs to the subtitle style, which may override it.
+            if name == "sub-font" {
+                continue;
+            }
             let refused = self.refused_options.remove(&name);
             if refused || previous.get(&name) != Some(&value) {
                 let sent = Sent::Option(name.clone());

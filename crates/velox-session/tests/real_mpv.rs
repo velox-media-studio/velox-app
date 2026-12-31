@@ -2,6 +2,8 @@
 //! `VELOX_LIBMPV`. When the environment variable is unset the tests print the
 //! reason and skip.
 
+#[path = "real_mpv/adjust.rs"]
+mod adjust;
 #[path = "real_mpv/controls.rs"]
 mod controls;
 #[path = "real_mpv/edges.rs"]
