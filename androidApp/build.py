@@ -27,6 +27,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -68,6 +69,7 @@ MAX_DOWNLOAD_BYTES = 512 * MIB
 MAX_EXPANDED_BYTES = 512 * MIB
 MAX_META_BYTES = 8 * MIB
 DEX_CACHE_VERSION = "v1"
+SHORT_JVM_FLAGS = ("-XX:+TieredCompilation", "-XX:TieredStopAtLevel=1")
 # Official library metadata uses this attribute name; the build only reads it.
 MODULE_ATTR_PREFIX = "org.gradle."
 
@@ -85,7 +87,7 @@ RUNTIME_DIRECT = [
     ("androidx.compose.foundation", "foundation", COMPOSE_VERSION),
     ("androidx.compose.material3", "material3", MATERIAL3_VERSION),
     ("androidx.compose.material3", "material3-adaptive-navigation-suite", MATERIAL3_VERSION),
-    ("androidx.compose.material", "material-icons-extended", MATERIAL_ICONS_VERSION),
+    ("androidx.compose.material", "material-icons-core", MATERIAL_ICONS_VERSION),
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
     ("dev.zacsweers.metro", "runtime", METRO_VERSION),
@@ -1104,6 +1106,7 @@ def _file_lock(path: Path):
 STAGE_CACHE_KEEP = 5
 STAGE_KEY_RE = re.compile(r"^[0-9a-f]{64}$")
 _ACTIVE_STAGE_DIRS: set[Path] = set()
+_STAGE_LOCK = threading.Lock()
 
 
 def prune_stage_cache(cache: DiskCache, category: str, keep: int = STAGE_CACHE_KEEP,
@@ -1129,7 +1132,9 @@ def prune_stage_cache(cache: DiskCache, category: str, keep: int = STAGE_CACHE_K
     keep_paths: set[Path] = set()
     if protect is not None and protect.parent.resolve() == parent.resolve():
         keep_paths.add(protect)
-    for active in _ACTIVE_STAGE_DIRS:
+    with _STAGE_LOCK:
+        active_snapshot = list(_ACTIVE_STAGE_DIRS)
+    for active in active_snapshot:
         if active.parent.resolve() == parent.resolve():
             keep_paths.add(active)
     for _, _, path in entries:
@@ -1144,22 +1149,25 @@ def prune_stage_cache(cache: DiskCache, category: str, keep: int = STAGE_CACHE_K
         shutil.rmtree(path, ignore_errors=True)
 
 
-def cache_stage(cache: DiskCache, category: str, key: str, producer) -> Path:
+def cache_stage(cache: DiskCache, category: str, key: str, producer, *,
+                keep: int = STAGE_CACHE_KEEP) -> Path:
     dest = cache.root / "stages" / category / key
     marker = dest / ".complete"
     if marker.is_file():
-        _ACTIVE_STAGE_DIRS.add(dest)
+        with _STAGE_LOCK:
+            _ACTIVE_STAGE_DIRS.add(dest)
         with contextlib.suppress(OSError):
             os.utime(dest, None)
-        prune_stage_cache(cache, category, protect=dest)
+        prune_stage_cache(cache, category, keep=keep, protect=dest)
         return dest
     lock_path = cache.root / "locks" / f"{category}-{key}.lock"
     with _file_lock(lock_path):
         if marker.is_file():
-            _ACTIVE_STAGE_DIRS.add(dest)
+            with _STAGE_LOCK:
+                _ACTIVE_STAGE_DIRS.add(dest)
             with contextlib.suppress(OSError):
                 os.utime(dest, None)
-            prune_stage_cache(cache, category, protect=dest)
+            prune_stage_cache(cache, category, keep=keep, protect=dest)
             return dest
         parent = dest.parent
         parent.mkdir(parents=True, exist_ok=True)
@@ -1173,10 +1181,11 @@ def cache_stage(cache: DiskCache, category: str, key: str, producer) -> Path:
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
-        _ACTIVE_STAGE_DIRS.add(dest)
+        with _STAGE_LOCK:
+            _ACTIVE_STAGE_DIRS.add(dest)
         with contextlib.suppress(OSError):
             os.utime(dest, None)
-        prune_stage_cache(cache, category, protect=dest)
+        prune_stage_cache(cache, category, keep=keep, protect=dest)
     return dest
 
 
@@ -1273,7 +1282,7 @@ def extract_runtime_artifacts(cache: DiskCache, entries: list[dict], artifact_pa
         def do_extract(tmp: Path, src: Path = path) -> None:
             safe_extract_zip(src, tmp)
 
-        out = cache_stage(cache, "aar", sha, do_extract)
+        out = cache_stage(cache, "aar", sha, do_extract, keep=200)
         aar_dirs.append(out)
         classes = out / "classes.jar"
         if classes.is_file():
@@ -1375,12 +1384,19 @@ VARIANT_CONFIG = {
 }
 
 
-def variant_sources(variant: str) -> list[Path]:
+UNIFFI_BINDINGS_PATH = SRC_ROOT / "main" / "java" / "uniffi" / "velox_ffi" / "velox_ffi.kt"
+
+
+def variant_sources(variant: str, *, include_uniffi: bool = False) -> list[Path]:
     files: list[Path] = []
+    uniffi_resolved = UNIFFI_BINDINGS_PATH.resolve()
     for sub in ("main", variant):
         root = SRC_ROOT / sub / "java"
         if root.is_dir():
-            files.extend(sorted(root.rglob("*.kt")))
+            for path in sorted(root.rglob("*.kt")):
+                if not include_uniffi and path.resolve() == uniffi_resolved:
+                    continue
+                files.append(path)
     return files
 
 
@@ -1393,28 +1409,39 @@ def variant_res_dirs(variant: str) -> list[Path]:
     return dirs
 
 
+def compile_library_res_cached(cache: DiskCache, tools: AndroidTools, res_dir: Path) -> Path:
+    """Cache aapt2 compile output per extracted library AAR directory."""
+    aar_sha = res_dir.parent.name
+    key = hash_parts("aapt-lib-v1", aar_sha, BUILD_TOOLS_VERSION, tools.aapt2.stat().st_size)
+
+    def produce(tmp: Path) -> None:
+        compile_resources_dir(tools, res_dir, tmp / "res.zip")
+
+    stage = cache_stage(cache, "aapt_lib", key, produce, keep=200)
+    return stage / "res.zip"
+
+
 def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
-                      artifact_paths: dict[str, Path], jobs: int) -> Path:
-    runtime_entries = lock["runtime"]
-    libs = extract_runtime_artifacts(cache, runtime_entries, artifact_paths)
+                      artifact_paths: dict[str, Path], jobs: int,
+                      runtime: dict | None = None) -> Path:
+    libs = runtime if runtime is not None else extract_runtime_artifacts(cache, lock["runtime"], artifact_paths)
     res_inputs = [(p, "lib") for p in libs["res_dirs"]]
     own_res = variant_res_dirs(variant)
     res_inputs += [(p, "own") for p in own_res]
     main_manifest = SRC_ROOT / "main" / "AndroidManifest.xml"
     variant_manifest = SRC_ROOT / variant / "AndroidManifest.xml"
-    resource_files = sorted(
-        (f for root, kind in res_inputs for f in (root.rglob("*") if root.is_dir() else [root]) if f.is_file()),
+    own_resource_files = sorted(
+        (f for root in own_res for f in root.rglob("*") if f.is_file()),
         key=lambda f: str(f),
     )
     key = hash_parts(
-        "resources-v5", variant, lock_hash(lock), build_py_hash(),
+        "resources-v6", variant, lock_hash(lock), build_py_hash(),
         tools.aapt2.stat().st_size, BUILD_TOOLS_VERSION, COMPILE_SDK, TARGET_SDK, MIN_SDK,
         APP_ID, VERSION_NAME, VERSION_CODE, main_manifest,
         variant_manifest if variant_manifest.is_file() else "no-variant-manifest",
         [p for p, _ in res_inputs],
-        [(str(f), sha256_file(f)) for f in resource_files],
+        [(str(f), sha256_file(f)) for f in own_resource_files],
         [p.stat().st_size for p in libs["manifests"]],
-        [sha256_file(p) for p in libs["manifests"]],
     )
 
     def produce(tmp: Path) -> None:
@@ -1462,20 +1489,24 @@ def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant
 
         compiled_lib: list[Path] = []
         compiled_own: list[Path] = []
-        jobs_list: list[tuple[int, str, Path, Path]] = []
-        for idx, (res_dir, kind) in enumerate(res_inputs):
-            out_zip = tmp / f"res-{idx:03d}.zip"
-            jobs_list.append((idx, kind, res_dir, out_zip))
-        if jobs_list:
-            with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
-                futures = [
-                    pool.submit(compile_resources_dir, tools, res_dir, out_zip)
-                    for _, _, res_dir, out_zip in jobs_list
-                ]
-                for fut in futures:
-                    fut.result()
-        for idx, kind, _, out_zip in jobs_list:
-            (compiled_own if kind == "own" else compiled_lib).append(out_zip)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=jobs) as pool:
+            lib_futures = [
+                pool.submit(compile_library_res_cached, cache, tools, res_dir)
+                for res_dir, kind in res_inputs if kind == "lib"
+            ]
+            own_jobs: list[tuple[Path, Path]] = []
+            for idx, (res_dir, kind) in enumerate(res_inputs):
+                if kind == "own":
+                    out_zip = tmp / f"own-res-{idx:03d}.zip"
+                    own_jobs.append((res_dir, out_zip))
+            own_futures = [
+                pool.submit(compile_resources_dir, tools, res_dir, out_zip)
+                for res_dir, out_zip in own_jobs
+            ]
+            compiled_lib = [fut.result() for fut in lib_futures]
+            for fut in own_futures:
+                fut.result()
+            compiled_own = [out_zip for _, out_zip in own_jobs]
 
         gen_dir = tmp / "gen"
         gen_dir.mkdir()
@@ -1517,8 +1548,6 @@ def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant
             timeout=180,
         )
         create_jar_from_dir(r_classes, tmp / "R.jar")
-        for name in ("AndroidManifest.xml", "aapt_rules.txt"):
-            pass
 
     out = cache_stage(cache, "resources", key, produce)
     return out
@@ -1554,23 +1583,65 @@ def kotlin_plugin_flags(plugins: list[Path]) -> list[str]:
     return flags
 
 
-def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
-                         artifact_paths: dict[str, Path], runtime: dict, r_jar: Path,
-                         jobs: int) -> Path:
-    uniffi_kt = SRC_ROOT / "main" / "java" / "uniffi" / "velox_ffi" / "velox_ffi.kt"
+def compile_uniffi_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
+                         artifact_paths: dict[str, Path], runtime: dict, jobs: int = 1) -> Path:
+    """Precompile generated UniFFI Kotlin bindings once without Compose/Metro/Serialization plugins."""
+    uniffi_kt = UNIFFI_BINDINGS_PATH
     require(
         uniffi_kt.is_file(),
         "UniFFI Kotlin bindings are missing (androidApp/src/main/java/uniffi/velox_ffi/velox_ffi.kt). "
         "Generate them with ./scripts/generate-bindings.sh or ./scripts/build-android.sh",
     )
-    sources = variant_sources(variant)
+    compiler_jars, _, _ = compiler_paths(artifact_paths, lock)
+    uniffi_cp_jars = [
+        path for coord, path in sorted(runtime["coord_jars"].items())
+        if coord.startswith((
+            "net.java.dev.jna:jna:",
+            "org.jetbrains.kotlin:kotlin-stdlib:",
+            "org.jetbrains.kotlinx:kotlinx-coroutines-core",
+            "org.jetbrains:annotations:",
+        ))
+    ]
+    key = hash_parts(
+        "uniffi-v1", KOTLIN_VERSION, sha256_file(uniffi_kt),
+        [(p.name, p.stat().st_size) for p in uniffi_cp_jars],
+    )
+
+    def produce(tmp: Path) -> None:
+        classes = tmp / "classes"
+        classes.mkdir()
+        classpath = [str(tools.android_jar)] + [str(p) for p in uniffi_cp_jars]
+        cmd = [
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", os.pathsep.join(str(p) for p in compiler_jars),
+            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+            "-no-stdlib", "-no-reflect", "-jvm-target", "17",
+            f"-Xbackend-threads={max(1, jobs)}",
+            "-classpath", os.pathsep.join(classpath),
+            "-d", str(classes),
+            str(uniffi_kt),
+        ]
+        run_cmd(cmd, env=tools.env, timeout=300)
+        require(
+            any(p.relative_to(classes).as_posix().startswith("uniffi/") for p in classes.rglob("*.class")),
+            "Kotlin compiler produced no UniFFI binding classes",
+        )
+        create_jar_from_dir(classes, tmp / "uniffi-classes.jar")
+
+    return cache_stage(cache, "uniffi", key, produce)
+
+
+def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
+                         artifact_paths: dict[str, Path], runtime: dict, r_jar: Path,
+                         uniffi_jar: Path, jobs: int) -> Path:
+    sources = variant_sources(variant, include_uniffi=False)
     require(bool(sources), f"no Kotlin sources found for {variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     key = hash_parts(
-        "kotlin-v5", variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
+        "kotlin-v6", variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
         lock_hash({k: lock[k] for k in ("runtime", "compiler")}),
         [sha256_file(p) for p in sources],
-        r_jar,
+        r_jar, uniffi_jar,
         [p.stat().st_size for p in runtime["jars"]],
     )
 
@@ -1589,11 +1660,13 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
         classes = tmp / "classes"
         classes.mkdir()
         plugin_flags = kotlin_plugin_flags(plugins)
-        classpath = [str(tools.android_jar), str(r_jar)] + [str(p) for p in runtime["jars"]]
+        classpath = [str(tools.android_jar), str(r_jar), str(uniffi_jar)] + [str(p) for p in runtime["jars"]]
         cmd = [
-            tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", os.pathsep.join(str(p) for p in compiler_jars),
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
             "-no-stdlib", "-no-reflect", "-jvm-target", "17",
+            f"-Xbackend-threads={max(1, jobs)}",
             *plugin_flags,
             "-classpath", os.pathsep.join(classpath),
             "-d", str(classes),
@@ -1619,14 +1692,14 @@ def debug_library_dex_stage(cache: DiskCache, tools: AndroidTools, lock: dict, r
                             artifact_paths: dict[str, Path], jobs: int) -> Path:
     _, _, r8 = compiler_paths(artifact_paths, lock)
     jars = library_jars(runtime)
-    key = hash_parts("libdex-v3", DEX_CACHE_VERSION, lock_hash(lock), r8.stat().st_size, MIN_SDK,
-                     sha256_file(r8), build_py_hash())
+    key = hash_parts("libdex-v4", DEX_CACHE_VERSION, lock_hash({"runtime": lock["runtime"]}),
+                     r8.stat().st_size, MIN_SDK, sha256_file(r8))
 
     def produce(tmp: Path) -> None:
         out = tmp / "dex"
         out.mkdir()
         cmd = [
-            tools.java, "-Xmx1536m", "-cp", str(r8), "com.android.tools.r8.D8",
+            tools.java, "-Xmx2048m", "-cp", str(r8), "com.android.tools.r8.D8",
             "--thread-count", str(max(1, jobs)),
             "--min-api", str(MIN_SDK), "--lib", str(tools.android_jar),
             "--output", str(out), *[str(p) for p in jars],
@@ -1637,21 +1710,47 @@ def debug_library_dex_stage(cache: DiskCache, tools: AndroidTools, lock: dict, r
     return cache_stage(cache, "libdex", key, produce)
 
 
-def own_dex_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
-                  artifact_paths: dict[str, Path], app_jar: Path, r_jar: Path,
-                  runtime_jars: list[Path], jobs: int = 1) -> Path:
+def uniffi_dex_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
+                     artifact_paths: dict[str, Path], uniffi_jar: Path,
+                     runtime_jars: list[Path], jobs: int = 1) -> Path:
+    """Pre-dex generated UniFFI classes once so incremental app edits never re-dex them."""
     _, _, r8 = compiler_paths(artifact_paths, lock)
-    key = hash_parts("owndex-v3", variant, DEX_CACHE_VERSION, app_jar, r_jar, MIN_SDK,
-                     sha256_file(r8), build_py_hash())
+    key = hash_parts("uniffidex-v1", DEX_CACHE_VERSION, uniffi_jar, MIN_SDK, sha256_file(r8))
 
     def produce(tmp: Path) -> None:
         out = tmp / "dex"
         out.mkdir()
         cmd = [
-            tools.java, "-Xmx1536m", "-cp", str(r8), "com.android.tools.r8.D8",
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", str(r8), "com.android.tools.r8.D8",
             "--thread-count", str(max(1, jobs)),
             "--min-api", str(MIN_SDK), "--lib", str(tools.android_jar),
             *[arg for p in runtime_jars for arg in ("--classpath", str(p))],
+            "--output", str(out), str(uniffi_jar),
+        ]
+        run_cmd(cmd, env=tools.env, timeout=300)
+        require(bool(list(out.glob("classes*.dex"))), "D8 produced no dex files for UniFFI classes")
+
+    return cache_stage(cache, "uniffidex", key, produce)
+
+
+def own_dex_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
+                  artifact_paths: dict[str, Path], app_jar: Path, uniffi_jar: Path, r_jar: Path,
+                  runtime_jars: list[Path], jobs: int = 1) -> Path:
+    _, _, r8 = compiler_paths(artifact_paths, lock)
+    key = hash_parts("owndex-v5", variant, DEX_CACHE_VERSION, app_jar, r_jar, MIN_SDK,
+                     sha256_file(r8), build_py_hash())
+
+    def produce(tmp: Path) -> None:
+        out = tmp / "dex"
+        out.mkdir()
+        cp_jars = list(runtime_jars) + [uniffi_jar]
+        cmd = [
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", str(r8), "com.android.tools.r8.D8",
+            "--thread-count", str(max(1, jobs)),
+            "--min-api", str(MIN_SDK), "--lib", str(tools.android_jar),
+            *[arg for p in cp_jars for arg in ("--classpath", str(p))],
             "--output", str(out), str(app_jar), str(r_jar),
         ]
         run_cmd(cmd, env=tools.env, timeout=300)
@@ -1702,19 +1801,19 @@ DEFAULT_PROGUARD_RULES = """\
 
 
 def release_r8_stage(cache: DiskCache, tools: AndroidTools, lock: dict, artifact_paths: dict[str, Path],
-                     runtime: dict, app_jar: Path, r_jar: Path, resources_dir: Path,
+                     runtime: dict, app_jar: Path, uniffi_jar: Path, r_jar: Path, resources_dir: Path,
                      jobs: int = 1) -> Path:
     _, _, r8 = compiler_paths(artifact_paths, lock)
     aapt_rules = resources_dir / "aapt_rules.txt"
     base_apk = resources_dir / "base.apk"
     lib_rules = list(runtime["rules"])
     own_rules = PROGUARD_PATH if PROGUARD_PATH.is_file() else None
-    jars = [app_jar, r_jar] + library_jars(runtime)
+    jars = [app_jar, uniffi_jar, r_jar] + library_jars(runtime)
     key = hash_parts(
-        "r8-v4", build_py_hash(), lock_hash(lock), DEX_CACHE_VERSION, MIN_SDK,
+        "r8-v5", build_py_hash(), lock_hash(lock), DEX_CACHE_VERSION, MIN_SDK,
         RELEASE_RESOURCE_CONFIGS,
         sha256_file(r8), aapt_rules, base_apk, own_rules if own_rules else "default-rules",
-        [sha256_file(p) for p in lib_rules], app_jar, r_jar,
+        [sha256_file(p) for p in lib_rules], app_jar, uniffi_jar, r_jar,
     )
 
     def produce(tmp: Path) -> None:
@@ -1740,7 +1839,7 @@ def release_r8_stage(cache: DiskCache, tools: AndroidTools, lock: dict, artifact
         out.mkdir()
         mapping = tmp / "mapping.txt"
         cmd = [
-            tools.java, "-Xmx1536m", "-cp", str(r8), "com.android.tools.r8.R8",
+            tools.java, "-Xmx2048m", "-cp", str(r8), "com.android.tools.r8.R8",
             "--thread-count", str(max(1, jobs)),
             "--release", "--min-api", str(MIN_SDK),
             "--lib", str(tools.android_jar),
@@ -2044,24 +2143,48 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
     tools = AndroidTools()
     lock = load_dependency_lock()
     needed_groups = ("runtime", "compiler", "manifest_merger")
-    entries = [e for g in needed_groups for e in lock[g]]
     artifact_paths: dict[str, Path] = {}
     for group in needed_groups:
         artifact_paths.update(fetch_locked(cache, lock[group], offline, jobs))
     runtime = extract_runtime_artifacts(cache, lock["runtime"], artifact_paths)
     log(f"Prepared {len(lock['runtime'])} runtime artifacts")
 
-    resources_dir = prepare_resources(cache, tools, lock, variant, artifact_paths, jobs)
-    r_jar = resources_dir / "R.jar"
-    kotlin_dir = compile_kotlin_stage(cache, tools, lock, variant, artifact_paths, runtime, r_jar, jobs)
-    app_jar = kotlin_dir / "app-classes.jar"
+    # Run independent stages in parallel: resources, UniFFI bindings compile, and
+    # (for debug) library D8 dexing.
+    with concurrent.futures.ThreadPoolExecutor(max_workers=3) as stage_pool:
+        res_fut = stage_pool.submit(
+            prepare_resources, cache, tools, lock, variant, artifact_paths, jobs, runtime,
+        )
+        uniffi_fut = stage_pool.submit(
+            compile_uniffi_stage, cache, tools, lock, artifact_paths, runtime, jobs,
+        )
+        lib_dex_fut = (
+            stage_pool.submit(debug_library_dex_stage, cache, tools, lock, runtime, artifact_paths, jobs)
+            if variant == "debug" else None
+        )
+        resources_dir = res_fut.result()
+        uniffi_dir = uniffi_fut.result()
+        r_jar = resources_dir / "R.jar"
+        uniffi_jar = uniffi_dir / "uniffi-classes.jar"
+        uniffi_dex_fut = (
+            stage_pool.submit(
+                uniffi_dex_stage, cache, tools, lock, artifact_paths, uniffi_jar, library_jars(runtime), jobs,
+            )
+            if variant == "debug" else None
+        )
+        kotlin_dir = compile_kotlin_stage(
+            cache, tools, lock, variant, artifact_paths, runtime, r_jar, uniffi_jar, jobs,
+        )
+        app_jar = kotlin_dir / "app-classes.jar"
+        lib_dex = lib_dex_fut.result() if lib_dex_fut is not None else None
+        uniffi_dex = uniffi_dex_fut.result() if uniffi_dex_fut is not None else None
 
     base_apk_override: Path | None = None
     if variant == "debug":
-        lib_dex = debug_library_dex_stage(cache, tools, lock, runtime, artifact_paths, jobs)
-        own_dex = own_dex_stage(cache, tools, lock, variant, artifact_paths, app_jar, r_jar,
+        assert lib_dex is not None and uniffi_dex is not None
+        own_dex = own_dex_stage(cache, tools, lock, variant, artifact_paths, app_jar, uniffi_jar, r_jar,
                                 library_jars(runtime), jobs)
-        dex_dirs = [lib_dex / "dex", own_dex / "dex"]
+        dex_dirs = [lib_dex / "dex", uniffi_dex / "dex", own_dex / "dex"]
         keystore = ensure_debug_keystore(tools)
         signing = {
             "store_password": "android",
@@ -2071,7 +2194,7 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
         signed_keystore: Path | None = keystore
         output_name = "androidApp-debug.apk"
     else:
-        r8_dir = release_r8_stage(cache, tools, lock, artifact_paths, runtime, app_jar, r_jar, resources_dir, jobs)
+        r8_dir = release_r8_stage(cache, tools, lock, artifact_paths, runtime, app_jar, uniffi_jar, r_jar, resources_dir, jobs)
         dex_dirs = [r8_dir / "dex"]
         base_apk_override = r8_dir / "base-optimized.apk"
         signing = release_signing_config()
@@ -2130,9 +2253,18 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
     for group in needed:
         artifact_paths.update(fetch_locked(cache, lock[group], offline, jobs))
     runtime = extract_runtime_artifacts(cache, lock["runtime"], artifact_paths)
-    resources_dir = prepare_resources(cache, tools, lock, "debug", artifact_paths, jobs)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as stage_pool:
+        res_fut = stage_pool.submit(
+            prepare_resources, cache, tools, lock, "debug", artifact_paths, jobs, runtime,
+        )
+        uniffi_fut = stage_pool.submit(
+            compile_uniffi_stage, cache, tools, lock, artifact_paths, runtime, jobs,
+        )
+        resources_dir = res_fut.result()
+        uniffi_dir = uniffi_fut.result()
     r_jar = resources_dir / "R.jar"
-    kotlin_dir = compile_kotlin_stage(cache, tools, lock, "debug", artifact_paths, runtime, r_jar, jobs)
+    uniffi_jar = uniffi_dir / "uniffi-classes.jar"
+    kotlin_dir = compile_kotlin_stage(cache, tools, lock, "debug", artifact_paths, runtime, r_jar, uniffi_jar, jobs)
     main_jar = kotlin_dir / "app-classes.jar"
 
     test_sources = sorted((SRC_ROOT / "test" / "java").rglob("*.kt"))
@@ -2143,18 +2275,20 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
         combined_paths[entry["coordinate"]] = artifact_paths[entry["coordinate"]]
     test_runtime_jars = merge_classpath_entries(lock, ("runtime", "test"), combined_paths)
     key = hash_parts(
-        "testclasses-v3", build_py_hash(), KOTLIN_VERSION, lock_hash(lock),
-        [sha256_file(p) for p in test_sources], main_jar, r_jar,
+        "testclasses-v4", build_py_hash(), KOTLIN_VERSION, lock_hash(lock),
+        [sha256_file(p) for p in test_sources], main_jar, uniffi_jar, r_jar,
     )
 
     def produce(tmp: Path) -> None:
         classes = tmp / "classes"
         classes.mkdir()
-        classpath = [str(tools.android_jar), str(main_jar), str(r_jar)] + [str(p) for p in test_runtime_jars]
+        classpath = [str(tools.android_jar), str(main_jar), str(uniffi_jar), str(r_jar)] + [str(p) for p in test_runtime_jars]
         cmd = [
-            tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", os.pathsep.join(str(p) for p in compiler_jars),
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
             "-no-stdlib", "-no-reflect", "-jvm-target", "17",
+            f"-Xbackend-threads={max(1, jobs)}",
             *kotlin_plugin_flags(plugins),
             "-classpath", os.pathsep.join(classpath),
             "-d", str(classes),
@@ -2172,10 +2306,10 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
             if name.endswith("Test.class") and "$" not in name
         )
     require(bool(test_classes), "no JUnit test classes found")
-    classpath = [str(test_jar), str(main_jar), str(r_jar), str(tools.android_jar)] + [
+    classpath = [str(test_jar), str(main_jar), str(uniffi_jar), str(r_jar), str(tools.android_jar)] + [
         str(p) for p in test_runtime_jars
     ]
-    cmd = [tools.java, "-Xmx1024m", "-cp", os.pathsep.join(classpath),
+    cmd = [tools.java, "-Xmx1024m", *SHORT_JVM_FLAGS, "-cp", os.pathsep.join(classpath),
            "org.junit.runner.JUnitCore", *test_classes]
     result = run_cmd(cmd, cwd=APP_ROOT, env=tools.env, timeout=300)
     match = re.search(r"OK \((\d+) tests?\)", result)
@@ -2192,7 +2326,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Build the Velox Android app directly with the Android SDK.")
     parser.add_argument("--cache-dir", default=None, help="override shared user cache directory")
     parser.add_argument("--offline", action="store_true", help="only use already cached, verified artifacts")
-    parser.add_argument("--jobs", type=int, default=min(4, os.cpu_count() or 1), help="parallel jobs (clamped to 4)")
+    parser.add_argument("--jobs", type=int, default=min(8, os.cpu_count() or 1), help="parallel jobs (clamped to 8)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     def add_common(p: argparse.ArgumentParser) -> None:
@@ -2210,7 +2344,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     args = parser.parse_args(argv)
     if args.jobs < 1:
         parser.error("--jobs must be >= 1")
-    args.jobs = min(4, args.jobs)
+    args.jobs = min(8, args.jobs)
     return args
 
 def main(argv: list[str] | None = None) -> int:
