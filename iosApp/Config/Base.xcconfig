@@ -31,4 +31,6 @@ INFOPLIST_KEY_UISupportedInterfaceOrientations_iPhone = UIInterfaceOrientationPo
 INFOPLIST_KEY_UISupportedInterfaceOrientations_iPad = UIInterfaceOrientationPortrait UIInterfaceOrientationPortraitUpsideDown UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight
 INFOPLIST_KEY_LSApplicationCategoryType = public.app-category.entertainment
 INFOPLIST_KEY_NSPrincipalClass[sdk=macosx*] = NSApplication
+// YES adds a line about playback to Library/Caches/playback-record.jsonl every ten seconds.
+VELOX_PLAYBACK_RECORD = NO
 #include? "Local.xcconfig"

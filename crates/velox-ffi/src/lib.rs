@@ -14,6 +14,8 @@ use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleL
 uniffi::setup_scaffolding!();
 
 mod adjust;
+#[cfg(target_os = "android")]
+mod android_jni;
 mod library;
 mod quality;
 mod subtitle_offers;

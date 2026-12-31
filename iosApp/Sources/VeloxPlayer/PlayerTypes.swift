@@ -103,6 +103,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var secondarySubtitleTrackId: Int64?
     var queue: FfiQueueState?
     var openError: FfiOpenError?
+    var loopStartMs: UInt64?
+    var loopEndMs: UInt64?
 
     init() {}
 
@@ -191,5 +193,7 @@ struct PlayerSnapshot: Sendable, Equatable {
         secondarySubtitleTrackId = state.secondarySubtitleTrackId
         queue = state.queue
         openError = state.openError
+        loopStartMs = state.loopStartMs
+        loopEndMs = state.loopEndMs
     }
 }

@@ -1,4 +1,9 @@
-//! Puts a development database with an outdated schema out of the way.
+//! Replaces a development database with an outdated schema.
+//!
+//! Its rows are carried into a new database. If that is not possible, a new
+//! empty one is created. Either way the old database is renamed and kept.
+
+mod carry;
 
 use crate::{schema, StorageError};
 use rusqlite::{Connection, OpenFlags};
@@ -12,26 +17,50 @@ const MARK: &str = ".set-aside-";
 const KEPT: usize = 2;
 const SIDE_FILES: [&str; 3] = ["", "-wal", "-shm"];
 
-/// Renames the database at `path` when it has the current version number but
+/// Replaces the database at `path` when it has the current version number but
 /// was built from other statements. Does nothing once the app is released, or
 /// for any other version.
 pub(crate) fn set_aside_if_stale(path: &Path, unreleased: bool) -> Result<(), StorageError> {
     if !unreleased || !path.is_file() || !is_stale(&connect(path)?)? {
         return Ok(());
     }
-    let target = move_away(path).map_err(|error| {
+    let replaced = replace(path).map_err(|error| {
         StorageError::InvalidState(format!(
             "cannot set aside the outdated development database: {error}"
         ))
     })?;
-    if let Some(target) = target {
-        tracing::warn!(
-            kept = %target.display(),
-            "the database schema changed; the old database was renamed and a new one is created"
-        );
+    if let Some((kept, carried)) = replaced {
+        if carried {
+            tracing::info!(
+                kept = %kept.display(),
+                "the database schema changed; the library was carried into a new database"
+            );
+        } else {
+            tracing::warn!(
+                kept = %kept.display(),
+                "the database schema changed; the old database was renamed and a new one is created"
+            );
+        }
         remove_older(path);
     }
     Ok(())
+}
+
+/// Returns the name the old database is kept under and whether its rows were
+/// carried over, or `None` if it was replaced meanwhile.
+fn replace(path: &Path) -> Result<Option<(PathBuf, bool)>, String> {
+    let Some(lock) = lock_stale(path)? else {
+        return Ok(None);
+    };
+    let kept = free_name(path, &lock)?;
+    match carry::carry(path, lock, &kept) {
+        Ok(()) => Ok(Some((kept, true))),
+        Err(error) => {
+            tracing::warn!(%error, "the library could not be carried over");
+            carry::remove_unfinished(path);
+            Ok(move_away(path)?.map(|kept| (kept, false)))
+        }
+    }
 }
 
 fn connect(path: &Path) -> Result<Connection, StorageError> {
@@ -46,8 +75,9 @@ fn is_stale(connection: &Connection) -> Result<bool, StorageError> {
     Ok(version == schema::CURRENT_SCHEMA_VERSION && built != schema::fingerprint())
 }
 
-/// Returns the new name, or `None` if the database was replaced meanwhile.
-fn move_away(path: &Path) -> Result<Option<PathBuf>, String> {
+/// Takes the database for this process alone, or returns `None` if it is no
+/// longer stale.
+fn lock_stale(path: &Path) -> Result<Option<Connection>, String> {
     let text = |error: rusqlite::Error| error.to_string();
     let lock = connect(path).map_err(|error| error.to_string())?;
     // In this mode the first access fails while anyone else has the file open.
@@ -62,17 +92,32 @@ fn move_away(path: &Path) -> Result<Option<PathBuf>, String> {
     // cannot separate data from it.
     lock.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))
         .map_err(text)?;
-    let stamp: String = lock
+    Ok(Some(lock))
+}
+
+/// A name for the old database that nothing has yet.
+fn free_name(path: &Path, connection: &Connection) -> Result<PathBuf, String> {
+    let stamp: String = connection
         .query_row("SELECT strftime('%Y%m%d-%H%M%f', 'now')", [], |row| {
             row.get(0)
         })
-        .map_err(text)?;
+        .map_err(|error| error.to_string())?;
     let mut target = with_suffix(path, &format!("{MARK}{stamp}"));
     let mut number = 1;
     while target.exists() {
         number += 1;
         target = with_suffix(path, &format!("{MARK}{stamp}-{number}"));
     }
+    Ok(target)
+}
+
+/// Renames the database without carrying anything over. Returns the new name,
+/// or `None` if the database was replaced meanwhile.
+fn move_away(path: &Path) -> Result<Option<PathBuf>, String> {
+    let Some(lock) = lock_stale(path)? else {
+        return Ok(None);
+    };
+    let target = free_name(path, &lock)?;
     rename_all(path, &target).map_err(|error| error.to_string())?;
     Ok(Some(target))
 }
@@ -103,7 +148,7 @@ fn rename_all(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// Whether `rest` is what follows [`MARK`] in a name given by [`move_away`].
+/// Whether `rest` is what follows [`MARK`] in a name given by [`free_name`].
 fn is_stamp(rest: &str) -> bool {
     let shape = "00000000-000000.000";
     rest.len() >= shape.len()

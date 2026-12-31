@@ -29,6 +29,8 @@ struct PlayerPanel: View {
     @State private var direction = 0.0
     /// The rate the slider asked for and the player has not reported yet.
     @State private var sentRate: Double?
+    /// Wide enough for "1.25×" at any text size.
+    @ScaledMetric private var presetWidth = 46.0
 
     private var tabs: [PlayerPanelTab] {
         model.chapters.isEmpty ? [.audio, .subtitles] : PlayerPanelTab.allCases
@@ -268,7 +270,7 @@ struct PlayerPanel: View {
         .padding(.top, -14)
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityHidden(true)
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 46), spacing: 6)], spacing: 6) {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: presetWidth), spacing: 6)], spacing: 6) {
             ForEach(SpeedScale.presets, id: \.self) { preset in
                 let chosen = abs(rate - preset) < 0.001
                 Button {
@@ -287,6 +289,7 @@ struct PlayerPanel: View {
                 .accessibilityIdentifier("playerSpeed-\(SpeedScale.label(preset))")
             }
         }
+        PlayerAdjustSections(model: model, page: page, locale: locale)
     }
 
     // MARK: - Parts

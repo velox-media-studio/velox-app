@@ -50,12 +50,43 @@ import io.github.veloxmediastudio.velox.ui.theme.VeloxSpace
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 import io.github.veloxmediastudio.velox.ui.theme.glass
 
+import android.graphics.Bitmap
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.asImageBitmap
+import io.github.veloxmediastudio.velox.core.ArtworkPipeline
+import io.github.veloxmediastudio.velox.data.model.ImageRef
+
+val LocalArtworkPipeline = staticCompositionLocalOf<ArtworkPipeline?> { null }
+
 @Composable
 fun rememberArtId(key: String?): Int {
     val context = LocalContext.current
     return remember(key) {
-        if (key.isNullOrBlank()) 0 else context.resources.getIdentifier(key, "drawable", context.packageName)
+        if (key.isNullOrBlank() || key.startsWith("core:") || key.startsWith("file:")) 0
+        else context.resources.getIdentifier(key, "drawable", context.packageName)
     }
+}
+
+@Composable
+fun ArtImage(
+    imageRef: ImageRef?,
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    alpha: Float = 1f,
+    minWidthPx: Int = 360,
+) {
+    ArtImage(
+        artKey = imageRef?.toKey(),
+        modifier = modifier,
+        contentScale = contentScale,
+        alpha = alpha,
+        minWidthPx = minWidthPx,
+    )
 }
 
 @Composable
@@ -64,23 +95,56 @@ fun ArtImage(
     modifier: Modifier = Modifier,
     contentScale: ContentScale = ContentScale.Crop,
     alpha: Float = 1f,
+    minWidthPx: Int = 360,
 ) {
-    val id = rememberArtId(artKey)
+    val ref = remember(artKey) { ImageRef.fromKey(artKey) }
     val colors = LocalVeloxColors.current
-    if (id != 0) {
-        androidx.compose.foundation.Image(
-            painter = painterResource(id),
-            contentDescription = null,
-            modifier = modifier,
-            contentScale = contentScale,
-            alpha = alpha,
-        )
-    } else {
-        Box(
-            modifier = modifier.background(
-                Brush.linearGradient(listOf(colors.rs, colors.g)),
-            ),
-        )
+    when (ref) {
+        is ImageRef.Asset -> {
+            val id = rememberArtId(ref.name)
+            if (id != 0) {
+                Image(
+                    painter = painterResource(id),
+                    contentDescription = null,
+                    modifier = modifier,
+                    contentScale = contentScale,
+                    alpha = alpha,
+                )
+            } else {
+                Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+            }
+        }
+        is ImageRef.Core, is ImageRef.LocalFile -> {
+            val pipeline = LocalArtworkPipeline.current
+            var bitmap by remember(ref, minWidthPx) { mutableStateOf<Bitmap?>(pipeline?.cached(ref, minWidthPx)) }
+            LaunchedEffect(ref, minWidthPx, pipeline) {
+                if (pipeline == null) return@LaunchedEffect
+                if (bitmap == null) {
+                    bitmap = pipeline.load(ref, minWidthPx)
+                }
+                if (bitmap == null) {
+                    pipeline.retrySignal.collect {
+                        val loaded = pipeline.load(ref, minWidthPx)
+                        if (loaded != null) bitmap = loaded
+                    }
+                }
+            }
+            val bmp = bitmap
+            if (bmp != null) {
+                Image(
+                    bitmap = bmp.asImageBitmap(),
+                    contentDescription = null,
+                    modifier = modifier,
+                    contentScale = contentScale,
+                    alpha = alpha,
+                )
+            } else {
+                Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+            }
+        }
+        null -> {
+            Box(modifier = modifier.background(Brush.linearGradient(listOf(colors.rs, colors.g))))
+        }
     }
 }
 
