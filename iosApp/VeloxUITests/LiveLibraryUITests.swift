@@ -147,10 +147,13 @@ final class LiveLibraryUITests: XCTestCase {
         finishAdding(app)
         openLibrary(app)
         let scanning = app.descendants(matching: .any)["libraryScan"].firstMatch
-        if scanning.waitForExistence(timeout: 20) {
-            _ = app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30)
-            sleep(1)
-            shot("13-scanning")
+        let seen = scanning.waitForExistence(timeout: 20)
+        _ = app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30)
+        sleep(1)
+        shot("13-scanning")
+        if seen {
+            sleep(6)
+            shot("13b-scanning-later")
         } else {
             XCTFail("the scan was over before it could be seen")
         }
@@ -478,6 +481,8 @@ final class LiveLibraryUITests: XCTestCase {
         let entry = tab(app, "媒体库")
         // A title's page on the iPad has no sidebar.
         if isPad, !entry.waitForExistence(timeout: 3), app.buttons["backButton"].exists { goBack(app) }
+        // Upright, the sidebar is away and the wall is what is open.
+        if isPad, !entry.waitForExistence(timeout: 3), app.buttons["wallPoster"].firstMatch.exists { return }
         // The tab bar shrinks on a scrolled page.
         if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(entry.waitForExistence(timeout: 30))
