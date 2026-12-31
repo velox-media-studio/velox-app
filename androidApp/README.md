@@ -99,11 +99,16 @@ match the Chinese prototype; UI strings also include English in
 ## Versions
 
 - Kotlin 2.5.0 with Compose and kotlinx.serialization compiler plugins
-- Compose BOM 2026.09.00 (Compose 1.12.1, Material3 1.4.0)
+- Compose 1.12.1, Material3 1.4.0, Material icons 1.7.8
 - Navigation 3 1.2.2
 - compileSdk/targetSdk 37, minSdk 26, Build-Tools 37.0.0, JVM target 17
 - Android manifest merger 32.5.3, R8 9.6.3
 
-Compose BOM 2026.09.00 is used instead of newer BOMs because newer Compose
+The versions are written in `build.py` (`COMPOSE_VERSION`,
+`MATERIAL3_VERSION`, `MATERIAL_ICONS_VERSION`). Each Compose artifact is pinned
+directly, with no BOM. To upgrade, change the number there and run
+`build.py lock`.
+
+Compose stays at 1.12.1 rather than a newer release because newer Compose
 artifacts declare `minCompileMinorSdk=1` (compileSdk 37.1) while this machine
 has the Android 37.0 platform installed.

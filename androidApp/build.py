@@ -71,19 +71,19 @@ DEX_CACHE_VERSION = "v1"
 MODULE_ATTR_PREFIX = "org.gradle."
 
 # Versions for direct dependencies come from the former version catalog.
-# Dependencies without a version are managed by the Compose BOM.
-RUNTIME_PLATFORMS = [
-    ("androidx.compose", "compose-bom", "2026.09.00"),
-]
+# Each Compose artifact is pinned to its own version here; no BOM is used.
+COMPOSE_VERSION = "1.12.1"
+MATERIAL3_VERSION = "1.4.0"
+MATERIAL_ICONS_VERSION = "1.7.8"
 RUNTIME_DIRECT = [
     ("androidx.activity", "activity-compose", "1.13.1"),
     ("androidx.lifecycle", "lifecycle-runtime-compose", "2.11.1"),
     ("androidx.lifecycle", "lifecycle-viewmodel-compose", "2.11.1"),
-    ("androidx.compose.ui", "ui", None),
-    ("androidx.compose.foundation", "foundation", None),
-    ("androidx.compose.material3", "material3", None),
-    ("androidx.compose.material3", "material3-adaptive-navigation-suite", None),
-    ("androidx.compose.material", "material-icons-extended", None),
+    ("androidx.compose.ui", "ui", COMPOSE_VERSION),
+    ("androidx.compose.foundation", "foundation", COMPOSE_VERSION),
+    ("androidx.compose.material3", "material3", MATERIAL3_VERSION),
+    ("androidx.compose.material3", "material3-adaptive-navigation-suite", MATERIAL3_VERSION),
+    ("androidx.compose.material", "material-icons-extended", MATERIAL_ICONS_VERSION),
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
     ("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
@@ -104,10 +104,10 @@ TEST_DIRECT = [
     ("org.jetbrains.kotlinx", "kotlinx-coroutines-test", "1.11.0"),
 ]
 DIRECT_GROUPS = {
-    "runtime": {"platforms": RUNTIME_PLATFORMS, "deps": RUNTIME_DIRECT},
-    "compiler": {"platforms": [], "deps": COMPILER_DIRECT},
-    "manifest_merger": {"platforms": [], "deps": MANIFEST_MERGER_DIRECT},
-    "test": {"platforms": [], "deps": TEST_DIRECT},
+    "runtime": RUNTIME_DIRECT,
+    "compiler": COMPILER_DIRECT,
+    "manifest_merger": MANIFEST_MERGER_DIRECT,
+    "test": TEST_DIRECT,
 }
 
 
@@ -688,16 +688,6 @@ class MetadataLoader:
         self._pom_cache[key] = data
         return data
 
-    def load_bom_managed(self, group: str, artifact: str, version: str) -> dict[tuple[str, str], str]:
-        last_exc: Exception | None = None
-        for repo in _repo_order(group):
-            try:
-                data = self.effective_pom(group, artifact, version, repo)
-                return data["managed"]
-            except FileNotFoundError as exc:
-                last_exc = exc
-        raise BuildError(f"failed to load BOM {group}:{artifact}:{version}: {last_exc}")
-
     @staticmethod
     def _select_variant(module: dict, prefer_android: bool = True) -> dict | None:
         best = None
@@ -830,37 +820,29 @@ class MetadataLoader:
                 "deps": pom["deps"],
                 "constraints": [],
                 "artifact": artifact_info,
-                "managed": pom["managed"],
             }
             self._meta_cache[key] = info
             return info
         raise BuildError(f"dependency metadata not found for {group}:{artifact}:{version}: {last}")
 
 
-def resolve_group(spec: dict, loader: MetadataLoader, prefer_android: bool = True) -> list[dict]:
-    managed: dict[tuple[str, str], str] = {}
-    for g, a, v in spec.get("platforms", []):
-        managed.update(loader.load_bom_managed(g, a, v))
+def resolve_group(direct: list[tuple[str, str, str | None]], loader: MetadataLoader,
+                  prefer_android: bool = True) -> list[dict]:
     dep_requests: dict[tuple[str, str], set[str]] = {}
     cons_requests: dict[tuple[str, str], set[str]] = {}
     processed: set[tuple[tuple[str, str], str]] = set()
     infos: dict[tuple[tuple[str, str], str], dict] = {}
 
-    for g, a, v in spec.get("deps", []):
-        dep_requests.setdefault((g, a), set()).add(v or managed.get((g, a), ""))
-    for key, versions in dep_requests.items():
-        if not versions or "" in versions:
-            require(bool(managed.get(key)), f"no version or BOM constraint for {key[0]}:{key[1]}")
+    for g, a, v in direct:
+        require(bool(v), f"no version for direct dependency {g}:{a}")
+        dep_requests.setdefault((g, a), set()).add(v)
 
     chosen: dict[tuple[str, str], str] = {}
     while True:
         new_work = False
         for key, versions in dep_requests.items():
             all_versions = set(versions) | cons_requests.get(key, set())
-            all_versions.discard("")
-            if not all_versions:
-                require(bool(managed.get(key)), f"no version or BOM constraint for {key[0]}:{key[1]}")
-                all_versions = {managed[key]}
+            require(bool(all_versions), f"no version for {key[0]}:{key[1]}")
             current = chosen.get(key)
             best = select_highest_version(all_versions)
             if current != best:
@@ -875,9 +857,9 @@ def resolve_group(spec: dict, loader: MetadataLoader, prefer_android: bool = Tru
             infos[marker] = info
             for g, a, v in info.get("deps", []):
                 dep_key = (g, a)
-                resolved = v or managed.get(dep_key)
+                resolved = v
                 if not resolved:
-                    # Some POM dependencies omit versions when constrained by a platform.
+                    # Some POM dependencies omit versions and rely on the version already chosen.
                     if dep_key in dep_requests and chosen.get(dep_key):
                         resolved = chosen[dep_key]
                 require(bool(resolved), f"missing version for transitive dependency {g}:{a} (from {key[0]}:{key[1]}:{version})")
@@ -956,9 +938,9 @@ def write_lock(cache: DiskCache, path: Path = LOCK_PATH) -> None:
     loader = MetadataLoader(cache)
     groups: dict[str, list[dict]] = {}
     total = 0
-    for group_name, spec in DIRECT_GROUPS.items():
+    for group_name, direct in DIRECT_GROUPS.items():
         log(f"Resolving {group_name} dependencies")
-        artifacts = resolve_group(spec, loader, prefer_android=(group_name == "runtime"))
+        artifacts = resolve_group(direct, loader, prefer_android=(group_name == "runtime"))
         entries = []
         for artifact in artifacts:
             url = artifact["url"]
