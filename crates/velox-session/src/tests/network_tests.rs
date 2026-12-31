@@ -330,6 +330,8 @@ fn a_retry_connects_again_once_and_keeps_what_was_chosen() {
     env.session.set_audio_delay(120).unwrap();
     env.session.set_subtitle_delay(250).unwrap();
     env.session.select_audio_track(2).unwrap();
+    env.session.set_loop_start(10_000).unwrap();
+    env.session.set_loop_end(60_000).unwrap();
     env.session.test_settle();
     broken_off(&env);
     assert!(reaches(&env, PlaybackStatus::Error));
@@ -354,6 +356,8 @@ fn a_retry_connects_again_once_and_keeps_what_was_chosen() {
     }
     let state = env.session.state();
     assert_eq!(state.speed, 1.5);
+    assert_eq!(state.ab_loop.start_ms, Some(10_000));
+    assert_eq!(state.ab_loop.end_ms, Some(60_000));
     let queue = state.queue.unwrap();
     assert_eq!(queue.mode, QueueMode::RepeatAll);
     assert_eq!(queue.after_playback, AfterPlayback::Pause);

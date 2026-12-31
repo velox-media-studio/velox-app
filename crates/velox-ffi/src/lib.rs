@@ -13,6 +13,7 @@ use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleL
 
 uniffi::setup_scaffolding!();
 
+mod adjust;
 mod library;
 mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
@@ -884,6 +885,12 @@ pub struct FfiPlayerState {
     pub open_error: Option<FfiOpenError>,
     /// False while video decoding is switched off.
     pub video_enabled: bool,
+    pub picture: adjust::FfiPictureSettings,
+    pub sound: adjust::FfiSoundSettings,
+    pub subtitle_style: adjust::FfiSubtitleStyle,
+    /// The A-B loop. It runs once both ends are set.
+    pub loop_start_ms: Option<u64>,
+    pub loop_end_ms: Option<u64>,
 }
 
 impl Default for FfiPlayerState {
@@ -923,6 +930,11 @@ impl From<PlayerState> for FfiPlayerState {
             queue: value.queue.map(Into::into),
             open_error: value.open_error.map(Into::into),
             video_enabled: value.video_enabled,
+            picture: value.picture.into(),
+            sound: value.sound.into(),
+            subtitle_style: value.subtitle_style.into(),
+            loop_start_ms: value.ab_loop.start_ms,
+            loop_end_ms: value.ab_loop.end_ms,
         }
     }
 }

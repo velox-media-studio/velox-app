@@ -4,6 +4,7 @@
 //! I/O, or clock. The shell feeds it [`Input`]s and carries out the returned
 //! [`Effect`]s in order. See `docs/design/playback-session.md`.
 
+mod adjust;
 mod attempt;
 pub mod bridge;
 mod commands;
@@ -25,6 +26,7 @@ mod tests;
 pub use props::Prop;
 pub use types::*;
 
+use adjust::Adjust;
 use attempt::{Attempt, Held, JobRecord, PlayerFile, Prefetch, Unsettled};
 use order::QueueOrder;
 use player::{Dial, Sent};
@@ -81,6 +83,7 @@ pub struct SessionCore<R> {
     video: Dial<bool>,
     volume: f64,
     volume_sent: f64,
+    adjust: Adjust,
     sleep: Sleep,
     order: QueueOrder<CoreItem<R>>,
     after: AfterPlayback,
@@ -135,6 +138,7 @@ impl<R: Clone> SessionCore<R> {
     pub fn new(config: PlayerConfig, options: CoreOptions) -> Self {
         let order = QueueOrder::new(options.shuffle_seed);
         Self {
+            adjust: Adjust::new(&config),
             options,
             config,
             now: 0,
@@ -240,6 +244,7 @@ impl<R: Clone> SessionCore<R> {
         self.pace_subtitles();
         self.pump_prefetch();
         self.sync_player();
+        self.sync_adjust();
         self.answer_flushes();
         self.publish();
         self.refresh_timer();
@@ -332,10 +337,19 @@ impl<R: Clone> SessionCore<R> {
         let waiting = self.next_waiting_check();
         let tick = self.next_sleep_tick();
         let unseen = self.attempt.as_ref().and_then(Attempt::seen_deadline);
-        let next = [tick, seek_check, end_recheck, end_wait, waiting, unseen]
-            .into_iter()
-            .flatten()
-            .min();
+        let adjust = self.next_adjust_check();
+        let next = [
+            tick,
+            seek_check,
+            end_recheck,
+            end_wait,
+            waiting,
+            unseen,
+            adjust,
+        ]
+        .into_iter()
+        .flatten()
+        .min();
         if next != self.timer {
             self.timer = next;
             self.emit(Effect::SetTimer(next));

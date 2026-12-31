@@ -109,6 +109,9 @@ pub(super) struct Content {
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub video_track: Option<i64>,
+    pub ab_loop: velox_player::AbLoop,
+    /// Position to save once the player has answered, after a jump of its own.
+    pub save_jump: bool,
     /// Largest size of the file the player has reported, to notice it shrink.
     pub opened_bytes: Option<u64>,
     /// Its size on disk when the player reported the end.

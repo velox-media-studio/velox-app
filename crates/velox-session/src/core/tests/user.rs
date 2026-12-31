@@ -46,7 +46,7 @@ impl World {
             0 => "missing".to_string(),
             len => keys[rng.below(len as u64) as usize].0.clone(),
         };
-        let command = match rng.below(46) {
+        let command = match rng.below(54) {
             0 => {
                 let source = self.items(&mut rng, 1).remove(0).source;
                 Command::Open(OpenSpec {
@@ -162,8 +162,37 @@ impl World {
                 Command::CancelCompanionDownload { path }
             }
             44 => Command::Retry,
-            _ => Command::SelectSecondarySubtitle(Some(1 + rng.below(3) as i64)),
+            45 => Command::SelectSecondarySubtitle(Some(1 + rng.below(3) as i64)),
+            _ => Command::Adjust(random_adjust(&mut rng)),
         };
         self.command(command)
+    }
+}
+
+fn random_adjust(rng: &mut Rng) -> AdjustCommand {
+    let mut picture = velox_player::PictureSettings::default();
+    let mut sound = velox_player::SoundSettings::default();
+    let mut style = velox_player::SubtitleStyle::default();
+    let backward = rng.below(2) == 0;
+    match rng.below(8) {
+        0 => {
+            picture.brightness = rng.below(3) as i32 * 10;
+            picture.hardware_decoding = rng.below(3) != 0;
+            AdjustCommand::Picture(picture)
+        }
+        1 => {
+            sound.boost_percent = 100 + rng.below(3) as u32 * 50;
+            sound.night_mode = rng.below(4) == 0;
+            AdjustCommand::Sound(sound)
+        }
+        2 => {
+            style.size_percent = 100 + rng.below(3) as u32 * 20;
+            AdjustCommand::SubtitleStyle(style)
+        }
+        3 => AdjustCommand::StepFrame { backward },
+        4 => AdjustCommand::StepSubtitle { backward },
+        5 => AdjustCommand::SetLoopStart(rng.below(8) * 5_000),
+        6 => AdjustCommand::SetLoopEnd(rng.below(9) * 5_000),
+        _ => AdjustCommand::ClearLoop,
     }
 }

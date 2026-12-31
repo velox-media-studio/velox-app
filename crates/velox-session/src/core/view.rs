@@ -71,6 +71,9 @@ impl<R: Clone> SessionCore<R> {
             volume: self.volume,
             is_muted: self.muted.want,
             video_enabled: self.video.want,
+            picture: self.picture_settings(),
+            sound: self.adjust.sound.clone(),
+            subtitle_style: self.adjust.style.clone(),
             queue: self.queue_view.clone().map(|mut queue| {
                 queue.sleep_timer = self.sleep.timer;
                 queue.sleep_remaining_ms = self.sleep.shown_ms;
@@ -82,6 +85,7 @@ impl<R: Clone> SessionCore<R> {
             return state;
         };
         state.paused = self.paused.want;
+        state.ab_loop = attempt.content.ab_loop;
         (state.position_ms, state.buffered_ms) = self.shown_position();
         match &attempt.phase {
             Phase::Resolving(_) | Phase::Preparing(_) if !attempt.reload => {
