@@ -10,6 +10,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/playback.yml"
+      - ".github/gdb-runner.sh"
   push:
     branches: [main]
     paths:
@@ -17,6 +18,7 @@ on:
       - "Cargo.toml"
       - "Cargo.lock"
       - ".github/workflows/playback.yml"
+      - ".github/gdb-runner.sh"
   workflow_dispatch:
 
 permissions:
@@ -62,7 +64,7 @@ jobs:
         run: |
           apt-get update -qq
           apt-get install -y -qq --no-install-recommends \
-            libmpv2 ffmpeg samba samba-common-bin sudo procps python3 zstd
+            libmpv2 ffmpeg samba samba-common-bin sudo procps python3 zstd gdb
           dpkg-query -W libmpv2 ffmpeg samba
           rustc --version
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -103,6 +105,8 @@ jobs:
         run: |
           export VELOX_SMB_TEST_SAMBA_CTL="$PWD/crates/velox-smb/tests/samba/smb_ctl.sh"
           cargo test --locked -p velox-ffi --lib core::tests::real_playback
+          # A crash here has happened once without a trace; gdb prints one.
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_GNU_RUNNER="$PWD/.github/gdb-runner.sh" \
           cargo test --locked -p velox-ffi --lib core::tests::journey \
             -- --test-threads=6 --nocapture
 

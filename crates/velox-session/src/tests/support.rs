@@ -638,6 +638,8 @@ pub(super) fn open_local_ready(env: &TestEnv, name: &str, request: OpenRequest) 
         "local open never loaded {name}: {:?}",
         env.bridge.last_load()
     );
+    // Events for a load are ignored until its reply is in.
+    env.session.test_wait_player_quiet();
     let id = env.bridge.last_entry_id();
     env.session
         .on_event(PlayerEvent::StartFile { entry_id: id })
@@ -875,6 +877,8 @@ pub(super) fn open_source_ready(
         wait_until(Duration::from_secs(2), || env.bridge.load_count() > before),
         "source open never loaded {name}"
     );
+    // Events for a load are ignored until its reply is in.
+    env.session.test_wait_player_quiet();
     let id = env.bridge.last_entry_id();
     env.session
         .on_event(PlayerEvent::StartFile { entry_id: id })
