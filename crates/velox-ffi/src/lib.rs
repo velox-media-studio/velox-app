@@ -17,6 +17,10 @@ mod adjust;
 #[cfg(target_os = "android")]
 mod android_jni;
 mod library;
+mod preview;
+pub use preview::{
+    FfiPreviewListener, FfiPreviewPicture, FfiPreviewPolicy, FfiPreviewUnavailable,
+};
 mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
 #[path = "core/mod.rs"]

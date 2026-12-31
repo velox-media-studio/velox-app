@@ -411,6 +411,18 @@ impl Entry {
 }
 
 impl MediaResolver for Entry {
+    fn resolve_beside<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        Box::pin(async move {
+            let core = self.core.upgrade().ok_or(SessionError::Closed)?;
+            // The file loaded last, without noting anything about this load.
+            let (source_id, path, _) = self.locate(&core, true).await.map_err(resolve_error)?;
+            super::playback::resolve_beside(core, source_id, path, cancel).await
+        })
+    }
+
     fn resolve<'a>(
         &'a self,
         cancel: CancellationToken,

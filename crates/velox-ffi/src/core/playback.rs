@@ -9,7 +9,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
 use velox_protocol::{path_segments, MediaSource, ProtocolError};
 use velox_session::{
-    BoxFuture, MediaHold, MediaLocation, MediaResolver, PlayingMark, ResolvedMedia, SessionError,
+    BoxFuture, MediaHold, MediaLocation, MediaResolver, PlayingMark, PreviewIdentity,
+    ResolvedMedia, SessionError,
 };
 use velox_sources::LocalFile;
 use velox_storage::VeloxDatabase;
@@ -107,7 +108,54 @@ struct SourceFile {
     file_id: Option<u64>,
 }
 
+/// The same file once more, for the seek bar pictures: nothing is recorded and
+/// no connection is made afresh.
+pub(super) async fn resolve_beside(
+    core: Arc<CoreShared>,
+    source_id: u64,
+    path: String,
+    cancel: CancellationToken,
+) -> Result<ResolvedMedia, SessionError> {
+    let worker = Arc::clone(&core);
+    let loading = core.run(async move {
+        // A number that is given keeps `prepare` from looking the file up.
+        let (media, _) = prepare(&worker, source_id, &path, Some(0)).await?;
+        let streams = matches!(media, Media::Stream { .. });
+        let media = media.resolved(&worker, source_id);
+        if !streams {
+            return Ok(media);
+        }
+        let stat = worker.manager.stat(source_id, &path).await.ok();
+        let modified = stat
+            .and_then(|entry| entry.modified)
+            .and_then(|time| time.duration_since(UNIX_EPOCH).ok())
+            .and_then(|since| i64::try_from(since.as_secs()).ok());
+        Ok(media.with_preview_identity(PreviewIdentity {
+            source: format!("s{source_id}"),
+            path,
+            // The session puts the size of the opened source here.
+            size: 0,
+            modified,
+        }))
+    });
+    tokio::select! {
+        biased;
+        _ = cancel.cancelled() => Err(SessionError::Cancelled),
+        media = loading => media.map_err(resolve_error),
+    }
+}
+
 impl MediaResolver for SourceFile {
+    fn resolve_beside<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        Box::pin(async move {
+            let core = self.core.upgrade().ok_or(SessionError::Closed)?;
+            resolve_beside(core, self.source_id, self.path.clone(), cancel).await
+        })
+    }
+
     fn resolve<'a>(
         &'a self,
         cancel: CancellationToken,
