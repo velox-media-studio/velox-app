@@ -92,6 +92,7 @@ var package = Package(
                 "PlayerRuleTests.swift",
                 "PlayerTrackNameTests.swift",
                 "PlaylistRuleTests.swift",
+                "QualityBadgeTests.swift",
                 "ScrubTests.swift",
                 "SearchTests.swift",
                 "SettingsTests.swift",

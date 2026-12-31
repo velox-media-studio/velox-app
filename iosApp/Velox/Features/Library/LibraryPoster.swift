@@ -127,6 +127,10 @@ struct LibraryPosterFace: View {
             }
         }
         .frame(width: width, height: width * WallLayout.posterRatio)
+        .overlay(alignment: .topLeading) {
+            PosterBadge(badges: item.badges)
+                .padding(5)
+        }
         .overlay(alignment: .topTrailing) {
             if let left = item.unwatchedEpisodes, left > 0 {
                 Text(verbatim: "\(left)")
@@ -183,7 +187,9 @@ struct TextPoster: View {
                 .lineLimit(4)
                 .padding(.leading, width * 0.09)
                 .padding(.trailing, (item.unwatchedEpisodes ?? 0) > 0 ? 32 : width * 0.07)
-                .padding(.top, width * WallLayout.posterRatio * 0.08)
+                // Below the quality mark, where there is one.
+                .padding(.top, max(width * WallLayout.posterRatio * 0.08,
+                                   QualityBadgeRules.poster(item.badges).isEmpty ? 0 : 28))
             Text(verbatim: [item.year.map(String.init), item.genres.first].compactMap { $0 }.joined(separator: " · "))
                 .font(.system(size: max(11, width * 0.076)))
                 .foregroundStyle(palette.dimText)

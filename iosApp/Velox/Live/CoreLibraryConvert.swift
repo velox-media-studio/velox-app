@@ -55,7 +55,8 @@ nonisolated extension WallItem {
             watched: value.watched, lastPlayedAtEpochSec: value.lastPlayedAtEpochSec,
             available: value.available, indexLetter: value.indexLetter,
             poster: picture(value.poster), progressPercent: value.progressPercent,
-            seasonCount: value.seasonCount, unwatchedEpisodes: value.unwatchedEpisodes)
+            seasonCount: value.seasonCount, unwatchedEpisodes: value.unwatchedEpisodes,
+            badges: value.badges.map(QualityBadge.init))
     }
 }
 
@@ -127,6 +128,31 @@ nonisolated extension HdrFormat {
         case .hdr10Plus: self = .hdr10Plus
         case .hlg: self = .hlg
         case .dolbyVision: self = .dolbyVision
+        }
+    }
+}
+
+nonisolated extension QualityBadge {
+    init(_ value: FfiQualityBadge) {
+        self = switch value {
+        case .uhd8k: .uhd8k
+        case .uhd4k: .uhd4k
+        case .qhd1440: .qhd1440
+        case .hd1080: .hd1080
+        case .hd720: .hd720
+        case .sd: .sd
+        case .dolbyVision: .dolbyVision
+        case .hdr10Plus: .hdr10Plus
+        case .hdr10: .hdr10
+        case .hlg: .hlg
+        case .dolbyAtmos: .dolbyAtmos
+        case .dtsX: .dtsX
+        case .trueHd: .trueHD
+        case .dtsHd: .dtsHD
+        case .surround71: .surround71
+        case .surround61: .surround61
+        case .surround51: .surround51
+        case .frameRate(let fps): .frameRate(fps)
         }
     }
 }
@@ -231,6 +257,6 @@ nonisolated extension MovieVersion {
             fileName: value.fileName, folder: value.folder, part: value.part,
             resolution: value.resolution.map(ResolutionBucket.init), hasAtmos: value.hasAtmos,
             bitRateBps: value.bitRateBps, tracks: value.tracks.map(MediaTrack.init),
-            durationMs: value.file.metadata.durationMs)
+            durationMs: value.file.metadata.durationMs, badges: value.badges.map(QualityBadge.init))
     }
 }

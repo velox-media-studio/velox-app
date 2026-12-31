@@ -776,6 +776,10 @@ struct SeriesDetailLoadedView: View {
             )
             MetaLine(parts: metaParts, palette: palette)
                 .padding(.top, 6)
+            if !detail.badges.isEmpty {
+                QualityBadges(badges: detail.badges, palette: palette)
+                    .padding(.top, 8)
+            }
             resumeButton(palette: palette, compact: compact)
                 .padding(.top, 18)
             if allOffline {

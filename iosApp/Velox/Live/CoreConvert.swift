@@ -158,7 +158,7 @@ nonisolated extension FolderEntry {
             pinned: value.pinned, fileId: value.fileId, title: value.title,
             movieId: value.movieId, episodeId: value.episodeId,
             progress: value.progress.map(PlayState.init), watched: value.watched,
-            durationMs: value.durationMs)
+            durationMs: value.durationMs, badges: value.badges.map(QualityBadge.init))
     }
 }
 

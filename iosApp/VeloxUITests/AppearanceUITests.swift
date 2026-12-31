@@ -161,7 +161,7 @@ final class AppearanceUITests: XCTestCase {
             targets = [
                 ("detailTitle", "title", 3.0),
                 ("metaLine", "meta", 4.5),
-                ("specBadge", "specs", 4.5),
+                ("qualityBadges", "specs", 4.5),
                 ("playButton", "playButton", 4.5),
                 ("playFromStartButton", "playFromStart", 4.5),
                 ("markWatchedButton", "markWatched", 4.5),
