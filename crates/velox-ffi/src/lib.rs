@@ -1157,6 +1157,8 @@ fn open_request(
 #[derive(uniffi::Object)]
 pub struct FfiPlayerSession {
     inner: Arc<PlayerSession>,
+    /// Set for a session that saves into the library.
+    library: Option<Arc<velox_storage::VeloxDatabase>>,
 }
 
 #[uniffi::export]
@@ -1182,7 +1184,10 @@ impl FfiPlayerSession {
             PathBuf::from(cache_dir),
         )
         .map_err(session_error)?;
-        Ok(Arc::new(Self { inner }))
+        Ok(Arc::new(Self {
+            inner,
+            library: None,
+        }))
     }
 
     /// Opens an absolute local path directly in mpv, bypassing the proxy.

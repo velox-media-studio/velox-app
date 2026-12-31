@@ -10,7 +10,7 @@ use velox_model::library::{
 use velox_model::quality::{AudioKind, QualityBadge};
 
 use QualityBadge::{
-    DolbyAtmos, DolbyVision, FrameRate, Hd720, Hdr10, Hdr10Plus, Surround71, Uhd4k,
+    DolbyAtmos, DolbyVision, DtsX, FrameRate, Hd1080, Hd720, Hdr10, Hdr10Plus, Surround71, Uhd4k,
 };
 
 fn rich_probe() -> FileProbe {
@@ -20,6 +20,16 @@ fn rich_probe() -> FileProbe {
         best_audio: Some(AudioKind::Atmos),
         best_audio_channels: Some(8),
         ..probe_meta(3840, 2160, HdrFormat::DolbyVision)
+    }
+}
+
+fn local(size: u64) -> FileMetadata {
+    FileMetadata {
+        width: None,
+        height: None,
+        hdr_format: None,
+        audio_channels: None,
+        ..file_meta(size)
     }
 }
 
@@ -36,7 +46,10 @@ fn facts_are_written_cleared_when_the_file_changes_and_read_again() {
     let db = t.inner();
     let source = create_source(db, "facts");
     let name = "Test.Clip.720p.mkv";
-    let (file_id, _) = add_movie(db, source.id, name, "Test Clip", Some(1));
+    scan_files(db, source.id, &[scanned(name, local(1000))]);
+    let file_id = db.list_folder(source.id, "").expect("folder")[0].file_id;
+    db.test_write_movie_scrape(&[file_id], &movie_scrape("Test Clip", Some(1)))
+        .expect("movie");
     let full = vec![
         Uhd4k,
         DolbyVision,
@@ -50,7 +63,7 @@ fn facts_are_written_cleared_when_the_file_changes_and_read_again() {
     db.write_file_probe(file_id, &rich_probe()).expect("probe");
     assert_eq!(badges(db, file_id), full);
 
-    scan_files(db, source.id, &[scanned(name, file_meta(2000))]);
+    scan_files(db, source.id, &[scanned(name, local(2000))]);
     assert_eq!(badges(db, file_id), vec![Hd720], "changed: cleared");
 
     let targets = db.media_info_targets(&[file_id]).expect("targets");
@@ -70,7 +83,10 @@ fn a_file_that_cannot_be_read_keeps_the_badges_of_its_name() {
     let t = TestDb::new();
     let db = t.inner();
     let source = create_source(db, "unreadable");
-    let (file_id, _) = add_movie(db, source.id, "Test.Clip.720p.mkv", "Test Clip", None);
+    scan_files(db, source.id, &[scanned("Test.Clip.720p.mkv", local(1000))]);
+    let file_id = db.list_folder(source.id, "").expect("folder")[0].file_id;
+    db.test_write_movie_scrape(&[file_id], &movie_scrape("Test Clip", None))
+        .expect("movie");
     let target = db.media_info_targets(&[file_id]).expect("targets")[0].clone();
     db.write_media_info(&[MediaInfoResult {
         file_id,
@@ -80,6 +96,42 @@ fn a_file_that_cannot_be_read_keeps_the_badges_of_its_name() {
     }])
     .expect("write");
     assert_eq!(badges(db, file_id), vec![Hd720]);
+}
+
+/// What a file with these values has after the schema changed: not read
+/// again yet, with the size, range and channels read before.
+#[test]
+fn values_kept_without_a_header_read_count_and_the_name_fills_the_rest() {
+    let t = TestDb::new();
+    let db = t.inner();
+    db.write_conn()
+        .expect("write conn")
+        .execute_batch(
+            "INSERT INTO sources (id, kind, name, address, available, created_at_epoch_sec)
+             VALUES (7, 'local', 'Near', '/near', 1, 0);
+             INSERT INTO files (id, source_id, locator, size_bytes, width, height, hdr_format,
+                                audio_channels, first_seen_at_epoch_sec, in_library, probed)
+             VALUES (1, 7, 'Test.Clip.720p.Atmos.5.1.60fps.mkv', 10, 3840, 2160,
+                     'dolby_vision', 8, 0, 1, 0),
+                    (2, 7, 'Test.Clip.HDR10+.DTS-X.7.1.mkv', 10, 1920, 1080, 'sdr',
+                     NULL, 0, 1, 0);",
+        )
+        .expect("fill");
+    assert_eq!(
+        badges(db, 1),
+        vec![
+            Uhd4k,
+            DolbyVision,
+            DolbyAtmos,
+            Surround71,
+            FrameRate { fps: 60 }
+        ]
+    );
+    // No HDR10+ on a picture known to be SDR.
+    assert_eq!(badges(db, 2), vec![Hd1080, DtsX, Surround71]);
+    let folder = db.list_folder(7, "").expect("folder");
+    let first = folder.iter().find(|f| f.file_id == 1).expect("file");
+    assert_eq!(first.quality.expect("facts").badges(), badges(db, 1));
 }
 
 /// One film with two files, one show with two episodes, one file outside the
@@ -225,6 +277,7 @@ fn poster_badges_of_a_page_in_ten_thousand_films() {
         }
         (velox_test_support::thread_cpu_time() - start).as_secs_f64() * 50.0
     };
+    time(true); // Warms the cache, so that neither side pays for it.
     let (without, with) = (time(false), time(true));
     println!(
         "page of 50 in 10000 films: {without:.2} ms, with badges {with:.2} ms, extra {:.2} ms",

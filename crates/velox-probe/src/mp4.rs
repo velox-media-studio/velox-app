@@ -1550,10 +1550,13 @@ fn average_frame_rate(reader: &Reader<'_>, track: &Mp4Track) -> Option<u32> {
         let len = entries.checked_mul(8).filter(|len| *len <= 512 * 1024)?;
         let body = reader.cached(stts.data_offset + 8, len);
         (body.len() == len).then(|| {
-            body.chunks_exact(8).fold((0, 0), |(frames, ticks), e| {
-                let n = be32(&e[..4]);
-                (frames + n, ticks + n * be32(&e[4..]))
-            })
+            body.as_chunks::<8>()
+                .0
+                .iter()
+                .fold((0, 0), |(frames, ticks), e| {
+                    let n = be32(&e[..4]);
+                    (frames + n, ticks + n * be32(&e[4..]))
+                })
         })
     });
     let (frames, ticks) = match durations {

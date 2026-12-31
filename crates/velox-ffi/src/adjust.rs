@@ -2,6 +2,7 @@
 //! what is playing.
 
 use super::{session_error, FfiHdrType, FfiPlayerSession, VeloxFfiError};
+use crate::quality::add_recorded_hdr10_plus;
 use velox_player::{
     AudioDetails, Deinterlace, PictureSettings, PlaybackDetails, SoundSettings, SubtitleBackground,
     SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
@@ -194,7 +195,12 @@ impl FfiPlayerSession {
 
     /// What is playing right now. Cheap enough to call once a second.
     pub fn playback_details(&self) -> FfiPlaybackDetails {
-        self.inner.playback_details().into()
+        let mut details: FfiPlaybackDetails = self.inner.playback_details().into();
+        add_recorded_hdr10_plus(&mut details.badges, || {
+            let (library, file_id) = (self.library.as_ref()?, self.inner.current_file_id()?);
+            library.quality_badges(file_id).ok()
+        });
+        details
     }
 }
 

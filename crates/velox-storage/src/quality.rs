@@ -6,12 +6,13 @@ use std::collections::HashMap;
 use rusqlite::{Connection, Row};
 use velox_model::library::{LibraryItem, MediaType};
 use velox_model::quality::{AudioKind, QualityBadge, QualityFacts};
+use velox_model::HdrFormat;
 
 use crate::util::{file_name_of_locator, hdr_from_str};
-use crate::StorageError;
+use crate::{StorageError, VeloxDatabase};
 
 /// The columns [`quality_from_row`] reads, in its order.
-pub(crate) const QUALITY_COLUMNS: [&str; 8] = [
+pub(crate) const QUALITY_COLUMNS: [&str; 9] = [
     "probed",
     "width",
     "height",
@@ -20,6 +21,7 @@ pub(crate) const QUALITY_COLUMNS: [&str; 8] = [
     "best_audio",
     "best_audio_channels",
     "frame_rate_milli",
+    "audio_channels",
 ];
 
 fn columns(table: &str) -> String {
@@ -28,18 +30,24 @@ fn columns(table: &str) -> String {
         .join(", ")
 }
 
-/// `None` while the header has not been read, could not be, or told nothing
-/// about picture or sound.
-pub(crate) fn quality_from_row(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<QualityFacts>> {
-    if row.get::<_, i64>(at)? != 1 {
-        return Ok(None);
-    }
+/// What is known of a file from its record; `None` without a picture size or a
+/// channel count, when the name is all there is.
+///
+/// A record can hold values without the header having been read here: they
+/// came with a server's listing, or were kept when the schema changed. They
+/// count, and the name fills in what they do not say.
+pub(crate) fn quality_from_row(
+    row: &Row<'_>,
+    at: usize,
+    file_name: &str,
+) -> rusqlite::Result<Option<QualityFacts>> {
+    let probed = row.get::<_, i64>(at)? == 1;
     let number = |offset| -> rusqlite::Result<Option<u32>> {
         Ok(row
             .get::<_, Option<i64>>(at + offset)?
             .and_then(|value| u32::try_from(value).ok()))
     };
-    let facts = QualityFacts {
+    let mut facts = QualityFacts {
         width: number(1)?,
         height: number(2)?,
         hdr: row
@@ -54,16 +62,44 @@ pub(crate) fn quality_from_row(row: &Row<'_>, at: usize) -> rusqlite::Result<Opt
         audio_channels: number(6)?,
         frame_rate_milli: number(7)?,
     };
-    Ok((facts.width.is_some() || facts.audio_channels.is_some()).then_some(facts))
+    if !probed {
+        // Only a header read tells the best track apart from the default one.
+        facts.audio_channels = facts.audio_channels.or(number(8)?);
+    }
+    if facts.width.is_none() && facts.audio_channels.is_none() {
+        return Ok(None);
+    }
+    if !probed {
+        let named = velox_metadata::quality_from_name(file_name);
+        facts.width = facts.width.or(named.width);
+        facts.height = facts.height.or(named.height);
+        facts.hdr = facts.hdr.or(named.hdr);
+        facts.best_audio = facts.best_audio.or(named.best_audio);
+        facts.audio_channels = facts.audio_channels.or(named.audio_channels);
+        facts.frame_rate_milli = facts.frame_rate_milli.or(named.frame_rate_milli);
+        facts.has_hdr10_plus |=
+            named.has_hdr10_plus && !matches!(facts.hdr, Some(HdrFormat::Sdr | HdrFormat::Hlg));
+    }
+    Ok(Some(facts))
 }
 
 fn badges_of(row: &Row<'_>, locator_at: usize) -> rusqlite::Result<Vec<QualityBadge>> {
     let locator: String = row.get(locator_at)?;
-    let header = quality_from_row(row, locator_at + 1)?;
-    Ok(velox_metadata::file_badges(
-        file_name_of_locator(&locator),
-        header.as_ref(),
-    ))
+    let name = file_name_of_locator(&locator);
+    let header = quality_from_row(row, locator_at + 1, name)?;
+    Ok(velox_metadata::file_badges(name, header.as_ref()))
+}
+
+impl VeloxDatabase {
+    /// The badges of one file, as its page shows them.
+    ///
+    /// Blocking: performs synchronous SQLite I/O.
+    pub fn quality_badges(&self, file_id: u64) -> Result<Vec<QualityBadge>, StorageError> {
+        let conn = self.read_conn()?;
+        Ok(badges_by_file(&conn, &[file_id])?
+            .remove(&file_id)
+            .unwrap_or_default())
+    }
 }
 
 fn id_list(ids: impl Iterator<Item = u64>) -> String {

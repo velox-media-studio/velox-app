@@ -82,3 +82,46 @@ pub(crate) fn playing_badges(details: &PlaybackDetails) -> Vec<FfiQualityBadge> 
     };
     ffi_badges(facts.badges())
 }
+
+/// The player only names Dolby Vision; HDR10+ beside it is known from the
+/// file's record.
+pub(crate) fn add_recorded_hdr10_plus(
+    badges: &mut Vec<FfiQualityBadge>,
+    recorded: impl FnOnce() -> Option<Vec<QualityBadge>>,
+) {
+    let Some(dolby) = badges
+        .iter()
+        .position(|badge| *badge == FfiQualityBadge::DolbyVision)
+    else {
+        return;
+    };
+    if !badges.contains(&FfiQualityBadge::Hdr10Plus)
+        && recorded().is_some_and(|known| known.contains(&QualityBadge::Hdr10Plus))
+    {
+        badges.insert(dolby + 1, FfiQualityBadge::Hdr10Plus);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use FfiQualityBadge::{DolbyVision, Hd1080, Hdr10, Hdr10Plus, Uhd4k};
+
+    #[test]
+    fn recorded_hdr10_plus_joins_only_a_dolby_vision_picture() {
+        let recorded = || Some(vec![QualityBadge::Hdr10Plus]);
+        let mut badges = vec![Uhd4k, DolbyVision];
+        add_recorded_hdr10_plus(&mut badges, recorded);
+        assert_eq!(badges, vec![Uhd4k, DolbyVision, Hdr10Plus]);
+        add_recorded_hdr10_plus(&mut badges, recorded);
+        assert_eq!(badges.len(), 3, "not twice");
+
+        let mut badges = vec![Hd1080, Hdr10];
+        add_recorded_hdr10_plus(&mut badges, || panic!("not looked up"));
+        assert_eq!(badges, vec![Hd1080, Hdr10]);
+
+        let mut badges = vec![DolbyVision];
+        add_recorded_hdr10_plus(&mut badges, || None);
+        assert_eq!(badges, vec![DolbyVision]);
+    }
+}
