@@ -289,7 +289,9 @@ public final class PlayerModel {
     }
 
     private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
-        ensureEngine().openTarget(request, paused: paused, picture: FfiPictureSettings(picture)) { [weak self] result in
+        ensureEngine().openTarget(
+            request, paused: paused, picture: FfiPictureSettings(picture), subtitles: subtitlePlacement
+        ) { [weak self] result in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
                     self?.finishSourceOpen(result, request: request, ticket: ticket, paused: paused)
@@ -387,7 +389,7 @@ public final class PlayerModel {
         }
         engine.open(
             path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId,
-            picture: FfiPictureSettings(picture)
+            picture: FfiPictureSettings(picture), subtitles: subtitlePlacement
         ) { [weak self] openId, error in
             DispatchQueue.main.async { [weak self] in
                 MainActor.assumeIsolated {
@@ -897,6 +899,9 @@ public final class PlayerModel {
     @ObservationIgnored var pictureKey: String?
     /// The show of a list of episodes, for items not read yet.
     @ObservationIgnored var listShow: String?
+    /// Where the player was last asked to put text subtitles.
+    @ObservationIgnored var subtitlePlacement = FfiSubtitlePlacement(
+        belowPicture: false, scalePercent: 100, pictureOnTop: false)
 
     public private(set) var video = PlayerVideoInfo()
     public private(set) var secondarySubtitleTrackId: Int64?

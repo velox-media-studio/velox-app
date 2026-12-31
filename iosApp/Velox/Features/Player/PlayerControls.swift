@@ -131,6 +131,8 @@ struct PlayerControls: View {
     /// The width the panel takes from the right.
     let taken: Double
     let headline: String?
+    /// The words over the progress bar of a phone held upright.
+    let words: UprightWords
     let showsTransport: Bool
     /// The three keys in the middle are up.
     let showsKeys: Bool
@@ -142,7 +144,7 @@ struct PlayerControls: View {
     private var side: Double {
         switch layout {
         case .phoneSideways: 58
-        case .phoneUpright: 16
+        case .phoneUpright: 14
         case .pad: 36
         case .mac: 24
         }
@@ -157,7 +159,7 @@ struct PlayerControls: View {
     private var top: Double {
         switch layout {
         case .phoneSideways: max(14, safe.top)
-        case .phoneUpright: max(14, safe.top + 4)
+        case .phoneUpright: UprightLayout.topInset(safe: safe.top)
         case .pad: max(36, safe.top + 8)
         case .mac: max(24, safe.top + 8)
         }
@@ -166,7 +168,7 @@ struct PlayerControls: View {
     private var bottom: Double {
         switch layout {
         case .phoneSideways: max(18, safe.bottom)
-        case .phoneUpright: max(18, safe.bottom + 4)
+        case .phoneUpright: UprightLayout.bottomInset(safe: safe.bottom)
         case .pad: max(28, safe.bottom + 8)
         case .mac: 16
         }
@@ -174,6 +176,17 @@ struct PlayerControls: View {
 
     var body: some View {
         let _ = PlayerDrawCount.note("controls")
+        Group {
+            if layout == .phoneUpright {
+                upright
+            } else {
+                wideScreen
+            }
+        }
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    private var wideScreen: some View {
         ZStack {
             // Left out rather than made transparent: after a spell at opacity 0
             // the middle key went on passing taps through to the picture.
@@ -196,7 +209,47 @@ struct PlayerControls: View {
             .padding(.leading, leading)
             .padding(.trailing, trailing)
         }
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// Everything but the two round buttons at the top is within reach of a thumb.
+    private var upright: some View {
+        VStack(spacing: 0) {
+            header.padding(.horizontal, side)
+            Spacer(minLength: 0)
+            if showsTransport {
+                VStack(spacing: UprightMetrics.gap) {
+                    PlayerUprightHeading(words: words, hidden: model.position.isScrubbing) { turnButton }
+                        .padding(.horizontal, UprightMetrics.side)
+                    PlayerTimeline(model: model, page: page, locale: locale, timeInset: 6)
+                        .padding(.horizontal, UprightMetrics.side - 6)
+                        .zIndex(1)
+                    // Room for the keys also before there is a picture.
+                    ZStack {
+                        if showsKeys { uprightKeys }
+                    }
+                    .frame(height: UprightMetrics.keys)
+                    actions
+                        .padding(UprightMetrics.barPadding)
+                        .veloxGlass(cornerRadius: 20)
+                        .padding(.horizontal, 10)
+                }
+            }
+        }
+        .padding(.top, top)
+        .padding(.bottom, bottom)
+    }
+
+    @ViewBuilder private var turnButton: some View {
+        #if os(iOS)
+        PlayerIconButton(
+            icon: "rectangle.portrait.rotate",
+            label: L10n.string(layout == .phoneUpright ? "turn.sideways" : "turn.upright", locale: locale, table: "Player"),
+            identifier: "playerTurn", glass: true
+        ) {
+            PlayerOrientation.shared.turn()
+            page.show()
+        }
+        #endif
     }
 
     private var header: some View {
@@ -205,21 +258,24 @@ struct PlayerControls: View {
                 icon: layout == .mac ? "chevron.left" : "xmark",
                 label: L10n.string("player.close", locale: locale), identifier: "playerClose",
                 glass: isPhone, action: onClose)
-            VStack(alignment: .leading, spacing: 0) {
-                Text(verbatim: model.title ?? "")
-                    .playerFont(16, weight: .semibold)
-                    .foregroundStyle(.white)
-                    .accessibilityIdentifier("playerTitle")
-                if let headline {
-                    Text(verbatim: headline)
-                        .playerFont(13)
-                        .foregroundStyle(Color(hex: 0xCFCCC5))
-                        .accessibilityIdentifier("playerHeadline")
+            if layout != .phoneUpright {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(verbatim: model.title ?? "")
+                        .playerFont(16, weight: .semibold)
+                        .foregroundStyle(.white)
+                        .accessibilityIdentifier("playerTitle")
+                    if let headline {
+                        Text(verbatim: headline)
+                            .playerFont(13)
+                            .foregroundStyle(Color(hex: 0xCFCCC5))
+                            .accessibilityIdentifier("playerHeadline")
+                    }
                 }
+                .lineLimit(1)
+                .shadow(color: .black.opacity(0.5), radius: 2)
             }
-            .lineLimit(1)
-            .shadow(color: .black.opacity(0.5), radius: 2)
             Spacer(minLength: 8)
+            if layout == .phoneSideways, showsTransport, taken == 0 { turnButton }
             if layout != .mac, showsTransport {
                 PlayerIconButton(
                     icon: "lock", label: L10n.string("lock", locale: locale, table: "Player"),
@@ -239,6 +295,21 @@ struct PlayerControls: View {
             PlayerIconButton(
                 icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
                 identifier: "playerForward30", size: 30, diameter: 64, glass: isPhone
+            ) { skip(30_000) }
+        }
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    private var uprightKeys: some View {
+        HStack(spacing: 36) {
+            PlayerIconButton(
+                icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
+                identifier: "playerRewind10", size: 30, diameter: 54
+            ) { skip(-10_000) }
+            PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true, busy: busy)
+            PlayerIconButton(
+                icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
+                identifier: "playerForward30", size: 30, diameter: 54
             ) { skip(30_000) }
         }
         .environment(\.layoutDirection, .leftToRight)
@@ -289,8 +360,8 @@ struct PlayerControls: View {
                 icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
                 run: .open(.tabs(.picture)), isOn: settings, showsText: layout == .phoneUpright),
         ]
-        // The upright phone has no room for it, and the Mac none in the design.
-        if layout == .phoneSideways || layout == .pad {
+        // The Mac has none in the design.
+        if layout != .mac {
             let fit = model.picture.general.fit
             list.insert(
                 Action(
@@ -317,15 +388,17 @@ struct PlayerControls: View {
     @ViewBuilder private var rows: some View {
         switch layout {
         case .phoneUpright:
-            HStack(alignment: .top, spacing: 0) {
+            HStack(spacing: 0) {
                 ForEach(actionList, id: \.identifier) { action in
-                    button(action) {
-                        VStack(spacing: 4) {
-                            Image(systemName: action.icon).font(.system(size: 21))
-                            Text(verbatim: action.text).playerFont(12, weight: .medium)
+                    button(action, corner: 17) {
+                        VStack(spacing: 3) {
+                            Image(systemName: action.icon).font(.system(size: 21)).frame(height: 24)
+                            Text(verbatim: action.text).playerFont(11.5, weight: .medium)
                                 .lineLimit(2).multilineTextAlignment(.center)
+                                .minimumScaleFactor(0.8)
                         }
-                        .frame(maxWidth: .infinity, minHeight: 52)
+                        .padding(.horizontal, 2)
+                        .frame(maxWidth: .infinity, minHeight: UprightMetrics.buttonHeight)
                     }
                 }
             }
@@ -392,8 +465,13 @@ struct PlayerControls: View {
         }
     }
 
-    private func button<Label: View>(_ action: Action, @ViewBuilder label: () -> Label) -> some View {
-        Button {
+    /// Lit and touched within a capsule, or a rectangle with `corner`.
+    private func button<Label: View>(
+        _ action: Action, corner: Double? = nil, @ViewBuilder label: () -> Label
+    ) -> some View {
+        let shape = corner.map { AnyShape(RoundedRectangle(cornerRadius: $0, style: .continuous)) }
+            ?? AnyShape(Capsule())
+        return Button {
             switch action.run {
             case .open(let kind): page.open(kind)
             case .now(let perform):
@@ -403,8 +481,8 @@ struct PlayerControls: View {
         } label: {
             label()
                 .foregroundStyle(.white.opacity(action.isEnabled ? 1 : 0.35))
-                .background(action.isOn ? Color.white.opacity(0.17) : .clear, in: Capsule())
-                .contentShape(Capsule())
+                .background(action.isOn ? Color.white.opacity(0.17) : .clear, in: shape)
+                .contentShape(shape)
         }
         .buttonStyle(PlayerPressStyle())
         .disabled(!action.isEnabled)

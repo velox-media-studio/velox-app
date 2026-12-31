@@ -36,6 +36,9 @@ struct PlayerScreenView: View {
     @State private var sourceError: SourceError?
     /// Set once something has been waited for long enough to say so.
     @State private var spinning = false
+    /// How tall the upright phone's page is from the title down, above the
+    /// lower safe area. A guess until it has been measured.
+    @State private var lowerHeight = 270.0
     #if os(iOS)
     @State private var levels = PlayerDeviceLevels()
     #endif
@@ -88,7 +91,7 @@ struct PlayerScreenView: View {
             item: model.queue?.currentKey, width: model.video.width, height: model.video.height)
         ) { _, _ in
             #if os(iOS)
-            if let upright = PlayerRotation.isUpright(
+            if let upright = PlayerTurning.isUpright(
                 width: model.video.width, height: model.video.height,
                 rotation: model.video.rotation - Int32(model.picture.shape.rotation)) {
                 PlayerOrientation.shared.videoShape(isUpright: upright)
@@ -106,7 +109,7 @@ struct PlayerScreenView: View {
             if !Task.isCancelled { spinning = waiting }
         }
         #if DEBUG
-        .task(id: model.durationMs == nil) { holdScrubForScreenshot() }
+        .task(id: model.durationMs == nil) { await holdScrubForScreenshot() }
         .task(id: model.durationMs == nil) { await sweepForDrawCount() }
         #if os(iOS)
         .task { await probeBrightness() }
@@ -152,19 +155,49 @@ struct PlayerScreenView: View {
         var taken: PlayerStage.Panel
     }
 
+    private func shownAspect(_ size: CGSize) -> Double {
+        PictureRules.shownAspect(
+            file: model.video.aspect ?? 16.0 / 9, turnedOnSide: abs(model.video.rotation % 180) == 90,
+            choice: model.picture, window: size.height > 0 ? size.width / size.height : 0)
+    }
+
+    /// The layout of a screen held upright; nil for every other page.
+    private func upright(
+        _ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets, panelOpen: Bool
+    ) -> UprightLayout? {
+        let fills = model.picture.general.fit != .fit
+        switch kind {
+        case .phoneUpright:
+            return .phone(
+                width: size.width, height: size.height, safeTop: safe.top, safeBottom: safe.bottom,
+                controls: lowerHeight, aspect: shownAspect(size), fills: fills, panelOpen: panelOpen)
+        case .pad where size.width < size.height && size.width >= UprightLayout.narrowestPad:
+            return .pad(
+                width: size.width, height: size.height, safeTop: safe.top, aspect: shownAspect(size),
+                fills: fills, panelOpen: panelOpen)
+        default:
+            return nil
+        }
+    }
+
+    private func sheet(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> PlayerSheet? {
+        upright(kind, size: size, safe: safe, panelOpen: true).map { _ in kind == .pad ? .pad : .phone }
+    }
+
     private func panelPlace(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> PanelPlace {
+        // Held upright, a sheet under the picture, out to the edges.
+        if let top = upright(kind, size: size, safe: safe, panelOpen: true)?.panelTop {
+            let height = size.height - top
+            return PanelPlace(
+                width: size.width, height: height, trailing: 0, top: top, bottom: 0, radius: 28,
+                taken: .bottom(height))
+        }
         if kind == .mac {
             // A column of the window: to its edge, from top to bottom.
             let width = min(341.0, size.width)
             return PanelPlace(
                 width: width, height: size.height, trailing: 0, top: 0, bottom: 0, radius: 0,
                 taken: .side(width))
-        }
-        if kind == .phoneUpright {
-            let height = (size.height * 0.6).rounded()
-            return PanelPlace(
-                width: size.width - 16, height: height, trailing: 8, top: size.height - height - 8, bottom: 8,
-                radius: 36, taken: .bottom(height + 8))
         }
         let pad = kind == .pad
         let inset = pad ? 16.0 : 14
@@ -183,9 +216,10 @@ struct PlayerScreenView: View {
     }
 
     private func stageKey(_ kind: PlayerLayoutKind, size: CGSize, safe: EdgeInsets) -> StageKey {
-        let aspect = PictureRules.shownAspect(
-            file: model.video.aspect ?? 16.0 / 9, turnedOnSide: abs(model.video.rotation % 180) == 90,
-            choice: model.picture, window: size.height > 0 ? size.width / size.height : 0)
+        if let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil) {
+            return StageKey(size: tall.layer.size, stage: tall.stage, picture: tall.layer.size)
+        }
+        let aspect = shownAspect(size)
         let panel: PlayerStage.Panel = page.panel == nil ? .none : panelPlace(kind, size: size, safe: safe).taken
         let fitted = PlayerStage.fitted(width: size.width, height: size.height, aspect: aspect)
         return StageKey(
@@ -201,11 +235,18 @@ struct PlayerScreenView: View {
         let kind = layout(size)
         let place = panelPlace(kind, size: size, safe: safe)
         let stage = stageKey(kind, size: size, safe: safe)
-        let side = page.panel != nil && kind != .phoneUpright
+        let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil)
+        let side = page.panel != nil && tall == nil
         let stalled = isStalled
+        let words = UprightWords.of(model.currentItem, title: model.title, marks: headline, locale: locale)
+        let frame = tall?.layer ?? CGRect(origin: .zero, size: size)
+        let headerBottom = UprightLayout.headerBottom(safeTop: safe.top)
+        let belowHeader = kind == .phoneUpright ? headerBottom + 8 : nil
         return ZStack {
             Color.black
             PlayerSurface(host: model.layerHost)
+                .frame(width: frame.width, height: frame.height)
+                .position(x: frame.midX, y: frame.midY)
             // The one video layer still holds the previous film's last frame.
             if showsNothingYet { Color.black }
             input
@@ -218,24 +259,35 @@ struct PlayerScreenView: View {
 
             // Waiting is said in the middle of what the panel leaves free.
             status(
-                stalled: stalled, keys: showsKeys(kind, taken: side, stalled: stalled),
-                covered: covered(kind, place: place))
+                stalled: stalled, keys: showsKeys(kind, tall: tall != nil, taken: side, stalled: stalled),
+                covered: covered(place: place, upright: tall != nil), picture: tall?.picture,
+                bottom: tall?.panelTop.map { $0 - 8 } ?? size.height - UprightLayout.bottomInset(safe: safe.bottom))
 
-            chrome(kind, safe: safe, taken: side ? place.width + place.trailing : 0, stalled: stalled)
+            if kind == .phoneUpright {
+                PlayerUprightMeasure(words: words, width: size.width) {
+                    lowerHeight = $0 + UprightMetrics.fixedHeight
+                }
+            }
+
+            chrome(
+                kind, tall: tall != nil, safe: safe, taken: side ? place.width + place.trailing : 0,
+                stalled: stalled, words: words)
 
             PlayerLostBanner(
                 model: model, sourceName: sourceName,
-                top: max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
+                top: belowHeader ?? max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
 
-            panel(kind, place: place, headerTop: kind == .mac ? max(14, safe.top + 8) : 12)
+            panel(
+                kind, place: place, sheet: sheet(kind, size: size, safe: safe),
+                headerTop: kind == .mac ? max(14, safe.top + 8) : tall != nil && kind == .pad ? 14 : 12)
 
             if page.locked, page.unlockVisible {
                 PlayerUnlockButton(page: page, locale: locale, bottom: max(28, safe.bottom + 8))
                     .transition(.opacity)
             }
             PlayerHUDLayer(
-                page: page, top: kind == .phoneSideways ? 18 : max(54, safe.top + 8),
-                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110))
+                page: page, top: belowHeader ?? (kind == .phoneSideways ? 18 : max(54, safe.top + 8)),
+                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader)
             #if os(iOS)
             PlayerVolumeHost(levels: levels)
                 .frame(width: 1, height: 1)
@@ -250,11 +302,29 @@ struct PlayerScreenView: View {
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
             model.layerHost.setStage(new.stage, picture: new.picture, container: new.size, duration: duration)
         }
+        .onChange(of: subtitlePlacement(kind, tall: tall), initial: true) { _, place in
+            model.placeSubtitles(
+                belowPicture: place.below, pictureOnTop: place.onTop, scalePercent: place.scale)
+        }
     }
 
-    private func covered(_ kind: PlayerLayoutKind, place: PanelPlace) -> EdgeInsets {
+    private struct SubtitlePlace: Equatable {
+        var below = false
+        var onTop = false
+        var scale: UInt32 = 100
+    }
+
+    /// Only the upright phone moves subtitles or changes their size.
+    private func subtitlePlacement(_ kind: PlayerLayoutKind, tall: UprightLayout?) -> SubtitlePlace {
+        guard kind == .phoneUpright, let tall else { return SubtitlePlace() }
+        return SubtitlePlace(
+            below: tall.subtitlesBelow, onTop: tall.pictureOnTop,
+            scale: UprightLayout.subtitleScale(pictureHeight: tall.picture.height, panelOpen: page.panel != nil))
+    }
+
+    private func covered(place: PanelPlace, upright: Bool) -> EdgeInsets {
         guard page.panel != nil else { return EdgeInsets() }
-        return kind == .phoneUpright
+        return upright
             ? EdgeInsets(top: 0, leading: 0, bottom: place.height + place.bottom, trailing: 0)
             : EdgeInsets(top: 0, leading: 0, bottom: 0, trailing: place.width + place.trailing)
     }
@@ -263,17 +333,20 @@ struct PlayerScreenView: View {
         reduceMotion ? .easeOut(duration: 0.2) : .spring(response: 0.5, dampingFraction: 0.78)
     }
 
-    @ViewBuilder private func panel(_ kind: PlayerLayoutKind, place: PanelPlace, headerTop: Double) -> some View {
+    @ViewBuilder private func panel(
+        _ kind: PlayerLayoutKind, place: PanelPlace, sheet: PlayerSheet?, headerTop: Double
+    ) -> some View {
         if let shown = page.panel {
             PlayerPanel(
-                model: model, page: page, kind: shown, radius: place.radius, headerTop: headerTop, locale: locale)
+                model: model, page: page, kind: shown, radius: place.radius, headerTop: headerTop, locale: locale,
+                sheet: sheet)
                 .frame(width: place.width, height: place.height)
                 .padding(.trailing, place.trailing)
                 .padding(.top, place.top)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .transition(reduceMotion ? .opacity : .offset(
-                    x: kind == .phoneUpright ? 0 : place.width + place.trailing,
-                    y: kind == .phoneUpright ? place.height + place.bottom : 0
+                    x: sheet == nil ? place.width + place.trailing : 0,
+                    y: sheet == nil ? 0 : place.height
                 ).combined(with: .opacity))
                 .zIndex(1)
         }
@@ -569,9 +642,9 @@ struct PlayerScreenView: View {
         #endif
     }
 
-    private func chromeShown(_ kind: PlayerLayoutKind) -> Bool {
+    private func chromeShown(upright: Bool) -> Bool {
         // Held upright, the panel covers the lower part; the controls give way.
-        controlsShown && !(kind == .phoneUpright && page.panel != nil)
+        controlsShown && !(upright && page.panel != nil)
     }
 
     private func hasTransport(stalled: Bool) -> Bool {
@@ -580,18 +653,22 @@ struct PlayerScreenView: View {
 
     /// Rewind, play and forward: once there is a picture, and also while it
     /// buffers. Not while the progress bar is dragged.
-    private func showsKeys(_ kind: PlayerLayoutKind, taken: Bool, stalled: Bool) -> Bool {
-        chromeShown(kind) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
-            && !model.position.isScrubbing
+    private func showsKeys(_ kind: PlayerLayoutKind, tall: Bool, taken: Bool, stalled: Bool) -> Bool {
+        chromeShown(upright: tall) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            // Under the progress bar of an upright phone, the time bubble is clear of them.
+            && (kind == .phoneUpright || !model.position.isScrubbing)
     }
 
     @ViewBuilder private func chrome(
-        _ kind: PlayerLayoutKind, safe: EdgeInsets, taken: Double, stalled: Bool
+        _ kind: PlayerLayoutKind, tall: Bool, safe: EdgeInsets, taken: Double, stalled: Bool, words: UprightWords
     ) -> some View {
-        let shown = chromeShown(kind)
+        let shown = chromeShown(upright: tall)
         let transport = hasTransport(stalled: stalled)
         ZStack {
-            if shown, taken == 0 {
+            if shown, kind == .phoneUpright {
+                // It would dim the words of a lost link, which has no controls below.
+                if !stalled { PlayerUprightShade().allowsHitTesting(false) }
+            } else if shown, taken == 0 {
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.66), location: 0),
@@ -605,7 +682,8 @@ struct PlayerScreenView: View {
             if shown {
                 PlayerControls(
                     model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
-                    showsTransport: transport, showsKeys: showsKeys(kind, taken: taken > 0, stalled: stalled),
+                    words: words, showsTransport: transport,
+                    showsKeys: showsKeys(kind, tall: tall, taken: taken > 0, stalled: stalled),
                     busy: waiting && spinning, onClose: close, locale: locale)
             }
         }
@@ -639,13 +717,14 @@ struct PlayerScreenView: View {
         levels.attach()
         StatusBarStyleStore.shared.playerStyle = .lightContent
         let video = model.video
-        let known = PlayerRotation.isUpright(width: video.width, height: video.height, rotation: video.rotation)
+        let known = PlayerTurning.isUpright(width: video.width, height: video.height, rotation: video.rotation)
         PlayerOrientation.shared.playerOpened(videoIsUpright: known ?? app?.knownUpright)
         #endif
     }
 
     private func left() {
         model.layerHost.setStage(.full, picture: .zero, container: .zero, duration: 0)
+        model.placeSubtitles(belowPicture: false, pictureOnTop: false, scalePercent: 100)
         #if os(iOS)
         levels.detach()
         StatusBarStyleStore.shared.playerStyle = nil
@@ -655,10 +734,15 @@ struct PlayerScreenView: View {
 
     #if DEBUG
     /// `-veloxScrub 0.4` holds the progress bar there, as a finger would.
-    private func holdScrubForScreenshot() {
+    private func holdScrubForScreenshot() async {
         guard model.durationMs != nil,
               let share = PlayerPageState.argumentValue("-veloxScrub").flatMap(Double.init) else { return }
-        model.scrubMoved(to: share)
+        // Taken up again for a while: a page still turning drops the drag along
+        // with the bar it replaces.
+        for _ in 0..<4 {
+            model.scrubMoved(to: share)
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     /// `-veloxScrubSweep` drags along the progress bar, to count what is drawn
@@ -734,7 +818,9 @@ struct PlayerScreenView: View {
             .map(sourceStrings.sourceName) ?? model.title ?? ""
     }
 
-    @ViewBuilder private func status(stalled: Bool, keys: Bool, covered: EdgeInsets) -> some View {
+    @ViewBuilder private func status(
+        stalled: Bool, keys: Bool, covered: EdgeInsets, picture: CGRect?, bottom: Double
+    ) -> some View {
         if model.isDownloading {
             downloadingPage(covered: covered)
         } else if showsError {
@@ -745,6 +831,15 @@ struct PlayerScreenView: View {
             } else {
                 errorPage
             }
+        } else if stalled, let picture {
+            PlayerUprightLost(
+                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                picture: picture, bottom: bottom
+            ) {
+                ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
+            }
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("playerLost")
         } else if stalled {
             PlayerNoticePage(
                 title: String(format: text("lost.title"), sourceName), message: text("lost.text"),

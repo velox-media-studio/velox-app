@@ -341,6 +341,7 @@ fn real_subtitle_placement_changes_while_paused_and_stays() {
         .set_subtitle_placement(SubtitlePlacement {
             below_picture: true,
             scale_percent: 200,
+            ..Default::default()
         })
         .expect("place");
     wait_number(session, "video-align-y", -1.0);
@@ -359,6 +360,31 @@ fn real_subtitle_placement_changes_while_paused_and_stays() {
     wait_number(session, "video-align-y", 0.0);
     wait_property(session, "sub-use-margins", "no");
     wait_number(session, "sub-scale", 1.0);
+}
+
+#[test]
+fn real_picture_stays_on_top_with_the_subtitles_on_it() {
+    let Some((dir, harness)) = start("adjust-on-top") else {
+        return;
+    };
+    let session = harness.session();
+    open(session, video(&dir, 10), 323, true);
+    let below = SubtitlePlacement {
+        below_picture: true,
+        ..Default::default()
+    };
+    session.set_subtitle_placement(below).expect("below");
+    wait_property(session, "sub-use-margins", "yes");
+
+    session
+        .set_subtitle_placement(SubtitlePlacement {
+            picture_on_top: true,
+            ..Default::default()
+        })
+        .expect("on top");
+    wait_property(session, "sub-use-margins", "no");
+    wait_property(session, "sub-ass-force-margins", "no");
+    assert_eq!(number(session, "video-align-y"), -1.0);
 }
 
 #[test]
