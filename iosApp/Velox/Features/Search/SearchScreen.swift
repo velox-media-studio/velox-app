@@ -68,7 +68,8 @@ struct SearchScreen<Detail: View>: View {
         .veloxToast(message: $toast, palette: palette)
         .task {
             for await update in updates() {
-                if case .scan = update { continue }
+                // Progress alone is not worth asking again; the end of a scan is.
+                if case .scan(.some) = update { continue }
                 model.refresh()
             }
         }
@@ -100,6 +101,13 @@ struct SearchScreen<Detail: View>: View {
                     }
                 }
                 .onChange(of: model.focusRequests) { focused = true }
+                .task {
+                    // Picking the tab is asking to type. Not every iOS does
+                    // this by itself.
+                    guard model.isIdle, model.path.isEmpty else { return }
+                    try? await Task.sleep(for: .milliseconds(350))
+                    focused = true
+                }
         } else {
             fielded.hiddenNavigationBar()
         }

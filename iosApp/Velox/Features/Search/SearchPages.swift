@@ -62,6 +62,7 @@ struct SearchPersonPage: View {
                 }
             }
             .searchPagePadding()
+            .searchPushedTop()
         }
         .background(palette.background.ignoresSafeArea())
         .task { if works == nil { await load() } }
@@ -119,6 +120,7 @@ struct SearchGroupPageView: View {
                 }
             }
             .searchPagePadding()
+            .searchPushedTop()
         }
         .background(palette.background.ignoresSafeArea())
         .task { if page == nil { await load() } }

@@ -145,6 +145,7 @@ struct SearchResultsView: View {
                     lists
                 }
                 .searchPagePadding()
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("searchResults")
             }
             .scrollDismissesKeyboard(.immediately)
@@ -489,6 +490,15 @@ struct SearchPosterCard: View {
 }
 
 extension View {
+    /// A pushed page on the Mac has no bar of its own to keep it off the top.
+    func searchPushedTop() -> some View {
+        #if os(macOS)
+        padding(.top, 40)
+        #else
+        self
+        #endif
+    }
+
     /// The margins of a list on the search page, held to a readable width.
     func searchPagePadding() -> some View {
         modifier(SearchPagePadding())
