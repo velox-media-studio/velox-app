@@ -571,6 +571,52 @@ Where something does not work:
 - **The A-B loop** turns back when playback runs into B. A seek past B by the
   user plays on. Setting B at or behind the current position jumps to A.
 
+### Cutting black bars
+
+`crop_bars` (off by default) applies to every file. The bars are found by
+the session, not by the player: `velox_preview::bars` looks at the pictures
+of the seek bar frame grabber.
+
+- A row or column is content when more than 0.5% of its pixels are brighter
+  than 24 of 255. A picture with no content line, or whose content is under
+  20% of its area, is not counted.
+- A side is cut only when at least 3 counted pictures, and at least 40% of
+  them, have the thinnest bar seen on that side (within 1 pixel), and the bar
+  is at least 1.5% of the picture. Later pictures can only make a bar
+  thinner. So subtitles burnt into a bar, and passages that fill the whole
+  frame, are never cut away.
+- 8 pictures are taken at 8% to 90% of the file, up to 24 when fewer than 5
+  count. Pictures taken for the seek bar count too. With the seek bar
+  pictures switched off, the grabber is opened for the search and closed
+  after it. Network files wait for the buffer, except when the setting is
+  turned on during playback.
+- The player gets `video-crop` in source pixels, translated back from the
+  file's own rotation. It is also a per-file load option, so it does not
+  carry to the next file.
+- Results from 5 or more counted pictures are kept per file (`file_bars`,
+  dropped when the file changes) and cut from the first frame. Files outside
+  the library are remembered for the session.
+
+`PlayerState.bars` is `Unknown`, `Finding`, `NotFound` or `Found` with the
+part of each side that is black, standing as the file says. Audio-only,
+unseekable, transcoded and unknown-length media are `NotFound`.
+
+`video.display_width` and `display_height` are `video-out-params` `dw` and
+`dh`: with pixel shape and cut, before rotation. `width` and `height` stay
+the coded size.
+
+Limits: an aspect override chosen by the user applies to the whole frame, so
+with a cut the picture keeps the chosen shape; a file whose keyframes are too
+sparse to give 3 different pictures is not cut.
+
+### External audio files
+
+`add_audio_file` and `add_audio_fd` work like external subtitles: the file is
+selected, marked external, added again after a reload or retry, and let go
+with the item. A file that cannot be opened or holds no audio returns an
+error and leaves the sound as it was. Adding one writes no remembered track
+choice.
+
 ## 16. Subtitles beside a video on a network source
 
 For users of the FFI. A video from an SMB or WebDAV source gets the subtitle
@@ -662,6 +708,9 @@ Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
 Audio only, not seekable, unknown duration and server transcoding answer
 `Unavailable`. Nothing marks media as transcoded yet.
+
+The same grabber feeds the black bar search (section 15). Its pictures rank
+below those a finger asks for and above those fetched ahead.
 
 ## Hiding subtitles for a while
 
