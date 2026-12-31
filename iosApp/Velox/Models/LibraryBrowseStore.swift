@@ -68,6 +68,7 @@ final class LibraryBrowseStore {
         self.settleDelay = settleDelay
         self.calendar = calendar
         var query = WallQuery()
+        query.posterBadges = PosterBadgeChoice.stored(in: defaults) != .off
         if let sort = defaults?.string(forKey: Self.sortKey).flatMap(WallSort.init) {
             query.sort = sort
             query.direction = defaults?.string(forKey: Self.directionKey)
@@ -265,6 +266,16 @@ final class LibraryBrowseStore {
         } catch {
             fail()
         }
+    }
+
+    /// Reads the same wall again, in place, when the poster marks are turned
+    /// on or off.
+    func setPosterBadges(_ choice: PosterBadgeChoice) async {
+        let wanted = choice != .off
+        guard query.posterBadges != wanted else { return }
+        query.posterBadges = wanted
+        guard started else { return }
+        await refresh()
     }
 
     private func replaceQuery(_ next: WallQuery) {

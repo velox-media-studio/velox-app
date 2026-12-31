@@ -66,6 +66,8 @@ nonisolated struct WallQuery: Hashable, Sendable {
     var genre: String?
     var sort: WallSort = .addedAt
     var direction: SortDirection = .descending
+    /// Whether cards are to carry their quality badges.
+    var posterBadges = false
 
     /// A category or any filter narrows the wall; sorting does not.
     var isFiltered: Bool {
@@ -74,7 +76,7 @@ nonisolated struct WallQuery: Hashable, Sendable {
 
     /// The same sorting with every category and filter removed.
     var cleared: WallQuery {
-        WallQuery(sort: sort, direction: direction)
+        WallQuery(sort: sort, direction: direction, posterBadges: posterBadges)
     }
 }
 
@@ -104,6 +106,8 @@ nonisolated struct WallItem: Hashable, Sendable {
     var progressPercent: UInt8?
     var seasonCount: UInt32?
     var unwatchedEpisodes: UInt32?
+    /// Only filled when the query asks for poster marks.
+    var badges: [QualityBadge] = []
 
     /// Movie and show ids come from different tables and can be equal.
     var key: WallItemKey { WallItemKey(mediaType: mediaType, id: id) }

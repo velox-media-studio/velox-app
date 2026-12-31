@@ -74,29 +74,6 @@ nonisolated struct FileNameParts: Sendable, Equatable {
     }
 }
 
-/// Picture-quality tags read from a file name.
-nonisolated enum FileBadge: Sendable, Equatable {
-    case uhd, dolbyVision, hdr
-
-    private static let ultraHighDefinition: Set<Substring> = [
-        "2160P", "4K", "UHD", "4K24", "4K25", "4K30", "4K50", "4K60", "4K120",
-    ]
-
-    /// Tags count only as whole words of the name.
-    static func badges(in name: String) -> [FileBadge] {
-        var result: [FileBadge] = []
-        let base = String(name.dropLast(FileNameParts.fileExtension(of: name).count))
-        let words = Set(base.uppercased().split { !($0.isASCII && ($0.isLetter || $0.isNumber)) })
-        if !words.isDisjoint(with: ultraHighDefinition) { result.append(.uhd) }
-        if !words.isDisjoint(with: ["DV", "DOVI"]) {
-            result.append(.dolbyVision)
-        } else if !words.isDisjoint(with: ["HDR", "HDR10", "HLG"]) {
-            result.append(.hdr)
-        }
-        return result
-    }
-}
-
 extension FolderEntry {
     nonisolated var isAudio: Bool {
         let lower = name.lowercased()

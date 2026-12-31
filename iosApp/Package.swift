@@ -98,6 +98,7 @@ var package = Package(
                 "PlayerTrackNameTests.swift",
                 "PlayerTurningTests.swift",
                 "PlaylistRuleTests.swift",
+                "QualityBadgeTests.swift",
                 "ScrubTests.swift",
                 "SearchTests.swift",
                 "SettingsTests.swift",

@@ -160,6 +160,7 @@ nonisolated struct MovieVersion: Codable, Hashable, Sendable {
     var bitRateBps: UInt64? = nil
     var tracks: [MediaTrack] = []
     var durationMs: UInt64? = nil
+    var badges: [QualityBadge] = []
 
     var hasMultipleQualities: Bool { qualities.count > 1 }
 }
@@ -272,6 +273,7 @@ nonisolated struct ShowDetail: Codable, Hashable, Sendable {
     var seasons: [SeasonDetail]
     var people: [Credit]
     var nextUp: NextUp? = nil
+    var badges: [QualityBadge] = []
     // Fields not yet exposed by crates/velox-model/src/library.rs.
     var backdropImage: ImageRef?
     var posterImage: ImageRef?

@@ -180,33 +180,6 @@ enum VeloxSpec {
         }
     }
 
-    static func specLabels(for metadata: FileMetadata, locale: Locale) -> [String] {
-        var labels: [String] = []
-        if let resolution = resolutionLabel(width: metadata.width, height: metadata.height) {
-            labels.append(resolution)
-        }
-        if let hdr = hdrLabel(metadata.hdrFormat, locale: locale) {
-            labels.append(hdr)
-        }
-        if metadata.audioCodec?.lowercased() == "atmos" {
-            labels.append(L10n.string("spec.atmos", locale: locale))
-        } else if let channels = channelLabel(metadata.audioChannels, locale: locale) {
-            labels.append(channels)
-        }
-        return labels
-    }
-
-    static func versionTitle(for metadata: FileMetadata, fileName: String? = nil, locale: Locale) -> String {
-        if let resolution = resolutionLabel(width: metadata.width, height: metadata.height) {
-            if let hdr = hdrLabel(metadata.hdrFormat, locale: locale) {
-                return "\(resolution) \(hdr)"
-            }
-            return resolution
-        }
-        if let fileName, !fileName.isEmpty { return fileName }
-        return "—"
-    }
-
     static func audioCodecLabel(_ codec: String?, locale: Locale) -> String? {
         guard let codec, !codec.isEmpty else { return nil }
         switch codec.lowercased() {

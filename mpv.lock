@@ -1,8 +1,8 @@
 # Pinned libmpv / MoltenVK release consumed by scripts/fetch-mpv.sh.
 # Update only this file when upgrading the native playback core.
-release=v0.42.0-velox.3
+release=v0.42.0-velox.4
 base_url=https://github.com/velox-media-studio/velox-mpv-builds/releases/download
 # platform  filename                     sha256
-apple  Libmpv.xcframework.zip           0fb48bbeeff8149ee44ef8811b442254d1ec11625ff522f138f062290c17a2f9
+apple  Libmpv.xcframework.zip           c38f4c6e0d6bfd8a127c24a2cf7ba5ab8c2da28718744bf0190f8d1c19180c47
 apple  MoltenVK.xcframework.zip         39ec541081e2f1b14b4d34882e633fc51472daacaa9dfd231d2c905990905232
-android libmpv-android.zip              a19b5b5235469dc9f49707f0a6716316b9dc00490f2ffdf2b07a977a073e226e
+android libmpv-android.zip              42d066931ffa650a3d9387eac54f92d265b66b2ef33afa0055e1b999575a3810

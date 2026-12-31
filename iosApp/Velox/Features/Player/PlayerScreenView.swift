@@ -109,7 +109,7 @@ struct PlayerScreenView: View {
             if !Task.isCancelled { spinning = waiting }
         }
         #if DEBUG
-        .task(id: model.durationMs == nil) { holdScrubForScreenshot() }
+        .task(id: model.durationMs == nil) { await holdScrubForScreenshot() }
         .task(id: model.durationMs == nil) { await sweepForDrawCount() }
         #if os(iOS)
         .task { await probeBrightness() }
@@ -769,10 +769,15 @@ struct PlayerScreenView: View {
 
     #if DEBUG
     /// `-veloxScrub 0.4` holds the progress bar there, as a finger would.
-    private func holdScrubForScreenshot() {
+    private func holdScrubForScreenshot() async {
         guard model.durationMs != nil,
               let share = PlayerPageState.argumentValue("-veloxScrub").flatMap(Double.init) else { return }
-        model.scrubMoved(to: share)
+        // Taken up again for a while: a page still turning drops the drag along
+        // with the bar it replaces.
+        for _ in 0..<4 {
+            model.scrubMoved(to: share)
+            try? await Task.sleep(for: .seconds(1))
+        }
     }
 
     /// `-veloxScrubSweep` drags along the progress bar, to count what is drawn
