@@ -5,6 +5,9 @@ import XCTest
 /// Skipped unless `VELOX_PLAYER_MEDIA` names a folder holding `chaptered.mkv`,
 /// a film of an hour or more with chapters, two audio tracks and subtitles, and
 /// `broken.mkv`, which is not a video.
+///
+/// `test08NextAndTheList` needs `VELOX_LIST` set and `clip-01.mp4` to
+/// `clip-04.mp4`, some minutes long, in the app's own folder.
 final class PlayerUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
@@ -41,7 +44,7 @@ final class PlayerUITests: XCTestCase {
         XCTAssertTrue(element(app, "playerAudioTrack").waitForExistence(timeout: 5))
         sleep(1)
         shot("panel-audio")
-        element(app, "playerTab-chapters").tap()
+        element(app, "playerTab-list").tap()
         let chapters = app.descendants(matching: .any).matching(identifier: "playerChapter")
         XCTAssertTrue(chapters.firstMatch.waitForExistence(timeout: 5))
         sleep(1)
@@ -228,7 +231,7 @@ final class PlayerUITests: XCTestCase {
 
     /// A film that takes long to open: the keys work once they are there.
     @MainActor
-    func test08KeysAfterSlowOpen() throws {
+    func test09KeysAfterSlowOpen() throws {
         let app = try playSlowly("-veloxKeepControls")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
@@ -254,7 +257,7 @@ final class PlayerUITests: XCTestCase {
     }
 
     @MainActor
-    func test09KeysAfterControlsComeBack() throws {
+    func test10KeysAfterControlsComeBack() throws {
         let app = try playSlowly()
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 12), "the controls hide")
@@ -264,7 +267,7 @@ final class PlayerUITests: XCTestCase {
     }
 
     @MainActor
-    func test10KeysAfterSlowOpenUpright() throws {
+    func test11KeysAfterSlowOpenUpright() throws {
         try XCTSkipIf(isPad)
         let app = try playSlowly("-veloxKeepControls")
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
@@ -277,7 +280,7 @@ final class PlayerUITests: XCTestCase {
     }
 
     @MainActor
-    func test11KeysWhileBuffering() throws {
+    func test12KeysWhileBuffering() throws {
         let app = try playSlowly("-veloxKeepControls", "-veloxFakeBuffering")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
@@ -302,7 +305,7 @@ final class PlayerUITests: XCTestCase {
     /// Hidden while it buffers, the middle has the spinner; the keys that a tap
     /// brings back in its place work.
     @MainActor
-    func test12KeysShownDuringBuffering() throws {
+    func test13KeysShownDuringBuffering() throws {
         let app = try playSlowly("-veloxFakeBuffering")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
@@ -314,6 +317,109 @@ final class PlayerUITests: XCTestCase {
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
         XCTAssertTrue(close.waitForExistence(timeout: 3))
         roundTrips(app, "shown while buffering")
+    }
+
+    @MainActor
+    func test08NextAndTheList() throws {
+        try XCTSkipIf(environment["VELOX_LIST"] == nil, "no clips in the app's folder")
+        let app = openClip("clip-01.mp4")
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        let next = element(app, "playerNext")
+        XCTAssertTrue(next.waitForExistence(timeout: 20), "the folder has been read")
+        XCTAssertEqual(next.label, "下一个")
+        sleep(1)
+        shot("list-row")
+        next.tap()
+        XCTAssertTrue(wait(15) { self.element(app, "playerTitle").label == "clip-02.mp4" })
+
+        element(app, "playerMore").tap()
+        // A tap on a panel that is still sliding in misses it.
+        sleep(1)
+        element(app, "playerTab-list").tap()
+        expectList(app, ["clip-01.mp4", "clip-02.mp4", "clip-03.mp4", "clip-04.mp4"], playing: "clip-02.mp4")
+        sleep(1)
+        shot("list-panel")
+
+        listItem(app, "clip-03.mp4").tap()
+        XCTAssertTrue(wait(15) { self.element(app, "playerTitle").label == "clip-03.mp4" })
+        expectList(app, ["clip-01.mp4", "clip-02.mp4", "clip-03.mp4", "clip-04.mp4"], playing: "clip-03.mp4")
+
+        // The last row, held by its lines, to the top.
+        lines(app, "clip-04.mp4")
+            .press(forDuration: 0.8, thenDragTo: lines(app, "clip-01.mp4"),
+                   withVelocity: .slow, thenHoldForDuration: 0.5)
+        expectList(app, ["clip-04.mp4", "clip-01.mp4", "clip-02.mp4", "clip-03.mp4"], playing: "clip-03.mp4")
+
+        let repeatAll = element(app, "playerQueueMode-repeatAll")
+        repeatAll.tap()
+        XCTAssertTrue(wait(5) { repeatAll.isSelected }, "repeating the list")
+        sleep(1)
+        shot("list-repeat")
+        repeatAll.tap()
+        XCTAssertTrue(wait(5) { !repeatAll.isSelected }, "in order again")
+
+        listItem(app, "clip-02.mp4").press(forDuration: 1.2)
+        let remove = app.buttons["从列表里拿掉"]
+        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        sleep(2)
+        XCTAssertEqual(app.keyboards.count, 0, "no keyboard on the player page")
+        shot("list-menu")
+        remove.tap()
+        expectList(app, ["clip-04.mp4", "clip-01.mp4", "clip-03.mp4"], playing: "clip-03.mp4")
+        XCTAssertEqual(element(app, "playerTitle").label, "clip-03.mp4")
+    }
+
+    /// Opens a clip of the app's own folder from the sources page.
+    @MainActor
+    private func openClip(_ name: String) -> XCUIApplication {
+        let app = XCUIApplication()
+        app.launchArguments = [
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
+            "-veloxKeepControls",
+        ]
+        app.launch()
+        // A tab on the iPhone, a row of the sidebar on the iPad, which lies down.
+        if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        let tab = isPad ? app.cells.staticTexts["文件源"].firstMatch : app.buttons["文件源"].firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        tab.tap()
+        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
+        XCTAssertTrue(source.waitForExistence(timeout: 20))
+        source.tap()
+        // The device's page lists the app's own folder first among its sources.
+        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox 文件夹'")).firstMatch
+        XCTAssertTrue(folder.waitForExistence(timeout: 20))
+        folder.tap()
+        let file = element(app, "sourceRow-" + name)
+        XCTAssertTrue(file.waitForExistence(timeout: 20))
+        file.tap()
+        return app
+    }
+
+    @MainActor
+    private func listItem(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(identifier: "playerListItem")
+            .matching(NSPredicate(format: "label BEGINSWITH %@", name)).firstMatch
+    }
+
+    /// The system's lines at the right of a row.
+    @MainActor
+    private func lines(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@ AND label ENDSWITH '重新排序'", "对" + name))
+            .firstMatch
+    }
+
+    /// The rows from the top down, and which one is marked as playing.
+    @MainActor
+    private func expectList(_ app: XCUIApplication, _ names: [String], playing: String) {
+        func rows() -> [XCUIElement] {
+            app.buttons.matching(identifier: "playerListItem").allElementsBoundByIndex
+                .sorted { $0.frame.minY < $1.frame.minY }
+        }
+        func shown() -> [String] { rows().map { String($0.label.prefix { $0 != "，" }) } }
+        XCTAssertTrue(wait(10) { shown() == names }, "the list shows \(shown())")
+        XCTAssertEqual(
+            rows().filter(\.isSelected).map { String($0.label.prefix { $0 != "，" }) }, [playing])
     }
 
     // MARK: - Helpers

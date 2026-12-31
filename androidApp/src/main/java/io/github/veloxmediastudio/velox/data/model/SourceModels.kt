@@ -1,10 +1,12 @@
 package io.github.veloxmediastudio.velox.data.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 
 enum class SourceKind { Local, Smb, Webdav, Jellyfin, Emby, Plex }
 
+@Immutable
 data class Certificate(
     val sha256: String,
     val subject: String,
@@ -12,6 +14,7 @@ data class Certificate(
     val notAfter: String,
 )
 
+@Immutable
 sealed interface SourceState {
     data object Unknown : SourceState
     data object Connecting : SourceState
@@ -26,6 +29,7 @@ sealed interface SourceState {
 
 enum class ScanStatus { Completed, Interrupted, Failed }
 
+@Immutable
 data class SourceItem(
     val id: Long,
     val kind: SourceKind,
@@ -40,12 +44,14 @@ data class SourceItem(
     val checkOnOpen: Boolean = false,
 )
 
+@Immutable
 data class SourceStatus(
     val sourceId: Long,
     val state: SourceState,
     val lastConnectedAtEpochSec: Long? = null,
 )
 
+@Immutable
 data class FolderRef(
     val sourceId: Long,
     val path: String = "",
@@ -62,6 +68,7 @@ data class FolderRef(
 
 enum class FolderSortField { Name, Modified, Size, Duration }
 
+@Immutable
 data class FolderOrder(
     val field: FolderSortField = FolderSortField.Name,
     val descending: Boolean = false,
@@ -71,6 +78,7 @@ enum class FileCategory { Video, Photo, Subtitle, Other }
 
 enum class FolderKind { Auto, Movie, Show }
 
+@Immutable
 data class PlayState(
     val fileId: Long,
     val positionMs: Long,
@@ -83,6 +91,7 @@ data class PlayState(
     val inProgress: Boolean get() = !watched && positionMs >= 60_000L && ratio < 0.9f
 }
 
+@Immutable
 data class FolderEntry(
     val name: String,
     val path: String,
@@ -115,6 +124,7 @@ enum class RefreshProblem {
     Other,
 }
 
+@Immutable
 data class FolderSnapshot(
     val path: String,
     val entries: List<FolderEntry>,
@@ -127,6 +137,7 @@ data class FolderSnapshot(
     val refreshProblem: RefreshProblem? = null,
 )
 
+@Immutable
 data class FolderSummary(
     val path: String,
     val folderCount: Long = 0L,
@@ -153,6 +164,7 @@ enum class ScanFailure {
     Other,
 }
 
+@Immutable
 sealed interface ScanPhase {
     data object Queued : ScanPhase
     data object Listing : ScanPhase
@@ -174,6 +186,7 @@ sealed interface ScanPhase {
         get() = this is Completed || this is Failed || this is Cancelled
 }
 
+@Immutable
 data class ScanState(
     val sourceId: Long,
     val path: String? = null,
@@ -213,6 +226,7 @@ sealed class SourceError(message: String? = null) : Exception(message) {
     data object Other : SourceError("other")
 }
 
+@Immutable
 data class PinnedFolder(
     val sourceId: Long,
     val sourceName: String,

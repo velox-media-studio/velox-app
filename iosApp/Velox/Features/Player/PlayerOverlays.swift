@@ -188,6 +188,8 @@ struct PlayerNoticePage<Mark: View, Extra: View>: View {
     let message: String?
     var titleIdentifier = "playerErrorTitle"
     var messageIdentifier = "playerErrorMessage"
+    /// What a panel covers of the page.
+    var covered = EdgeInsets()
     @ViewBuilder var mark: Mark
     @ViewBuilder var extra: Extra
 
@@ -200,6 +202,7 @@ struct PlayerNoticePage<Mark: View, Extra: View>: View {
             }
             .padding(.horizontal, 32)
             .padding(.vertical, 24)
+            .padding(covered)
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility2)
     }

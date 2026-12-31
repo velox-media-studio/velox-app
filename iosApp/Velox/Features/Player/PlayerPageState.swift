@@ -2,13 +2,13 @@ import SwiftUI
 import VeloxPlayer
 
 enum PlayerPanelTab: Int, CaseIterable {
-    case audio, subtitles, chapters
+    case audio, subtitles, list
 
     var titleKey: String {
         switch self {
         case .audio: "tab.audio"
         case .subtitles: "tab.subtitles"
-        case .chapters: "tab.chapters"
+        case .list: "tab.list"
         }
     }
 }
@@ -39,6 +39,8 @@ final class PlayerPageState {
     /// Grows with every touch of a control, which restarts the hiding timer.
     private(set) var interaction = 0
     var panel: PlayerPanelKind?
+    /// The half of the list tab last looked at.
+    var listSection = PlaylistSection.playlist
     private(set) var locked = false
     private(set) var unlockVisible = false
     private(set) var hud: PlayerHUD?
@@ -82,7 +84,10 @@ final class PlayerPageState {
         switch Self.argumentValue("-veloxPanel") {
         case "audio": panel = .tabs(.audio)
         case "subtitles": panel = .tabs(.subtitles)
-        case "chapters": panel = .tabs(.chapters)
+        case "list": panel = .tabs(.list)
+        case "chapters":
+            panel = .tabs(.list)
+            listSection = .chapters
         case "speed": panel = .speed
         default: break
         }

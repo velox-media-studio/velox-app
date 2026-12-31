@@ -53,6 +53,7 @@ KOTLIN_VERSION = "2.5.0"
 BUILD_TOOLS_VERSION = "37.0.0"
 COMPILE_SDK = 37
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+RELEASE_RESOURCE_CONFIGS = "en,zh-rCN"
 
 ALLOWED_HOSTS = frozenset({"dl.google.com", "repo1.maven.org"})
 REPOS = {
@@ -75,6 +76,7 @@ MODULE_ATTR_PREFIX = "org.gradle."
 COMPOSE_VERSION = "1.12.1"
 MATERIAL3_VERSION = "1.4.0"
 MATERIAL_ICONS_VERSION = "1.7.8"
+METRO_VERSION = "1.6.1"
 RUNTIME_DIRECT = [
     ("androidx.activity", "activity-compose", "1.13.1"),
     ("androidx.lifecycle", "lifecycle-runtime-compose", "2.11.1"),
@@ -86,6 +88,7 @@ RUNTIME_DIRECT = [
     ("androidx.compose.material", "material-icons-extended", MATERIAL_ICONS_VERSION),
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
+    ("dev.zacsweers.metro", "runtime", METRO_VERSION),
     ("net.java.dev.jna", "jna", "5.15.0", "aar"),
     ("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
 ]
@@ -94,6 +97,7 @@ COMPILER_DIRECT = [
     ("org.jetbrains.kotlin", "kotlin-script-runtime", KOTLIN_VERSION),
     ("org.jetbrains.kotlin", "kotlin-compose-compiler-plugin-embeddable", KOTLIN_VERSION),
     ("org.jetbrains.kotlin", "kotlin-serialization-compiler-plugin-embeddable", KOTLIN_VERSION),
+    ("dev.zacsweers.metro", "compiler", METRO_VERSION),
     ("org.jetbrains.intellij.deps", "trove4j", "1.0.20200330"),
     ("com.android.tools", "r8", "9.6.3"),
 ]
@@ -1403,7 +1407,7 @@ def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant
         key=lambda f: str(f),
     )
     key = hash_parts(
-        "resources-v4", variant, lock_hash(lock), build_py_hash(),
+        "resources-v5", variant, lock_hash(lock), build_py_hash(),
         tools.aapt2.stat().st_size, BUILD_TOOLS_VERSION, COMPILE_SDK, TARGET_SDK, MIN_SDK,
         APP_ID, VERSION_NAME, VERSION_CODE, main_manifest,
         variant_manifest if variant_manifest.is_file() else "no-variant-manifest",
@@ -1491,6 +1495,10 @@ def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant
             "--version-code", str(VERSION_CODE),
             "--version-name", VERSION_NAME,
         ]
+        if variant == "release":
+            # Keep R.* IDs non-final during Kotlin compilation so R8's resource shrinker
+            # sees every R.string / R.drawable field reference before inlining them.
+            link.append("--non-final-ids")
         if extra:
             link += ["--extra-packages", ":".join(extra)]
         for path in compiled_lib + compiled_own:
@@ -1530,13 +1538,20 @@ def compiler_paths(artifact_paths: dict[str, Path], lock: dict) -> tuple[list[Pa
         if coord.startswith("com.android.tools:r8:"):
             r8 = path
         elif coord.startswith(("org.jetbrains.kotlin:kotlin-compose-compiler-plugin-embeddable:",
-                               "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:")):
+                               "org.jetbrains.kotlin:kotlin-serialization-compiler-plugin-embeddable:",
+                               "dev.zacsweers.metro:compiler:")):
             plugins.append(path)
         else:
             compiler_jars.append(path)
-    require(len(plugins) == 2, "compiler lock must include both Compose and serialization compiler plugins")
+    require(len(plugins) == 3, "compiler lock must include Compose, serialization, and Metro compiler plugins")
     require(r8 is not None, "compiler lock must include com.android.tools:r8")
     return sorted(compiler_jars), sorted(plugins), r8
+
+
+def kotlin_plugin_flags(plugins: list[Path]) -> list[str]:
+    flags = [f"-Xplugin={plugin}" for plugin in plugins]
+    flags += ["-P", "plugin:dev.zacsweers.metro.compiler:enabled=true"]
+    return flags
 
 
 def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
@@ -1552,7 +1567,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
     require(bool(sources), f"no Kotlin sources found for {variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     key = hash_parts(
-        "kotlin-v4", variant, KOTLIN_VERSION, build_py_hash(),
+        "kotlin-v5", variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
         lock_hash({k: lock[k] for k in ("runtime", "compiler")}),
         [sha256_file(p) for p in sources],
         r_jar,
@@ -1573,9 +1588,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
         )
         classes = tmp / "classes"
         classes.mkdir()
-        plugin_flags: list[str] = []
-        for plugin in plugins:
-            plugin_flags.append(f"-Xplugin={plugin}")
+        plugin_flags = kotlin_plugin_flags(plugins)
         classpath = [str(tools.android_jar), str(r_jar)] + [str(p) for p in runtime["jars"]]
         cmd = [
             tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
@@ -1693,12 +1706,14 @@ def release_r8_stage(cache: DiskCache, tools: AndroidTools, lock: dict, artifact
                      jobs: int = 1) -> Path:
     _, _, r8 = compiler_paths(artifact_paths, lock)
     aapt_rules = resources_dir / "aapt_rules.txt"
+    base_apk = resources_dir / "base.apk"
     lib_rules = list(runtime["rules"])
     own_rules = PROGUARD_PATH if PROGUARD_PATH.is_file() else None
     jars = [app_jar, r_jar] + library_jars(runtime)
     key = hash_parts(
-        "r8-v3", build_py_hash(), lock_hash(lock), DEX_CACHE_VERSION, MIN_SDK,
-        sha256_file(r8), aapt_rules, own_rules if own_rules else "default-rules",
+        "r8-v4", build_py_hash(), lock_hash(lock), DEX_CACHE_VERSION, MIN_SDK,
+        RELEASE_RESOURCE_CONFIGS,
+        sha256_file(r8), aapt_rules, base_apk, own_rules if own_rules else "default-rules",
         [sha256_file(p) for p in lib_rules], app_jar, r_jar,
     )
 
@@ -1712,6 +1727,15 @@ def release_r8_stage(cache: DiskCache, tools: AndroidTools, lock: dict, artifact
         if aapt_rules.is_file():
             parts.append(aapt_rules.read_text(encoding="utf-8"))
         combined.write_text("\n\n".join(parts) + "\n", encoding="utf-8")
+        proto_in = tmp / "resources-proto-in.apk"
+        proto_out = tmp / "resources-proto-out.apk"
+        binary_out = tmp / "resources-binary-out.apk"
+        optimized_base = tmp / "base-optimized.apk"
+        run_cmd(
+            [str(tools.aapt2), "convert", "--output-format", "proto", "-o", str(proto_in), str(base_apk)],
+            env=tools.env,
+            timeout=120,
+        )
         out = tmp / "dex"
         out.mkdir()
         mapping = tmp / "mapping.txt"
@@ -1722,12 +1746,35 @@ def release_r8_stage(cache: DiskCache, tools: AndroidTools, lock: dict, artifact
             "--lib", str(tools.android_jar),
             "--pg-conf", str(combined),
             "--pg-map-output", str(mapping),
+            "--android-resources", str(proto_in), str(proto_out),
             "--output", str(out),
             *[str(p) for p in jars],
         ]
         run_cmd(cmd, env=tools.env, timeout=600)
         require(bool(list(out.glob("classes*.dex"))), "R8 produced no dex files")
         require(mapping.is_file(), "R8 did not produce mapping.txt")
+        require(proto_out.is_file(), "R8 did not produce shrunk Android resources")
+        run_cmd(
+            [str(tools.aapt2), "convert", "--output-format", "binary", "-o", str(binary_out), str(proto_out)],
+            env=tools.env,
+            timeout=120,
+        )
+        run_cmd(
+            [
+                str(tools.aapt2), "optimize",
+                "-c", RELEASE_RESOURCE_CONFIGS,
+                "--collapse-resource-names",
+                "--shorten-resource-paths",
+                "--deduplicate-entry-values",
+                "-o", str(optimized_base),
+                str(binary_out),
+            ],
+            env=tools.env,
+            timeout=120,
+        )
+        for intermediate in (proto_in, proto_out, binary_out):
+            with contextlib.suppress(OSError):
+                intermediate.unlink()
 
     return cache_stage(cache, "r8", key, produce)
 
@@ -1863,7 +1910,21 @@ def collect_assets(runtime: dict, variant: str) -> dict[str, Path]:
     return files
 
 
-def collect_jar_resources(jars: list[Path]) -> dict[str, bytes]:
+def _is_non_runtime_release_resource(name: str) -> bool:
+    if name.startswith("META-INF/services/"):
+        return False
+    if name.endswith((".kotlin_module", ".kotlin_builtins", ".version")):
+        return True
+    if name in ("DebugProbesKt.bin", "kotlin-tooling-metadata.json"):
+        return True
+    if name.startswith(("META-INF/proguard/", "META-INF/com.android.tools/", "META-INF/maven/")):
+        return True
+    if name.startswith("META-INF/") and name.endswith((".properties", ".pro", ".xml", ".txt", ".bin")):
+        return True
+    return False
+
+
+def collect_jar_resources(jars: list[Path], *, release: bool = False) -> dict[str, bytes]:
     resources: dict[str, bytes] = {}
     for jar in jars:
         try:
@@ -1873,6 +1934,8 @@ def collect_jar_resources(jars: list[Path]) -> dict[str, bytes]:
                     if info.is_dir() or name.endswith(".class") or name.startswith("META-INF/versions/"):
                         continue
                     if _is_license_or_signature(name):
+                        continue
+                    if release and _is_non_runtime_release_resource(name):
                         continue
                     if name in resources:
                         continue
@@ -1900,7 +1963,7 @@ def apk_source_hash(variant: str) -> str:
 def apk_cache_key(variant: str, lock: dict, base_apk: Path, dex_dirs: list[Path],
                   keystore: Path | None, signing: dict | None) -> str:
     key = hash_parts(
-        "package-v4", variant, build_py_hash(), lock_hash(lock),
+        "package-v5", variant, build_py_hash(), lock_hash(lock),
         base_apk, [p for p in dex_dirs],
         keystore if keystore else "no-keystore",
         signing["alias"] if signing else "no-signing",
@@ -1914,8 +1977,8 @@ def apk_cache_key(variant: str, lock: dict, base_apk: Path, dex_dirs: list[Path]
 def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
                       artifact_paths: dict[str, Path], runtime: dict, resources_dir: Path,
                       dex_dirs: list[Path], keystore: Path | None, signing: dict | None,
-                      jobs: int) -> Path:
-    base_apk = resources_dir / "base.apk"
+                      jobs: int, base_apk_override: Path | None = None) -> Path:
+    base_apk = base_apk_override or (resources_dir / "base.apk")
     lib_dex_key = apk_cache_key(variant, lock, base_apk, dex_dirs, keystore, signing)
     dest = cache.root / "stages" / "apk" / lib_dex_key
     if (dest / ".complete").is_file():
@@ -1947,7 +2010,7 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
                     continue
                 _zip_add_bytes(archive, name, path.read_bytes(), zipfile.ZIP_DEFLATED)
                 existing.add(name)
-            jar_resources = collect_jar_resources(library_jars(runtime))
+            jar_resources = collect_jar_resources(library_jars(runtime), release=(variant == "release"))
             for name, data in sorted(jar_resources.items()):
                 if name in existing:
                     continue
@@ -1993,6 +2056,7 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
     kotlin_dir = compile_kotlin_stage(cache, tools, lock, variant, artifact_paths, runtime, r_jar, jobs)
     app_jar = kotlin_dir / "app-classes.jar"
 
+    base_apk_override: Path | None = None
     if variant == "debug":
         lib_dex = debug_library_dex_stage(cache, tools, lock, runtime, artifact_paths, jobs)
         own_dex = own_dex_stage(cache, tools, lock, variant, artifact_paths, app_jar, r_jar,
@@ -2009,6 +2073,7 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
     else:
         r8_dir = release_r8_stage(cache, tools, lock, artifact_paths, runtime, app_jar, r_jar, resources_dir, jobs)
         dex_dirs = [r8_dir / "dex"]
+        base_apk_override = r8_dir / "base-optimized.apk"
         signing = release_signing_config()
         if signing is None:
             log("Release signing not configured; writing unsigned release APK")
@@ -2025,7 +2090,8 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
             publish_file_atomically(mapping_src, BUILD_ROOT / "outputs" / "mapping" / "release" / "mapping.txt")
 
     apk_dir = package_apk_stage(cache, tools, lock, variant, artifact_paths, runtime,
-                                resources_dir, dex_dirs, signed_keystore, signing, jobs)
+                                resources_dir, dex_dirs, signed_keystore, signing, jobs,
+                                base_apk_override=base_apk_override)
     out_apk = BUILD_ROOT / "outputs" / "apk" / variant / output_name
     publish_file_atomically(apk_dir / "androidApp.apk", out_apk)
     elapsed = time.time() - started
@@ -2089,7 +2155,7 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
             tools.java, "-Xmx1536m", "-cp", os.pathsep.join(str(p) for p in compiler_jars),
             "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
             "-no-stdlib", "-no-reflect", "-jvm-target", "17",
-            *[f"-Xplugin={p}" for p in plugins],
+            *kotlin_plugin_flags(plugins),
             "-classpath", os.pathsep.join(classpath),
             "-d", str(classes),
             *[str(p) for p in test_sources],

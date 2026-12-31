@@ -1,26 +1,1100 @@
 package io.github.veloxmediastudio.velox.ui.screens
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
+import android.media.AudioManager
+import android.net.Uri
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.WindowManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Audiotrack
+import androidx.compose.material.icons.filled.BrightnessHigh
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.Forward30
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.veloxmediastudio.velox.R
+import io.github.veloxmediastudio.velox.player.PlayerChromeConditions
+import io.github.veloxmediastudio.velox.player.PlayerController
+import io.github.veloxmediastudio.velox.player.PlayerGestureMachine
+import io.github.veloxmediastudio.velox.player.PlayerPositionState
+import io.github.veloxmediastudio.velox.player.PlayerTrackFormatter
+import io.github.veloxmediastudio.velox.player.PlayerUiState
+import io.github.veloxmediastudio.velox.player.ScrubCoalescer
+import io.github.veloxmediastudio.velox.player.SpeedScale
 import io.github.veloxmediastudio.velox.ui.components.BackButton
+import io.github.veloxmediastudio.velox.ui.components.CircleIconButton
+import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.format.formatClock
+import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
 import io.github.veloxmediastudio.velox.ui.theme.SystemBarAppearance
 import io.github.veloxmediastudio.velox.ui.theme.VeloxDarkColors
+import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
+import kotlinx.coroutines.delay
+import uniffi.velox_ffi.FfiPlaybackStatus
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 
+private enum class PlayerPanelTab { Audio, Subtitles, Chapters, Speed }
+
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
+}
+
+@Composable
+fun PlayerScreen(
+    controller: PlayerController,
+    onClose: () -> Unit,
+) {
+    val context = LocalContext.current
+    val activity = remember(context) { context.findActivity() }
+    val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
+    val ui by controller.uiState.collectAsStateWithLifecycle()
+    val fmt = rememberFormatStrings()
+
+    var controlsVisible by remember { mutableStateOf(true) }
+    var locked by remember { mutableStateOf(false) }
+    var unlockPillVisible by remember { mutableStateOf(false) }
+    var openPanel by remember { mutableStateOf<PlayerPanelTab?>(null) }
+    var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
+    var hudText by remember { mutableStateOf<String?>(null) }
+    var holdRate by remember { mutableStateOf<Double?>(null) }
+    var gestureSeekMs by remember { mutableStateOf<Long?>(null) }
+    var gestureStartBrightness by remember { mutableFloatStateOf(0.5f) }
+    var gestureStartVolume by remember { mutableFloatStateOf(0.5f) }
+    var gestureDeadlineSignal by remember { mutableIntStateOf(0) }
+
+    val gestureMachine = remember { PlayerGestureMachine() }
+    val scrubCoalescer = remember { ScrubCoalescer() }
+    val latestLocked by rememberUpdatedState(locked)
+    val latestControlsVisible by rememberUpdatedState(controlsVisible)
+    val latestSurfaceSize by rememberUpdatedState(surfaceSize)
+
+    val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) controller.addExternalSubtitleUri(uri)
+    }
+
+    // Keep screen awake while actively playing; restore brightness on exit.
+    DisposableEffect(activity) {
+        val originalBrightness = activity?.window?.attributes?.screenBrightness
+            ?: WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            activity?.window?.let { w ->
+                w.attributes = w.attributes.apply { screenBrightness = originalBrightness }
+            }
+            controller.stopAndClose()
+        }
+    }
+    LaunchedEffect(ui.isPlaying, activity) {
+        if (ui.isPlaying) {
+            activity?.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        } else {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        }
+    }
+
+    // Auto-hide controls after 3s of inactivity
+    LaunchedEffect(controlsVisible, ui.paused, ui.status, openPanel, locked, gestureSeekMs) {
+        val canHide = PlayerChromeConditions.canAutoHide(
+            paused = ui.paused,
+            ended = ui.isEnded,
+            loading = ui.isLoading,
+            scrubbing = gestureSeekMs != null || scrubCoalescer.isScrubbing,
+            panelOpen = openPanel != null,
+            hasError = ui.errorMessage != null || ui.nativeMissing,
+            locked = locked,
+        )
+        if (controlsVisible && canHide) {
+            delay(3_000L)
+            controlsVisible = false
+        }
+    }
+
+    // Auto-hide unlock pill
+    LaunchedEffect(unlockPillVisible) {
+        if (unlockPillVisible) {
+            delay(2_500L)
+            unlockPillVisible = false
+        }
+    }
+
+    // Auto-clear transient HUD text
+    LaunchedEffect(hudText) {
+        if (hudText != null && holdRate == null && gestureSeekMs == null) {
+            delay(1_100L)
+            hudText = null
+        }
+    }
+
+    // Event-driven gesture deadline waiter (zero wakeups while idle)
+    LaunchedEffect(gestureDeadlineSignal) {
+        while (true) {
+            val deadline = gestureMachine.nextDeadlineSec ?: break
+            val nowSec = System.nanoTime() / 1_000_000_000.0
+            val waitMs = ((deadline - nowSec) * 1000.0).roundToLong()
+            if (waitMs > 0L) {
+                delay(waitMs)
+            }
+            val fireSec = System.nanoTime() / 1_000_000_000.0
+            gestureMachine.tick(fireSec).forEach { action ->
+                when (action) {
+                    PlayerGestureMachine.Action.HideControls -> controlsVisible = false
+                    is PlayerGestureMachine.Action.HoldBegan -> {
+                        holdRate = action.rate
+                        controller.setSpeed(action.rate)
+                    }
+                    else -> Unit
+                }
+            }
+        }
+    }
+
+    fun dispatchGestureAction(action: PlayerGestureMachine.Action) {
+        when (action) {
+            PlayerGestureMachine.Action.ShowControls -> controlsVisible = true
+            PlayerGestureMachine.Action.HideControls -> controlsVisible = false
+            PlayerGestureMachine.Action.TogglePlayPause -> controller.togglePlayPause()
+            is PlayerGestureMachine.Action.Skip -> {
+                controller.seekRelative(action.seconds * 1_000L)
+                val sign = if (action.seconds > 0) "+" else "-"
+                hudText = "$sign${action.total}s"
+            }
+            is PlayerGestureMachine.Action.HoldBegan -> {
+                holdRate = action.rate
+                controller.setSpeed(action.rate)
+            }
+            is PlayerGestureMachine.Action.HoldEnded -> {
+                holdRate = null
+                controller.setSpeed(action.restore)
+            }
+            is PlayerGestureMachine.Action.SeekMoved -> {
+                gestureSeekMs = action.targetMs
+                val sign = if (action.offsetMs >= 0L) "+" else "-"
+                hudText = "${formatClock(action.targetMs / 1000L)} ($sign${abs(action.offsetMs / 1000L)}s)"
+                scrubCoalescer.move(action.targetMs, System.currentTimeMillis())?.let { target ->
+                    controller.seekTo(target, exact = false)
+                }
+            }
+            is PlayerGestureMachine.Action.SeekEnded -> {
+                gestureSeekMs = null
+                hudText = null
+                controller.seekTo(scrubCoalescer.end(action.targetMs), exact = true)
+            }
+            PlayerGestureMachine.Action.SeekCancelled -> {
+                gestureSeekMs = null
+                hudText = null
+                scrubCoalescer.cancel()
+            }
+            PlayerGestureMachine.Action.BrightnessBegan -> {
+                val cur = activity?.window?.attributes?.screenBrightness ?: -1f
+                gestureStartBrightness = if (cur in 0f..1f) cur else 0.5f
+            }
+            is PlayerGestureMachine.Action.Brightness -> {
+                val next = (gestureStartBrightness + action.delta.toFloat()).coerceIn(0.02f, 1f)
+                activity?.window?.let { w ->
+                    w.attributes = w.attributes.apply { screenBrightness = next }
+                }
+                hudText = "${context.getString(R.string.player_brightness)} ${(next * 100).roundToInt()}%"
+            }
+            PlayerGestureMachine.Action.VolumeBegan -> {
+                val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+                val cur = audioManager?.getStreamVolume(AudioManager.STREAM_MUSIC) ?: (max / 2)
+                gestureStartVolume = if (max > 0) cur.toFloat() / max.toFloat() else 0.5f
+            }
+            is PlayerGestureMachine.Action.Volume -> {
+                val next = (gestureStartVolume + action.delta.toFloat()).coerceIn(0f, 1f)
+                val max = audioManager?.getStreamMaxVolume(AudioManager.STREAM_MUSIC) ?: 15
+                audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, (next * max).roundToInt(), 0)
+                hudText = "${context.getString(R.string.player_volume)} ${(next * 100).roundToInt()}%"
+            }
+            PlayerGestureMachine.Action.RevealUnlock -> {
+                unlockPillVisible = true
+            }
+        }
+    }
+
+    CompositionLocalProvider(LocalVeloxColors provides VeloxDarkColors) {
+        SystemBarAppearance(darkBackground = true)
+        val colors = LocalVeloxColors.current
+        val headline = remember(ui.videoWidth, ui.videoHeight, ui.videoHdr, ui.hasAtmos, fmt) {
+            PlayerTrackFormatter.headline(ui.videoWidth, ui.videoHeight, ui.videoHdr, ui.hasAtmos, fmt)
+        }
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .onSizeChanged { surfaceSize = it },
+        ) {
+            // libmpv SurfaceView
+            AndroidView(
+                factory = { ctx ->
+                    SurfaceView(ctx).apply {
+                        holder.addCallback(
+                            object : SurfaceHolder.Callback {
+                                override fun surfaceCreated(holder: SurfaceHolder) {
+                                    controller.attachSurface(holder.surface)
+                                }
+
+                                override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
+
+                                override fun surfaceDestroyed(holder: SurfaceHolder) {
+                                    controller.detachSurface()
+                                }
+                            },
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+            )
+
+            // Gesture surface layer
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            val nowSec = System.nanoTime() / 1_000_000_000.0
+                            val posSnapshot = controller.position.value
+                            val uiSnapshot = controller.uiState.value
+                            val size = latestSurfaceSize
+                            val ctx = PlayerGestureMachine.Context(
+                                width = size.width.toDouble().coerceAtLeast(1.0),
+                                height = size.height.toDouble().coerceAtLeast(1.0),
+                                durationMs = posSnapshot.durationMs,
+                                positionMs = posSnapshot.positionMs,
+                                rate = uiSnapshot.speed,
+                                controlsVisible = latestControlsVisible,
+                                locked = latestLocked,
+                            )
+                            gestureMachine.down(
+                                PlayerGestureMachine.Point(down.position.x.toDouble(), down.position.y.toDouble()),
+                                nowSec,
+                                ctx,
+                            ).forEach(::dispatchGestureAction)
+                            if (gestureMachine.nextDeadlineSec != null) gestureDeadlineSignal++
+
+                            var released = false
+                            while (!released) {
+                                val event = awaitPointerEvent()
+                                val change = event.changes.firstOrNull { it.id == down.id }
+                                val tSec = System.nanoTime() / 1_000_000_000.0
+                                if (change == null) {
+                                    gestureMachine.cancel().forEach(::dispatchGestureAction)
+                                    released = true
+                                } else if (!change.pressed) {
+                                    gestureMachine.up(
+                                        PlayerGestureMachine.Point(change.position.x.toDouble(), change.position.y.toDouble()),
+                                        tSec,
+                                    ).forEach(::dispatchGestureAction)
+                                    released = true
+                                } else {
+                                    gestureMachine.move(
+                                        PlayerGestureMachine.Point(change.position.x.toDouble(), change.position.y.toDouble()),
+                                        tSec,
+                                    ).forEach(::dispatchGestureAction)
+                                }
+                                if (gestureMachine.nextDeadlineSec != null) gestureDeadlineSignal++
+                            }
+                        }
+                    },
+            )
+
+            // Network lost banner
+            ui.connectionLostSec?.let { bufferedSec ->
+                GlassCard(
+                    strong = true,
+                    shape = RoundedCornerShape(VeloxRadii.pill),
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .statusBarsPadding()
+                        .padding(top = 14.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.player_lost_connection, bufferedSec),
+                        color = colors.lp,
+                        style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    )
+                }
+            }
+
+            // Hold-2x or Gesture HUD pill
+            val activeHud = holdRate?.let { stringResource(R.string.player_hold_speed, SpeedScale.formatRate(it)) } ?: hudText
+            if (activeHud != null) {
+                GlassCard(
+                    strong = true,
+                    shape = RoundedCornerShape(VeloxRadii.pill),
+                    modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 64.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        if (holdRate != null) {
+                            Icon(Icons.Default.FastForward, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+                        }
+                        Text(activeHud, color = colors.tx, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
+
+            // Loading / Reconnecting center spinner
+            if ((ui.isLoading || ui.isReconnecting) && ui.errorMessage == null && !ui.nativeMissing) {
+                Column(
+                    modifier = Modifier.align(Alignment.Center),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    CircularProgressIndicator(color = colors.lp, trackColor = Color.White.copy(alpha = 0.2f))
+                    if (ui.isReconnecting) {
+                        Text(stringResource(R.string.player_reconnecting), color = Color.White, style = VeloxType.small)
+                    }
+                }
+            }
+
+            // Screen lock unlock button
+            if (locked && unlockPillVisible) {
+                GlassCard(
+                    strong = true,
+                    shape = RoundedCornerShape(VeloxRadii.pill),
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 32.dp)
+                        .clickable(role = Role.Button) {
+                            locked = false
+                            unlockPillVisible = false
+                            controlsVisible = true
+                        },
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(Icons.Default.LockOpen, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.player_unlock), color = colors.tx, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
+                    }
+                }
+            }
+
+            // Main Controls Overlay
+            if (controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null) {
+                val scrimBrush = remember {
+                    Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.65f),
+                        0.3f to Color.Transparent,
+                        0.7f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = 0.8f),
+                    )
+                }
+                val chapterStarts = remember(ui.chapters) { ui.chapters.map { it.startMs } }
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(scrimBrush),
+                ) {
+                    // Top Bar
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .fillMaxWidth()
+                            .statusBarsPadding()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        BackButton(onClick = onClose)
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = ui.title,
+                                color = Color.White,
+                                style = VeloxType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                            if (headline != null) {
+                                Text(headline, color = colors.lp, style = VeloxType.micro, maxLines = 1)
+                            }
+                        }
+                        CircleIconButton(
+                            icon = Icons.Default.Lock,
+                            contentDescription = stringResource(R.string.player_lock),
+                            onClick = {
+                                locked = true
+                                controlsVisible = false
+                                openPanel = null
+                                unlockPillVisible = true
+                            },
+                        )
+                    }
+
+                    // Center Transport
+                    Row(
+                        modifier = Modifier.align(Alignment.Center),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(26.dp),
+                    ) {
+                        if (ui.hasPrevious) {
+                            CircleIconButton(
+                                icon = Icons.Default.SkipPrevious,
+                                contentDescription = stringResource(R.string.player_previous),
+                                onClick = controller::previousItem,
+                            )
+                        }
+                        CircleIconButton(
+                            icon = Icons.Default.Replay10,
+                            contentDescription = "-10s",
+                            onClick = { controller.seekRelative(-10_000L) },
+                            size = 52.dp,
+                        )
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.92f))
+                                .clickable(role = Role.Button, onClick = controller::togglePlayPause),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Icon(
+                                imageVector = when {
+                                    ui.isEnded -> Icons.Default.Replay
+                                    ui.paused || ui.status == FfiPlaybackStatus.IDLE -> Icons.Default.PlayArrow
+                                    else -> Icons.Default.Pause
+                                },
+                                contentDescription = stringResource(R.string.cd_play),
+                                tint = Color.Black,
+                                modifier = Modifier.size(34.dp),
+                            )
+                        }
+                        CircleIconButton(
+                            icon = Icons.Default.Forward30,
+                            contentDescription = "+30s",
+                            onClick = { controller.seekRelative(30_000L) },
+                            size = 52.dp,
+                        )
+                        if (ui.hasNext) {
+                            CircleIconButton(
+                                icon = Icons.Default.SkipNext,
+                                contentDescription = stringResource(R.string.player_next),
+                                onClick = controller::nextItem,
+                            )
+                        }
+                    }
+
+                    // Bottom Timeline & Panel triggers (isolated position collector)
+                    PlayerBottomTimelineSection(
+                        controller = controller,
+                        gestureSeekMs = gestureSeekMs,
+                        chapterStarts = chapterStarts,
+                        hasChapters = ui.chapters.isNotEmpty(),
+                        speed = ui.speed,
+                        openPanel = openPanel,
+                        onTogglePanel = { tab -> openPanel = if (openPanel == tab) null else tab },
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .fillMaxWidth()
+                            .navigationBarsPadding()
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                    )
+                }
+            }
+
+            // Side Panel Drawer (Audio / Subtitles / Chapters / Speed)
+            openPanel?.let { panel ->
+                PlayerPanelDrawer(
+                    tab = panel,
+                    ui = ui,
+                    onSelectTab = { openPanel = it },
+                    onDismiss = { openPanel = null },
+                    onSelectAudio = controller::selectAudioTrack,
+                    onAudioDelay = controller::setAudioDelay,
+                    onSelectPrimarySub = controller::selectSubtitleTrack,
+                    onSelectSecondarySub = controller::selectSecondarySubtitle,
+                    onSubtitleDelay = controller::setSubtitleDelay,
+                    onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
+                    onSelectChapter = { idx -> controller.seekToChapter(idx); openPanel = null },
+                    onSetSpeed = controller::setSpeed,
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .padding(16.dp),
+                )
+            }
+
+            // Error / Native Library Missing Overlay
+            if (ui.nativeMissing || ui.errorMessage != null) {
+                Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.88f))) {
+                    BackButton(
+                        onClick = onClose,
+                        modifier = Modifier.align(Alignment.TopStart).statusBarsPadding().padding(16.dp),
+                    )
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .widthIn(max = 420.dp)
+                            .padding(24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text(
+                            text = ui.title.ifBlank { stringResource(R.string.player_error_title) },
+                            color = Color.White,
+                            style = VeloxType.sectionTitle,
+                        )
+                        Text(
+                            text = if (ui.nativeMissing) stringResource(R.string.player_error_mpv_missing)
+                            else ui.errorMessage ?: stringResource(R.string.player_error_title),
+                            color = colors.t2,
+                            style = VeloxType.body,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (ui.canRetry && !ui.nativeMissing) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(VeloxRadii.pill))
+                                        .background(colors.lp)
+                                        .clickable(onClick = controller::retry)
+                                        .padding(horizontal = 22.dp, vertical = 10.dp),
+                                ) {
+                                    Text(stringResource(R.string.retry), color = colors.knob, style = VeloxType.button)
+                                }
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                                    .background(colors.sf)
+                                    .clickable(onClick = onClose)
+                                    .padding(horizontal = 22.dp, vertical = 10.dp),
+                            ) {
+                                Text(stringResource(R.string.cd_close), color = Color.White, style = VeloxType.button)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerBottomTimelineSection(
+    controller: PlayerController,
+    gestureSeekMs: Long?,
+    chapterStarts: List<Long>,
+    hasChapters: Boolean,
+    speed: Double,
+    openPanel: PlayerPanelTab?,
+    onTogglePanel: (PlayerPanelTab) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val position by controller.position.collectAsStateWithLifecycle()
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        PlayerTimelineBar(
+            position = position,
+            overridePositionMs = gestureSeekMs,
+            chapters = chapterStarts,
+            onSeekFast = { ms -> controller.seekTo(ms, exact = false) },
+            onSeekExact = { ms -> controller.seekTo(ms, exact = true) },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            val shownPos = gestureSeekMs ?: position.positionMs
+            Text(
+                text = "${formatClock(shownPos / 1000L)} / ${formatClock(position.durationMs / 1000L)}",
+                color = Color.White.copy(alpha = 0.85f),
+                style = VeloxType.micro,
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PlayerPanelChip(
+                    icon = Icons.Default.Audiotrack,
+                    label = stringResource(R.string.player_audio),
+                    active = openPanel == PlayerPanelTab.Audio,
+                    onClick = { onTogglePanel(PlayerPanelTab.Audio) },
+                )
+                PlayerPanelChip(
+                    icon = Icons.Default.Subtitles,
+                    label = stringResource(R.string.player_subtitles),
+                    active = openPanel == PlayerPanelTab.Subtitles,
+                    onClick = { onTogglePanel(PlayerPanelTab.Subtitles) },
+                )
+                if (hasChapters) {
+                    PlayerPanelChip(
+                        icon = Icons.Default.List,
+                        label = stringResource(R.string.player_chapters),
+                        active = openPanel == PlayerPanelTab.Chapters,
+                        onClick = { onTogglePanel(PlayerPanelTab.Chapters) },
+                    )
+                }
+                PlayerPanelChip(
+                    icon = Icons.Default.Speed,
+                    label = "${SpeedScale.formatRate(speed)}×",
+                    active = openPanel == PlayerPanelTab.Speed,
+                    onClick = { onTogglePanel(PlayerPanelTab.Speed) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerTimelineBar(
+    position: PlayerPositionState,
+    overridePositionMs: Long?,
+    chapters: List<Long>,
+    onSeekFast: (Long) -> Unit,
+    onSeekExact: (Long) -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    val coalescer = remember { ScrubCoalescer() }
+    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    var barWidthPx by remember { mutableFloatStateOf(1f) }
+
+    val duration = position.durationMs.coerceAtLeast(1L)
+    val shownFraction = dragFraction
+        ?: ((overridePositionMs ?: position.positionMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    val bufferedFraction = position.bufferedMs?.let { (it.toFloat() / duration.toFloat()).coerceIn(0f, 1f) } ?: 0f
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(28.dp)
+            .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
+            .pointerInput(duration) {
+                detectTapGestures { offset ->
+                    val f = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                    onSeekExact((f * duration).roundToLong())
+                }
+            }
+            .pointerInput(duration) {
+                detectHorizontalDragGestures(
+                    onDragStart = { offset ->
+                        val f = (offset.x / barWidthPx).coerceIn(0f, 1f)
+                        dragFraction = f
+                        coalescer.begin((f * duration).roundToLong())
+                    },
+                    onHorizontalDrag = { change, _ ->
+                        val f = (change.position.x / barWidthPx).coerceIn(0f, 1f)
+                        dragFraction = f
+                        coalescer.move((f * duration).roundToLong(), System.currentTimeMillis())?.let(onSeekFast)
+                    },
+                    onDragEnd = {
+                        val f = dragFraction ?: shownFraction
+                        dragFraction = null
+                        onSeekExact(coalescer.end((f * duration).roundToLong()))
+                    },
+                    onDragCancel = {
+                        dragFraction = null
+                        coalescer.cancel()
+                    },
+                )
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(Modifier.fillMaxWidth().height(12.dp)) {
+            val y = size.height / 2f
+            val stroke = 4.dp.toPx()
+            // Background track
+            drawLine(Color.White.copy(alpha = 0.25f), Offset(0f, y), Offset(size.width, y), stroke, StrokeCap.Round)
+            // Buffered track
+            if (bufferedFraction > 0f) {
+                drawLine(Color.White.copy(alpha = 0.45f), Offset(0f, y), Offset(size.width * bufferedFraction, y), stroke, StrokeCap.Round)
+            }
+            // Active progress
+            drawLine(colors.lp, Offset(0f, y), Offset(size.width * shownFraction, y), stroke, StrokeCap.Round)
+            // Chapter slit marks
+            for (chMs in chapters) {
+                if (chMs > 0L && chMs < duration) {
+                    val x = size.width * (chMs.toFloat() / duration.toFloat())
+                    drawLine(Color.Black.copy(alpha = 0.85f), Offset(x, y - stroke / 2f), Offset(x, y + stroke / 2f), 2.dp.toPx())
+                }
+            }
+            // Thumb
+            drawCircle(Color.White, radius = 6.dp.toPx(), center = Offset(size.width * shownFraction, y))
+        }
+    }
+}
+
+@Composable
+private fun PlayerPanelChip(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    active: Boolean,
+    onClick: () -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(VeloxRadii.pill))
+            .background(if (active) colors.lp else Color.White.copy(alpha = 0.14f))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Icon(icon, null, tint = if (active) colors.knob else Color.White, modifier = Modifier.size(16.dp))
+        Text(
+            text = label,
+            color = if (active) colors.knob else Color.White,
+            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+        )
+    }
+}
+
+@Composable
+private fun PlayerPanelDrawer(
+    tab: PlayerPanelTab,
+    ui: PlayerUiState,
+    onSelectTab: (PlayerPanelTab) -> Unit,
+    onDismiss: () -> Unit,
+    onSelectAudio: (Long) -> Unit,
+    onAudioDelay: (Long) -> Unit,
+    onSelectPrimarySub: (Long?) -> Unit,
+    onSelectSecondarySub: (Long?) -> Unit,
+    onSubtitleDelay: (Long) -> Unit,
+    onPickExternalSubtitle: () -> Unit,
+    onSelectChapter: (Int) -> Unit,
+    onSetSpeed: (Double) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalVeloxColors.current
+    val fmt = rememberFormatStrings()
+    var subtitleSlotSecondary by remember { mutableStateOf(false) }
+
+    GlassCard(
+        strong = true,
+        modifier = modifier.widthIn(min = 280.dp, max = 360.dp).fillMaxHeight(0.86f),
+    ) {
+        Column(Modifier.fillMaxSize().padding(14.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = when (tab) {
+                        PlayerPanelTab.Audio -> stringResource(R.string.player_audio)
+                        PlayerPanelTab.Subtitles -> stringResource(R.string.player_subtitles)
+                        PlayerPanelTab.Chapters -> stringResource(R.string.player_chapters)
+                        PlayerPanelTab.Speed -> stringResource(R.string.player_speed)
+                    },
+                    color = colors.tx,
+                    style = VeloxType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                    modifier = Modifier.weight(1f),
+                )
+                Icon(
+                    Icons.Default.Close,
+                    contentDescription = stringResource(R.string.cd_close),
+                    tint = colors.t2,
+                    modifier = Modifier.size(22.dp).clickable(onClick = onDismiss),
+                )
+            }
+
+            when (tab) {
+                PlayerPanelTab.Audio -> {
+                    DelayStepperRow(
+                        label = stringResource(R.string.player_audio_delay),
+                        delayMs = ui.audioDelayMs,
+                        onChange = onAudioDelay,
+                    )
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(ui.audioTracks, key = { it.id }) { track ->
+                            val (name, detail) = PlayerTrackFormatter.audioRow(
+                                track.lang, track.title, track.codec, track.profile, track.channels, fmt,
+                            )
+                            TrackChoiceRow(
+                                title = name,
+                                subtitle = detail,
+                                selected = track.id == ui.activeAudioTrackId,
+                                onClick = { onSelectAudio(track.id) },
+                            )
+                        }
+                    }
+                }
+                PlayerPanelTab.Subtitles -> {
+                    // Primary / Secondary toggle
+                    Row(
+                        modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(VeloxRadii.pill)).background(colors.g).padding(3.dp),
+                    ) {
+                        listOf(false to R.string.player_sub_primary, true to R.string.player_sub_secondary).forEach { (sec, labelRes) ->
+                            val selected = subtitleSlotSecondary == sec
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(VeloxRadii.pill))
+                                    .background(if (selected) colors.lp else Color.Transparent)
+                                    .clickable { subtitleSlotSecondary = sec }
+                                    .padding(vertical = 7.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                Text(
+                                    text = stringResource(labelRes),
+                                    color = if (selected) colors.knob else colors.tx,
+                                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                            }
+                        }
+                    }
+                    if (!subtitleSlotSecondary) {
+                        DelayStepperRow(
+                            label = stringResource(R.string.player_subtitle_delay),
+                            delayMs = ui.subtitleDelayMs,
+                            onChange = onSubtitleDelay,
+                        )
+                    }
+                    val activeId = if (subtitleSlotSecondary) ui.secondarySubtitleTrackId else ui.activeSubtitleTrackId
+                    val otherId = if (subtitleSlotSecondary) ui.activeSubtitleTrackId else ui.secondarySubtitleTrackId
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        item(key = "sub-off") {
+                            TrackChoiceRow(
+                                title = stringResource(R.string.player_off),
+                                subtitle = "",
+                                selected = activeId == null,
+                                onClick = {
+                                    if (subtitleSlotSecondary) onSelectSecondarySub(null) else onSelectPrimarySub(null)
+                                },
+                            )
+                        }
+                        items(ui.subtitleTracks, key = { it.id }) { track ->
+                            val (name, detail) = PlayerTrackFormatter.subtitleRow(
+                                track.lang, track.title, track.codec, track.isExternal,
+                                track.externalFilename, track.isForced, track.hearingImpaired,
+                            )
+                            val disabled = track.id == otherId
+                            TrackChoiceRow(
+                                title = name,
+                                subtitle = detail,
+                                selected = track.id == activeId,
+                                enabled = !disabled,
+                                onClick = {
+                                    if (subtitleSlotSecondary) onSelectSecondarySub(track.id) else onSelectPrimarySub(track.id)
+                                },
+                            )
+                        }
+                        item(key = "sub-add") {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onPickExternalSubtitle)
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Default.Add, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.player_add_subtitle), color = colors.lp, style = VeloxType.small)
+                            }
+                        }
+                    }
+                }
+                PlayerPanelTab.Chapters -> {
+                    LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        items(ui.chapters, key = { it.index }) { ch ->
+                            TrackChoiceRow(
+                                title = "${ch.index + 1}. ${ch.title}",
+                                subtitle = formatClock(ch.startMs / 1000L),
+                                selected = ui.currentChapter == ch.index,
+                                onClick = { onSelectChapter(ch.index) },
+                            )
+                        }
+                    }
+                }
+                PlayerPanelTab.Speed -> {
+                    Text(
+                        text = "${SpeedScale.formatRate(ui.speed)}×",
+                        color = colors.lp,
+                        style = VeloxType.heroTitle,
+                        modifier = Modifier.align(Alignment.CenterHorizontally),
+                    )
+                    Slider(
+                        value = SpeedScale.rateToSlider(ui.speed),
+                        onValueChange = { onSetSpeed(SpeedScale.sliderToRate(it)) },
+                        colors = SliderDefaults.colors(thumbColor = colors.lp, activeTrackColor = colors.lp),
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SpeedScale.PRESETS.chunked(3).forEach { row ->
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                for (preset in row) {
+                                    val selected = abs(ui.speed - preset) < 0.01
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                            .background(if (selected) colors.lp else colors.g)
+                                            .clickable { onSetSpeed(preset) }
+                                            .padding(vertical = 10.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = "${SpeedScale.formatRate(preset)}×",
+                                            color = if (selected) colors.knob else colors.tx,
+                                            style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun DelayStepperRow(
+    label: String,
+    delayMs: Long,
+    onChange: (Long) -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(VeloxRadii.thumb))
+            .background(colors.g)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(label, color = colors.t2, style = VeloxType.micro, modifier = Modifier.weight(1f))
+        Text("−100", color = colors.lp, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable { onChange(delayMs - 100L) })
+        Text(stringResource(R.string.player_delay_ms, delayMs.toInt()), color = colors.tx, style = VeloxType.micro)
+        Text("+100", color = colors.lp, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold), modifier = Modifier.clickable { onChange(delayMs + 100L) })
+    }
+}
+
+@Composable
+private fun TrackChoiceRow(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    enabled: Boolean = true,
+    onClick: () -> Unit,
+) {
+    val colors = LocalVeloxColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(VeloxRadii.thumb))
+            .background(if (selected) colors.lp.copy(alpha = 0.16f) else Color.Transparent)
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 9.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = if (!enabled) colors.t3 else if (selected) colors.lp else colors.tx,
+                style = VeloxType.small.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (subtitle.isNotEmpty()) {
+                Text(subtitle, color = colors.t2, style = VeloxType.micro, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (selected) {
+            Icon(Icons.Default.Check, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+/** Kept as a lightweight fallback for sample-only scenarios if needed. */
 @Composable
 fun PlayerPlaceholderScreen(
     title: String,
@@ -33,14 +1107,8 @@ fun PlayerPlaceholderScreen(
         SystemBarAppearance(darkBackground = true)
         val colors = LocalVeloxColors.current
         Box(Modifier.fillMaxSize().background(colors.g)) {
-            Column(
-                modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 32.dp),
-            ) {
-                Text(
-                    text = title,
-                    color = colors.tx,
-                    style = VeloxType.heroTitlePad,
-                )
+            Column(modifier = Modifier.align(Alignment.CenterStart).padding(horizontal = 32.dp)) {
+                Text(text = title, color = colors.tx, style = VeloxType.heroTitlePad)
                 Text(
                     text = stringResource(R.string.player_starts_at, formatClock(startMs / 1000)),
                     color = colors.t2,

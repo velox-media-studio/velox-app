@@ -1,5 +1,6 @@
 package io.github.veloxmediastudio.velox.data
 
+import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SearchMedia
 import io.github.veloxmediastudio.velox.data.model.SearchQuery
@@ -26,6 +27,7 @@ class InMemoryRecentSearchStorage : RecentSearchStorage {
     override fun save(items: List<String>) { this.items = items }
 }
 
+@Immutable
 data class SearchUiState(
     val query: String = "",
     val scope: SearchScope? = null,
