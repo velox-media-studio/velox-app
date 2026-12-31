@@ -106,22 +106,6 @@ struct PlayerUnlockButton: View {
     }
 }
 
-/// Shows its content only when whatever it waits for takes more than a moment.
-struct PlayerAfterMoment<Content: View>: View {
-    @ViewBuilder var content: Content
-    @State private var shown = false
-
-    var body: some View {
-        ZStack {
-            if shown { content }
-        }
-        .task {
-            try? await Task.sleep(for: .milliseconds(300))
-            if !Task.isCancelled { shown = true }
-        }
-    }
-}
-
 struct PlayerSpinner: View {
     var text: String?
 

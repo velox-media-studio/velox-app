@@ -21,6 +21,7 @@ final class PlayerUITests: XCTestCase {
         let app = try play("-veloxKeepControls")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height }, "the player lies on its side")
+        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
         sleep(2)
         shot("controls")
         var buttons = [
@@ -68,7 +69,7 @@ final class PlayerUITests: XCTestCase {
         let app = try play("-veloxKeepControls")
         element(app, "playerLock").tap()
         XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 3))
-        XCTAssertFalse(element(app, "playerClose").exists)
+        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 2))
         shot("locked")
         XCTAssertTrue(element(app, "playerUnlock").waitForNonExistence(timeout: 6))
         drag(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.5))
@@ -180,19 +181,21 @@ final class PlayerUITests: XCTestCase {
     @MainActor
     func test06ClosingKeepsThePage() throws {
         try XCTSkipIf(isPad)
-        let app = launch(["-uiPage", "detail"])
+        let app = launch(["-uiPage", "detail", "-veloxPlayLater", try media("chaptered.mkv")])
         let button = element(app, "playButton")
         XCTAssertTrue(button.waitForExistence(timeout: 10))
         drag(app, from: CGVector(dx: 0.5, dy: 0.7), to: CGVector(dx: 0.5, dy: 0.58))
         sleep(2)
         let frame = button.frame
         shot("page-before")
-        button.tap()
-        let close = app.buttons.matching(
-            NSPredicate(format: "identifier IN %@", ["playerClose", "playerErrorClose"])).firstMatch
-        XCTAssertTrue(close.waitForExistence(timeout: 10))
+        // The player comes up by itself a few seconds after the launch.
+        let surface = element(app, "playerSurface")
+        XCTAssertTrue(surface.waitForExistence(timeout: 20))
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
         sleep(1)
+        let close = element(app, "playerClose")
+        if !close.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
+        XCTAssertTrue(close.waitForExistence(timeout: 3))
         close.tap()
         XCTAssertTrue(wait(8) { app.frame.height > app.frame.width }, "upright again")
         sleep(2)

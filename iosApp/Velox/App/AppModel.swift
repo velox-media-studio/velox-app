@@ -78,6 +78,15 @@ final class AppModel {
             PlayerModel.shared.open(path: path)
             self.playerPresented = true
         }
+        // A test scrolls a page first, then has the player come up over it.
+        let arguments = ProcessInfo.processInfo.arguments
+        if let index = arguments.firstIndex(of: "-veloxPlayLater"), arguments.indices.contains(index + 1) {
+            let url = URL(fileURLWithPath: arguments[index + 1])
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(8))
+                self?.openLocalFile(url)
+            }
+        }
         #endif
     }
 

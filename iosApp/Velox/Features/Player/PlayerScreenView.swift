@@ -33,6 +33,8 @@ struct PlayerScreenView: View {
     @State private var copiedErrorDetail = false
     /// What the source says after playback of one of its files failed.
     @State private var sourceError: SourceError?
+    /// Set once something has been waited for long enough to say so.
+    @State private var spinning = false
     #if os(iOS)
     @State private var levels = PlayerDeviceLevels()
     #endif
@@ -84,6 +86,10 @@ struct PlayerScreenView: View {
             #endif
         }
         .task(id: brokeWhilePlaying) { await askSource() }
+        .task(id: waiting) {
+            if waiting { try? await Task.sleep(for: .milliseconds(300)) }
+            if !Task.isCancelled { spinning = waiting }
+        }
         #if DEBUG
         .task(id: model.durationMs == nil) { holdScrubForScreenshot() }
         #endif
@@ -497,7 +503,7 @@ struct PlayerScreenView: View {
         let shown = controlsShown && !(kind == .phoneUpright && page.panel != nil)
         let transport = !showsError && !stalled && !model.isDownloading
         ZStack {
-            if taken == 0 {
+            if shown, taken == 0 {
                 LinearGradient(
                     stops: [
                         .init(color: .black.opacity(0.66), location: 0),
@@ -508,13 +514,12 @@ struct PlayerScreenView: View {
                     startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
             }
-            PlayerControls(
-                model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
-                showsTransport: transport, onClose: close, locale: locale)
+            if shown {
+                PlayerControls(
+                    model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
+                    showsTransport: transport, busy: waiting && spinning, onClose: close, locale: locale)
+            }
         }
-        .opacity(shown ? 1 : 0)
-        .allowsHitTesting(shown)
-        .accessibilityHidden(!shown)
         .animation(.easeInOut(duration: 0.2), value: shown)
     }
 
@@ -617,7 +622,7 @@ struct PlayerScreenView: View {
             }
         } else if stalled {
             PlayerNoticePage(
-                title: text("lost.title"), message: text("lost.text"),
+                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
                 titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText"
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
@@ -626,13 +631,11 @@ struct PlayerScreenView: View {
             }
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playerLost")
-        } else if waiting {
-            PlayerAfterMoment {
-                PlayerSpinner(text: model.isConnecting
-                    ? sourceStrings("play.connecting")
-                    : L10n.string("player.loading", locale: locale))
-            }
-            .allowsHitTesting(false)
+        } else if waiting, spinning {
+            PlayerSpinner(text: model.isConnecting
+                ? sourceStrings("play.connecting")
+                : L10n.string("player.loading", locale: locale))
+                .allowsHitTesting(false)
         }
     }
 

@@ -109,6 +109,8 @@ struct PlayerControls: View {
     let taken: Double
     let headline: String?
     let showsTransport: Bool
+    /// The spinner has the middle of the screen.
+    let busy: Bool
     let onClose: () -> Void
     let locale: Locale
 
@@ -148,7 +150,7 @@ struct PlayerControls: View {
             if showsTransport, taken == 0, layout != .mac {
                 transport
                     .offset(y: layout == .pad ? -5 : -17)
-                    .opacity(model.position.isScrubbing ? 0 : 1)
+                    .opacity(busy || model.position.isScrubbing ? 0 : 1)
             }
             VStack(spacing: 0) {
                 header
@@ -202,12 +204,12 @@ struct PlayerControls: View {
         HStack(spacing: 56) {
             PlayerIconButton(
                 icon: "gobackward.10", label: L10n.string("player.rewind10", locale: locale),
-                identifier: "playerRewind10", size: 34, diameter: 64
+                identifier: "playerRewind10", size: 30, diameter: 64, glass: true
             ) { skip(-10_000) }
             PlayerPlayButton(model: model, page: page, locale: locale, size: 32, diameter: 76, filled: true)
             PlayerIconButton(
                 icon: "goforward.30", label: L10n.string("forward30", locale: locale, table: "Player"),
-                identifier: "playerForward30", size: 34, diameter: 64
+                identifier: "playerForward30", size: 30, diameter: 64, glass: true
             ) { skip(30_000) }
         }
         .environment(\.layoutDirection, .leftToRight)
