@@ -2,6 +2,7 @@ use crate::images::load_art_refs;
 use crate::media::{load_movie, load_show};
 use crate::search_index::SEP;
 use crate::sort::{index_letter, sort_fields};
+use crate::util::pinyin_typed;
 use crate::util::{current_revision, hdr_str, invalid_column, search_query_text};
 use crate::visibility::{show_state_cte, show_state_cte_for_ids, MOVIE_VISIBLE_M, SHOW_VISIBLE_S};
 use crate::wall_filter::{excludes_movies, excludes_shows, push_title_conditions, ANY_HDR_FILE};
@@ -82,9 +83,10 @@ fn keyword_condition(
     ];
     params.push(Value::Text(normalized.clone()));
     params.push(Value::Text(normalized.clone()));
-    if eligible_pinyin_query(&normalized) {
+    let typed = search_query_text(&pinyin_typed(keyword));
+    if eligible_pinyin_query(&typed) {
         // The columns list every spelling; a match starts one of them.
-        let needle = format!("{SEP}{normalized}");
+        let needle = format!("{SEP}{typed}");
         for column in [
             "title_pinyin",
             "title_initials",

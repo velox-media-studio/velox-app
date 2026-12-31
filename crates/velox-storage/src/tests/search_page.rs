@@ -793,3 +793,18 @@ fn either_reading_of_a_character_finds_a_title() {
         assert_eq!(lib.files(query), ["杂项/银行.mp4"], "{query}");
     }
 }
+
+#[test]
+fn u_with_dots_is_typed_as_v() {
+    let lib = Lib::new();
+    lib.movie("旅人");
+    lib.movie("女儿");
+    lib.movie("路口");
+    for query in ["lvren", "lv", "lüren", "LÜ", "lu\u{308}ren", "lr"] {
+        assert_eq!(lib.titles(query), ["旅人"], "{query}");
+    }
+    for query in ["nver", "nü"] {
+        assert_eq!(lib.titles(query), ["女儿"], "{query}");
+    }
+    assert_eq!(lib.titles("lu"), ["路口"]);
+}

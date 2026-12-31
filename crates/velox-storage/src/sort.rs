@@ -27,6 +27,17 @@ fn readings_of(ch: char, default: &'static str, likely: Option<&'static str>) ->
     all
 }
 
+/// The dictionary's spelling as it is typed.
+fn typed(plain: &'static str) -> &'static str {
+    match plain {
+        "lü" => "lv",
+        "nü" => "nv",
+        "lüe" => "lve",
+        "nüe" => "nve",
+        other => other,
+    }
+}
+
 /// The full and initial spellings of a title, each a [`SEP`]-separated list
 /// with the likely one first.
 ///
@@ -158,7 +169,7 @@ fn analyze(input: &str) -> (String, Vec<Unit>) {
             continue;
         }
         if let Some(pinyin) = ch.to_pinyin() {
-            let readings = readings_of(ch, pinyin.plain(), likely[at]);
+            let readings = readings_of(ch, typed(pinyin.plain()), likely[at]);
             sort_key.push_str(readings[0]);
             units.push(Unit::Han(readings));
             word_start = false;
@@ -224,6 +235,22 @@ mod tests {
         ("重要的事", "zhongyaodeshi"),
         ("行走", "xingzou"),
         ("旅行", "lvxing"),
+        ("绿光", "lvguang"),
+        ("女儿", "nver"),
+        ("忽略", "hulve"),
+        ("虐心", "nvexin"),
+        ("效率", "xiaolv"),
+        ("成都", "chengdu"),
+        ("还原", "huanyuan"),
+        ("投降", "touxiang"),
+        ("主角", "zhujue"),
+        ("弹药", "danyao"),
+        ("朝霞", "zhaoxia"),
+        ("声乐", "shengyue"),
+        ("调音", "tiaoyin"),
+        ("睡觉", "shuijiao"),
+        ("地藏", "dizang"),
+        ("薄荷", "bohe"),
         ("银行", "yinhang"),
         ("银行行长", "yinhanghangzhang"),
         ("音乐", "yinyue"),
@@ -264,19 +291,21 @@ mod tests {
         ("瞭望", "liaowang"),
     ];
 
-    /// The sort keys above use "v" where the dictionary writes "ü".
-    fn typed(key: &str) -> String {
-        key.replace('ü', "v")
-    }
-
     #[test]
     fn a_title_sorts_by_its_likely_reading() {
         assert!(LIKELY.len() >= 40);
         for (title, expected) in LIKELY {
-            assert_eq!(typed(&natural_sort_key(title)), *expected, "{title}");
+            assert_eq!(natural_sort_key(title), *expected, "{title}");
         }
         assert_eq!(index_letter(&natural_sort_key("长夜")), "C");
         assert_eq!(index_letter(&natural_sort_key("乐队")), "Y");
+    }
+
+    #[test]
+    fn u_with_dots_sorts_as_v() {
+        let mut titles = vec!["绿", "路", "落"];
+        titles.sort_by_key(|title| natural_sort_key(title));
+        assert_eq!(titles, ["路", "落", "绿"]);
     }
 
     fn spelled(list: &str) -> Vec<&str> {
