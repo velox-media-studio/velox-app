@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 #if canImport(VeloxPlayerLogic)
 @testable import VeloxPlayerLogic
@@ -69,6 +70,23 @@ struct PreviewPlacementTests {
         let turned = PreviewPlacement.fitted(
             width: 320, height: 180, rotation: 270, boxWidth: 192, boxHeight: 108)
         #expect(abs(turned.width - 108) < 1e-9 && abs(turned.height - 60.75) < 1e-9)
+    }
+
+    @Test func aStretchedFilmCoversTheWindowAndIsNotCut() {
+        let window = CGSize(width: 800, height: 400)
+        func drawn(_ fit: PictureFit, scale: Double = 1) -> CGRect {
+            PreviewPlacement.drawn(
+                picture: CGSize(width: 400, height: 400), window: window, fit: fit,
+                scale: scale, offsetX: 0, offsetY: 0)
+        }
+        #expect(drawn(.fit) == CGRect(x: 200, y: 0, width: 400, height: 400))
+        #expect(drawn(.fill) == CGRect(x: 0, y: -200, width: 800, height: 800))
+        #expect(drawn(.stretch) == CGRect(x: 0, y: 0, width: 800, height: 400))
+        #expect(drawn(.stretch, scale: 2) == CGRect(x: -400, y: -200, width: 1600, height: 800))
+
+        let filled = PreviewPlacement.fitted(
+            width: 400, height: 400, rotation: 90, boxWidth: 800, boxHeight: 400, stretched: true)
+        #expect(filled.width == 400 && filled.height == 800)
     }
 }
 

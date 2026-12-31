@@ -705,10 +705,8 @@ public final class PlayerModel {
             seekLanding = landing.landed(seeking: snapshot.seeking, positionMs: snapshot.positionMs, over: over)
                 ? nil : landing
         }
-        do {
-            position.positionMs = snapshot.positionMs
-            position.bufferedMs = snapshot.bufferedMs
-        }
+        position.positionMs = snapshot.positionMs
+        position.bufferedMs = snapshot.bufferedMs
         holdIfStoppedBySystem()
         // Last: closing takes all of the above away again.
         if closing { onCloseRequested?() }

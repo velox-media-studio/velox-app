@@ -162,11 +162,12 @@ private struct PlayerFramePicture: View {
     let image: CGImage
     let rotation: Int
     let size: CGSize
+    var stretched = false
 
     var body: some View {
         let fitted = PreviewPlacement.fitted(
             width: Double(image.width), height: Double(image.height), rotation: rotation,
-            boxWidth: size.width, boxHeight: size.height)
+            boxWidth: size.width, boxHeight: size.height, stretched: stretched)
         ZStack {
             Color.black
             Image(decorative: image, scale: 1)
@@ -306,7 +307,9 @@ struct PlayerLandingPicture: View {
     var body: some View {
         let still = reduceMotion || landing.from.isEmpty
         let shown = grown || still ? rect : landing.from
-        PlayerFramePicture(image: landing.image, rotation: model.picture.shape.rotation, size: shown.size)
+        PlayerFramePicture(
+            image: landing.image, rotation: model.picture.shape.rotation, size: shown.size,
+            stretched: model.picture.general.fit == .stretch)
             .clipShape(RoundedRectangle(cornerRadius: grown || still ? 0 : 14))
             .position(x: shown.midX, y: shown.midY)
             .allowsHitTesting(false)

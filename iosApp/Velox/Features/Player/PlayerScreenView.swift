@@ -342,18 +342,10 @@ struct PlayerScreenView: View {
         var connection: PlayerConnection
     }
 
-    /// Where the film is drawn on a page that is not upright.
     private func drawnPicture(_ key: StageKey, size: CGSize) -> CGRect {
-        var picture = key.picture
-        if model.picture.general.fit != .fit, picture.width > 0, picture.height > 0 {
-            let fill = max(size.width / picture.width, size.height / picture.height)
-            picture = CGSize(width: picture.width * fill, height: picture.height * fill)
-        }
-        let width = picture.width * key.stage.scale
-        let height = picture.height * key.stage.scale
-        return CGRect(
-            x: size.width / 2 + key.stage.offsetX - width / 2,
-            y: size.height / 2 + key.stage.offsetY - height / 2, width: width, height: height)
+        PreviewPlacement.drawn(
+            picture: key.picture, window: size, fit: model.picture.general.fit,
+            scale: key.stage.scale, offsetX: key.stage.offsetX, offsetY: key.stage.offsetY)
     }
 
     private struct SubtitlePlace: Equatable {

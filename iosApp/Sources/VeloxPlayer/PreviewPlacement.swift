@@ -1,3 +1,5 @@
+import Foundation
+
 /// Where the small picture of a seek bar drag goes, in the player's own
 /// coordinates with y growing downwards.
 public struct PreviewPlacement: Equatable, Sendable {
@@ -98,14 +100,38 @@ public struct PreviewPlacement: Equatable, Sendable {
     }
 
     /// The size to give a picture so that, turned by the viewer's `rotation`,
-    /// it fits the 16:9 box. The rest of the box stays black.
+    /// it fits the box, the rest of which stays black, or is `stretched` over it.
     public static func fitted(
-        width: Double, height: Double, rotation: Int, boxWidth: Double, boxHeight: Double
+        width: Double, height: Double, rotation: Int, boxWidth: Double, boxHeight: Double,
+        stretched: Bool = false
     ) -> (width: Double, height: Double) {
         guard width > 0, height > 0 else { return (0, 0) }
         let onSide = (rotation % 180 + 180) % 180 == 90
+        if stretched { return onSide ? (boxHeight, boxWidth) : (boxWidth, boxHeight) }
         let scale = min(boxWidth / (onSide ? height : width), boxHeight / (onSide ? width : height))
         return (width * scale, height * scale)
+    }
+
+    /// Where the film is drawn on a page that is not upright. `picture` is its
+    /// size when fitted inside the window; zoom and move come after the fit.
+    public static func drawn(
+        picture: CGSize, window: CGSize, fit: PictureFit, scale: Double, offsetX: Double, offsetY: Double
+    ) -> CGRect {
+        var size = picture
+        switch fit {
+        case .fit: break
+        case .fill:
+            if picture.width > 0, picture.height > 0 {
+                let fill = max(window.width / picture.width, window.height / picture.height)
+                size = CGSize(width: picture.width * fill, height: picture.height * fill)
+            }
+        case .stretch: size = window
+        }
+        let width = size.width * scale
+        let height = size.height * scale
+        return CGRect(
+            x: window.width / 2 + offsetX - width / 2, y: window.height / 2 + offsetY - height / 2,
+            width: width, height: height)
     }
 
     private static func clamp(_ value: Double, _ low: Double, _ high: Double) -> Double {
