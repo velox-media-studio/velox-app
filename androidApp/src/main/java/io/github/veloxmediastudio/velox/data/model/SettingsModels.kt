@@ -10,6 +10,16 @@ object EmptyImageCacheClient : ImageCacheClient {
     override suspend fun clear() {}
 }
 
+interface PreviewCacheClient {
+    suspend fun size(): Long
+    suspend fun clear()
+}
+
+object EmptyPreviewCacheClient : PreviewCacheClient {
+    override suspend fun size(): Long = 0L
+    override suspend fun clear() {}
+}
+
 enum class AppearanceChoice(val storedValue: String) {
     System("system"),
     Light("light"),

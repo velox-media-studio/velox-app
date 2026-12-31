@@ -461,3 +461,13 @@ class CoreImageCacheClient(private val host: CoreHost) : ImageCacheClient {
         host.openServices().core.clearImageCache()
     }
 }
+
+class CorePreviewCacheClient(private val cacheDir: String) : io.github.veloxmediastudio.velox.data.model.PreviewCacheClient {
+    override suspend fun size(): Long = coreCall {
+        uniffi.velox_ffi.previewCacheSize(cacheDir).toLong()
+    }
+
+    override suspend fun clear() = coreCall {
+        uniffi.velox_ffi.clearPreviewCache(cacheDir)
+    }
+}

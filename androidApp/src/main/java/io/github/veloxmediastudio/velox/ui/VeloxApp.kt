@@ -533,12 +533,16 @@ fun VeloxApp(
 
                                     entry<SettingsKey> { _ ->
                                         val posterBadges by app.posterBadges.collectAsStateWithLifecycle()
+                                        val scrubPictures by app.scrubPictures.collectAsStateWithLifecycle()
                                         SettingsScreen(
                                             appearance = appearance,
                                             onSelectAppearance = app::setAppearance,
                                             posterBadges = posterBadges,
                                             onSelectPosterBadges = app::setPosterBadges,
+                                            scrubPictures = scrubPictures,
+                                            onToggleScrubPictures = app::setScrubPictures,
                                             imageCache = app.imageCacheClient,
+                                            previewCache = app.previewCacheClient,
                                             sourcesSession = app.sourcesSession,
                                             onBack = goBack,
                                             onAddSource = { openAddSource(SetupStep.Choose) },

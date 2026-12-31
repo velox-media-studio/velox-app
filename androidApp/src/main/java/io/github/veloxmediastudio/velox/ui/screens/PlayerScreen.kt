@@ -11,17 +11,17 @@ import android.view.WindowManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateZoom
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -88,14 +89,19 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -106,17 +112,26 @@ import io.github.veloxmediastudio.velox.player.PictureDeinterlace
 import io.github.veloxmediastudio.velox.player.PictureFit
 import io.github.veloxmediastudio.velox.player.PictureRules
 import io.github.veloxmediastudio.velox.player.PictureSettings
+import io.github.veloxmediastudio.velox.player.PlayerChapterItem
 import io.github.veloxmediastudio.velox.player.PlayerChromeConditions
 import io.github.veloxmediastudio.velox.player.PlayerController
 import io.github.veloxmediastudio.velox.player.PlayerGestureMachine
 import io.github.veloxmediastudio.velox.player.PlayerPositionState
+import io.github.veloxmediastudio.velox.player.PlayerSpeedMeter
 import io.github.veloxmediastudio.velox.player.PlayerTrackFormatter
 import io.github.veloxmediastudio.velox.player.PlayerUiState
+import io.github.veloxmediastudio.velox.player.PreviewFrameState
 import io.github.veloxmediastudio.velox.player.ScrubCoalescer
+import io.github.veloxmediastudio.velox.player.ScrubDrag
+import io.github.veloxmediastudio.velox.player.ScrubSpeed
 import io.github.veloxmediastudio.velox.player.SpeedScale
 import io.github.veloxmediastudio.velox.ui.components.BackButton
 import io.github.veloxmediastudio.velox.ui.components.CircleIconButton
 import io.github.veloxmediastudio.velox.ui.components.GlassCard
+import io.github.veloxmediastudio.velox.ui.components.PlayerInfoCard
+import io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize
+import io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface
+import io.github.veloxmediastudio.velox.ui.components.QualityBadges
 import io.github.veloxmediastudio.velox.ui.format.formatClock
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
@@ -150,12 +165,17 @@ fun PlayerScreen(
     val activity = remember(context) { context.findActivity() }
     val audioManager = remember(context) { context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager }
     val ui by controller.uiState.collectAsStateWithLifecycle()
+    val details by controller.details.collectAsStateWithLifecycle()
+    val bitrateHistory by controller.bitrateHistory.collectAsStateWithLifecycle()
     val fmt = rememberFormatStrings()
 
     var controlsVisible by remember { mutableStateOf(true) }
     var locked by remember { mutableStateOf(false) }
     var unlockPillVisible by remember { mutableStateOf(false) }
     var openPanel by remember { mutableStateOf<PlayerPanelTab?>(null) }
+    var infoCardOpen by remember { mutableStateOf(false) }
+    var isScrubbingBar by remember { mutableStateOf(false) }
+    var slowNetBytesPerSec by remember { mutableStateOf<Long?>(null) }
     var surfaceSize by remember { mutableStateOf(IntSize.Zero) }
     var hudText by remember { mutableStateOf<String?>(null) }
     var holdRate by remember { mutableStateOf<Double?>(null) }
@@ -194,14 +214,57 @@ fun PlayerScreen(
         }
     }
 
+    val showingControls = controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null
+
+    // Poll playback details for top-bar quality badges and live File Info Card
+    LaunchedEffect(showingControls, infoCardOpen, ui.status) {
+        if ((!showingControls && !infoCardOpen) || ui.nativeMissing || ui.errorMessage != null) return@LaunchedEffect
+        controller.pollPlaybackDetails()
+        delay(300L)
+        controller.pollPlaybackDetails()
+        delay(500L)
+        while (true) {
+            controller.pollPlaybackDetails()
+            delay(1_000L)
+        }
+    }
+
+    // Slow network buffering speed meter (shown after 2s of waiting on a network stream)
+    val waitingNetwork = ui.isLoading && ui.isNetworkSource && ui.connectionLostSec == null &&
+        !ui.isReconnecting && ui.errorMessage == null && !ui.nativeMissing
+    LaunchedEffect(waitingNetwork) {
+        if (!waitingNetwork) {
+            slowNetBytesPerSec = null
+            return@LaunchedEffect
+        }
+        val meter = PlayerSpeedMeter()
+        val startedAt = System.currentTimeMillis()
+        while (true) {
+            val bytes = controller.pollSourceReadBytes()
+            val now = System.currentTimeMillis()
+            if (bytes != null) {
+                val bps = meter.record(now, bytes)
+                if (now - startedAt >= PlayerSpeedMeter.BUFFERING_DELAY_MS && bps != null) {
+                    slowNetBytesPerSec = bps
+                }
+            }
+            delay(100L)
+        }
+    }
+
+    // Hide subtitles during bar scrub drag so the floating preview card stays uncluttered
+    LaunchedEffect(isScrubbingBar) {
+        controller.setSubtitlesHidden(isScrubbingBar)
+    }
+
     // Auto-hide controls after 3s of inactivity
-    LaunchedEffect(controlsVisible, ui.paused, ui.status, openPanel, locked, gestureSeekMs) {
+    LaunchedEffect(controlsVisible, ui.paused, ui.status, openPanel, infoCardOpen, locked, gestureSeekMs, isScrubbingBar) {
         val canHide = PlayerChromeConditions.canAutoHide(
             paused = ui.paused,
             ended = ui.isEnded,
             loading = ui.isLoading,
-            scrubbing = gestureSeekMs != null || scrubCoalescer.isScrubbing,
-            panelOpen = openPanel != null,
+            scrubbing = gestureSeekMs != null || scrubCoalescer.isScrubbing || isScrubbingBar,
+            panelOpen = openPanel != null || infoCardOpen,
             hasError = ui.errorMessage != null || ui.nativeMissing,
             locked = locked,
         )
@@ -239,7 +302,10 @@ fun PlayerScreen(
             val fireSec = System.nanoTime() / 1_000_000_000.0
             gestureMachine.tick(fireSec).forEach { action ->
                 when (action) {
-                    PlayerGestureMachine.Action.HideControls -> controlsVisible = false
+                    PlayerGestureMachine.Action.HideControls -> {
+                        controlsVisible = false
+                        infoCardOpen = false
+                    }
                     is PlayerGestureMachine.Action.HoldBegan -> {
                         holdRate = action.rate
                         controller.setSpeed(action.rate)
@@ -253,7 +319,10 @@ fun PlayerScreen(
     fun dispatchGestureAction(action: PlayerGestureMachine.Action) {
         when (action) {
             PlayerGestureMachine.Action.ShowControls -> controlsVisible = true
-            PlayerGestureMachine.Action.HideControls -> controlsVisible = false
+            PlayerGestureMachine.Action.HideControls -> {
+                controlsVisible = false
+                infoCardOpen = false
+            }
             PlayerGestureMachine.Action.TogglePlayPause -> controller.togglePlayPause()
             is PlayerGestureMachine.Action.Skip -> {
                 controller.seekRelative(action.seconds * 1_000L)
@@ -272,18 +341,18 @@ fun PlayerScreen(
                 gestureSeekMs = action.targetMs
                 val sign = if (action.offsetMs >= 0L) "+" else "-"
                 hudText = "${formatClock(action.targetMs / 1000L)} ($sign${abs(action.offsetMs / 1000L)}s)"
-                scrubCoalescer.move(action.targetMs, System.currentTimeMillis())?.let { target ->
-                    controller.seekTo(target, exact = false)
-                }
+                controller.previewAt(action.targetMs)
             }
             is PlayerGestureMachine.Action.SeekEnded -> {
                 gestureSeekMs = null
                 hudText = null
-                controller.seekTo(scrubCoalescer.end(action.targetMs), exact = true)
+                controller.previewEnd()
+                controller.seekTo(action.targetMs, exact = true)
             }
             PlayerGestureMachine.Action.SeekCancelled -> {
                 gestureSeekMs = null
                 hudText = null
+                controller.previewEnd()
                 scrubCoalescer.cancel()
             }
             PlayerGestureMachine.Action.BrightnessBegan -> {
@@ -450,7 +519,7 @@ fun PlayerScreen(
 
             // Hold-2x or Gesture HUD pill
             val activeHud = holdRate?.let { stringResource(R.string.player_hold_speed, SpeedScale.formatRate(it)) } ?: hudText
-            if (activeHud != null) {
+            if (activeHud != null && !isScrubbingBar) {
                 GlassCard(
                     strong = true,
                     shape = RoundedCornerShape(VeloxRadii.pill),
@@ -469,7 +538,23 @@ fun PlayerScreen(
                 }
             }
 
-            val showingControls = controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null
+            // Floating preview thumbnail during swipe-seek on video surface
+            if (gestureSeekMs != null && !isScrubbingBar) {
+                val swipePreview by controller.previewFrame.collectAsStateWithLifecycle()
+                if (swipePreview != null) {
+                    PlayerScrubPreviewCard(
+                        frame = swipePreview,
+                        targetMs = gestureSeekMs ?: 0L,
+                        chapterTitle = chapterAt(ui.chapters, gestureSeekMs ?: 0L),
+                        snapped = false,
+                        speed = ScrubSpeed.Full,
+                        pictureRotation = ui.picture.shape.normalizedRotation,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(bottom = 110.dp),
+                    )
+                }
+            }
 
             // Standalone center spinner only when controls are hidden (when visible, Play button renders busy state inline)
             if ((ui.isLoading || ui.isReconnecting) && ui.errorMessage == null && !ui.nativeMissing && !showingControls) {
@@ -481,8 +566,20 @@ fun PlayerScreen(
                     CircularProgressIndicator(color = colors.lp, trackColor = Color.White.copy(alpha = 0.2f))
                     if (ui.isReconnecting) {
                         Text(stringResource(R.string.player_reconnecting), color = Color.White, style = VeloxType.small)
+                    } else if (slowNetBytesPerSec != null) {
+                        SlowNetworkCapsule(bytesPerSec = slowNetBytesPerSec!!)
                     }
                 }
+            }
+
+            // Slow network speed capsule when controls are visible (placed neatly below center transport)
+            if (showingControls && !isScrubbingBar && slowNetBytesPerSec != null) {
+                SlowNetworkCapsule(
+                    bytesPerSec = slowNetBytesPerSec!!,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .padding(top = 116.dp),
+                )
             }
 
             // Screen lock unlock button
@@ -522,122 +619,169 @@ fun PlayerScreen(
                     )
                 }
                 val chapterStarts = remember(ui.chapters) { ui.chapters.map { it.startMs } }
+                val badgeList = details?.badges.orEmpty()
+                val qualityOutput = details?.effectiveQualityOutput(screenShowsHdr, ui.picture.general.hdrPassthrough)
+
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .background(scrimBrush),
                 ) {
-                    // Top Bar
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .fillMaxWidth()
-                            .statusBarsPadding()
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    ) {
-                        BackButton(onClick = onClose)
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                text = ui.title,
-                                color = Color.White,
-                                style = VeloxType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            if (headline != null) {
-                                Text(headline, color = colors.lp, style = VeloxType.micro, maxLines = 1)
-                            }
-                        }
-                        CircleIconButton(
-                            icon = Icons.Default.Lock,
-                            contentDescription = stringResource(R.string.player_lock),
-                            onClick = {
-                                locked = true
-                                controlsVisible = false
-                                openPanel = null
-                                unlockPillVisible = true
-                            },
-                        )
-                    }
-
-                    // Center Transport (keeps middle Play button tappable while buffering)
-                    Row(
-                        modifier = Modifier.align(Alignment.Center),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(26.dp),
-                    ) {
-                        if (ui.hasPrevious) {
-                            CircleIconButton(
-                                icon = Icons.Default.SkipPrevious,
-                                contentDescription = stringResource(R.string.player_previous),
-                                onClick = controller::previousItem,
-                            )
-                        }
-                        CircleIconButton(
-                            icon = Icons.Default.Replay10,
-                            contentDescription = "-10s",
-                            onClick = { controller.seekRelative(-10_000L) },
-                            size = 52.dp,
-                        )
-                        Box(
+                    // Top Bar (hidden during timeline bar scrub so preview picture has clean view)
+                    if (!isScrubbingBar) {
+                        Row(
                             modifier = Modifier
-                                .size(68.dp)
-                                .clip(CircleShape)
-                                .background(Color.White.copy(alpha = 0.92f))
-                                .clickable(role = Role.Button, onClick = controller::togglePlayPause),
-                            contentAlignment = Alignment.Center,
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .statusBarsPadding()
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
-                            if (ui.isLoading || ui.isReconnecting) {
-                                CircularProgressIndicator(
-                                    color = Color.Black,
-                                    trackColor = Color.Black.copy(alpha = 0.18f),
-                                    strokeWidth = 3.dp,
-                                    modifier = Modifier.size(30.dp),
+                            BackButton(onClick = onClose)
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = ui.title,
+                                    color = Color.White,
+                                    style = VeloxType.rowTitle.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
                                 )
-                            } else {
-                                Icon(
-                                    imageVector = when {
-                                        ui.isEnded -> Icons.Default.Replay
-                                        ui.paused || ui.status == FfiPlaybackStatus.IDLE -> Icons.Default.PlayArrow
-                                        else -> Icons.Default.Pause
-                                    },
-                                    contentDescription = stringResource(R.string.cd_play),
-                                    tint = Color.Black,
-                                    modifier = Modifier.size(34.dp),
-                                )
+                                if (badgeList.isNotEmpty()) {
+                                    QualityBadges(
+                                        badges = badgeList,
+                                        size = QualityBadgeSize.Medium,
+                                        surface = QualityBadgeSurface.Artwork,
+                                        output = qualityOutput,
+                                        modifier = Modifier
+                                            .padding(top = 4.dp)
+                                            .clickable(
+                                                role = Role.Button,
+                                                onClickLabel = stringResource(
+                                                    if (infoCardOpen) R.string.player_tag_close else R.string.player_tag_open,
+                                                ),
+                                            ) {
+                                                infoCardOpen = !infoCardOpen
+                                                if (infoCardOpen) openPanel = null
+                                            },
+                                    )
+                                } else if (headline != null) {
+                                    Text(
+                                        text = headline,
+                                        color = colors.lp,
+                                        style = VeloxType.micro,
+                                        maxLines = 1,
+                                        modifier = Modifier.clickable(enabled = details != null, role = Role.Button) {
+                                            infoCardOpen = !infoCardOpen
+                                            if (infoCardOpen) openPanel = null
+                                        },
+                                    )
+                                }
                             }
-                        }
-                        CircleIconButton(
-                            icon = Icons.Default.Forward30,
-                            contentDescription = "+30s",
-                            onClick = { controller.seekRelative(30_000L) },
-                            size = 52.dp,
-                        )
-                        if (ui.hasNext) {
                             CircleIconButton(
-                                icon = Icons.Default.SkipNext,
-                                contentDescription = stringResource(R.string.player_next),
-                                onClick = controller::nextItem,
+                                icon = Icons.Default.Lock,
+                                contentDescription = stringResource(R.string.player_lock),
+                                onClick = {
+                                    locked = true
+                                    controlsVisible = false
+                                    openPanel = null
+                                    infoCardOpen = false
+                                    unlockPillVisible = true
+                                },
                             )
                         }
                     }
 
-                    // Bottom Timeline & Panel triggers (isolated position collector)
+                    // Center Transport (hidden during timeline scrub; keeps middle Play button tappable while buffering)
+                    if (!isScrubbingBar) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(26.dp),
+                        ) {
+                            if (ui.hasPrevious) {
+                                CircleIconButton(
+                                    icon = Icons.Default.SkipPrevious,
+                                    contentDescription = stringResource(R.string.player_previous),
+                                    onClick = controller::previousItem,
+                                )
+                            }
+                            CircleIconButton(
+                                icon = Icons.Default.Replay10,
+                                contentDescription = "-10s",
+                                onClick = { controller.seekRelative(-10_000L) },
+                                size = 52.dp,
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(68.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White.copy(alpha = 0.92f))
+                                    .clickable(role = Role.Button, onClick = controller::togglePlayPause),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (ui.isLoading || ui.isReconnecting) {
+                                    CircularProgressIndicator(
+                                        color = Color.Black,
+                                        trackColor = Color.Black.copy(alpha = 0.18f),
+                                        strokeWidth = 3.dp,
+                                        modifier = Modifier.size(30.dp),
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = when {
+                                            ui.isEnded -> Icons.Default.Replay
+                                            ui.paused || ui.status == FfiPlaybackStatus.IDLE -> Icons.Default.PlayArrow
+                                            else -> Icons.Default.Pause
+                                        },
+                                        contentDescription = stringResource(R.string.cd_play),
+                                        tint = Color.Black,
+                                        modifier = Modifier.size(34.dp),
+                                    )
+                                }
+                            }
+                            CircleIconButton(
+                                icon = Icons.Default.Forward30,
+                                contentDescription = "+30s",
+                                onClick = { controller.seekRelative(30_000L) },
+                                size = 52.dp,
+                            )
+                            if (ui.hasNext) {
+                                CircleIconButton(
+                                    icon = Icons.Default.SkipNext,
+                                    contentDescription = stringResource(R.string.player_next),
+                                    onClick = controller::nextItem,
+                                )
+                            }
+                        }
+                    }
+
+                    // Bottom Timeline & Panel triggers (isolated position & preview collector)
                     PlayerBottomTimelineSection(
                         controller = controller,
                         gestureSeekMs = gestureSeekMs,
+                        chapters = ui.chapters,
                         chapterStarts = chapterStarts,
-                        hasChapters = ui.chapters.isNotEmpty(),
+                        pictureRotation = ui.picture.shape.normalizedRotation,
                         fit = ui.picture.general.fit,
                         speed = ui.speed,
                         openPanel = openPanel,
+                        onScrubbingChanged = { scrubbing ->
+                            isScrubbingBar = scrubbing
+                            if (scrubbing) {
+                                openPanel = null
+                                infoCardOpen = false
+                            }
+                        },
                         onCycleFit = {
                             val next = controller.cycleFit()
                             hudText = context.getString(fitLabelRes(next))
                         },
-                        onTogglePanel = { tab -> openPanel = if (openPanel == tab) null else tab },
+                        onTogglePanel = { tab ->
+                            val next = if (openPanel == tab) null else tab
+                            openPanel = next
+                            if (next != null) infoCardOpen = false
+                        },
                         modifier = Modifier
                             .align(Alignment.BottomStart)
                             .fillMaxWidth()
@@ -645,6 +789,23 @@ fun PlayerScreen(
                             .padding(horizontal = 20.dp, vertical = 14.dp),
                     )
                 }
+            }
+
+            // File Information Card (anchored under top-bar quality badges)
+            val currentDetails = details
+            if (infoCardOpen && currentDetails != null && showingControls && !isScrubbingBar) {
+                PlayerInfoCard(
+                    details = currentDetails,
+                    bitrateHistory = bitrateHistory,
+                    screenShowsHdr = screenShowsHdr,
+                    hdrPassthrough = ui.picture.general.hdrPassthrough,
+                    hasAtmos = ui.hasAtmos,
+                    onDismiss = { infoCardOpen = false },
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .statusBarsPadding()
+                        .padding(start = 16.dp, top = 74.dp, end = 16.dp, bottom = 16.dp),
+                )
             }
 
             // Side Panel Drawer (Picture / Audio / Subtitles / Chapters / Speed)
@@ -740,84 +901,254 @@ private fun fitLabelRes(fit: PictureFit): Int = when (fit) {
     PictureFit.Stretch -> R.string.player_fit_stretch
 }
 
+private fun chapterAt(chapters: List<PlayerChapterItem>, positionMs: Long): String? {
+    if (chapters.isEmpty()) return null
+    var matched: String? = null
+    for (ch in chapters) {
+        if (ch.startMs <= positionMs) matched = ch.title else break
+    }
+    return matched
+}
+
+@Composable
+private fun SlowNetworkCapsule(
+    bytesPerSec: Long,
+    modifier: Modifier = Modifier,
+) {
+    val label = stringResource(R.string.player_net_buffering, PlayerSpeedMeter.formatSpeed(bytesPerSec))
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(VeloxRadii.pill))
+            .background(Color.Black.copy(alpha = 0.68f))
+            .border(0.5.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(VeloxRadii.pill))
+            .padding(horizontal = 14.dp, vertical = 7.dp),
+    ) {
+        Text(
+            text = label,
+            color = Color.White.copy(alpha = 0.92f),
+            style = VeloxType.micro.copy(fontWeight = FontWeight.Medium),
+        )
+    }
+}
+
+@Composable
+private fun PlayerScrubPreviewCard(
+    frame: PreviewFrameState?,
+    targetMs: Long,
+    chapterTitle: String?,
+    snapped: Boolean,
+    speed: ScrubSpeed,
+    pictureRotation: Int,
+    modifier: Modifier = Modifier,
+) {
+    val colors = LocalVeloxColors.current
+    Column(
+        modifier = modifier,
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        if (frame != null) {
+            val imageBitmap = remember(frame.bitmap) { frame.bitmap.asImageBitmap() }
+            Box(
+                modifier = Modifier
+                    .size(width = 176.dp, height = 99.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color.Black)
+                    .border(1.5.dp, Color.White.copy(alpha = 0.78f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Image(
+                    bitmap = imageBitmap,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer { rotationZ = pictureRotation.toFloat() },
+                )
+            }
+        }
+        Column(
+            modifier = Modifier
+                .clip(RoundedCornerShape(10.dp))
+                .background(Color.Black.copy(alpha = 0.74f))
+                .padding(horizontal = 10.dp, vertical = 5.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = formatClock(targetMs / 1000L),
+                color = Color.White,
+                style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
+            )
+            val subline = when {
+                snapped -> stringResource(R.string.player_scrub_original)
+                !chapterTitle.isNullOrBlank() -> chapterTitle
+                else -> null
+            }
+            if (subline != null) {
+                Text(
+                    text = subline,
+                    color = Color.White.copy(alpha = 0.78f),
+                    style = VeloxType.micro,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.widthIn(max = 180.dp),
+                )
+            }
+            if (speed != ScrubSpeed.Full) {
+                Text(
+                    text = stringResource(R.string.player_scrub_speed, speed.label),
+                    color = colors.lp,
+                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlayerBottomTimelineSection(
     controller: PlayerController,
     gestureSeekMs: Long?,
+    chapters: List<PlayerChapterItem>,
     chapterStarts: List<Long>,
-    hasChapters: Boolean,
+    pictureRotation: Int,
     fit: PictureFit,
     speed: Double,
     openPanel: PlayerPanelTab?,
+    onScrubbingChanged: (Boolean) -> Unit,
     onCycleFit: () -> Unit,
     onTogglePanel: (PlayerPanelTab) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val position by controller.position.collectAsStateWithLifecycle()
+    val previewFrame by controller.previewFrame.collectAsStateWithLifecycle()
+
+    var scrubActive by remember { mutableStateOf(false) }
+    var scrubTargetMs by remember { mutableLongStateOf(0L) }
+    var scrubFraction by remember { mutableFloatStateOf(0f) }
+    var scrubSpeed by remember { mutableStateOf(ScrubSpeed.Full) }
+    var scrubSnapped by remember { mutableStateOf(true) }
+
     Column(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (scrubActive) {
+            val density = LocalDensity.current
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 2.dp),
+            ) {
+                val maxW = with(density) { maxWidth.toPx() }
+                val cardW = with(density) { 180.dp.toPx() }
+                val offsetX = (scrubFraction * maxW - cardW / 2f)
+                    .coerceIn(0f, (maxW - cardW).coerceAtLeast(0f))
+                    .roundToInt()
+                PlayerScrubPreviewCard(
+                    frame = previewFrame,
+                    targetMs = scrubTargetMs,
+                    chapterTitle = chapterAt(chapters, scrubTargetMs),
+                    snapped = scrubSnapped,
+                    speed = scrubSpeed,
+                    pictureRotation = pictureRotation,
+                    modifier = Modifier.offset { IntOffset(offsetX, 0) },
+                )
+            }
+        }
         PlayerTimelineBar(
             position = position,
-            overridePositionMs = gestureSeekMs,
+            overridePositionMs = if (scrubActive) scrubTargetMs else gestureSeekMs,
             chapters = chapterStarts,
-            onSeekFast = { ms -> controller.seekTo(ms, exact = false) },
-            onSeekExact = { ms -> controller.seekTo(ms, exact = true) },
+            onTapSeek = { ms -> controller.seekTo(ms, exact = true) },
+            onScrubStart = { targetMs, fraction ->
+                scrubActive = true
+                scrubTargetMs = targetMs
+                scrubFraction = fraction
+                scrubSpeed = ScrubSpeed.Full
+                scrubSnapped = true
+                onScrubbingChanged(true)
+                controller.previewAt(targetMs)
+            },
+            onScrubMove = { targetMs, fraction, spd, snapped ->
+                scrubTargetMs = targetMs
+                scrubFraction = fraction
+                scrubSpeed = spd
+                scrubSnapped = snapped
+                controller.previewAt(targetMs)
+            },
+            onScrubEnd = { seekTargetMs ->
+                scrubActive = false
+                scrubSpeed = ScrubSpeed.Full
+                onScrubbingChanged(false)
+                controller.previewEnd()
+                if (seekTargetMs != null) {
+                    controller.seekTo(seekTargetMs, exact = true)
+                }
+            },
+            onScrubCancel = {
+                scrubActive = false
+                scrubSpeed = ScrubSpeed.Full
+                onScrubbingChanged(false)
+                controller.previewEnd()
+            },
         )
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val shownPos = gestureSeekMs ?: position.positionMs
-            Text(
-                text = "${formatClock(shownPos / 1000L)} / ${formatClock(position.durationMs / 1000L)}",
-                color = Color.White.copy(alpha = 0.85f),
-                style = VeloxType.micro,
-            )
+        if (!scrubActive) {
             Row(
-                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                PlayerPanelChip(
-                    icon = Icons.Default.AspectRatio,
-                    label = stringResource(fitLabelRes(fit)),
-                    active = false,
-                    onClick = onCycleFit,
+                val shownPos = gestureSeekMs ?: position.positionMs
+                Text(
+                    text = "${formatClock(shownPos / 1000L)} / ${formatClock(position.durationMs / 1000L)}",
+                    color = Color.White.copy(alpha = 0.85f),
+                    style = VeloxType.micro,
                 )
-                PlayerPanelChip(
-                    icon = Icons.Default.Tune,
-                    label = stringResource(R.string.player_tab_picture),
-                    active = openPanel == PlayerPanelTab.Picture,
-                    onClick = { onTogglePanel(PlayerPanelTab.Picture) },
-                )
-                PlayerPanelChip(
-                    icon = Icons.Default.Audiotrack,
-                    label = stringResource(R.string.player_audio),
-                    active = openPanel == PlayerPanelTab.Audio,
-                    onClick = { onTogglePanel(PlayerPanelTab.Audio) },
-                )
-                PlayerPanelChip(
-                    icon = Icons.Default.Subtitles,
-                    label = stringResource(R.string.player_subtitles),
-                    active = openPanel == PlayerPanelTab.Subtitles,
-                    onClick = { onTogglePanel(PlayerPanelTab.Subtitles) },
-                )
-                if (hasChapters) {
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
                     PlayerPanelChip(
-                        icon = Icons.Default.List,
-                        label = stringResource(R.string.player_chapters),
-                        active = openPanel == PlayerPanelTab.Chapters,
-                        onClick = { onTogglePanel(PlayerPanelTab.Chapters) },
+                        icon = Icons.Default.AspectRatio,
+                        label = stringResource(fitLabelRes(fit)),
+                        active = false,
+                        onClick = onCycleFit,
+                    )
+                    PlayerPanelChip(
+                        icon = Icons.Default.Tune,
+                        label = stringResource(R.string.player_tab_picture),
+                        active = openPanel == PlayerPanelTab.Picture,
+                        onClick = { onTogglePanel(PlayerPanelTab.Picture) },
+                    )
+                    PlayerPanelChip(
+                        icon = Icons.Default.Audiotrack,
+                        label = stringResource(R.string.player_audio),
+                        active = openPanel == PlayerPanelTab.Audio,
+                        onClick = { onTogglePanel(PlayerPanelTab.Audio) },
+                    )
+                    PlayerPanelChip(
+                        icon = Icons.Default.Subtitles,
+                        label = stringResource(R.string.player_subtitles),
+                        active = openPanel == PlayerPanelTab.Subtitles,
+                        onClick = { onTogglePanel(PlayerPanelTab.Subtitles) },
+                    )
+                    if (chapters.isNotEmpty()) {
+                        PlayerPanelChip(
+                            icon = Icons.Default.List,
+                            label = stringResource(R.string.player_chapters),
+                            active = openPanel == PlayerPanelTab.Chapters,
+                            onClick = { onTogglePanel(PlayerPanelTab.Chapters) },
+                        )
+                    }
+                    PlayerPanelChip(
+                        icon = Icons.Default.Speed,
+                        label = "${SpeedScale.formatRate(speed)}×",
+                        active = openPanel == PlayerPanelTab.Speed,
+                        onClick = { onTogglePanel(PlayerPanelTab.Speed) },
                     )
                 }
-                PlayerPanelChip(
-                    icon = Icons.Default.Speed,
-                    label = "${SpeedScale.formatRate(speed)}×",
-                    active = openPanel == PlayerPanelTab.Speed,
-                    onClick = { onTogglePanel(PlayerPanelTab.Speed) },
-                )
             }
         }
     }
@@ -828,17 +1159,20 @@ private fun PlayerTimelineBar(
     position: PlayerPositionState,
     overridePositionMs: Long?,
     chapters: List<Long>,
-    onSeekFast: (Long) -> Unit,
-    onSeekExact: (Long) -> Unit,
+    onTapSeek: (Long) -> Unit,
+    onScrubStart: (Long, Float) -> Unit,
+    onScrubMove: (Long, Float, ScrubSpeed, Boolean) -> Unit,
+    onScrubEnd: (Long?) -> Unit,
+    onScrubCancel: () -> Unit,
 ) {
     val colors = LocalVeloxColors.current
-    val coalescer = remember { ScrubCoalescer() }
-    var dragFraction by remember { mutableStateOf<Float?>(null) }
+    val density = LocalDensity.current.density
+    val scrubDrag = remember { ScrubDrag() }
     var barWidthPx by remember { mutableFloatStateOf(1f) }
+    val latestPosition by rememberUpdatedState(position)
 
     val duration = position.durationMs.coerceAtLeast(1L)
-    val shownFraction = dragFraction
-        ?: ((overridePositionMs ?: position.positionMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
+    val shownFraction = ((overridePositionMs ?: position.positionMs).toFloat() / duration.toFloat()).coerceIn(0f, 1f)
     val bufferedFraction = position.bufferedMs?.let { (it.toFloat() / duration.toFloat()).coerceIn(0f, 1f) } ?: 0f
 
     Box(
@@ -846,34 +1180,64 @@ private fun PlayerTimelineBar(
             .fillMaxWidth()
             .height(28.dp)
             .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(duration) {
-                detectTapGestures { offset ->
-                    val f = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                    onSeekExact((f * duration).roundToLong())
+            .pointerInput(duration, density) {
+                val slopPx = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downX = down.position.x
+                    val downY = down.position.y
+                    var dragging = false
+                    var finished = false
+                    while (!finished) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change == null) {
+                            if (dragging) {
+                                scrubDrag.cancel()
+                                onScrubCancel()
+                            }
+                            finished = true
+                            continue
+                        }
+                        if (!change.pressed) {
+                            if (dragging) {
+                                onScrubEnd(scrubDrag.finish())
+                            } else {
+                                val f = (downX / barWidthPx).coerceIn(0f, 1f)
+                                onTapSeek((f * duration).roundToLong())
+                            }
+                            change.consume()
+                            finished = true
+                            continue
+                        }
+                        if (!dragging) {
+                            val dx = abs(change.position.x - downX)
+                            val dy = abs(change.position.y - downY)
+                            if (dx > slopPx || dy > slopPx) {
+                                dragging = true
+                                val startFrac = (downX / barWidthPx).coerceIn(0f, 1f)
+                                val startMs = if (abs(startFrac - (latestPosition.positionMs.toFloat() / duration.toFloat())) < 0.06f) {
+                                    latestPosition.positionMs
+                                } else {
+                                    (startFrac * duration).roundToLong()
+                                }
+                                scrubDrag.begin(
+                                    x = downX,
+                                    y = downY,
+                                    startMs = startMs,
+                                    durationMs = duration,
+                                    barWidthPx = barWidthPx,
+                                )
+                                onScrubStart(scrubDrag.targetMs, scrubDrag.dragFraction)
+                            }
+                        }
+                        if (dragging) {
+                            val target = scrubDrag.move(change.position.x, change.position.y, density)
+                            onScrubMove(target, scrubDrag.dragFraction, scrubDrag.speed, scrubDrag.snappedToOrigin)
+                            change.consume()
+                        }
+                    }
                 }
-            }
-            .pointerInput(duration) {
-                detectHorizontalDragGestures(
-                    onDragStart = { offset ->
-                        val f = (offset.x / barWidthPx).coerceIn(0f, 1f)
-                        dragFraction = f
-                        coalescer.begin((f * duration).roundToLong())
-                    },
-                    onHorizontalDrag = { change, _ ->
-                        val f = (change.position.x / barWidthPx).coerceIn(0f, 1f)
-                        dragFraction = f
-                        coalescer.move((f * duration).roundToLong(), System.currentTimeMillis())?.let(onSeekFast)
-                    },
-                    onDragEnd = {
-                        val f = dragFraction ?: shownFraction
-                        dragFraction = null
-                        onSeekExact(coalescer.end((f * duration).roundToLong()))
-                    },
-                    onDragCancel = {
-                        dragFraction = null
-                        coalescer.cancel()
-                    },
-                )
             },
         contentAlignment = Alignment.Center,
     ) {
