@@ -572,14 +572,8 @@ impl LibraryPipeline {
             Ok(report) => Ok(Arc::new(report)),
             Err(error) => Err(Arc::new(error)),
         };
-        {
-            let mut guard = match job.result.lock() {
-                Ok(guard) => guard,
-                Err(poisoned) => poisoned.into_inner(),
-            };
-            *guard = Some(stored);
-        }
-        let _ = job.done.send(true);
+        // The job leaves the table before anyone hears its result, so that a
+        // request made after that starts a job of its own.
         {
             let mut state = match self.state.lock() {
                 Ok(guard) => guard,
@@ -593,6 +587,14 @@ impl LibraryPipeline {
             }
             state.jobs.remove(&job.id);
         }
+        {
+            let mut guard = match job.result.lock() {
+                Ok(guard) => guard,
+                Err(poisoned) => poisoned.into_inner(),
+            };
+            *guard = Some(stored);
+        }
+        let _ = job.done.send(true);
         self.pump();
     }
 
@@ -1676,6 +1678,8 @@ async fn complete_show_item(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use velox_model::library::SourceInput;
+    use velox_test_support::{FakeFolder, FakeFs};
 
     #[test]
     fn chunk_folders_splits_at_parent_change_after_200_and_forces_at_400() {
@@ -1698,5 +1702,55 @@ mod tests {
         let chunks = chunk_folders(same_parent);
         assert!(chunks.iter().all(|chunk| chunk.len() <= 400));
         assert_eq!(chunks.len(), 2);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_result_is_not_published_while_its_job_can_still_be_joined() {
+        let db = Arc::new(VeloxDatabase::open(":memory:").unwrap());
+        let source = db
+            .create_source(&SourceInput {
+                kind: SourceKind::Local,
+                name: "test".into(),
+                address: "/fictional/library".into(),
+                options: String::new(),
+                credential_ref: None,
+            })
+            .unwrap()
+            .id;
+        let fs = Arc::new(FakeFs::new());
+        let mut root = FakeFolder::new(Vec::new());
+        // Long enough to take hold of the job table before the scan ends.
+        root.list_delay = Duration::from_millis(200);
+        fs.set_folder_config("", root);
+        let pipeline = LibraryPipeline::new(db, LibraryOptions::default());
+        let running = {
+            let pipeline = Arc::clone(&pipeline);
+            tokio::spawn(async move {
+                pipeline
+                    .run(source, fs, "", CancellationToken::new(), |_| {})
+                    .await
+            })
+        };
+        let job = loop {
+            let job = pipeline.state.lock().unwrap().jobs.values().next().cloned();
+            if let Some(job) = job {
+                break job;
+            }
+            tokio::time::sleep(Duration::from_millis(1)).await;
+        };
+        {
+            // While the table is held, the job cannot be taken out of it.
+            let _table = pipeline.state.lock().unwrap();
+            let deadline = Instant::now() + Duration::from_secs(1);
+            while Instant::now() < deadline {
+                assert!(
+                    !job.is_finished(),
+                    "the result was published with the job still joinable"
+                );
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        running.await.unwrap().unwrap();
+        assert!(pipeline.state.lock().unwrap().jobs.is_empty());
     }
 }
