@@ -223,7 +223,7 @@ impl PlayerConfig {
             audio_mode: AudioOutputMode::Auto,
             enable_hdr_passthrough: true,
             hdr_compute_peak: true,
-            cache_secs: 30,
+            cache_secs: 120,
             demuxer_max_bytes_mb: 128,
             preferred_audio_languages: Vec::new(),
             subtitle: SubtitleConfig {
@@ -338,5 +338,15 @@ fn yes_no(v: bool) -> String {
         "yes".into()
     } else {
         "no".into()
+    }
+}
+
+#[cfg(test)]
+mod read_ahead_tests {
+    use super::*;
+
+    #[test]
+    fn reads_two_minutes_ahead_on_network_media() {
+        assert_eq!(PlayerConfig::default().cache_secs, 120);
     }
 }

@@ -8,7 +8,7 @@ pub mod webdav;
 
 use std::sync::{Mutex, MutexGuard};
 
-pub use buffer::{ReadAheadBuffer, ReadAheadConfig, SourceHealth};
+pub use buffer::{ReadAheadBuffer, ReadAheadConfig, ReadStats, SourceHealth};
 pub use error::{CertificateInfo, ErrorCategory, ProtocolError};
 pub use fs::{
     path_segments, DirEntries, DirEntry, EntryKind, FileSystem, LocalFileSystem, DEFAULT_LIST_BATCH,

@@ -2,18 +2,31 @@ use bytes::Bytes;
 use futures_util::future::try_join_all;
 use smb2::pack::FileTime;
 use smb2::FileReader;
-use std::sync::Arc;
-use tokio::sync::Mutex;
-use tokio::time::timeout;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex, MutexGuard};
+use std::time::Duration;
+use tokio::sync::{watch, Mutex};
+use tokio::time::{timeout, Instant};
 use velox_protocol::source::BoxFuture;
 use velox_protocol::{MediaSource, ProtocolError};
 
 use crate::config::SmbConfig;
 use crate::error::{map_smb_error, ErrorPhase};
-use crate::pool::{LiveHandle, SlotLease};
+use crate::pool::{Live, LiveHandle, SlotLease};
 
 /// Maximum number of SMB READ requests sent at once for one logical read.
 pub(crate) const MAX_PARALLEL_READS: usize = 4;
+/// Reads worth having outstanding on one file.
+const WINDOW_READS: usize = 16;
+/// Silence after which a second connection is tried beside the first.
+const HEDGE_AFTER: Duration = Duration::from_secs(3);
+/// The same, once a slow server has shown it can be silent for longer.
+const HEDGE_AFTER_MOST: Duration = Duration::from_secs(12);
+/// Silence that makes a connection suspect right after a network change.
+const HEDGE_AFTER_CHANGE: Duration = Duration::from_secs(1);
+const DIAL_LIMIT: Duration = Duration::from_secs(5);
+const HEDGE_PAUSE: Duration = Duration::from_secs(3);
+const WATCH_TICK: Duration = Duration::from_millis(200);
 
 pub(crate) enum ReadFailure {
     Smb(smb2::Error),
@@ -77,6 +90,87 @@ pub(crate) async fn read_all_with_reader(
     .await
 }
 
+type Read = Result<Vec<u8>, (Vec<u8>, ReadFailure)>;
+
+/// How the connection under a file has been doing.
+struct Link {
+    last_data: StdMutex<Instant>,
+    hedge_after: StdMutex<Duration>,
+    next_hedge: StdMutex<Instant>,
+    hedging: AtomicBool,
+    changed_network: AtomicBool,
+    unreachable: AtomicBool,
+    /// Counts the connections adopted while reads were waiting.
+    moved: watch::Sender<u64>,
+    reconnects: AtomicU64,
+    reconnect_ms: AtomicU64,
+}
+
+impl Link {
+    fn new() -> Self {
+        Self {
+            last_data: StdMutex::new(Instant::now()),
+            hedge_after: StdMutex::new(HEDGE_AFTER),
+            next_hedge: StdMutex::new(Instant::now()),
+            hedging: AtomicBool::new(false),
+            changed_network: AtomicBool::new(false),
+            unreachable: AtomicBool::new(false),
+            moved: watch::channel(0).0,
+            reconnects: AtomicU64::new(0),
+            reconnect_ms: AtomicU64::new(0),
+        }
+    }
+
+    fn heard(&self) {
+        *locked(&self.last_data) = Instant::now();
+        self.unreachable.store(false, Ordering::SeqCst);
+        self.changed_network.store(false, Ordering::SeqCst);
+    }
+
+    fn reconnected(&self, since: Instant) {
+        self.reconnects.fetch_add(1, Ordering::Relaxed);
+        self.reconnect_ms
+            .fetch_add(since.elapsed().as_millis() as u64, Ordering::Relaxed);
+    }
+
+    /// Claims the one hedge a file may have, if the silence calls for it.
+    fn start_hedge(&self, waiting_since: Instant) -> Option<Hedging<'_>> {
+        let quiet = locked(&self.last_data).max(waiting_since).elapsed();
+        let limit = if self.changed_network.load(Ordering::SeqCst) {
+            HEDGE_AFTER_CHANGE
+        } else {
+            *locked(&self.hedge_after)
+        };
+        if quiet < limit || Instant::now() < *locked(&self.next_hedge) {
+            return None;
+        }
+        (!self.hedging.swap(true, Ordering::SeqCst)).then_some(Hedging(self))
+    }
+}
+
+/// Held while a second connection is being tried; also releases on drop.
+struct Hedging<'a>(&'a Link);
+
+impl Drop for Hedging<'_> {
+    fn drop(&mut self) {
+        *locked(&self.0.next_hedge) = Instant::now() + HEDGE_PAUSE;
+        self.0.hedging.store(false, Ordering::SeqCst);
+    }
+}
+
+fn locked<T>(mutex: &StdMutex<T>) -> MutexGuard<'_, T> {
+    mutex
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// What a hedge brought back: a working connection with the bytes it read.
+struct Hedged {
+    live: Arc<Live>,
+    reader: Arc<FileReader>,
+    data: Vec<u8>,
+}
+
 struct SourceState {
     reader: Option<Arc<FileReader>>,
     generation: u64,
@@ -98,6 +192,7 @@ struct SourceInner {
     mime: String,
     state: Mutex<SourceState>,
     reopen_lock: Mutex<()>,
+    link: Link,
 }
 
 impl SmbMediaSource {
@@ -129,6 +224,7 @@ impl SmbMediaSource {
                 mime,
                 state: Mutex::new(state),
                 reopen_lock: Mutex::new(()),
+                link: Link::new(),
             }),
         }
     }
@@ -147,6 +243,28 @@ impl MediaSource for SmbMediaSource {
         let inner = Arc::clone(&self.inner);
         Box::pin(async move { inner.read_at(offset, len).await })
     }
+
+    fn max_parallel_reads(&self) -> usize {
+        WINDOW_READS
+    }
+
+    fn is_unreachable(&self) -> bool {
+        self.inner.link.unreachable.load(Ordering::SeqCst)
+    }
+
+    fn network_changed(&self) {
+        let link = &self.inner.link;
+        link.changed_network.store(true, Ordering::SeqCst);
+        *locked(&link.next_hedge) = Instant::now();
+    }
+
+    fn reconnects(&self) -> (u64, Duration) {
+        let link = &self.inner.link;
+        (
+            link.reconnects.load(Ordering::Relaxed),
+            Duration::from_millis(link.reconnect_ms.load(Ordering::Relaxed)),
+        )
+    }
 }
 
 impl SourceInner {
@@ -155,33 +273,153 @@ impl SourceInner {
             return Ok(Bytes::new());
         }
         let to_read = (len as u64).min(self.size - offset) as usize;
-        let (reader, generation, max_read) = self.ensure_reader().await?;
-        let attempt = timeout(
-            self.config.timeout,
-            read_all_with_reader(&reader, max_read, offset, to_read),
-        )
-        .await;
-        match attempt {
-            Err(_) => Err(ProtocolError::Timeout(self.config.timeout)),
-            Ok(Ok(data)) => Ok(Bytes::from(data)),
-            Ok(Err((data, failure))) => {
-                let is_short = matches!(failure, ReadFailure::Short);
-                let mapped = match failure {
-                    ReadFailure::Short => ProtocolError::Interrupted("short read from SMB".into()),
-                    ReadFailure::Smb(err) => {
-                        map_smb_error(err, ErrorPhase::Read, self.config.timeout)
+        let mut retried = false;
+        loop {
+            let (reader, generation, max_read) = self.ensure_reader().await?;
+            let (data, failure) = match self.watched_read(reader, max_read, offset, to_read).await {
+                Ok(data) => return Ok(Bytes::from(data)),
+                Err(failed) => failed,
+            };
+            let is_short = matches!(failure, ReadFailure::Short);
+            let mapped = match failure {
+                ReadFailure::Short => ProtocolError::Interrupted("short read from SMB".into()),
+                ReadFailure::Smb(err) => map_smb_error(err, ErrorPhase::Read, self.config.timeout),
+            };
+            let lost = is_connection_error(&mapped);
+            if lost || is_short {
+                self.mark_stale(generation).await;
+            }
+            if !data.is_empty() {
+                return Ok(Bytes::from(data));
+            }
+            // One lost connection is not worth telling anyone about.
+            if lost && !is_short && !retried {
+                retried = true;
+                continue;
+            }
+            return Err(mapped);
+        }
+    }
+
+    /// Reads through `reader` for as long as it takes. There is no limit on the
+    /// total time: a slow link gets there in the end, and the library gives up
+    /// on a request that has heard nothing. Silence brings in a second
+    /// connection, and whichever delivers first is used.
+    async fn watched_read(
+        &self,
+        reader: Arc<FileReader>,
+        max_read: u32,
+        offset: u64,
+        len: usize,
+    ) -> Read {
+        let since = Instant::now();
+        let mut moved = self.link.moved.subscribe();
+        let first = read_all_with_reader(&reader, max_read, offset, len);
+        tokio::pin!(first);
+        let mut first_failed = None;
+        let mut newer: Option<BoxFuture<'_, Read>> = None;
+        let mut hedge: Option<BoxFuture<'_, Option<Hedged>>> = None;
+        let mut tick = tokio::time::interval(WATCH_TICK);
+        loop {
+            tokio::select! {
+                biased;
+                result = &mut first, if first_failed.is_none() => match result {
+                    Ok(data) => {
+                        self.link.heard();
+                        if hedge.is_some() {
+                            // Silent for a while but alive after all.
+                            let mut after = locked(&self.link.hedge_after);
+                            *after = (*after * 2).min(HEDGE_AFTER_MOST);
+                        }
+                        return Ok(data);
                     }
-                };
-                if is_connection_error(&mapped) || is_short {
-                    self.mark_stale(generation).await;
+                    Err(failed) if newer.is_none() => return Err(failed),
+                    Err(failed) => first_failed = Some(failed),
+                },
+                result = pending_or(&mut newer) => match result {
+                    Ok(data) => {
+                        self.link.heard();
+                        return Ok(data);
+                    }
+                    Err(failed) => match first_failed.take() {
+                        Some(earlier) => return Err(earlier),
+                        None => {
+                            newer = None;
+                            drop(failed);
+                        }
+                    },
+                },
+                found = pending_or(&mut hedge) => {
+                    hedge = None;
+                    if let Some(found) = found {
+                        self.link.heard();
+                        *locked(&self.link.hedge_after) = HEDGE_AFTER;
+                        self.adopt(found.live, found.reader, since).await;
+                        return Ok(found.data);
+                    }
                 }
-                if !data.is_empty() {
-                    Ok(Bytes::from(data))
-                } else {
-                    Err(mapped)
+                changed = moved.changed() => {
+                    if changed.is_ok() {
+                        if let Ok((reader, _, max_read)) = self.ensure_reader().await {
+                            newer = Some(Box::pin(async move {
+                                read_all_with_reader(&reader, max_read, offset, len).await
+                            }));
+                        }
+                    }
+                }
+                _ = tick.tick() => {
+                    if hedge.is_none() && newer.is_none() {
+                        if let Some(claim) = self.link.start_hedge(since) {
+                            hedge = Some(Box::pin(self.hedged_read(claim, offset, len)));
+                        }
+                    }
                 }
             }
         }
+    }
+
+    async fn hedged_read(&self, _claim: Hedging<'_>, offset: u64, len: usize) -> Option<Hedged> {
+        let opened = timeout(DIAL_LIMIT, async {
+            let live = self.lease.dial().await?;
+            let tree = Arc::new(live.tree.clone());
+            let reader = tree
+                .open_file_reader(live.conn.clone(), &self.rel_path)
+                .await
+                .map_err(|err| map_smb_error(err, ErrorPhase::Read, self.config.timeout))?;
+            Ok::<_, ProtocolError>((live, reader))
+        })
+        .await;
+        let (live, reader) = match opened {
+            Ok(Ok(opened)) => opened,
+            Ok(Err(error)) if !is_connection_error(&error) => return None,
+            _ => {
+                self.link.unreachable.store(true, Ordering::SeqCst);
+                return None;
+            }
+        };
+        self.link.unreachable.store(false, Ordering::SeqCst);
+        let info = reader.info();
+        if info.is_directory || info.size != self.size || info.modified != self.modified {
+            return None;
+        }
+        let reader = Arc::new(reader);
+        let data = read_all_with_reader(&reader, live.max_read, offset, len)
+            .await
+            .ok()?;
+        Some(Hedged { live, reader, data })
+    }
+
+    async fn adopt(&self, live: Arc<Live>, reader: Arc<FileReader>, since: Instant) {
+        let generation = self.lease.adopt(&live).await;
+        {
+            let mut state = self.state.lock().await;
+            state.reader = Some(reader);
+            state.generation = generation;
+            state.max_read = live.max_read;
+            state.needs_reopen = false;
+        }
+        self.link.reconnected(since);
+        self.link.moved.send_modify(|count| *count += 1);
     }
 
     async fn mark_stale(&self, generation: u64) {
@@ -221,6 +459,7 @@ impl SourceInner {
             let state = self.state.lock().await;
             state.generation
         };
+        let since = Instant::now();
         let live = self.lease.reconnect(failed_generation).await?;
         let tree = Arc::new(live.tree.clone());
         let opened = timeout(
@@ -273,7 +512,15 @@ impl SourceInner {
             state.max_read = live.max_read;
             state.needs_reopen = false;
         }
+        self.link.reconnected(since);
         Ok((reader, live.generation, live.max_read))
+    }
+}
+
+async fn pending_or<T>(future: &mut Option<BoxFuture<'_, T>>) -> T {
+    match future {
+        Some(future) => future.await,
+        None => std::future::pending().await,
     }
 }
 

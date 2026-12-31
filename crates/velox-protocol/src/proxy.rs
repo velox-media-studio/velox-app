@@ -1,4 +1,4 @@
-use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, SourceHealth};
+use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, ReadStats, SourceHealth};
 use crate::error::ProtocolError;
 use crate::lock;
 use crate::source::MediaSource;
@@ -391,6 +391,21 @@ impl LocalRangeProxy {
     #[doc(hidden)]
     pub fn test_cut_connections(&self) {
         std::mem::take(&mut *lock(&self.inner.cut)).cancel();
+    }
+
+    /// What has been asked of all registered sources. Only numbers: nothing
+    /// here names a source or a file. Sources that were unregistered no longer
+    /// count, so a total can go down.
+    pub fn read_stats(&self) -> ReadStats {
+        let buffers: Vec<_> = lock(&self.inner.registry)
+            .values()
+            .map(|entry| Arc::clone(&entry.buffer))
+            .collect();
+        let mut total = ReadStats::default();
+        for buffer in buffers {
+            total.add(buffer.stats());
+        }
+        total
     }
 
     /// Returns the current health state of a registered source.

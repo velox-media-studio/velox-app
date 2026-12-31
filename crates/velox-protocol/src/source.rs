@@ -4,6 +4,7 @@ use std::io;
 use std::path::Path;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::time::Duration;
 use tokio::task::spawn_blocking;
 
 pub use crate::error::ProtocolError;
@@ -23,6 +24,25 @@ pub trait MediaSource: Send + Sync {
     /// requested when the end of the file is reached or when a transfer is
     /// interrupted; callers resume from the returned extent.
     fn read_at(&self, offset: u64, len: usize) -> BoxFuture<'_, Result<Bytes, ProtocolError>>;
+
+    /// The most reads worth having outstanding at once.
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    /// Whether the source has gone quiet and a new attempt to reach it failed.
+    /// Reads may still be waiting; a slow source is not unreachable.
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    /// The device's network changed, so existing connections are suspect.
+    fn network_changed(&self) {}
+
+    /// How often the source had to reconnect, and how long that took in all.
+    fn reconnects(&self) -> (u64, Duration) {
+        (0, Duration::ZERO)
+    }
 }
 
 /// Local filesystem media source that keeps a single file handle open and
