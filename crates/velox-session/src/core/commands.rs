@@ -175,6 +175,14 @@ impl<R: Clone> SessionCore<R> {
                 self.stop_player();
             }
             Command::Retry => self.retry(),
+            Command::SetSubtitlesHidden(hidden) => {
+                if !hidden {
+                    self.show_subtitles();
+                } else if !self.subtitles_hidden && self.player_file != PlayerFile::None {
+                    self.subtitles_hidden = true;
+                    self.send(PlayerCommand::SetSubtitlesHidden(true), Sent::Other);
+                }
+            }
             Command::SeekTo { position_ms, mode } => {
                 self.seek(SeekTarget::Absolute(position_ms), mode);
             }

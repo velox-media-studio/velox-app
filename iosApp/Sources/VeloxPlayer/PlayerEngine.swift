@@ -62,17 +62,23 @@ final class PlayerEngine: @unchecked Sendable {
     private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?
     private var destroyed = false
+    private let previewListener: PreviewListenerProxy?
+    private var previewPolicy: FfiPreviewPolicy
 
     init(
         layerPointer: Int64,
         cacheDirectory: String,
         library: PlayerLibraryProvider? = nil,
+        previewListener: PreviewListenerProxy? = nil,
+        previewPolicy: FfiPreviewPolicy = FfiPreviewPolicy(),
         onState: @escaping @Sendable (PlayerSnapshot) -> Void,
         onPosition: @escaping @Sendable (UInt64, UInt64?, UInt64) -> Void
     ) {
         self.layerPointer = layerPointer
         self.cacheDirectory = cacheDirectory
         self.library = library
+        self.previewListener = previewListener
+        self.previewPolicy = previewPolicy
         self.onState = onState
         self.onPosition = onPosition
     }
@@ -131,6 +137,9 @@ final class PlayerEngine: @unchecked Sendable {
         // Start reading mpv events only after the Rust session exists; queued
         // events and property changes are then delivered in order.
         bridge.startEventLoop(session: session)
+        // A playback library without the frame functions says so per drag.
+        session.setPreviewPolicy(policy: previewPolicy)
+        try? session.setPreviewListener(listener: previewListener)
         self.bridge = bridge
         self.listener = listener
         self.session = session
@@ -241,6 +250,14 @@ final class PlayerEngine: @unchecked Sendable {
         controlQueue.async { [weak self] in
             guard let session = self?.session else { return }
             command(session)
+        }
+    }
+
+    /// Also for a session made later.
+    func setPreviewPolicy(_ policy: FfiPreviewPolicy) {
+        controlQueue.async { [weak self] in
+            self?.previewPolicy = policy
+            self?.session?.setPreviewPolicy(policy: policy)
         }
     }
 

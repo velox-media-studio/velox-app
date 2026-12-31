@@ -275,3 +275,39 @@ fn directory_name(source: &str) -> String {
         hash[..8].iter().map(|byte| format!("{byte:02x}")).collect()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The settings page clears through a cache of its own while a player
+    /// keeps writing through another one.
+    #[test]
+    fn a_clear_from_outside_leaves_the_count_right() {
+        let root = std::env::temp_dir().join(format!("velox-preview-clear-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let player = PreviewCache::with_limit(&root, 250);
+        let identity = |path: &str| PreviewIdentity {
+            source: "local".into(),
+            path: path.into(),
+            size: 1,
+            modified: None,
+        };
+        let picture = [7u8; 100];
+        let mut first = player.film(&identity("first"));
+        let mut second = player.film(&identity("second"));
+        first.store(0, 1, &picture);
+        second.store(0, 1, &picture);
+
+        PreviewCache::new(&root).clear();
+        assert_eq!(player.size(), 0);
+
+        // Under the limit on disk, so both films stay although the writing
+        // cache had counted past it.
+        first.store(10, 11, &picture);
+        second.store(10, 11, &picture);
+        assert_eq!(player.size(), 200);
+        assert!(!first.memory_only && !second.memory_only);
+        let _ = fs::remove_dir_all(&root);
+    }
+}

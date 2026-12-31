@@ -26,6 +26,8 @@ final class AppModel {
     let missingMetadataKey: Bool
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
+    let previewCache: any ImageCacheClient
+    let scrubPictures: ScrubPicturePreference
 
     init(
         client: any LibraryClient,
@@ -64,17 +66,24 @@ final class AppModel {
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         PlayerModel.shared.pictureStore = PictureStore(defaults: SourcesSession.debugDefaults(configuration))
+        scrubPictures = ScrubPicturePreference(defaults: SourcesSession.debugDefaults(configuration))
         #else
         appearance = AppearancePreference(defaults: .standard)
+        scrubPictures = ScrubPicturePreference(defaults: .standard)
         #endif
+        PlayerModel.shared.setPreviewsEnabled(scrubPictures.isOn)
+        scrubPictures.onChange = { PlayerModel.shared.setPreviewsEnabled($0) }
         // Sample screens open no core and keep their sample numbers.
         if let core {
             imageCache = CoreImageCacheClient(host: core)
+            previewCache = CorePreviewCacheClient(directory: PlayerModel.cacheDirectory())
         } else {
             #if DEBUG
             imageCache = SampleImageCacheClient()
+            previewCache = SampleImageCacheClient(bytes: 86_000_000)
             #else
             imageCache = EmptyImageCacheClient()
+            previewCache = EmptyImageCacheClient()
             #endif
         }
         sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }

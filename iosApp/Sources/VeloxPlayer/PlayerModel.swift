@@ -72,6 +72,7 @@ public final class PlayerModel {
     public static let shared = PlayerModel()
 
     public let position = PlayerPosition()
+    public let preview = PlayerPreview()
     public let layerHost = PlayerLayerHost()
 
     public private(set) var status: PlayerPlaybackStatus = .idle
@@ -164,6 +165,7 @@ public final class PlayerModel {
         _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scrubCancelled() }
         }
+        observePreviewConditions()
         #if os(iOS)
         observeSystem()
         #endif
@@ -343,6 +345,7 @@ public final class PlayerModel {
         cancelPendingFastSeek()
         pendingSeekTargetMs = nil
         position.reset()
+        preview.follow(nil)
         chapters = []
         currentChapter = nil
         errorInfo = nil
@@ -374,6 +377,7 @@ public final class PlayerModel {
         subtitleDelayMs = 0
         hwdecActive = nil
         position.reset()
+        preview.follow(nil)
     }
 
     private func dispatchOpen(url: URL, generation: Int, startAtMs: UInt64?, paused: Bool) {
@@ -428,6 +432,7 @@ public final class PlayerModel {
         pendingSeekTargetMs = nil
         cancelPendingFastSeek()
         position.reset()
+        preview.follow(nil)
         status = .idle
         connection = .ok
         title = nil
@@ -463,6 +468,7 @@ public final class PlayerModel {
         releaseSecurityScope()
         currentURL = nil
         position.reset()
+        preview.follow(nil)
         status = .idle
         openGate.reset()
         errorInfo = nil
@@ -502,6 +508,8 @@ public final class PlayerModel {
             layerPointer: layerHost.layerPointer,
             cacheDirectory: cacheDirectory,
             library: library,
+            previewListener: previewListener(),
+            previewPolicy: previewPolicy,
             onState: { [weak self] snapshot in
                 DispatchQueue.main.async { [weak self] in
                     MainActor.assumeIsolated {
@@ -525,7 +533,8 @@ public final class PlayerModel {
         return created
     }
 
-    private static func cacheDirectory() -> String {
+    /// Where the session keeps its files, the seek bar pictures among them.
+    public static func cacheDirectory() -> String {
         let base = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSTemporaryDirectory())
         let dir = base.appendingPathComponent("VeloxPlayer", isDirectory: true)
@@ -658,6 +667,7 @@ public final class PlayerModel {
         paused = snapshot.paused
         seeking = snapshot.seeking
         playsOverNetwork = snapshot.overNetwork
+        followPreview(openId: snapshot.openId)
         seekable = snapshot.seekable
         speed = snapshot.speed
         volume = snapshot.volume

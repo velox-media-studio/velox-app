@@ -2,11 +2,12 @@
 //! library itself, so the platform brings only the listener.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::path::Path;
 use std::sync::Arc;
 
 use velox_session::{
-    CFrameGrabberFactory, GrabOptions, PreviewEvent, PreviewListener, PreviewPolicy, PreviewSetup,
-    UnavailableReason,
+    CFrameGrabberFactory, GrabOptions, PreviewCache, PreviewEvent, PreviewListener, PreviewPolicy,
+    PreviewSetup, UnavailableReason,
 };
 
 use crate::{panic_message, session_error, FfiPlayerSession, VeloxFfiError};
@@ -132,13 +133,16 @@ impl FfiPlayerSession {
             fetch_ahead: policy.fetch_ahead,
         });
     }
+}
 
-    /// Bytes the kept pictures take on disk.
-    pub fn preview_cache_size(&self) -> u64 {
-        self.inner.preview_cache_size()
-    }
+/// Bytes the kept seek bar pictures take on disk. Needs no player.
+#[uniffi::export]
+pub fn preview_cache_size(cache_dir: String) -> u64 {
+    PreviewCache::new(Path::new(&cache_dir)).size()
+}
 
-    pub fn clear_preview_cache(&self) {
-        self.inner.clear_preview_cache();
-    }
+/// Removes the kept pictures. Safe while a player is writing them.
+#[uniffi::export]
+pub fn clear_preview_cache(cache_dir: String) {
+    PreviewCache::new(Path::new(&cache_dir)).clear();
 }
