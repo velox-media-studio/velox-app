@@ -11,7 +11,7 @@ use crate::session::{ResolvedMedia, SessionError, SubtitleLocation};
 use crate::subtitles::ReadPace;
 use crate::subtitles::{
     prepare_local_subtitle_protected, prepare_subtitle_bytes_with_hint_protected,
-    scan_companion_subtitles, write_subtitle_pair_protected, MAX_BITMAP_SUBTITLE_BYTES,
+    scan_companion_subtitles_unless, write_subtitle_pair_protected, MAX_BITMAP_SUBTITLE_BYTES,
     MAX_TEXT_SUBTITLE_BYTES,
 };
 use std::collections::HashMap;
@@ -345,9 +345,11 @@ impl Resources {
         video: &Path,
         cache_dir: &Path,
         cache_limit: u64,
-        cancel: &CancellationToken,
+        stop: &dyn Fn() -> bool,
     ) -> JobScan {
-        let candidates = scan_companion_subtitles(video, usize::MAX);
+        let Some(candidates) = scan_companion_subtitles_unless(video, usize::MAX, stop) else {
+            return JobScan::Cancelled;
+        };
         let mut cache = self
             .subtitles
             .lock()
@@ -355,7 +357,7 @@ impl Resources {
         let mut prepared = Vec::new();
         let mut created = Vec::new();
         for candidate in candidates {
-            if cancel.is_cancelled() {
+            if stop() {
                 for id in created {
                     cache.active.remove(&id);
                 }

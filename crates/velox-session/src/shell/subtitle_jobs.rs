@@ -48,11 +48,15 @@ impl super::Inner {
         let MediaLocation::LocalPath(video) = &media.location else {
             return JobResult::Scanned(Vec::new());
         };
+        let stop = || {
+            self.run_scan_entry_hook();
+            cancel.is_cancelled()
+        };
         match self.resources.scan_local(
             video,
             &self.options.cache_dir,
             self.options.cache_limit_bytes,
-            cancel,
+            &stop,
         ) {
             JobScan::Found(found) => JobResult::Scanned(found),
             JobScan::Cancelled => JobResult::Cancelled,
