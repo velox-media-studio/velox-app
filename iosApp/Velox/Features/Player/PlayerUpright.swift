@@ -17,12 +17,13 @@ enum UprightMetrics {
 struct UprightWords: Equatable {
     var title: String
     var episode: String?
-    var marks: String?
+    /// The file has a picture, and so badges under the title.
+    var marked = false
 
     /// An episode goes on two lines, the show over the rest.
-    static func of(_ item: FfiQueueItem?, title: String?, marks: String?, locale: Locale) -> UprightWords {
+    static func of(_ item: FfiQueueItem?, title: String?, marked: Bool, locale: Locale) -> UprightWords {
         guard case .episode(let show, let season, let episode, let end, let name)? = item?.kind, !show.isEmpty else {
-            return UprightWords(title: title ?? "", marks: marks)
+            return UprightWords(title: title ?? "", marked: marked)
         }
         func filled(_ key: String, _ arguments: CVarArg...) -> String {
             String(format: L10n.string(key, locale: locale, table: "Player"), locale: locale, arguments: arguments)
@@ -37,7 +38,7 @@ struct UprightWords: Equatable {
                 : filled("upright.episode", Int64(season), Int64(episode))
         }
         let line = [number, name].filter { !$0.isEmpty }.joined(separator: " · ")
-        return UprightWords(title: show, episode: line, marks: marks)
+        return UprightWords(title: show, episode: line, marked: marked)
     }
 }
 
@@ -60,10 +61,11 @@ struct PlayerColumns<First: View, Second: View>: View {
 }
 
 /// Title, episode and marks, with the turn button beside the title.
-struct PlayerUprightHeading<Trailing: View>: View {
+struct PlayerUprightHeading<Marks: View, Trailing: View>: View {
     let words: UprightWords
     /// The time bubble takes their place while the progress bar is dragged.
     var hidden = false
+    @ViewBuilder var marks: Marks
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -92,13 +94,13 @@ struct PlayerUprightHeading<Trailing: View>: View {
                 }
                 .frame(width: 44, height: 44)
             }
-            if let marks = words.marks {
-                Text(verbatim: marks)
-                    .playerFont(13)
-                    .foregroundStyle(Color(hex: 0xCFCCC5))
-                    .lineLimit(1)
-                    .opacity(hidden ? 0 : 1)
-                    .accessibilityIdentifier("playerHeadline")
+            if words.marked {
+                // Taken out, as the button is, so that a hidden one takes no tap.
+                ZStack(alignment: .leading) {
+                    PlayerTagSpace()
+                    if !hidden { marks }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
         .shadow(color: .black.opacity(0.5), radius: 2)
@@ -115,7 +117,11 @@ struct PlayerUprightMeasure: View {
 
     var body: some View {
         VStack(spacing: UprightMetrics.gap) {
-            PlayerUprightHeading(words: words) { Color.clear }
+            PlayerUprightHeading(words: words) {
+                Color.clear.frame(height: 0)
+            } trailing: {
+                Color.clear
+            }
             // The shape of `PlayerTimeline`.
             VStack(spacing: 0) {
                 Color.clear.frame(height: 44)

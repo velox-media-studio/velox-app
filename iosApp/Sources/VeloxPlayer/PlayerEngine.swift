@@ -62,6 +62,7 @@ final class PlayerEngine: @unchecked Sendable {
     private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?
     private var destroyed = false
+    private var slowestRead = SlowestReadHold()
     private let previewListener: PreviewListenerProxy?
     private var previewPolicy: FfiPreviewPolicy
     private let wantedPicture = LatestValue<UInt64>()
@@ -185,6 +186,7 @@ final class PlayerEngine: @unchecked Sendable {
             guard let self else { completion(nil, "Player session unavailable."); return }
             do {
                 let session = try self.preparedSession()
+                self.slowestRead.reset()
                 // Before the file, so that no frame shows any other way.
                 try? session.setPicture(picture: picture)
                 try? session.setSubtitlePlacement(placement: subtitles)
@@ -220,6 +222,7 @@ final class PlayerEngine: @unchecked Sendable {
             } catch {
                 return completion(.failure(.Other))
             }
+            self.slowestRead.reset()
             try? session.setPicture(picture: picture)
             try? session.setSubtitlePlacement(placement: subtitles)
             let start: FfiStartAt
@@ -247,6 +250,31 @@ final class PlayerEngine: @unchecked Sendable {
             Task.detached {
                 completion(try? await session.queueContents(core: core))
             }
+        }
+    }
+
+    /// The core's counts of what was read from the source. Every reader goes
+    /// through here: reading starts the longest read over, and the playback
+    /// record is owed that. Only called on `controlQueue`, from `perform`.
+    func sourceStats(_ session: FfiPlayerSession) -> SourceReadStats {
+        let stats = session.sourceReadStats()
+        slowestRead.note(stats.slowestMs)
+        return stats
+    }
+
+    /// The same for the playback record, with the longest read since its last one.
+    func recordStats(_ session: FfiPlayerSession) -> SourceReadStats {
+        var stats = session.sourceReadStats()
+        stats.slowestMs = slowestRead.take(stats.slowestMs)
+        return stats
+    }
+
+    /// The bytes read from the source, in turn like `perform`, but answering
+    /// also when there is no session.
+    func askSourceBytes(_ answer: @escaping @Sendable (UInt64?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session else { return answer(nil) }
+            answer(sourceStats(session).bytesRead)
         }
     }
 

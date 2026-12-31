@@ -116,6 +116,7 @@ struct PlayerSpinner: View {
             ProgressView()
                 .controlSize(.large)
                 .tint(VeloxPalette.dark.lamp)
+                .playerSpinnerMark()
             if let text {
                 Text(verbatim: text)
                     .playerFont(15, weight: .medium)
@@ -150,7 +151,8 @@ struct PlayerLostBanner: View {
     var body: some View {
         if case .banner(let seconds) = notice {
             Text(verbatim: String(
-                format: L10n.string("lost.banner", locale: locale, table: "Player"), sourceName, Int64(seconds)))
+                format: L10n.string("lost.banner", locale: locale, table: "Player"),
+                PlayerInfoText.spaced(sourceName, in: locale), Int64(seconds)))
                 .playerFont(14, weight: .medium)
                 .foregroundStyle(.white)
                 .multilineTextAlignment(.center)

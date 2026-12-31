@@ -176,7 +176,7 @@ final class PlayerTouchView: UIView {
 
     override var keyCommands: [UIKeyCommand]? {
         let inputs = [" ", UIKeyCommand.inputLeftArrow, UIKeyCommand.inputRightArrow, UIKeyCommand.inputUpArrow,
-                      UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o", ",", ".", "l", "n"]
+                      UIKeyCommand.inputDownArrow, UIKeyCommand.inputEscape, "m", "f", "s", "[", "]", "o", ",", ".", "l", "n", "i"]
         return inputs.map { input in
             let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(pressed(_:)))
             command.wantsPriorityOverSystemBehavior = true
@@ -468,7 +468,7 @@ final class PlayerMouseView: NSView {
         case 53: key = .escape
         default:
             guard let character = event.charactersIgnoringModifiers?.lowercased(),
-                  ["m", "f", "s", "[", "]", "o", ",", ".", "l", "n"].contains(character) else { return false }
+                  ["m", "f", "s", "[", "]", "o", ",", ".", "l", "n", "i"].contains(character) else { return false }
             // Holding L would go round the loop again and again.
             if character == "l", event.isARepeat { return true }
             key = .character(character)

@@ -31,6 +31,7 @@ struct PlayerScreenView: View {
     @Environment(AppModel.self) private var app: AppModel?
     @State private var model = PlayerModel.shared
     @State private var page = PlayerPageState()
+    @State private var details = PlayerDetailsStore()
     @State private var scratch = PlayerScratch()
     @State private var showErrorDetails = false
     @State private var copiedErrorDetail = false
@@ -81,6 +82,7 @@ struct PlayerScreenView: View {
         .onChange(of: showsError) { _, failed in
             if failed {
                 page.panel = nil
+                page.infoOpen = false
                 page.unlock()
             }
         }
@@ -243,7 +245,7 @@ struct PlayerScreenView: View {
         let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil)
         let side = page.panel != nil && tall == nil
         let stalled = isStalled
-        let words = UprightWords.of(model.currentItem, title: model.title, marks: headline, locale: locale)
+        let words = UprightWords.of(model.currentItem, title: model.title, marked: model.hasMovingPicture, locale: locale)
         let frame = tall?.layer ?? CGRect(origin: .zero, size: size)
         let headerBottom = UprightLayout.headerBottom(safeTop: safe.top)
         let belowHeader = kind == .phoneUpright ? headerBottom + 8 : nil
@@ -294,6 +296,11 @@ struct PlayerScreenView: View {
                 model: model, sourceName: sourceName,
                 top: belowHeader ?? max(14, safe.top) + (controlsShown ? 56 : 4), locale: locale)
 
+            PlayerInfoLayer(
+                model: model, page: page, store: details, layout: infoLayout(kind), size: size, safe: safe,
+                headerTop: headerTop(kind, safe: safe), covered: showsError || stalled || model.isDownloading,
+                locale: locale)
+
             panel(
                 kind, place: place, sheet: sheet(kind, size: size, safe: safe),
                 headerTop: kind == .mac ? max(14, safe.top + 8) : tall != nil && kind == .pad ? 14 : 12)
@@ -314,7 +321,8 @@ struct PlayerScreenView: View {
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(playerSpace))
         .onChange(of: SubtitleHiding(
-            hide: dragging || stalled, status: model.status, connection: model.connection
+            hide: dragging || stalled || (page.infoOpen && infoLayout(kind).cardHidesSubtitles),
+            status: model.status, connection: model.connection
         )) { old, new in
             if new.hide || old.hide { model.setSubtitlesHidden(new.hide) }
         }
@@ -324,6 +332,17 @@ struct PlayerScreenView: View {
         .onChange(of: model.queue?.currentKey) { page.scrub.landing = nil }
         .animation(panelAnimation, value: page.panel != nil)
         .animation(.easeInOut(duration: 0.2), value: page.unlockVisible)
+        .animation(.easeInOut(duration: 0.2), value: page.infoOpen)
+        .overlayPreferenceValue(PlayerSpinnerAnchor.self) { spinner in
+            PlayerNetworkLine(
+                model: model, page: page, spinner: spinner, below: kind == .phoneUpright, stalled: stalled,
+                locale: locale)
+        }
+        // Read only while the badges or the card can be seen.
+        .modifier(PlayerDetailsWatch(
+            model: model, store: details,
+            watching: !showsError && !page.locked
+                && (page.infoOpen || chromeShown(upright: tall != nil))))
         .onChange(of: stage, initial: true) { old, new in
             // A new size is a new screen shape, which moves on its own.
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
@@ -526,11 +545,15 @@ struct PlayerScreenView: View {
 
     private func press(_ key: PlayerKey) {
         guard !page.locked,
-              let command = PlayerCommand.of(key, panelOpen: page.panel != nil, fullscreen: fullscreen)
+              let command = PlayerCommand.of(
+                key, panelOpen: page.panel != nil, infoOpen: page.infoOpen, fullscreen: fullscreen)
         else { return }
         switch command {
         case .closePanel:
             page.closePanel()
+            return
+        case .closeInfo:
+            page.infoOpen = false
             return
         case .exitFullscreen, .fullscreen:
             #if os(macOS)
@@ -580,7 +603,8 @@ struct PlayerScreenView: View {
         case .previousFrame: page.stepFrame(model, backward: true, locale: locale)
         case .nextFrame: page.stepFrame(model, backward: false, locale: locale)
         case .loop: page.pressLoop(model, .cycle, locale: locale)
-        case .next, .closePanel, .exitFullscreen, .fullscreen:
+        case .toggleInfo: page.toggleInfo()
+        case .next, .closeInfo, .closePanel, .exitFullscreen, .fullscreen:
             break
         }
     }
@@ -678,6 +702,7 @@ struct PlayerScreenView: View {
     /// buffers. Not while the progress bar is dragged.
     private func showsKeys(_ kind: PlayerLayoutKind, tall: Bool, taken: Bool, stalled: Bool) -> Bool {
         chromeShown(upright: tall) && hasTransport(stalled: stalled) && !showsNothingYet && !taken && kind != .mac
+            && !(page.infoOpen && infoLayout(kind).cardHidesMiddleKeys)
             // Under the progress bar of an upright phone, the time bubble is clear of them.
             && (kind == .phoneUpright || !model.position.isScrubbing)
     }
@@ -704,7 +729,7 @@ struct PlayerScreenView: View {
             }
             if shown {
                 PlayerControls(
-                    model: model, page: page, layout: kind, safe: safe, taken: taken, headline: headline,
+                    model: model, page: page, layout: kind, safe: safe, taken: taken, details: details,
                     words: words, showsTransport: transport,
                     showsKeys: showsKeys(kind, tall: tall, taken: taken > 0, stalled: stalled),
                     busy: waiting && spinning, onClose: close, locale: locale)
@@ -713,19 +738,23 @@ struct PlayerScreenView: View {
         .animation(.easeInOut(duration: 0.2), value: shown)
     }
 
-    private var headline: String? {
-        let media = model.tracks.first { $0.id == model.activeAudioTrackId && $0.type == .audio }
-            .map { PlayerTrackNames.Track($0).media }
-        let format: HdrFormat? = switch model.video.hdr {
-        case .hdr10: .hdr10
-        case .hdr10Plus: .hdr10Plus
-        case .hlg: .hlg
-        case .dolbyVision: .dolbyVision
-        case .sdr: nil
+    private func infoLayout(_ kind: PlayerLayoutKind) -> PlayerInfoPlace.Layout {
+        switch kind {
+        case .phoneSideways: .phoneSideways
+        case .phoneUpright: .phoneUpright
+        case .pad: .pad
+        case .mac: .mac
         }
-        return PlayerTrackNames.headline(
-            width: model.video.width, height: model.video.height, hdr: format,
-            atmos: media.map(PlayerTrackNames.saysAtmos) ?? false, locale: locale)
+    }
+
+    /// Where the title bar starts, as `PlayerControls` has it.
+    private func headerTop(_ kind: PlayerLayoutKind, safe: EdgeInsets) -> Double {
+        switch kind {
+        case .phoneSideways: max(14, safe.top)
+        case .phoneUpright: UprightLayout.topInset(safe: safe.top)
+        case .pad: max(36, safe.top + 8)
+        case .mac: max(24, safe.top + 8)
+        }
     }
 
     private func close() {
@@ -878,6 +907,10 @@ struct PlayerScreenView: View {
 
     private var sourceStrings: SourcesStrings { SourcesStrings(locale: locale) }
 
+    private var lostTitle: String {
+        String(format: text("lost.title"), PlayerInfoText.spaced(sourceName, in: locale))
+    }
+
     private var sourceName: String {
         model.sourceFile
             .flatMap { app?.sources.store.state.source($0.sourceId) }
@@ -899,7 +932,7 @@ struct PlayerScreenView: View {
             }
         } else if stalled, let picture {
             PlayerUprightLost(
-                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                title: lostTitle, message: text("lost.text"),
                 picture: picture, bottom: bottom
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
@@ -908,7 +941,7 @@ struct PlayerScreenView: View {
             .accessibilityIdentifier("playerLost")
         } else if stalled {
             PlayerNoticePage(
-                title: String(format: text("lost.title"), sourceName), message: text("lost.text"),
+                title: lostTitle, message: text("lost.text"),
                 titleIdentifier: "playerLostTitle", messageIdentifier: "playerLostText", covered: covered
             ) {
                 ProgressView().controlSize(.large).tint(VeloxPalette.dark.lamp)
@@ -918,7 +951,7 @@ struct PlayerScreenView: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("playerLost")
         } else if waiting, spinning, !keys {
-            PlayerSpinner(text: model.isConnecting
+            PlayerSpinner(text: page.sayingNetwork ? nil : model.isConnecting
                 ? sourceStrings("play.connecting")
                 : L10n.string("player.loading", locale: locale))
                 .padding(covered)
