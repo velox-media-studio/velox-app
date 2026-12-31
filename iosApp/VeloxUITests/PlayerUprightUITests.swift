@@ -88,7 +88,13 @@ final class PlayerUprightUITests: XCTestCase {
         element(app, "playerTurn").tap()
         XCTAssertTrue(wait(10) { app.frame.height > app.frame.width })
 
+        // It holds although the phone is still on its side.
+        sleep(2)
+        XCTAssertGreaterThan(app.frame.height, app.frame.width)
+
         // Once the phone is that way itself, the page follows it again.
+        XCUIDevice.shared.orientation = .portrait
+        sleep(2)
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
         XCUIDevice.shared.orientation = .portrait
