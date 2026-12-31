@@ -291,7 +291,6 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         UINavigationBar.appearance().compactAppearance = appearance
         let defaultStyle = AppAppearance.statusBarStyle(model.preferredColorScheme)
         StatusBarStyleStore.shared.defaultStyle = defaultStyle
-        StatusBarStyleStore.shared.style = defaultStyle
         let hosting = VeloxHostingController(rootView: AnyView(root))
         let window = UIWindow(windowScene: windowScene)
         window.backgroundColor = .white
@@ -319,31 +318,57 @@ final class VeloxHostingController: UIHostingController<AnyView> {
 final class StatusBarStyleStore {
     static let shared = StatusBarStyleStore()
     weak var controller: UIViewController?
-    var defaultStyle: UIStatusBarStyle = .darkContent
-    var style: UIStatusBarStyle = .darkContent {
-        didSet {
-            guard oldValue != style else { return }
-            controller?.setNeedsStatusBarAppearanceUpdate()
-        }
+    var defaultStyle: UIStatusBarStyle = .darkContent { didSet { update() } }
+    private var claims = StatusBarClaims<UIStatusBarStyle>()
+    private var pages = 0
+    private var shown: UIStatusBarStyle?
+
+    var style: UIStatusBarStyle { claims.top ?? defaultStyle }
+
+    func newPage() -> Int {
+        pages += 1
+        return pages
     }
 
-    func resetToDefault() {
-        style = defaultStyle
+    func appear(_ page: Int, _ style: UIStatusBarStyle) {
+        claims.appear(page, style)
+        update()
+    }
+
+    func change(_ page: Int, _ style: UIStatusBarStyle) {
+        claims.change(page, style)
+        update()
+    }
+
+    func disappear(_ page: Int) {
+        claims.disappear(page)
+        update()
+    }
+
+    private func update() {
+        guard shown != style else { return }
+        shown = style
+        controller?.setNeedsStatusBarAppearanceUpdate()
+    }
+}
+
+private struct StatusBarClaim: ViewModifier {
+    let style: UIStatusBarStyle
+    @State private var page = StatusBarStyleStore.shared.newPage()
+
+    func body(content: Content) -> some View {
+        content
+            .onAppear { StatusBarStyleStore.shared.appear(page, style) }
+            .onChange(of: style) { _, newValue in
+                StatusBarStyleStore.shared.change(page, newValue)
+            }
+            .onDisappear { StatusBarStyleStore.shared.disappear(page) }
     }
 }
 
 extension View {
-    func veloxStatusBarStyle(_ style: UIStatusBarStyle, resetOnDisappear: Bool = true) -> some View {
-        self
-            .onAppear { StatusBarStyleStore.shared.style = style }
-            .onChange(of: style) { _, newValue in
-                StatusBarStyleStore.shared.style = newValue
-            }
-            .onDisappear {
-                if resetOnDisappear {
-                    StatusBarStyleStore.shared.resetToDefault()
-                }
-            }
+    func veloxStatusBarStyle(_ style: UIStatusBarStyle) -> some View {
+        modifier(StatusBarClaim(style: style))
     }
 }
 #endif
@@ -371,7 +396,6 @@ struct AppAppearance: ViewModifier {
         #if os(iOS)
         let style = Self.statusBarStyle(scheme)
         StatusBarStyleStore.shared.defaultStyle = style
-        StatusBarStyleStore.shared.style = style
         guard scheme == nil else { return }
         for case let scene as UIWindowScene in UIApplication.shared.connectedScenes {
             for window in scene.windows { window.overrideUserInterfaceStyle = .unspecified }

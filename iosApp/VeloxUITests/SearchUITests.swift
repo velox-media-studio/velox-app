@@ -299,7 +299,7 @@ final class SearchUITests: XCTestCase {
     private func launch(_ arguments: String...) -> XCUIApplication {
         let app = XCUIApplication()
         var all = [
-            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-muteForTesting",
+            "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-muteForTesting", "-flatGlass",
         ] + arguments
         // Any `-ui` argument would put the app on sample data.
         all += arguments.isEmpty ? ["-memorySecrets"] : ["-uiLang", "zh-Hans"]

@@ -31,7 +31,10 @@ struct AddSourceChooseView: View {
             }
             AddSourceSectionTitle(text: strings("manual"))
             manual
-            Button(strings("openFile"), action: openFile)
+            Button(strings("openFile")) {
+                model.stopAwaitingNearby()
+                openFile()
+            }
                 .buttonStyle(AddSourceButtonStyle(kind: .plain))
                 .padding(.top, 14)
                 .accessibilityIdentifier("addOpenFile")
@@ -64,7 +67,9 @@ struct AddSourceChooseView: View {
         let kind = !server.note.isEmpty ? server.note
             : server.kind == .smb ? strings("nearby.smb") : SourceSetupStrings.kindName(server.kind)
         let separator = strings.locale.identifier.hasPrefix("zh") ? "，" : ", "
-        var parts = [kind, server.address]
+        let looking = model.awaitedNearby?.id == server.id
+        var parts = [kind, server.address.isEmpty
+            ? strings(looking ? "nearby.looking" : "nearby.noAddress") : server.address]
         if NearbyRules.isAdded(server, sources: sources) { parts.append(strings("nearby.added")) }
         return parts.joined(separator: separator)
     }
@@ -78,7 +83,10 @@ struct AddSourceChooseView: View {
                 tile(
                     icon: "folder", title: strings("local", DeviceName.name(strings.locale)),
                     text: strings("local.text", DeviceName.inSentence(strings.locale)),
-                    identifier: "addLocal", action: chooseLocalFolder)
+                    identifier: "addLocal") {
+                        model.stopAwaitingNearby()
+                        chooseLocalFolder()
+                    }
             }
             tile(
                 icon: "externaldrive", title: strings("share"), text: strings("share.text"),

@@ -172,7 +172,7 @@ final class LiveShareUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting",
+            "-memorySecrets", "-muteForTesting", "-flatGlass",
         ] + arguments
         app.launch()
         return app
