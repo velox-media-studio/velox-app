@@ -1,6 +1,9 @@
 package io.github.veloxmediastudio.velox.data.model
 
+import androidx.compose.runtime.Immutable
+
 /** Picture reference that can point to a debug drawable, a Rust core image id, or a local file. */
+@Immutable
 sealed interface ImageRef {
     data class Asset(val name: String) : ImageRef
     data class Core(val imageId: Long) : ImageRef

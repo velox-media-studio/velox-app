@@ -92,6 +92,8 @@ import io.github.veloxmediastudio.velox.ui.theme.SystemBarAppearance
 import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
 import io.github.veloxmediastudio.velox.ui.theme.VeloxTheme
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.serialization.Serializable
 
 data class LaunchConfig(
@@ -218,12 +220,17 @@ fun VeloxApp(
 
     val coreState = app.coreHost?.state?.collectAsStateWithLifecycle()?.value
     val playerPresented by app.playerPresented.collectAsStateWithLifecycle()
-    val libraryState by app.libraryStore.state.collectAsStateWithLifecycle()
-    val sourcesState by app.sourcesSession.state.collectAsStateWithLifecycle()
+    val sourcesReadyAndEmpty by remember(app) {
+        app.sourcesSession.state
+            .map { !it.loading && FirstRunRules.wanted(it.sources, app.coreHost?.localRoots?.appFolderHasContent() == true) }
+            .distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+    val sourcesLoaded by remember(app) {
+        app.sourcesSession.state.map { !it.loading }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
 
     var activeSetupModel by remember { mutableStateOf<SourceSetupModel?>(null) }
     var relocatingSource by remember { mutableStateOf<SourceItem?>(null) }
-    var pastHero by remember { mutableStateOf(false) }
 
     fun openAddSource(initialStep: SetupStep = SetupStep.Choose) {
         activeSetupModel = SourceSetupModel(
@@ -326,13 +333,10 @@ fun VeloxApp(
 
                     val showFirstRun = launch.screen == null &&
                         launch.scenario != "default" &&
-                        !sourcesState.loading &&
+                        sourcesLoaded &&
                         activeSetupModel == null &&
                         backStack.lastOrNull() != SettingsKey &&
-                        (
-                            launch.scenario == "firstrun" ||
-                                (!app.useSampleMode && FirstRunRules.wanted(sourcesState.sources, app.coreHost?.localRoots?.appFolderHasContent() == true))
-                            )
+                        (launch.scenario == "firstrun" || (!app.useSampleMode && sourcesReadyAndEmpty))
 
                     if (showFirstRun) {
                         FirstRunScreen(
@@ -361,6 +365,8 @@ fun VeloxApp(
                                 onBack = goBack,
                                 entryProvider = entryProvider {
                                     entry<LibraryKey> { _ ->
+                                        val libraryState by app.libraryStore.state.collectAsStateWithLifecycle()
+                                        var pastHero by remember { mutableStateOf(false) }
                                         val animated = LocalNavAnimatedContentScope.current
                                         TopLevelScaffold(
                                             selected = TopTab.Library,
@@ -550,9 +556,12 @@ fun VeloxApp(
                                         )
                                         val state by vm.state.collectAsStateWithLifecycle()
                                         val saving by vm.saving.collectAsStateWithLifecycle()
+                                        val libraryRevision by remember(app) {
+                                            app.libraryStore.state.map { it.revision }.distinctUntilChanged()
+                                        }.collectAsStateWithLifecycle(initialValue = 0L)
                                         val animated = LocalNavAnimatedContentScope.current
-                                        LaunchedEffect(refreshTick, libraryState.revision) {
-                                            if (refreshTick > 0 || libraryState.revision > 0L) vm.refreshSilently()
+                                        LaunchedEffect(refreshTick, libraryRevision) {
+                                            if (refreshTick > 0 || libraryRevision > 0L) vm.refreshSilently()
                                         }
                                         DetailScreen(
                                             state = state,
@@ -587,9 +596,12 @@ fun VeloxApp(
                                         )
                                         val state by vm.state.collectAsStateWithLifecycle()
                                         val saving by vm.saving.collectAsStateWithLifecycle()
+                                        val libraryRevision by remember(app) {
+                                            app.libraryStore.state.map { it.revision }.distinctUntilChanged()
+                                        }.collectAsStateWithLifecycle(initialValue = 0L)
                                         val animated = LocalNavAnimatedContentScope.current
-                                        LaunchedEffect(refreshTick, libraryState.revision) {
-                                            if (refreshTick > 0 || libraryState.revision > 0L) vm.refreshSilently()
+                                        LaunchedEffect(refreshTick, libraryRevision) {
+                                            if (refreshTick > 0 || libraryRevision > 0L) vm.refreshSilently()
                                         }
                                         SeriesScreen(
                                             state = state,
