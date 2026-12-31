@@ -1,3 +1,6 @@
+use crate::adjust::{
+    placed_properties, PictureSettings, SubtitlePlacement, SubtitleStyle, VideoFit,
+};
 use crate::config::{
     platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform,
 };

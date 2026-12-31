@@ -21,6 +21,11 @@ const JUMP_CHECK_MS: u64 = 300;
 /// The player loops only when it runs into the end point. A loop end set this
 /// close ahead of the shown position, or behind it, starts the loop by a seek.
 const LOOP_MARGIN_MS: u64 = 500;
+/// The player stops decoding at the loop end a little before it gets there, and
+/// taking the end away then does not make it read on: it reports the end of the
+/// file. Measured at one video frame for a file without sound; this leaves room
+/// for the queues of a real output, which grow with the speed.
+const LOOP_RELEASE_MS: u64 = 1_000;
 
 const NOT_LOADED: CommandError = CommandError::InvalidState("no media is loaded");
 const NOT_SEEKABLE: CommandError = CommandError::InvalidState("stream is not seekable");
@@ -189,11 +194,7 @@ impl<R: Clone> SessionCore<R> {
                 }
             }
             AdjustCommand::SetLoopEnd(ms) => self.set_loop_end(ms),
-            AdjustCommand::ClearLoop => {
-                if let Some(attempt) = self.attempt.as_mut() {
-                    attempt.content.ab_loop = Default::default();
-                }
-            }
+            AdjustCommand::ClearLoop => self.clear_loop(),
         }
     }
 
@@ -219,7 +220,7 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
-        attempt.content.ab_loop.end_ms = Some(ms);
+        let old = attempt.content.ab_loop.end_ms.replace(ms);
         let start = attempt.content.ab_loop.start_ms;
         let passed = attempt.phase == Phase::Ended
             || (attempt.is_open() && attempt.position_ms().saturating_add(LOOP_MARGIN_MS) >= ms);
@@ -228,6 +229,37 @@ impl<R: Clone> SessionCore<R> {
             if self.can_seek() || self.can_load_at() {
                 self.seek(SeekTarget::Absolute(start), SeekMode::Exact);
             }
+        } else if let Some(old) = old.filter(|old| start.is_some() && ms > *old) {
+            self.release_loop_end(old);
+        }
+    }
+
+    fn clear_loop(&mut self) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let old = std::mem::take(&mut attempt.content.ab_loop);
+        if let (Some(_), Some(end)) = (old.start_ms, old.end_ms) {
+            self.release_loop_end(end);
+        }
+    }
+
+    /// The loop no longer ends at `old_end`. When the player may have stopped
+    /// reading there, a seek to where it is makes it read on. Further away it
+    /// is left alone, so that a network stream does not stall for nothing.
+    fn release_loop_end(&mut self, old_end: u64) {
+        let speed = self.speed.want.max(1.0);
+        let near = (LOOP_RELEASE_MS as f64 * speed) as u64;
+        let Some(attempt) = self.attempt.as_ref() else {
+            return;
+        };
+        let position = attempt.position_ms();
+        let close = position.saturating_add(near) >= old_end
+            && position <= old_end.saturating_add(LOOP_MARGIN_MS);
+        if close && attempt.phase == Phase::Loaded && self.can_seek() {
+            // The player has to lose the end point before it seeks.
+            self.sync_loop();
+            self.seek(SeekTarget::Absolute(position), SeekMode::Exact);
         }
     }
 
