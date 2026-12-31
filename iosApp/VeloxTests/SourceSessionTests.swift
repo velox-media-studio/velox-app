@@ -67,6 +67,24 @@ struct SourcePlayingTests {
         await until { !requests.isEmpty }
         #expect(requests.first?.file.name == "e1.mkv")
     }
+
+    @Test func aVideoFoundBySearchIsAskedForAsAFileInItsFolder() async {
+        let client = ScriptedClient()
+        let session = makeSession(client)
+        var requests: [SourcePlayRequest] = []
+        session.onPlay = { requests.append($0) }
+        let found = SearchFile(
+            sourceId: testFolder.sourceId, sourceName: "s", path: "media/e2.mkv", fileId: nil,
+            isDirectory: false, sizeBytes: 1, owner: nil, available: true)
+        let playing = Task { await session.playFound(found) }
+        await until { !client.listings.isEmpty }
+        client.listings[0].feed.send(listing(["e1.mkv", "e2.mkv"]))
+        #expect(await playing.value == nil)
+        let context = requests.first?.playerContext
+        #expect(context?.title == "e2.mkv" && context?.fromStart == false)
+        #expect(context?.target == .file(
+            sourceId: testFolder.sourceId, path: "media/e2.mkv", fileId: requests.first?.file.fileId))
+    }
 }
 
 @MainActor

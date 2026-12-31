@@ -70,7 +70,7 @@ public final class PlayerModel {
 
     public private(set) var status: PlayerPlaybackStatus = .idle
     public private(set) var connection: PlayerConnection = .ok
-    public private(set) var title: String?
+    public internal(set) var title: String?
     public private(set) var durationMs: UInt64?
     public private(set) var paused = false
     public private(set) var seeking = false

@@ -222,7 +222,7 @@ final class PlayerEngine: @unchecked Sendable {
     }
 
     /// The items of the list; nil when they could not be read.
-    func queueContents(core: FfiCore, completion: @escaping @Sendable (FfiQueueContents?) -> Void) {
+    func queueContents(core: FfiCore, completion: @escaping @Sendable (sending FfiQueueContents?) -> Void) {
         controlQueue.async { [weak self] in
             guard let session = self?.session else { return completion(nil) }
             Task.detached {

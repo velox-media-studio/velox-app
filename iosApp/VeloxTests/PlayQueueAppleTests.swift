@@ -61,9 +61,11 @@ struct PlayQueueNamingTests {
 struct PlayQueueAppleTests {
     private static let show = "Harbor Lights/Season 01"
 
-    private func showBench(seconds: Int = 3) async throws -> Bench {
+    private func showBench(seconds: Int = 3) async throws -> PlayBench {
         let names = (1...3).map { "\(Self.show)/Harbor Lights S01E0\($0)" }
-        return try await Bench(clips: names, seconds: seconds)
+        return try await PlayBench(
+            clips: names, seconds: seconds,
+            files: ["Harbor Lights/tvshow.nfo": "<tvshow><title>Harbor Lights</title></tvshow>"])
     }
 
     @Test func aShowPlaysThroughByItself() async throws {
@@ -233,7 +235,7 @@ struct PlayQueueAppleTests {
         await bench.shutDown()
     }
 
-    @Test func alaterItemThatIsGoneSaysSoAndCanBeTriedAgain() async throws {
+    @Test func aLaterItemThatIsGoneSaysSoAndCanBeTriedAgain() async throws {
         let bench = try await showBench(seconds: 3)
         defer { bench.remove() }
         let player = PlayerModel.shared
@@ -267,7 +269,7 @@ struct PlayQueueAppleTests {
             guard Date() < deadline else {
                 let player = PlayerModel.shared
                 Issue.record(
-                    "timed out: \(what), status \(player.status), title \(player.title ?? "-"), queue \(String(describing: player.queue))")
+                    "timed out: \(what), status \(player.status), title \(player.title ?? "-"), queue \(String(describing: player.queue)), error \(String(describing: player.errorInfo)), open \(String(describing: player.openError)), source \(String(describing: player.sourceFailure)), at \(player.position.positionMs)/\(player.durationMs ?? 0)")
                 throw CancellationError()
             }
             try await Task.sleep(for: .milliseconds(20))

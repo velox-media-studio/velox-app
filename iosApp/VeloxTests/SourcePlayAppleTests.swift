@@ -16,7 +16,7 @@ struct SourcePlayAppleTests {
     private static let clipSeconds = 150
 
     @Test func openSeekCloseAndResume() async throws {
-        let bench = try await Bench(clips: ["First", "Second"], seconds: Self.clipSeconds)
+        let bench = try await PlayBench(clips: ["First", "Second"], seconds: Self.clipSeconds)
         defer { bench.remove() }
         let player = PlayerModel.shared
 
@@ -49,16 +49,17 @@ struct SourcePlayAppleTests {
         try await Task.sleep(for: .seconds(1))
         #expect(player.position.positionMs < 10_000)
 
-        // To the end: it counts as watched.
+        // To the end: the next file of the folder follows, and it counts as watched.
         player.seek(to: 149_500)
-        try await until("ends") { player.status == .ended }
+        try await until("goes on to the next") { player.title == "Second.mov" && player.status == .playing }
+        #expect(player.queue?.index == 1 && player.queue?.total == 2)
         await bench.close()
         #expect(try await bench.entry("First").progress?.watched == true)
         await bench.shutDown()
     }
 
     @Test func closingWhileConnectingAndTwoQuickTaps() async throws {
-        let bench = try await Bench(clips: ["First", "Second"], seconds: Self.clipSeconds)
+        let bench = try await PlayBench(clips: ["First", "Second"], seconds: Self.clipSeconds)
         defer { bench.remove() }
         let player = PlayerModel.shared
 
@@ -81,7 +82,7 @@ struct SourcePlayAppleTests {
     }
 
     @Test func aMissingFileSaysSoAndRemovingTheSourceStopsIt() async throws {
-        let bench = try await Bench(clips: ["First", "Second"], seconds: Self.clipSeconds)
+        let bench = try await PlayBench(clips: ["First", "Second"], seconds: Self.clipSeconds)
         defer { bench.remove() }
         let player = PlayerModel.shared
 
@@ -103,7 +104,7 @@ struct SourcePlayAppleTests {
     }
 
     @Test func thirtyOpensAndClosesLeaveNothingBehind() async throws {
-        let bench = try await Bench(clips: ["First"], seconds: 10)
+        let bench = try await PlayBench(clips: ["First"], seconds: 10)
         defer { bench.remove() }
         let player = PlayerModel.shared
         func cycle(_ count: Int) async throws {
@@ -150,7 +151,7 @@ struct SourcePlayAppleTests {
     /// Something tapped over what is playing takes its place, and a title that
     /// is not there leaves nothing of the earlier one behind.
     @Test func aPlayFromTheLibraryHandsThePlayerOverCleanly() async throws {
-        let bench = try await Bench(clips: ["First"], seconds: Self.clipSeconds)
+        let bench = try await PlayBench(clips: ["First"], seconds: Self.clipSeconds)
         defer { bench.remove() }
         let player = PlayerModel.shared
         let app = bench.app()
@@ -211,7 +212,7 @@ struct SourcePlayAppleTests {
 
 /// A core of its own with one folder source, and the player's surface in a window.
 @MainActor
-final class Bench {
+final class PlayBench {
     let root: URL
     let folder: URL
     let host: CoreHost
@@ -219,7 +220,8 @@ final class Bench {
     let source: UInt64
     private let window: NSWindow
 
-    init(clips: [String], seconds: Int) async throws {
+    /// `files` are written beside the clips, such as what a scan reads a title from.
+    init(clips: [String], seconds: Int, files: [String: String] = [:]) async throws {
         root = FileManager.default.temporaryDirectory
             .appendingPathComponent("velox-play-" + UUID().uuidString, isDirectory: true)
             .resolvingSymlinksInPath()
@@ -227,6 +229,9 @@ final class Bench {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for name in clips {
             try await Self.write(name, in: folder, seconds: seconds)
+        }
+        for (path, text) in files {
+            try text.write(to: folder.appendingPathComponent(path), atomically: true, encoding: .utf8)
         }
         host = CoreHost(
             settings: CoreSettings(
@@ -290,7 +295,13 @@ final class Bench {
             }
             try await Task.sleep(for: .milliseconds(100))
         }
-        Issue.record("the scan found no show with three episodes")
+        let found = try await client.fetchLibrary()
+        var seen = "\(found.map { "\($0.mediaType) \($0.title)" })"
+        if let item = found.first(where: { $0.mediaType == .show }) {
+            let detail = try await client.fetchShowDetail(id: item.id)
+            seen += " \(detail.seasons.flatMap(\.episodes).map { "\($0.fileId ?? 0)" })"
+        }
+        Issue.record("the scan found no show with three episodes: \(seen)")
         throw CancellationError()
     }
 
@@ -333,10 +344,13 @@ final class Bench {
 /// An H.264 clip whose brightness changes, without sound.
 private nonisolated func writeClip(to url: URL, seconds: Int) async throws {
     let width = 320, height = 180, fps = 5
+    // A scan passes over videos under 1 MiB, so a short clip is noise at a
+    // high bit rate.
+    let short = seconds < 30
     let writer = try AVAssetWriter(outputURL: url, fileType: .mov)
     let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
         AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: width, AVVideoHeightKey: height,
-    ])
+    ].merging(short ? [AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000]] : [:]) { a, _ in a })
     let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
         kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
         kCVPixelBufferWidthKey as String: width, kCVPixelBufferHeightKey as String: height,
@@ -350,7 +364,11 @@ private nonisolated func writeClip(to url: URL, seconds: Int) async throws {
         CVPixelBufferCreate(nil, width, height, kCVPixelFormatType_32BGRA, nil, &buffer)
         guard let buffer else { throw CocoaError(.fileWriteUnknown) }
         CVPixelBufferLockBaseAddress(buffer, [])
-        memset(CVPixelBufferGetBaseAddress(buffer), Int32(frame % 256), CVPixelBufferGetDataSize(buffer))
+        if short {
+            arc4random_buf(CVPixelBufferGetBaseAddress(buffer), CVPixelBufferGetDataSize(buffer))
+        } else {
+            memset(CVPixelBufferGetBaseAddress(buffer), Int32(frame % 256), CVPixelBufferGetDataSize(buffer))
+        }
         CVPixelBufferUnlockBaseAddress(buffer, [])
         adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(frame), timescale: CMTimeScale(fps)))
     }

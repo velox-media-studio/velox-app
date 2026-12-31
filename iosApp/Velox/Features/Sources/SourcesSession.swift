@@ -211,8 +211,7 @@ final class SourcesSession {
             while let snapshot = try await listing.next() {
                 guard let entry = snapshot.entries.first(where: { $0.path == file.path }) else { continue }
                 guard entry.isPlayable else { return strings("toast.cannotPlay") }
-                let others = snapshot.entries.filter { $0.isPlayable && $0.path != entry.path }
-                onPlay(SourcePlayRequest(folder: folder, file: entry, others: others, resume: true))
+                onPlay(SourcePlayRequest(folder: folder, file: entry, resume: true))
                 return nil
             }
         } catch {
