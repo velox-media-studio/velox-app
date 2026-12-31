@@ -959,11 +959,15 @@ fn a_seek_while_paused_is_saved_when_no_end_shows_up() {
 }
 
 fn queue_item(key: &str, file_id: u64, manual: bool) -> CoreItem<u32> {
+    let plays_on_its_own = match manual {
+        true => crate::PlaysOnItsOwn::Never,
+        false => crate::PlaysOnItsOwn::Always,
+    };
     CoreItem {
         key: key.into(),
         title: key.into(),
         file_id: Some(file_id),
-        manual,
+        plays_on_its_own,
         source: 0,
     }
 }
@@ -1030,6 +1034,98 @@ fn an_item_listed_as_manual_is_never_started_by_itself() {
     // The user can still start it.
     rig.must(Command::Next);
     assert_eq!(queue(&rig).current_key.as_deref(), Some("extra"));
+}
+
+const STEP_BACK: Command<u32> = Command::Adjust(AdjustCommand::StepFrame { backward: true });
+
+/// The player is at the end and says so.
+fn at_the_end(rig: &mut Rig) {
+    rig.position = 100_000;
+    rig.eof = true;
+    rig.prop(Prop::EofReached(true));
+}
+
+/// The step has been carried out, away from the end.
+fn stepped_back(rig: &mut Rig) {
+    rig.position = 98_000;
+    rig.eof = false;
+    rig.event(PlayerEvent::PlaybackRestart);
+    rig.settle();
+}
+
+#[test]
+fn an_end_reported_before_a_step_took_effect_does_not_end_the_file() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    // The player is asked where it is; the step is sent before it answers.
+    at_the_end(&mut rig);
+    rig.must(STEP_BACK);
+    // That answer was made before the step was carried out.
+    rig.answer();
+    stepped_back(&mut rig);
+    assert_eq!(rig.status(), PlaybackStatus::Paused);
+}
+
+#[test]
+fn a_step_that_does_not_move_still_lets_the_end_be_found() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    at_the_end(&mut rig);
+    rig.must(STEP_BACK);
+    rig.settle();
+    assert_eq!(rig.status(), PlaybackStatus::Ended);
+}
+
+#[test]
+fn a_step_back_calls_off_an_end_being_confirmed() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    at_the_end(&mut rig);
+    rig.answer();
+    assert!(!rig.jobs.is_empty(), "the end is being confirmed");
+    rig.must(STEP_BACK);
+    rig.settle();
+    stepped_back(&mut rig);
+    assert_eq!(rig.status(), PlaybackStatus::Paused);
+}
+
+#[test]
+fn a_step_that_stays_at_the_end_still_ends_the_file() {
+    let mut rig = Rig::new();
+    rig.open();
+    rig.play_to(99_000);
+    rig.must(STEP_BACK);
+    at_the_end(&mut rig);
+    rig.settle();
+    assert_eq!(rig.status(), PlaybackStatus::Ended);
+}
+
+#[test]
+fn another_film_in_the_list_waits_for_repeat_all() {
+    let mut films = vec![
+        queue_item("film", 1, false),
+        queue_item("other", 2, false),
+        queue_item("extra", 3, true),
+    ];
+    films[1].plays_on_its_own = crate::PlaysOnItsOwn::WhenRepeatingOrShuffling;
+
+    let mut rig = Rig::new();
+    open_list(&mut rig, films.clone(), 0);
+    finish(&mut rig);
+    let state = queue(&rig);
+    assert_eq!(state.current_key.as_deref(), Some("film"));
+    assert!(state.finished && state.has_next);
+
+    let mut rig = Rig::new();
+    open_list(&mut rig, films, 0);
+    rig.must(Command::SetQueueMode(velox_player::QueueMode::RepeatAll));
+    for expected in ["other", "film", "other"] {
+        finish(&mut rig);
+        assert_eq!(queue(&rig).current_key.as_deref(), Some(expected));
+    }
 }
 
 #[test]
@@ -1142,4 +1238,48 @@ fn progress_goes_to_the_file_the_resolver_picked() {
         Some(9)
     );
     assert_eq!(rig.saved, [(20_000, false)]);
+}
+
+#[test]
+fn a_retry_after_a_failed_open_saves_only_positions_the_player_reported() {
+    let mut rig = Rig::new();
+    rig.must(Command::OpenQueue {
+        items: vec![queue_item("a", 1, false)],
+        start: 0.into(),
+        start_at: StartAt::Beginning,
+        paused: false,
+    });
+    rig.must(Command::SeekTo {
+        position_ms: 90_000,
+        mode: SeekMode::Exact,
+    });
+    let (job, _) = rig.jobs.pop_front().expect("the resolve job");
+    rig.feed(Input::JobDone {
+        job,
+        result: JobResult::Failed(crate::OpenErrorInfo {
+            category: crate::OpenErrorCategory::Unreachable,
+            message: "unreachable".into(),
+        }),
+    });
+    rig.must(Command::Retry);
+    // The file cannot seek, so the player ends up elsewhere.
+    rig.position = 30_000;
+    rig.seekable = false;
+    let (job, _) = rig.jobs.pop_front().expect("the second resolve");
+    rig.feed(Input::JobDone {
+        job,
+        result: JobResult::Resolved(Resolved {
+            file_id: Some(9),
+            media: MediaId(job.0),
+            filename: "a.mp4".into(),
+            companions: CompanionKind::None,
+        }),
+    });
+    load_current(&mut rig);
+    assert!(rig.sent.iter().any(
+        |command| matches!(command, PlayerCommand::Load(load) if load.start_ms == Some(90_000))
+    ));
+    let entry = rig.entry;
+    rig.end_file(entry, EndFileReason::Quit, 0);
+    assert_eq!(rig.saved, [(30_000, false)]);
 }

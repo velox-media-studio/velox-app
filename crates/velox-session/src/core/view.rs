@@ -200,6 +200,8 @@ impl<R: Clone> SessionCore<R> {
             }
             // A reload keeps the old position and buffer so the bar does not empty.
             Some(attempt) if attempt.reload => (attempt.position_ms(), attempt.mirror.buffered_ms),
+            // A retry keeps the place it is going back to.
+            Some(attempt) if attempt.again => (attempt.start_ms(), None),
             // A fresh open starts at zero until the media is found.
             Some(attempt) if !self.is_resolving() => (attempt.start_ms(), None),
             _ => (0, None),

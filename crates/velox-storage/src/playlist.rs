@@ -391,11 +391,11 @@ impl VeloxDatabase {
         movie_on(&*self.read_conn()?, movie_id)
     }
 
-    /// The other videos in a movie file's folder, ordered by name.
+    /// The other videos in a movie file's folder, ordered by name, each with
+    /// the movie it belongs to when the library knows it as one.
     ///
-    /// Empty unless every video the library recognises in that folder belongs
-    /// to this movie: a folder that also holds something else is not this
-    /// movie's own. Reads only the database.
+    /// Empty when the folder holds episodes: it is a show's folder, not one of
+    /// movies. Reads only the database.
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn playlist_extras(
@@ -403,36 +403,38 @@ impl VeloxDatabase {
         movie_id: u64,
         source_id: u64,
         folder: &str,
-    ) -> Result<Vec<PlaylistFile>, StorageError> {
+    ) -> Result<Vec<(PlaylistFile, Option<u64>)>, StorageError> {
         let conn = self.read_conn()?;
-        let foreign: bool = conn.query_row(
+        let episodes: bool = conn.query_row(
             "SELECT EXISTS (
                 SELECT 1 FROM present_files f
+                JOIN episode_files ef ON ef.file_id = f.id
                 WHERE f.source_id = ?1 AND f.folder = ?2
-                  AND (EXISTS (SELECT 1 FROM episode_files ef WHERE ef.file_id = f.id)
-                    OR EXISTS (SELECT 1 FROM movie_files mf
-                               WHERE mf.file_id = f.id AND mf.movie_id != ?3))
              )",
-            params![source_id as i64, folder, movie_id as i64],
+            params![source_id as i64, folder],
             |row| row.get(0),
         )?;
-        if foreign {
+        if episodes {
             return Ok(Vec::new());
         }
         let mut stmt = conn.prepare_cached(&format!(
-            "SELECT {FILE_COLUMNS}
+            "SELECT {FILE_COLUMNS},
+                    (SELECT MIN(mf.movie_id) FROM movie_files mf WHERE mf.file_id = f.id)
+                        AS other_movie
              FROM present_files f
              JOIN sources s ON s.id = f.source_id
              LEFT JOIN play_states ps ON ps.file_id = f.id
              WHERE f.source_id = ?1 AND f.folder = ?2
-               AND NOT EXISTS (SELECT 1 FROM movie_files mf WHERE mf.file_id = f.id)"
+               AND NOT EXISTS (SELECT 1 FROM movie_files mf
+                               WHERE mf.file_id = f.id AND mf.movie_id = ?3)"
         ))?;
         let mut files = stmt
-            .query_map(params![source_id as i64, folder], |row| {
-                file_from_row(row, 0)
+            .query_map(params![source_id as i64, folder, movie_id as i64], |row| {
+                let other: Option<i64> = row.get("other_movie")?;
+                Ok((file_from_row(row, 0)?, other.map(|id| id as u64)))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        files.sort_by_cached_key(|file| crate::natural_sort_key(&file.path));
+        files.sort_by_cached_key(|(file, _)| crate::natural_sort_key(&file.path));
         Ok(files)
     }
 

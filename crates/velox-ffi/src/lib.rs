@@ -15,6 +15,7 @@ uniffi::setup_scaffolding!();
 
 mod adjust;
 mod library;
+mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
 #[path = "core/mod.rs"]
 mod native_core;

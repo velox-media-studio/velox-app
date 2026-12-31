@@ -1,17 +1,19 @@
 //! Playing a movie, an episode or a file of a source with the list around it,
 //! and what the UI reads and changes about that list.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, Weak};
 
 use tokio_util::sync::CancellationToken;
-use velox_model::library::MediaRef;
+use velox_metadata::naming::{parse_folder, ParsedKind};
+use velox_model::library::{FolderKind, MediaRef};
 use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,
 };
 use velox_protocol::path_segments;
 use velox_session::{
-    BoxFuture, MediaResolver, PlayerSession, QueueContents, QueueItem, ResolvedMedia, SessionError,
+    BoxFuture, MediaResolver, PlayerSession, PlaysOnItsOwn, QueueContents, QueueItem,
+    ResolvedMedia, SessionError,
 };
 use velox_sources::{FileCategory, FolderCursor, FolderQuery, FolderSnapshot, SourceError};
 use velox_storage::{
@@ -19,7 +21,7 @@ use velox_storage::{
     StorageError, VeloxDatabase,
 };
 
-use super::playback::{open_error, prepare, resolve_error};
+use super::playback::{open_error, prepare, reconnect, resolve_error};
 use super::{CoreShared, FfiCore, FfiSourceError};
 use crate::library::FfiArtRef;
 use crate::{session_error, FfiPlayerSession, FfiStartAt, VeloxFfiError};
@@ -27,7 +29,8 @@ use crate::{session_error, FfiPlayerSession, FfiStartAt, VeloxFfiError};
 /// What to play. `file_id` is the version the user picked.
 #[derive(Debug, Clone, uniffi::Enum)]
 pub enum FfiPlayTarget {
-    /// A movie: its parts, then the other videos in its folder.
+    /// A movie: its parts, then the other videos in its folder, the other
+    /// movies there among them.
     Movie { movie_id: u64, file_id: Option<u64> },
     /// An episode: every episode of the show that has a file, or every
     /// special when the episode is one.
@@ -254,6 +257,29 @@ pub enum FfiQueueItemKind {
     },
 }
 
+/// Whether the list moves on to an item without the user picking it. Picking,
+/// `next` and `previous` reach every item, except that shuffle skips `Never`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum FfiPlaysOnItsOwn {
+    /// The list goes on to it in every mode, as to a movie's next part.
+    Always,
+    /// Playing in order stops before it; repeating the list and shuffle take
+    /// it. Another movie that happens to share the folder.
+    WhenRepeatingOrShuffling,
+    /// Only when picked: a trailer, a featurette, a sample.
+    Never,
+}
+
+impl From<PlaysOnItsOwn> for FfiPlaysOnItsOwn {
+    fn from(value: PlaysOnItsOwn) -> Self {
+        match value {
+            PlaysOnItsOwn::Always => Self::Always,
+            PlaysOnItsOwn::WhenRepeatingOrShuffling => Self::WhenRepeatingOrShuffling,
+            PlaysOnItsOwn::Never => Self::Never,
+        }
+    }
+}
+
 /// One item of the list as it is now.
 #[derive(Debug, Clone, uniffi::Record)]
 pub struct FfiQueueItem {
@@ -263,8 +289,7 @@ pub struct FfiQueueItem {
     pub path: Option<String>,
     pub file_id: Option<u64>,
     pub kind: FfiQueueItemKind,
-    /// False for a video beside a movie, which plays only when picked.
-    pub plays_on_its_own: bool,
+    pub plays_on_its_own: FfiPlaysOnItsOwn,
     pub duration_ms: Option<u64>,
     pub watched: bool,
     /// Where it would resume.
@@ -312,7 +337,7 @@ struct Entry {
     like: Option<FileProfile>,
     /// The file asked for, or the only one for `Subject::File`.
     asked: Option<u64>,
-    manual: bool,
+    plays: PlaysOnItsOwn,
     core: Weak<CoreShared>,
     /// What `play` already connected, handed to the first load.
     ready: Mutex<Option<ResolvedMedia>>,
@@ -332,7 +357,7 @@ impl Entry {
             subject,
             like: None,
             asked: None,
-            manual: false,
+            plays: PlaysOnItsOwn::Always,
             core: Arc::downgrade(core),
             ready: Mutex::new(None),
             used: Mutex::new(None),
@@ -349,11 +374,22 @@ impl Entry {
             .or_else(|| choose_playlist_file(files, self.like.as_ref()))
     }
 
-    /// Source, path and record of the file to load now.
+    /// Source, path and record of the file to load now. With `again`, the file
+    /// loaded last, even while its source is still marked unavailable.
     async fn locate(
         &self,
         core: &Arc<CoreShared>,
+        again: bool,
     ) -> Result<(u64, String, Option<u64>), FfiSourceError> {
+        let last = if again { *lock(&self.used) } else { None };
+        let pick = |files: &[&PlaylistFile]| {
+            files
+                .iter()
+                .copied()
+                .find(|file| Some(file.file_id) == last)
+                .or_else(|| self.choose(files))
+                .map(|file| (file.source_id, file.path.clone(), Some(file.file_id)))
+        };
         let found = match &self.subject {
             Subject::File { source_id, path } => {
                 let known = self.asked.or(*lock(&self.used));
@@ -362,18 +398,12 @@ impl Entry {
             Subject::Movie { movie_id, part } => {
                 let (movie_id, part) = (*movie_id, *part);
                 let movie = query(core, move |db| db.playlist_movie(movie_id)).await?;
-                movie.and_then(|movie| {
-                    self.choose(&movie.part_files(part))
-                        .map(|file| (file.source_id, file.path.clone(), Some(file.file_id)))
-                })
+                movie.and_then(|movie| pick(&movie.part_files(part)))
             }
             Subject::Episodes { ids } => {
                 let first = ids.first().copied().unwrap_or(0);
                 let show = query(core, move |db| db.playlist_show(first)).await?;
-                show.and_then(|show| {
-                    self.choose(&show.entry_files(ids))
-                        .map(|file| (file.source_id, file.path.clone(), Some(file.file_id)))
-                })
+                show.and_then(|show| pick(&show.entry_files(ids)))
             }
         };
         found.ok_or(FfiSourceError::NotFound)
@@ -386,15 +416,46 @@ impl MediaResolver for Entry {
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
         let ready = lock(&self.ready).take();
+        self.load(ready, false, cancel)
+    }
+
+    fn resolve_again<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        // What was connected for the first load is not a new connection.
+        lock(&self.ready).take();
+        self.load(None, true, cancel)
+    }
+
+    fn plays_on_its_own(&self) -> PlaysOnItsOwn {
+        self.plays
+    }
+
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        Some(self)
+    }
+}
+
+impl Entry {
+    fn load(
+        &self,
+        ready: Option<ResolvedMedia>,
+        again: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<ResolvedMedia, SessionError>> {
         Box::pin(async move {
             if let Some(ready) = ready {
                 return Ok(ready);
             }
             let core = self.core.upgrade().ok_or(SessionError::Closed)?;
-            let again = async {
-                let (source_id, path, file_id) = self.locate(&core).await?;
+            let loading = async {
+                let (source_id, path, file_id) = self.locate(&core, again).await?;
                 let worker = Arc::clone(&core);
                 core.run(async move {
+                    if again {
+                        reconnect(&worker, source_id).await?;
+                    }
                     let (media, file_id) = prepare(&worker, source_id, &path, file_id).await?;
                     Ok((media.resolved(&worker, source_id), file_id))
                 })
@@ -403,21 +464,13 @@ impl MediaResolver for Entry {
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => Err(SessionError::Cancelled),
-                loaded = again => {
+                loaded = loading => {
                     let (media, file_id) = loaded.map_err(resolve_error)?;
                     *lock(&self.used) = file_id;
                     Ok(media.with_file_id(file_id))
                 }
             }
         })
-    }
-
-    fn manual_only(&self) -> bool {
-        self.manual
-    }
-
-    fn as_any(&self) -> Option<&dyn std::any::Any> {
-        Some(self)
     }
 }
 
@@ -468,6 +521,36 @@ fn starting_file<'a>(
     .ok_or(FfiSourceError::NotFound)
 }
 
+/// How a video beside a movie is reached, when the library does not know it
+/// as a movie: by its name, an extra is only ever picked, and anything else
+/// may be another movie.
+fn plays_beside(folder: &str, name: &str) -> PlaysOnItsOwn {
+    let parsed = parse_folder(folder, &[name], FolderKind::Movie);
+    let extra = matches!(
+        parsed.first().map(|media| &media.kind),
+        Some(ParsedKind::Extra(_))
+    );
+    if extra || is_extra_alone(name) {
+        PlaysOnItsOwn::Never
+    } else {
+        PlaysOnItsOwn::WhenRepeatingOrShuffling
+    }
+}
+
+/// Whether the whole name says what kind of extra the file is. The parser
+/// looks for these after a title.
+fn is_extra_alone(name: &str) -> bool {
+    let stem = name.rsplit_once('.').map_or(name, |(stem, _)| stem);
+    let words = stem.to_lowercase().replace(['.', '_', '-'], " ");
+    let words = words.split_whitespace().collect::<Vec<_>>().join(" ");
+    let words = words.trim_end_matches(|c: char| c.is_ascii_digit() || c == ' ');
+    words.ends_with("making of")
+        || matches!(
+            words,
+            "behind the scenes" | "deleted scenes" | "interview" | "interviews" | "bonus"
+        )
+}
+
 fn plan_movie(
     core: &Arc<CoreShared>,
     movie_id: u64,
@@ -509,22 +592,57 @@ fn plan_movie(
         entries.push(entry);
         titles.push(movie.title.clone());
     }
-    let extras = core
+    let beside = core
         .db
         .playlist_extras(movie_id, started.source_id, &started.folder)
         .map_err(storage)?;
-    for file in extras {
-        let mut entry = Entry::new(
-            core,
-            Subject::File {
-                source_id: file.source_id,
-                path: file.path.clone(),
-            },
-        );
-        entry.asked = Some(file.file_id);
-        entry.manual = true;
-        entries.push(entry);
-        titles.push(file_name(&file.path));
+    let mut listed = HashSet::new();
+    for (file, other) in &beside {
+        let Some(other) = *other else {
+            let mut entry = Entry::new(
+                core,
+                Subject::File {
+                    source_id: file.source_id,
+                    path: file.path.clone(),
+                },
+            );
+            let name = file_name(&file.path);
+            entry.asked = Some(file.file_id);
+            entry.plays = plays_beside(&started.folder, &name);
+            entries.push(entry);
+            titles.push(name);
+            continue;
+        };
+        // Another movie is listed once, where its first file sorts.
+        if !listed.insert(other) {
+            continue;
+        }
+        let Some(found) = core.db.playlist_movie(other).map_err(storage)? else {
+            continue;
+        };
+        // The copies in this folder say how that movie is split.
+        let here: Vec<&PlaylistFile> = beside
+            .iter()
+            .filter(|(_, movie)| *movie == Some(other))
+            .map(|(file, _)| file)
+            .collect();
+        let Some(copy) = choose_playlist_file(&here, Some(&like)) else {
+            continue;
+        };
+        for (index, part) in found.parts(copy.file_id).into_iter().enumerate() {
+            let subject = Subject::Movie {
+                movie_id: other,
+                part,
+            };
+            let mut entry = Entry::new(core, subject);
+            entry.like = Some(like.clone());
+            // Its later parts follow its first, however that one was reached.
+            if index == 0 {
+                entry.plays = PlaysOnItsOwn::WhenRepeatingOrShuffling;
+            }
+            entries.push(entry);
+            titles.push(found.title.clone());
+        }
     }
     Ok(Plan {
         entries,
@@ -936,7 +1054,7 @@ fn describe(
 
     // One read of the show or movie serves every item of it.
     let mut show: Option<PlaylistShow> = None;
-    let mut movie: Option<PlaylistMovie> = None;
+    let mut movies: HashMap<u64, Option<PlaylistMovie>> = HashMap::new();
     let mut file_ids = Vec::new();
     for entry in entries.iter().flatten() {
         match &entry.subject {
@@ -945,8 +1063,8 @@ fn describe(
                     show = db.playlist_show(first)?;
                 }
             }
-            Subject::Movie { movie_id, .. } if movie.is_none() => {
-                movie = db.playlist_movie(*movie_id)?;
+            Subject::Movie { movie_id, .. } if !movies.contains_key(movie_id) => {
+                movies.insert(*movie_id, db.playlist_movie(*movie_id)?);
             }
             Subject::File { .. } => file_ids.extend(lock(&entry.used).or(entry.asked)),
             _ => {}
@@ -970,7 +1088,7 @@ fn describe(
             kind: FfiQueueItemKind::File {
                 name: item.title.clone(),
             },
-            plays_on_its_own: true,
+            plays_on_its_own: FfiPlaysOnItsOwn::Always,
             duration_ms: None,
             watched: false,
             position_ms: None,
@@ -979,7 +1097,7 @@ fn describe(
         };
         let mut owner = None;
         if let Some(entry) = entry {
-            described.plays_on_its_own = !entry.manual;
+            described.plays_on_its_own = entry.plays.into();
             // The playing item reports what it loaded, not what it would now.
             let loaded = if current.as_ref() == Some(&item.key) {
                 *lock(&entry.used)
@@ -1024,7 +1142,7 @@ fn describe(
                     }
                 }
                 Subject::Movie { movie_id, part } => {
-                    if let Some(movie) = &movie {
+                    if let Some(Some(movie)) = movies.get(movie_id) {
                         let candidates = movie.part_files(*part);
                         file = pick(&candidates);
                         described.kind = FfiQueueItemKind::Movie {
@@ -1160,5 +1278,29 @@ mod tests {
     async fn a_listing_that_never_shows_the_file_is_given_up() {
         let mut listing = VecDeque::from([snapshot(&["b.mkv"], true)]);
         assert!(videos_beside(&mut listing, "Clips/a.mkv").await.is_none());
+    }
+
+    #[test]
+    fn only_extras_beside_a_movie_wait_to_be_picked() {
+        for name in [
+            "Harbor-trailer.mkv",
+            "Behind the Scenes.mkv",
+            "Making Of.mp4",
+            "deleted.scenes 2.mkv",
+            "Interviews.mkv",
+        ] {
+            assert_eq!(
+                plays_beside("Harbor (2019)", name),
+                PlaysOnItsOwn::Never,
+                "{name}"
+            );
+        }
+        for name in ["Lantern (2004).mkv", "The Interview (2001).mkv", "clip.mkv"] {
+            assert_eq!(
+                plays_beside("Harbor (2019)", name),
+                PlaysOnItsOwn::WhenRepeatingOrShuffling,
+                "{name}"
+            );
+        }
     }
 }

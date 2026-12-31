@@ -178,7 +178,16 @@ impl PlayerSession {
         }
     }
 
-    /// Downloads a previously skipped companion subtitle on demand.
+    /// Stops the download asked for with `download_companion_subtitle`, which
+    /// then returns `Cancelled`.
+    pub fn cancel_companion_download(&self, path: &str) -> Result<(), SessionError> {
+        self.inner().send_command(Command::CancelCompanionDownload {
+            path: path.to_string(),
+        })
+    }
+
+    /// Downloads a previously skipped companion subtitle and selects it.
+    /// Blocks until it is shown or the download failed or was cancelled.
     pub fn download_companion_subtitle(&self, path: &str) -> Result<(), SessionError> {
         self.inner()
             .run_subtitle_command(|request| Command::DownloadCompanion {

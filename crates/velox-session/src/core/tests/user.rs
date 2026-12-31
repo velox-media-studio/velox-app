@@ -16,7 +16,13 @@ impl World {
         (0..count)
             .map(|_| {
                 let key = format!("k{}", self.id());
-                item(&key, rng.below(sources) as u32)
+                let mut item = item(&key, rng.below(sources) as u32);
+                item.plays_on_its_own = match rng.below(5) {
+                    0 => crate::PlaysOnItsOwn::WhenRepeatingOrShuffling,
+                    1 => crate::PlaysOnItsOwn::Never,
+                    _ => crate::PlaysOnItsOwn::Always,
+                };
+                item
             })
             .collect()
     }
@@ -40,7 +46,7 @@ impl World {
             0 => "missing".to_string(),
             len => keys[rng.below(len as u64) as usize].0.clone(),
         };
-        let command = match rng.below(52) {
+        let command = match rng.below(54) {
             0 => {
                 let source = self.items(&mut rng, 1).remove(0).source;
                 Command::Open(OpenSpec {
@@ -150,7 +156,13 @@ impl World {
             40 => Command::Flush(self.request()),
             41 => Command::SetAudioDelay(rng.below(5) as i64 * 100),
             42 => Command::ReloadAudioOutput,
-            43 => Command::SelectSecondarySubtitle(Some(1 + rng.below(3) as i64)),
+            43 => {
+                let skipped = self.core.skipped_subtitles().first();
+                let path = skipped.map_or("none".into(), |skipped| skipped.path.clone());
+                Command::CancelCompanionDownload { path }
+            }
+            44 => Command::Retry,
+            45 => Command::SelectSecondarySubtitle(Some(1 + rng.below(3) as i64)),
             _ => Command::Adjust(random_adjust(&mut rng)),
         };
         self.command(command)

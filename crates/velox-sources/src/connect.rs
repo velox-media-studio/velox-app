@@ -1,5 +1,5 @@
 use std::fmt;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bytes::Bytes;
@@ -10,6 +10,7 @@ use velox_protocol::{
     Auth, FileSystem, HttpClient, HttpConfig, HttpProbe, ProtocolError, WebDavFileSystem,
 };
 use velox_smb::{SmbAuth, SmbConfig, SmbFileSystem};
+use velox_storage::VeloxDatabase;
 
 use crate::address::{ParsedAddress, SourceAddress};
 use crate::backend::{smb_auth_for, webdav_auth_for, BuiltFs};
@@ -19,7 +20,7 @@ use crate::manager::ManagerInner;
 use crate::options::{LoginMethod, SourceOptions};
 use crate::secret::{new_secret_reference, Secret};
 use crate::smb_server::SmbServerFileSystem;
-use crate::suggest::FolderSuggestions;
+use crate::suggest::{FolderSuggestions, ListedFolder};
 use crate::summarize::FolderSummarizer;
 
 const CONNECT_TOTAL_TIMEOUT: Duration = Duration::from_secs(20);
@@ -101,6 +102,8 @@ pub struct DraftConnection {
     pub(crate) built: BuiltFs,
     pub(crate) existing_source_id: Option<u64>,
     pub(crate) parsed: ParsedAddress,
+    /// What `suggest_folders` saw, recorded for search if the source is saved.
+    pub(crate) listed: Mutex<Vec<ListedFolder>>,
 }
 
 impl fmt::Debug for DraftConnection {
@@ -220,7 +223,7 @@ impl DraftConnection {
         let is_smb_server = self.kind == SourceKind::Smb && self.parsed.share.is_none();
         let root_name =
             crate::suggest::source_root_name(&self.parsed, self.built.real_path.as_deref());
-        crate::suggest::suggest_folders_with_options(
+        let mut found = crate::suggest::suggest_folders_with_options(
             Arc::clone(&self.built.fs),
             is_smb_server,
             Arc::clone(&self.inner.clock),
@@ -228,7 +231,12 @@ impl DraftConnection {
             true,
             root_name,
         )
-        .await
+        .await;
+        *self
+            .listed
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = std::mem::take(&mut found.listed);
+        found
     }
 
     /// Persists the source, its secret and folder rules in the safe order.
@@ -331,9 +339,37 @@ impl DraftConnection {
             }
         };
         drop(pending);
+        let listed = std::mem::take(
+            &mut *self
+                .listed
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner()),
+        );
+        record_listed(Arc::clone(&self.inner.db), created.id, listed).await;
         self.inner.record_saved_online(created.clone()).await;
         Ok(created)
     }
+}
+
+/// Lets search find what was listed. A failure only costs the search.
+pub(crate) async fn record_listed(
+    db: Arc<VeloxDatabase>,
+    source_id: u64,
+    listed: Vec<ListedFolder>,
+) {
+    if listed.is_empty() {
+        return;
+    }
+    let _ = tokio::task::spawn_blocking(move || {
+        for folder in listed {
+            let recorded =
+                db.record_browsed_folder(source_id, &folder.path, &folder.entries, folder.complete);
+            if let Err(error) = recorded {
+                tracing::warn!(%error, "listed folder was not recorded for search");
+            }
+        }
+    })
+    .await;
 }
 
 pub(crate) fn map_protocol_error(
@@ -849,6 +885,7 @@ async fn connect_work(
         built,
         existing_source_id: existing.map(|source| source.id),
         parsed,
+        listed: Mutex::new(Vec::new()),
     })
 }
 

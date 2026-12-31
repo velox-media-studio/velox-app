@@ -107,6 +107,10 @@ pub(crate) struct Inner {
     weak_self: OnceLock<Weak<Inner>>,
     #[cfg(test)]
     pub test_hooks: Mutex<TestHooks>,
+    /// True while subtitle downloads have to stand aside for playback.
+    pub subtitle_hold: tokio::sync::watch::Sender<bool>,
+    /// Bytes read so far of the companion downloads under way.
+    pub download_progress: Mutex<HashMap<(crate::core::types::MediaId, String), u64>>,
     /// Health subscriptions whose task is still running.
     #[cfg(test)]
     pub health_subscriptions: Arc<AtomicUsize>,
@@ -181,6 +185,8 @@ impl Inner {
             weak_self: OnceLock::new(),
             #[cfg(test)]
             test_hooks: Mutex::new(TestHooks::default()),
+            subtitle_hold: tokio::sync::watch::Sender::new(false),
+            download_progress: Mutex::default(),
             #[cfg(test)]
             health_subscriptions: Arc::new(AtomicUsize::new(0)),
         });
@@ -406,6 +412,9 @@ impl Inner {
                         release.push(ReleaseMsg::Resource(resource));
                     }
                 }
+                Effect::HoldSubtitles(held) => {
+                    self.subtitle_hold.send_replace(held);
+                }
                 Effect::RetrySource(registration) => {
                     if let Some(release) = self.release.get() {
                         release.push(ReleaseMsg::RetrySource(registration));
@@ -516,6 +525,30 @@ impl Inner {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+    }
+
+    pub(crate) fn subtitle_offers(&self) -> Vec<crate::session::SubtitleOffer> {
+        let (offers, media) = {
+            let state = self
+                .state
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            (state.core.subtitle_offers(), state.core.offer_media())
+        };
+        let progress = self
+            .download_progress
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        offers
+            .into_iter()
+            .map(|(subtitle, downloading)| {
+                let read = media.and_then(|media| progress.get(&(media, subtitle.path.clone())));
+                crate::session::SubtitleOffer {
+                    downloaded_bytes: downloading.then(|| read.copied().unwrap_or(0)),
+                    subtitle,
+                }
+            })
+            .collect()
     }
 
     pub(crate) fn skipped_subtitles(&self) -> Vec<crate::subtitles::SkippedCompanionSubtitle> {

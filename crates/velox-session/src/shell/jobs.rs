@@ -72,7 +72,7 @@ impl super::Inner {
 
     pub(crate) fn execute_work(&self, work: Work<Handle>, cancel: &CancellationToken) -> JobResult {
         match work {
-            Work::Resolve { source } => self.work_resolve(source, cancel),
+            Work::Resolve { source, again } => self.work_resolve(source, again, cancel),
             Work::Prepare {
                 media,
                 registration,
@@ -93,8 +93,12 @@ impl super::Inner {
         }
     }
 
-    fn work_resolve(&self, source: Handle, cancel: &CancellationToken) -> JobResult {
-        let future = source.resolve(cancel.clone());
+    fn work_resolve(&self, source: Handle, again: bool, cancel: &CancellationToken) -> JobResult {
+        let future = if again {
+            source.resolve_again(cancel.clone())
+        } else {
+            source.resolve(cancel.clone())
+        };
         let result = self.runtime_handle.block_on(async {
             tokio::select! {
                 biased;

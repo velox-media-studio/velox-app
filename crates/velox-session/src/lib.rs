@@ -8,18 +8,19 @@ pub(crate) mod shell;
 pub mod subtitles;
 
 pub use progress::{InMemoryProgressStore, ProgressSample, ProgressStore};
-pub use queue::{QueueContents, QueueEntry, QueueItem, QueueStart};
+pub use queue::{PlaysOnItsOwn, QueueContents, QueueEntry, QueueItem, QueueStart};
 pub use session::{
     Clock, ManualClock, MediaHold, MediaLocation, MediaResolver, OpenRequest, PendingOpen,
     PlayerSession, PlayingMark, ResolvedMedia, SessionError, SessionOptions, StartAt,
-    SubtitleLocation, SystemClock,
+    SubtitleLocation, SubtitleOffer, SystemClock,
 };
 pub use subtitles::{
     classify_subtitle_suffix, is_subtitle_extension, match_companion_subtitles,
     match_companion_subtitles_limited, preferred_language, scan_companion_subtitles,
     subtitle_language_matches, CompanionEntry, CompanionMatch, CompanionProvider,
-    CompanionSubtitle, SkippedCompanionSubtitle, SubtitleTagInfo, MAX_AUTO_BITMAP_SUBTITLE_BYTES,
-    MAX_COMPANION_SUBTITLES, MAX_SUBTITLE_CACHE_BYTES, MAX_SUBTITLE_PAIR_BYTES,
+    CompanionSubtitle, ReadPace, SkipReason, SkippedCompanionSubtitle, SubtitleTagInfo,
+    MAX_AUTO_BITMAP_SUBTITLE_BYTES, MAX_BITMAP_SUBTITLE_BYTES, MAX_COMPANION_SUBTITLES,
+    MAX_NETWORK_TEXT_SUBTITLE_BYTES, MAX_SUBTITLE_CACHE_BYTES, MAX_SUBTITLE_PAIR_BYTES,
     MAX_TEXT_SUBTITLE_BYTES,
 };
 pub use velox_player::{

@@ -117,7 +117,7 @@ fn the_next_item_is_resolved_early_and_dropped_when_the_order_changes() {
     );
     world.settle_all();
     let resolved = |world: &super::world::World, source: u32| {
-        let work = format!("Resolve {{ source: {source} }}");
+        let work = format!("Resolve {{ source: {source}, again: false }}");
         world.log.iter().filter(|line| line.contains(&work)).count()
     };
     assert_eq!((resolved(&world, 1), resolved(&world, 3)), (1, 0));

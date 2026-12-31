@@ -191,6 +191,8 @@ pub(super) struct Attempt<R> {
     pub origin: Origin<R>,
     pub start: StartRule,
     pub reload: bool,
+    /// Opened by a retry: the position stays on screen while it connects.
+    pub again: bool,
     pub phase: Phase,
     pub content: Content,
     /// The proxy moved after the current URL was made.
@@ -242,6 +244,7 @@ impl<R> Attempt<R> {
             origin,
             start,
             reload: false,
+            again: false,
             phase,
             content: Content::default(),
             stale_url: false,
@@ -418,6 +421,16 @@ impl<R: Clone> SessionCore<R> {
 
     /// Opens something new. The previous file is saved, silenced, and retired.
     pub(super) fn begin(&mut self, origin: Origin<R>, start: StartRule, head: Option<HeadStart>) {
+        self.begin_attempt(origin, start, head, false);
+    }
+
+    fn begin_attempt(
+        &mut self,
+        origin: Origin<R>,
+        start: StartRule,
+        head: Option<HeadStart>,
+        again: bool,
+    ) {
         self.drop_attempt();
         self.leave_end();
         let id = AttemptId(self.next_id());
@@ -431,11 +444,13 @@ impl<R: Clone> SessionCore<R> {
             }
             None => {
                 let source = origin.source.clone();
-                let job = self.start_job(JobPurpose::Attempt(id), Work::Resolve { source });
+                let job = self.start_job(JobPurpose::Attempt(id), Work::Resolve { source, again });
                 (Phase::Resolving(job), None)
             }
         };
-        self.attempt = Some(Attempt::new(id, origin, start, phase));
+        let mut attempt = Attempt::new(id, origin, start, phase);
+        attempt.again = again;
+        self.attempt = Some(attempt);
         if let Some(resolved) = media {
             self.on_resolved(resolved);
         }
@@ -475,13 +490,22 @@ impl<R: Clone> SessionCore<R> {
 
     /// Resolves the current item again and opens the result.
     pub(super) fn reopen(&mut self, start: StartRule) {
+        self.resolve_afresh(start, false);
+    }
+
+    /// Like `reopen`, on a connection made again.
+    pub(super) fn reconnect(&mut self, start: StartRule) {
+        self.resolve_afresh(start, true);
+    }
+
+    fn resolve_afresh(&mut self, start: StartRule, again: bool) {
         let Some(mut attempt) = self.attempt.take() else {
             return;
         };
         let origin = attempt.origin.clone();
         let kept = self.keep_choices(&mut attempt);
         self.attempt = Some(attempt);
-        self.begin(origin, start, None);
+        self.begin_attempt(origin, start, None, again);
         if let Some(next) = self.attempt.as_mut() {
             next.content = kept;
         }

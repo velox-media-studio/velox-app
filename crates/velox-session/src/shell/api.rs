@@ -413,7 +413,7 @@ impl PlayerSession {
                 key: item.key,
                 title: item.title,
                 file_id: item.file_id,
-                manual: item.resolver.manual_only(),
+                plays_on_its_own: item.resolver.plays_on_its_own(),
                 source: item.resolver as Handle,
             })
             .collect()
@@ -563,6 +563,11 @@ impl PlayerSession {
     /// Companion subtitles skipped by the automatic download limits.
     pub fn skipped_companion_subtitles(&self) -> Vec<SkippedCompanionSubtitle> {
         self.inner.skipped_subtitles()
+    }
+
+    /// The same, with the progress of those being downloaded on request.
+    pub fn companion_subtitle_offers(&self) -> Vec<crate::session::SubtitleOffer> {
+        self.inner.subtitle_offers()
     }
 }
 

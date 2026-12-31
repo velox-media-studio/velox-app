@@ -7,6 +7,7 @@ use super::player::Stage;
 use super::world::{Check, Life, World};
 use crate::progress::ProgressSample;
 use crate::queue::QueueStart;
+use crate::PlaysOnItsOwn;
 use std::collections::BTreeSet;
 use velox_player::{
     same_non_progress_state, ConnectionState, PlaybackStatus, QueueMode, SleepTimer,
@@ -18,6 +19,8 @@ pub struct Oracle {
     pub published_position: u64,
     /// Keys and sources of the queue, in order.
     pub queue: Vec<(String, u32)>,
+    /// What each listed item does without being asked for.
+    kinds: BTreeMap<String, PlaysOnItsOwn>,
     /// Surviving neighbours of a removed current item.
     anchor_after: Vec<String>,
     anchor_before: Vec<String>,
@@ -58,6 +61,7 @@ impl Default for Oracle {
             published: PlayerState::default(),
             published_position: 0,
             queue: Vec::new(),
+            kinds: BTreeMap::new(),
             anchor_after: Vec::new(),
             anchor_before: Vec::new(),
             fresh_list: false,
@@ -85,6 +89,13 @@ fn pairs(items: &[CoreItem<u32>]) -> Vec<(String, u32)> {
     items.iter().map(|i| (i.key.clone(), i.source)).collect()
 }
 
+fn kinds(items: &[CoreItem<u32>]) -> BTreeMap<String, PlaysOnItsOwn> {
+    items
+        .iter()
+        .map(|i| (i.key.clone(), i.plays_on_its_own))
+        .collect()
+}
+
 impl Oracle {
     pub fn accepted(&mut self, command: &Command<u32>, before: &PlayerState, now: u64) {
         match command {
@@ -97,6 +108,7 @@ impl Oracle {
             }
             Command::OpenQueue { items, paused, .. } => {
                 self.queue = pairs(items);
+                self.kinds = kinds(items);
                 self.forget_walk();
                 self.speed = 1.0;
                 self.paused = *paused;
@@ -195,13 +207,51 @@ impl Oracle {
         self.fresh_list =
             !items.is_empty() && self.anchor_after.is_empty() && self.anchor_before.is_empty();
         self.queue = pairs(items);
+        self.kinds = kinds(items);
+    }
+
+    /// Whether this mode starts something by itself once the current item
+    /// is over.
+    fn goes_on_by_itself(&self, current: Option<&String>) -> bool {
+        let listed = current.is_some_and(|key| self.queue.iter().any(|(k, _)| k == key));
+        (self.mode == QueueMode::RepeatOne && listed) || self.moves_on_by_itself(current)
+    }
+
+    /// The same, leaving out repeat-one starting the current item over: what
+    /// decides whether a list that has finished still has somewhere to go.
+    fn moves_on_by_itself(&self, current: Option<&String>) -> bool {
+        let taken = |key: &String| {
+            let kind = self.kinds.get(key).copied().unwrap_or_default();
+            match self.mode {
+                // A removed current item has nothing to repeat: on in order.
+                QueueMode::Sequential | QueueMode::RepeatOne => kind == PlaysOnItsOwn::Always,
+                _ => kind != PlaysOnItsOwn::Never,
+            }
+        };
+        let index = current.and_then(|key| self.queue.iter().position(|(k, _)| k == key));
+        let mut keys = self.queue.iter().map(|(key, _)| key);
+        match self.mode {
+            QueueMode::Sequential | QueueMode::RepeatOne => match index {
+                Some(index) => keys.nth(index + 1).is_some_and(taken),
+                None => {
+                    let next = self.anchor_after.first();
+                    next.or_else(|| keys.next().filter(|_| self.fresh_list))
+                        .is_some_and(taken)
+                }
+            },
+            // Repeating comes round to the current item too.
+            QueueMode::RepeatAll => keys.any(taken),
+            QueueMode::Shuffle => keys.any(|key| Some(key) != current && taken(key)),
+        }
     }
 
     fn has_next(&self, current: Option<&String>) -> Option<bool> {
         let index = current.and_then(|key| self.queue.iter().position(|(k, _)| k == key));
         let count = self.queue.len();
         match (index, self.mode) {
-            (None, QueueMode::RepeatAll | QueueMode::Shuffle) => Some(count > 0),
+            (None, QueueMode::RepeatAll) => Some(count > 0),
+            // Shuffle leaves out what is only ever played by hand.
+            (None, QueueMode::Shuffle) => Some(self.goes_on_by_itself(None)),
             (None, _) => Some(!self.anchor_after.is_empty() || self.fresh_list),
             (Some(_), QueueMode::RepeatAll) => Some(count > 1),
             (Some(_), QueueMode::Shuffle) => None,
@@ -466,7 +516,9 @@ impl World {
         }
         let refused = matches!(input, Input::PlayerReply { result: Err(_), .. });
         if before.status != PlaybackStatus::Ended && state.status == PlaybackStatus::Ended {
+            let current = state.queue.as_ref().and_then(|q| q.current_key.as_ref());
             let goes_on = state.queue.as_ref().is_some_and(|queue| queue.has_next)
+                && self.oracle.goes_on_by_itself(current)
                 && self.oracle.after == AfterPlayback::Next
                 && timer(before) != Some(SleepTimer::EndOfItem);
             ensure!(
@@ -552,7 +604,10 @@ impl World {
                 "finished while {:?}",
                 state.status
             );
-            ensure!(!queue.has_next, "finished although there is a next item");
+            ensure!(
+                !(queue.has_next && oracle.moves_on_by_itself(listed)),
+                "finished although there is a next item"
+            );
         }
         ensure!(
             !queue.close_requested || state.status == PlaybackStatus::Ended,

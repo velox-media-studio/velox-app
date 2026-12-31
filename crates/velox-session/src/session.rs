@@ -118,6 +118,14 @@ pub enum MediaLocation {
     },
 }
 
+/// A companion subtitle that was found and not downloaded, as it is now.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SubtitleOffer {
+    pub subtitle: crate::subtitles::SkippedCompanionSubtitle,
+    /// Set while it is being downloaded because it was asked for.
+    pub downloaded_bytes: Option<u64>,
+}
+
 /// Media resolved by a [`MediaResolver`], ready to be loaded by the session.
 pub struct ResolvedMedia {
     pub location: MediaLocation,
@@ -198,10 +206,19 @@ pub trait MediaResolver: Send + Sync {
         cancel: tokio_util::sync::CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>>;
 
-    /// Whether a queue item of this media is only ever started by the user:
-    /// the item before it does not go on to it.
-    fn manual_only(&self) -> bool {
-        false
+    /// When the item may start without being picked. Read once, when the
+    /// queue takes the item.
+    fn plays_on_its_own(&self) -> crate::queue::PlaysOnItsOwn {
+        crate::queue::PlaysOnItsOwn::Always
+    }
+
+    /// Like `resolve`, for a retry after a failure: whatever connection the
+    /// item was using is to be made again, with what is saved now.
+    fn resolve_again<'a>(
+        &'a self,
+        cancel: tokio_util::sync::CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        self.resolve(cancel)
     }
 
     /// What a caller of [`PlayerSession::queue_contents`] attached to the

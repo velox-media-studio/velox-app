@@ -3,6 +3,7 @@
 use super::attempt::{Origin, Phase, StartRule};
 use super::player::Sent;
 use super::*;
+use crate::queue::PlaysOnItsOwn;
 use velox_player::{SeekMode, SubtitleRole};
 
 const MAX_AUDIO_DELAY_MS: i64 = 60_000;
@@ -241,6 +242,7 @@ impl<R: Clone> SessionCore<R> {
             Command::DownloadCompanion { request, path } => {
                 self.download_companion(request, &path);
             }
+            Command::CancelCompanionDownload { path } => self.cancel_companion_download(&path),
             Command::SetSleepTimer(timer) => self.set_sleep(timer),
             Command::ReloadAudioOutput => {
                 if self
@@ -297,7 +299,7 @@ impl<R: Clone> SessionCore<R> {
             key: key.clone(),
             title: display_title.clone().unwrap_or_default(),
             file_id: spec.file_id,
-            manual: false,
+            plays_on_its_own: PlaysOnItsOwn::Always,
             source: spec.source.clone(),
         };
         self.start_queue(vec![item], 0, spec.paused);
@@ -377,7 +379,20 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = &self.attempt else {
             return;
         };
-        let start = attempt.resume_rule();
+        // A seek still waiting for the file is where the user wants to be.
+        let start = match attempt.held_seek {
+            Some((SeekTarget::Absolute(ms), _)) => StartRule::Position(ms),
+            Some((SeekTarget::Relative(delta), _)) => {
+                let from = match attempt.resume_rule() {
+                    StartRule::Position(ms) => ms,
+                    _ => 0,
+                };
+                StartRule::Position(from.saturating_add_signed(delta))
+            }
+            None => attempt.resume_rule(),
+        };
+        // Only a seek that ran out of data has a last real position to fall back
+        // on; one held while the file was still opening has shown nothing yet.
         let chosen = attempt.wanted_ms.is_some();
         self.retry_subtitles();
         let Some(attempt) = &self.attempt else {
@@ -385,10 +400,20 @@ impl<R: Clone> SessionCore<R> {
         };
         let loaded = !matches!(attempt.phase, Phase::Resolving(_) | Phase::Preparing(_));
         if loaded && attempt.content.source_changed {
-            return self.reopen(start);
+            return self.reconnect(start);
         }
+        // A file that comes over the network starts again from the source:
+        // the connection or the password it was opened with may be out of date.
+        let broken = match attempt.phase {
+            Phase::PlayFailed(_) => true,
+            Phase::Loading(_) | Phase::Loaded => {
+                matches!(attempt.content.health, Health::Failed { .. })
+            }
+            _ => false,
+        };
         match attempt.phase {
-            Phase::OpenFailed(_) => self.reopen(start),
+            Phase::OpenFailed(_) => self.reconnect(start),
+            _ if broken && !attempt.content.local => self.reconnect(start),
             Phase::PlayFailed(_) => {
                 self.retry_source();
                 self.reload(start);

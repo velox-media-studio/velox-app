@@ -7,10 +7,26 @@ use super::resources::{
 };
 use crate::core::types::{JobResult, MediaId, SubtitleFile, SubtitleSourceId};
 use crate::session::{MediaLocation, SessionError};
-use crate::subtitles::{split_relative_path, MAX_SUBTITLE_PAIR_BYTES};
+use crate::subtitles::{split_relative_path, ReadPace, MAX_SUBTITLE_PAIR_BYTES};
+use std::collections::HashMap;
 use std::path::Path;
+use std::sync::Mutex;
 use tokio_util::sync::CancellationToken;
 use velox_player::OpenErrorCategory;
+
+type Progress = Mutex<HashMap<(MediaId, String), u64>>;
+
+/// Drops the progress of a download once it is over.
+struct Finished<'a>(&'a Progress, &'a (MediaId, String));
+
+impl Drop for Finished<'_> {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(self.1);
+    }
+}
 
 impl super::Inner {
     pub(super) fn take_subtitle_source(
@@ -111,6 +127,15 @@ impl super::Inner {
             return failed("subtitle has no extension", OpenErrorCategory::Unsupported);
         };
         let timeout = self.options.companion_read_timeout;
+        let pace = ReadPace::new(self.subtitle_hold.subscribe());
+        let key = (media_id, path.to_string());
+        let progress = |bytes: u64| {
+            self.download_progress
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(key.clone(), bytes);
+        };
+        let _finished = Finished(&self.download_progress, &key);
         let result: Result<SubtitleFile, SessionError> = if ext == "idx" {
             let Some(pair) = pair else {
                 return failed(
@@ -131,6 +156,8 @@ impl super::Inner {
                 timeout,
                 cancel,
                 &self.runtime_handle,
+                pace.clone(),
+                &progress,
             );
             let idx_bytes = match read_idx {
                 Ok(bytes) => bytes,
@@ -147,6 +174,8 @@ impl super::Inner {
                 timeout,
                 cancel,
                 &self.runtime_handle,
+                pace.clone(),
+                &|bytes| progress(idx_bytes.len() as u64 + bytes),
             );
             let sub_bytes = match read_sub {
                 Ok(bytes) => bytes,
@@ -178,6 +207,8 @@ impl super::Inner {
                 timeout,
                 cancel,
                 &self.runtime_handle,
+                pace,
+                &progress,
             ) {
                 Ok(bytes) => bytes,
                 Err(error) => return session_error(error),

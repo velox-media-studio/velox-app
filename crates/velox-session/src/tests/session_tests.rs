@@ -625,7 +625,7 @@ fn complete_failure_and_retry_reload_from_preserved_position() {
     env.session.test_settle();
     assert_eq!(env.bridge.load_count(), loads_before + 1);
     let load = env.bridge.last_load();
-    assert_eq!(load[1], url, "retry reuses the same proxy token URL");
+    assert_ne!(load[1], url, "retry opens the source again");
     assert!(load[4].contains("start=25.000"));
     assert!(load[4].contains("pause=yes"), "paused state is preserved");
     let loading = env.session.state();

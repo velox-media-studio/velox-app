@@ -191,7 +191,7 @@ impl Run {
     fn job(&mut self, work: Work<u32>) -> JobResult {
         let w = &mut self.world;
         match work {
-            Work::Resolve { source } => {
+            Work::Resolve { source, .. } => {
                 w.next_media += 1;
                 let media = MediaId(w.next_media);
                 w.media.insert(media, source);
@@ -362,7 +362,7 @@ fn items(keys: &[u32]) -> Vec<CoreItem<u32>> {
             key: k.to_string(),
             title: format!("t{k}"),
             file_id: Some(*k as u64 + 1),
-            manual: false,
+            plays_on_its_own: velox_session::PlaysOnItsOwn::Always,
             source: *k,
         })
         .collect()

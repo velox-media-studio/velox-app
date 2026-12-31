@@ -14,6 +14,7 @@ use velox_session::{
 use velox_sources::LocalFile;
 use velox_storage::VeloxDatabase;
 
+use super::companions::SourceCompanions;
 use super::{CoreShared, FfiAddressProblem, FfiCore, FfiSourceError};
 use crate::{open_request, FfiPlayerSession, FfiStartAt};
 
@@ -111,11 +112,34 @@ impl MediaResolver for SourceFile {
         &'a self,
         cancel: CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
-        let ready = self
-            .ready
+        let ready = self.take_ready();
+        self.load(ready, false, cancel)
+    }
+
+    fn resolve_again<'a>(
+        &'a self,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>> {
+        // What was connected for the first load is not a new connection.
+        self.take_ready();
+        self.load(None, true, cancel)
+    }
+}
+
+impl SourceFile {
+    fn take_ready(&self) -> Option<ResolvedMedia> {
+        self.ready
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take();
+            .take()
+    }
+
+    fn load(
+        &self,
+        ready: Option<ResolvedMedia>,
+        again: bool,
+        cancel: CancellationToken,
+    ) -> BoxFuture<'_, Result<ResolvedMedia, SessionError>> {
         Box::pin(async move {
             if let Some(ready) = ready {
                 return Ok(ready);
@@ -124,17 +148,27 @@ impl MediaResolver for SourceFile {
             let worker = Arc::clone(&core);
             let (source_id, file_id) = (self.source_id, self.file_id);
             let path = self.path.clone();
-            let again = core.run(async move {
+            let loading = core.run(async move {
+                if again {
+                    reconnect(&worker, source_id).await?;
+                }
                 let (media, _) = prepare(&worker, source_id, &path, file_id).await?;
                 Ok(media.resolved(&worker, source_id))
             });
             tokio::select! {
                 biased;
                 _ = cancel.cancelled() => Err(SessionError::Cancelled),
-                media = again => media.map_err(resolve_error),
+                media = loading => media.map_err(resolve_error),
             }
         })
     }
+}
+
+/// Connects to the source afresh with what is saved now, as a retry asks. One
+/// attempt: when it fails, so does the retry, with its reason.
+pub(super) async fn reconnect(core: &CoreShared, source_id: u64) -> Result<(), FfiSourceError> {
+    core.manager.reconnect(source_id).await?;
+    Ok(())
 }
 
 /// Keeps the reason, so the state a failed retry shows says what went wrong.
@@ -158,12 +192,14 @@ pub(super) enum Media {
     Local(LocalFile),
     Stream {
         source: Arc<dyn MediaSource>,
+        /// From the source root; empty at the root.
+        folder: String,
         filename: String,
     },
 }
 
 impl Media {
-    pub(super) fn resolved(self, core: &CoreShared, source_id: u64) -> ResolvedMedia {
+    pub(super) fn resolved(self, core: &Arc<CoreShared>, source_id: u64) -> ResolvedMedia {
         match self {
             Media::Local(file) => {
                 let name = file.path.file_name().unwrap_or_default();
@@ -174,7 +210,12 @@ impl Media {
                     None => media,
                 }
             }
-            Media::Stream { source, filename } => {
+            Media::Stream {
+                source,
+                folder,
+                filename,
+            } => {
+                let companions = SourceCompanions::new(core, source_id, folder, filename.clone());
                 let images = core.images.clone();
                 let mark: PlayingMark =
                     Box::new(move || Box::new(images.playing_source(source_id)) as MediaHold);
@@ -182,7 +223,9 @@ impl Media {
                     source,
                     filename: filename.clone(),
                 };
-                ResolvedMedia::new(location, filename).with_playing_mark(mark)
+                ResolvedMedia::new(location, filename)
+                    .with_playing_mark(mark)
+                    .with_subtitle_provider(Arc::new(companions))
             }
         }
     }
@@ -218,7 +261,13 @@ pub(super) async fn prepare(
         }
         None => {
             let source = core.manager.open_media(source_id, &locator).await?;
-            (Media::Stream { source, filename }, None)
+            let folder = segments[..segments.len() - 1].join("/");
+            let stream = Media::Stream {
+                source,
+                folder,
+                filename,
+            };
+            (stream, None)
         }
     };
     let file_id = match file_id {

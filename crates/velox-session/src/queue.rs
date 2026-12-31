@@ -4,6 +4,21 @@ use crate::core::order::Keyed;
 use crate::session::MediaResolver;
 use std::sync::Arc;
 
+/// Whether an item starts when the user has not picked it. Picking it, or
+/// `next` and `previous` in the order of the list, always works.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PlaysOnItsOwn {
+    /// Follows the item before it in every mode: the next part, episode, or
+    /// file of the folder.
+    #[default]
+    Always,
+    /// Another film beside this one. Playing in order stops before it;
+    /// repeating the list and shuffle take it.
+    WhenRepeatingOrShuffling,
+    /// A trailer, featurette or sample: only when picked.
+    Never,
+}
+
 /// One item in the playback queue.
 #[derive(Clone)]
 pub struct QueueItem {

@@ -8,7 +8,9 @@ use super::subtitle_rules::{
     Facts, Fetch, RemoteCandidate,
 };
 use super::*;
-use crate::subtitles::{infer_subtitle_metadata, CompanionEntry, SkippedCompanionSubtitle};
+use crate::subtitles::{
+    infer_subtitle_metadata, CompanionEntry, SkipReason, SkippedCompanionSubtitle,
+};
 use velox_player::{PlaybackStatus, SubtitleRole, TrackType};
 
 /// Buffered media required before subtitles may use the connection.
@@ -297,7 +299,7 @@ impl<R: Clone> SessionCore<R> {
                 .any(|added| added.remote_path.as_ref() == Some(&candidate.path));
             match subtitles.budget.decide(&candidate, have) {
                 Fetch::AlreadyHave => subtitles.budget.count_cached(&candidate),
-                Fetch::Skip => subtitles.skipped.push(candidate.skipped()),
+                Fetch::Skip(reason) => subtitles.skipped.push(candidate.skipped(reason)),
                 Fetch::Download { auto, byte_cap } => {
                     let work = download(media, &candidate, &subtitles.entries, byte_cap);
                     let step = Step::Fetch(Box::new(candidate), auto);
@@ -308,11 +310,24 @@ impl<R: Clone> SessionCore<R> {
         subtitles.stage = Stage::Done;
     }
 
+    /// Stops a download that is under way while playback needs the connection.
+    pub(super) fn pace_subtitles(&mut self) {
+        let held = self.attempt.is_some() && !self.has_bandwidth();
+        if held != self.subtitles_held {
+            self.subtitles_held = held;
+            self.emit(Effect::HoldSubtitles(held));
+        }
+    }
+
     /// Playback has enough buffered that a subtitle download cannot hurt it.
     fn has_bandwidth(&self) -> bool {
         let Some(attempt) = &self.attempt else {
             return false;
         };
+        // Just after a seek the player is filling its buffer from scratch.
+        if attempt.seek.as_ref().is_some_and(|seek| !seek.initial) {
+            return false;
+        }
         match (self.status(), attempt.mirror.buffered_ms) {
             (PlaybackStatus::Buffering | PlaybackStatus::Loading, _) => false,
             (PlaybackStatus::Playing, Some(buffered)) => {
@@ -570,7 +585,9 @@ impl<R: Clone> SessionCore<R> {
             }
             (Step::Fetch(candidate, _), JobResult::Failed(_)) => {
                 if Budget::offer_after_failure(&candidate) {
-                    subtitles.skipped.push(candidate.skipped());
+                    subtitles
+                        .skipped
+                        .push(candidate.skipped(SkipReason::Failed));
                 }
                 subtitles.failed.push(*candidate);
             }
@@ -675,11 +692,95 @@ impl<R: Clone> SessionCore<R> {
         let Some(attempt) = &self.attempt else {
             return;
         };
+        // Already here: asking for it only selects it.
+        if let Some(file) = attempt
+            .content
+            .subtitles
+            .files
+            .iter()
+            .find(|added| added.remote_path.as_deref() == Some(path))
+        {
+            let (file, shown) = (file.file.file, file.file.path.clone());
+            self.select_file(file, &shown);
+            return self.reply(request, Ok(()));
+        }
+        // One at a time: the last one asked for is the one wanted.
+        self.cancel_companion_jobs(None);
+        let Some(attempt) = &self.attempt else {
+            return;
+        };
         let content = &attempt.content;
         if let (Some(media), Some(candidate)) = (content.media, content.candidate(path)) {
-            let work = download(media, &candidate, &content.subtitles.entries, None);
+            let limit = Some(candidate.size_limit());
+            let work = download(media, &candidate, &content.subtitles.entries, limit);
             self.start_user_job(request, UserWork::Companion(Box::new(candidate)), work);
         }
+    }
+
+    fn select_file(&mut self, file: FileId, shown: &str) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let track = attempt
+            .mirror
+            .tracks
+            .iter()
+            .filter(|track| track.track_type == TrackType::Subtitle)
+            .find(|track| track.external_filename.as_deref() == Some(shown))
+            .map(|track| track.id);
+        match track {
+            Some(id) => self.select_subtitle(Some(id), SubtitleRole::Primary),
+            None => {
+                let content = &mut attempt.content;
+                content.subtitle = Wish::File(file);
+                content.subtitles.user_choice = true;
+                content.subtitles.choice += 1;
+            }
+        }
+    }
+
+    pub(super) fn cancel_companion_download(&mut self, path: &str) {
+        self.cancel_companion_jobs(Some(path));
+    }
+
+    /// Stops the downloads the user asked for, or only the one of `path`.
+    fn cancel_companion_jobs(&mut self, path: Option<&str>) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let jobs = &mut attempt.content.subtitles.user_jobs;
+        let stopped: Vec<UserJob> = jobs
+            .extract_if(.., |user| match &user.work {
+                UserWork::Companion(candidate) => path.is_none_or(|path| candidate.path == path),
+                UserWork::Add { .. } => false,
+            })
+            .collect();
+        for user in stopped {
+            self.abandon_job(user.job);
+            self.reply(user.request, Err(RequestError::Cancelled));
+        }
+    }
+
+    /// The companion subtitles not downloaded, and whether one is on its way.
+    pub fn subtitle_offers(&self) -> Vec<(SkippedCompanionSubtitle, bool)> {
+        let Some(attempt) = &self.attempt else {
+            return Vec::new();
+        };
+        let subtitles = &attempt.content.subtitles;
+        let downloading = |path: &str| {
+            subtitles.user_jobs.iter().any(|user| {
+                matches!(&user.work, UserWork::Companion(candidate) if candidate.path == path)
+            })
+        };
+        let offers = subtitles.skipped.iter();
+        offers
+            .map(|offer| (offer.clone(), downloading(&offer.path)))
+            .collect()
+    }
+
+    /// The media the offers belong to.
+    pub fn offer_media(&self) -> Option<MediaId> {
+        self.attempt.as_ref()?.content.media
     }
 
     fn start_user_job(&mut self, request: RequestId, user: UserWork, work: Work<R>) {

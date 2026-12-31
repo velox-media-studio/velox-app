@@ -40,7 +40,7 @@ fn items(count: u64) -> Vec<CoreItem<u32>> {
             key: format!("k{index}"),
             title: format!("Title {index}"),
             file_id: Some(index + 1),
-            manual: false,
+            plays_on_its_own: crate::PlaysOnItsOwn::Always,
             source: 0,
         })
         .collect()

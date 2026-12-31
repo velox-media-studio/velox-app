@@ -384,11 +384,26 @@ pub struct Deck {
 
 impl Deck {
     pub fn new(app: &App, library: &Path, core: &Arc<FfiCore>) -> Self {
+        Self::with_languages(app, library, core, Vec::new())
+    }
+
+    /// Like `new`, for a viewer who reads `language`.
+    pub fn preferring(app: &App, library: &Path, core: &Arc<FfiCore>, language: &str) -> Self {
+        Self::with_languages(app, library, core, vec![language.into()])
+    }
+
+    fn with_languages(
+        app: &App,
+        library: &Path,
+        core: &Arc<FfiCore>,
+        languages: Vec<String>,
+    ) -> Self {
         let mpv = Arc::new(RealMpvBridge::new(library).expect("load libmpv"));
         let mut config = default_player_config(FfiPlayerPlatform::Linux);
         // Small, so that playing needs the source all the way through.
         config.cache_secs = 5;
         config.demuxer_max_bytes_mb = 4;
+        config.subtitle.preferred_languages = languages;
         let session = block_in_place(|| {
             FfiPlayerSession::with_library(
                 config,

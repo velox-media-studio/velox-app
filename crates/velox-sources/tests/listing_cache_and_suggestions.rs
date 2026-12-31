@@ -872,3 +872,44 @@ async fn a_browsed_folder_is_found_by_search_until_it_is_gone() {
     while cursor.next().await.is_some() {}
     wait_for_search(&db, "harbor", &[]).await;
 }
+
+#[tokio::test]
+async fn folder_entries_answers_from_the_kept_listing_unless_the_file_is_not_in_it() {
+    let _limit = time_limit();
+    let clock = FakeClock::new(1_700_000_000);
+    let fs = FakeFs::new(Some(Arc::new(clock.clone())));
+    fs.add_file("films", "harbor.mkv", 100, Some(10));
+    let cache = TempDir::new("folder-entries");
+    let (manager, db, _) =
+        manager_with_fs(fs.clone(), &clock, Some(&cache), MemorySecretStore::new());
+    let id = add_source_fake(&db, "kept");
+
+    let mut cursor = manager
+        .open_folder(id, "films", FolderQuery::default())
+        .await
+        .expect("open");
+    while cursor.next().await.is_some() {}
+    wait_for_cache_file(&cache.path).await;
+
+    let names = |entries: Vec<DirEntry>| {
+        entries
+            .into_iter()
+            .map(|entry| entry.name)
+            .collect::<Vec<_>>()
+    };
+    let listed = fs.list_count();
+    let kept = manager
+        .folder_entries(id, "films", Some("harbor.mkv"))
+        .await
+        .unwrap();
+    assert_eq!(names(kept), ["harbor.mkv"]);
+    assert_eq!(fs.list_count(), listed, "the kept listing is enough");
+
+    fs.add_file("films", "new.mkv", 100, Some(10));
+    let fresh = manager
+        .folder_entries(id, "films", Some("new.mkv"))
+        .await
+        .unwrap();
+    assert!(names(fresh).contains(&"new.mkv".to_string()));
+    assert_eq!(fs.list_count(), listed + 1, "one listing, to find the file");
+}
