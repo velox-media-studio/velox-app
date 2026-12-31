@@ -172,6 +172,22 @@ pub(crate) struct ManagedMediaSource {
 }
 
 impl MediaSource for ManagedMediaSource {
+    fn max_parallel_reads(&self) -> usize {
+        self.source.max_parallel_reads()
+    }
+
+    fn is_unreachable(&self) -> bool {
+        self.source.is_unreachable()
+    }
+
+    fn network_changed(&self) {
+        self.source.network_changed()
+    }
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        self.source.reconnects()
+    }
+
     fn content_length(&self) -> u64 {
         self.source.content_length()
     }

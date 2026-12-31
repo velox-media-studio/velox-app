@@ -1020,6 +1020,20 @@ mod tests {
     struct MemorySource(Bytes);
 
     impl MediaSource for MemorySource {
+        fn max_parallel_reads(&self) -> usize {
+            8
+        }
+
+        fn is_unreachable(&self) -> bool {
+            false
+        }
+
+        fn network_changed(&self) {}
+
+        fn reconnects(&self) -> (u64, std::time::Duration) {
+            (0, std::time::Duration::ZERO)
+        }
+
         fn content_length(&self) -> u64 {
             self.0.len() as u64
         }
@@ -1365,6 +1379,20 @@ mod delivery_tests {
     }
 
     impl MediaSource for CutSource {
+        fn max_parallel_reads(&self) -> usize {
+            8
+        }
+
+        fn is_unreachable(&self) -> bool {
+            false
+        }
+
+        fn network_changed(&self) {}
+
+        fn reconnects(&self) -> (u64, std::time::Duration) {
+            (0, std::time::Duration::ZERO)
+        }
+
         fn content_length(&self) -> u64 {
             self.data.len() as u64
         }

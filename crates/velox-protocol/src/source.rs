@@ -25,24 +25,20 @@ pub trait MediaSource: Send + Sync {
     /// interrupted; callers resume from the returned extent.
     fn read_at(&self, offset: u64, len: usize) -> BoxFuture<'_, Result<Bytes, ProtocolError>>;
 
+    // No defaults below: a source that wraps another has to pass these on.
+
     /// The most reads worth having outstanding at once.
-    fn max_parallel_reads(&self) -> usize {
-        8
-    }
+    fn max_parallel_reads(&self) -> usize;
 
     /// Whether the source has gone quiet and a new attempt to reach it failed.
     /// Reads may still be waiting; a slow source is not unreachable.
-    fn is_unreachable(&self) -> bool {
-        false
-    }
+    fn is_unreachable(&self) -> bool;
 
     /// The device's network changed, so existing connections are suspect.
-    fn network_changed(&self) {}
+    fn network_changed(&self);
 
     /// How often the source had to reconnect, and how long that took in all.
-    fn reconnects(&self) -> (u64, Duration) {
-        (0, Duration::ZERO)
-    }
+    fn reconnects(&self) -> (u64, Duration);
 }
 
 /// Local filesystem media source that keeps a single file handle open and
@@ -82,6 +78,20 @@ impl LocalFileSource {
 }
 
 impl MediaSource for LocalFileSource {
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    fn network_changed(&self) {}
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (0, std::time::Duration::ZERO)
+    }
+
     fn content_length(&self) -> u64 {
         self.size
     }

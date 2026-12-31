@@ -177,6 +177,22 @@ impl Drop for TrackedMediaSource {
 }
 
 impl MediaSource for TrackedMediaSource {
+    fn max_parallel_reads(&self) -> usize {
+        self.inner.max_parallel_reads()
+    }
+
+    fn is_unreachable(&self) -> bool {
+        self.inner.is_unreachable()
+    }
+
+    fn network_changed(&self) {
+        self.inner.network_changed()
+    }
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        self.inner.reconnects()
+    }
+
     fn content_length(&self) -> u64 {
         self.inner.content_length()
     }
@@ -404,5 +420,60 @@ impl FileSystem for SmbServerFileSystem {
                 .await
                 .map(|identity| format!("{share}:{identity}"))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Fake(AtomicUsize);
+
+    impl MediaSource for Fake {
+        fn content_length(&self) -> u64 {
+            0
+        }
+        fn content_type(&self) -> &str {
+            ""
+        }
+        fn read_at(&self, _: u64, _: usize) -> BoxFuture<'_, Result<Bytes, ProtocolError>> {
+            Box::pin(async { Ok(Bytes::new()) })
+        }
+        fn max_parallel_reads(&self) -> usize {
+            3
+        }
+        fn is_unreachable(&self) -> bool {
+            true
+        }
+        fn network_changed(&self) {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+        fn reconnects(&self) -> (u64, std::time::Duration) {
+            (7, std::time::Duration::from_millis(9))
+        }
+    }
+
+    #[test]
+    fn an_opened_share_file_passes_the_link_through() {
+        let auth = velox_smb::SmbAuth::credentials("user", "secret");
+        let config = velox_smb::SmbConfig::new("127.0.0.1", "share", auth);
+        let slot = Arc::new(ShareSlot {
+            fs: SmbFileSystem::new(config).unwrap(),
+            active_opens: AtomicUsize::new(1),
+            last_used: AtomicU64::new(0),
+        });
+        let fake = Arc::new(Fake(AtomicUsize::new(0)));
+        let tracked = TrackedMediaSource {
+            inner: fake.clone(),
+            slot,
+        };
+        assert_eq!(tracked.max_parallel_reads(), 3);
+        assert!(tracked.is_unreachable());
+        tracked.network_changed();
+        assert_eq!(fake.0.load(Ordering::SeqCst), 1);
+        assert_eq!(
+            tracked.reconnects(),
+            (7, std::time::Duration::from_millis(9))
+        );
     }
 }

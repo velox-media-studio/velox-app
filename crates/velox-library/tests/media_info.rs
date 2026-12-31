@@ -84,6 +84,22 @@ struct Held {
 }
 
 impl MediaSource for Held {
+    fn max_parallel_reads(&self) -> usize {
+        self.media.max_parallel_reads()
+    }
+
+    fn is_unreachable(&self) -> bool {
+        self.media.is_unreachable()
+    }
+
+    fn network_changed(&self) {
+        self.media.network_changed()
+    }
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        self.media.reconnects()
+    }
+
     fn content_length(&self) -> u64 {
         self.media.content_length()
     }

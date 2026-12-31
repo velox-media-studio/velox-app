@@ -1494,6 +1494,20 @@ impl HttpMediaSource {
 }
 
 impl MediaSource for HttpMediaSource {
+    fn max_parallel_reads(&self) -> usize {
+        8
+    }
+
+    fn is_unreachable(&self) -> bool {
+        false
+    }
+
+    fn network_changed(&self) {}
+
+    fn reconnects(&self) -> (u64, std::time::Duration) {
+        (0, std::time::Duration::ZERO)
+    }
+
     fn content_length(&self) -> u64 {
         self.size
     }

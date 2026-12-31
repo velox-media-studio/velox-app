@@ -334,7 +334,9 @@ struct PlayerOpenIdentityTests {
         #expect(await wait { model.debugDragSeeks == before + 1 })
         #expect(ContinuousClock.now - started >= .milliseconds(400))
 
-        // The seek before has not landed: the next one waits for it.
+        // The seek before has not landed: the next one waits for it. Its own
+        // reports have to be in before the state is set by hand.
+        try await Task.sleep(for: .seconds(1))
         model.seeking = true
         model.scrubMoved(to: 0.25)
         try await Task.sleep(for: .milliseconds(700))

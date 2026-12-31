@@ -816,3 +816,26 @@ async fn concurrent_connection_updates_revalidate_before_commit() {
         Some("new")
     );
 }
+
+#[tokio::test]
+async fn a_file_opened_through_the_manager_passes_the_link_through() {
+    let _limit = time_limit();
+    let clock = FakeClock::new(1_700_000_000);
+    let fs = FakeFs::new(Some(Arc::new(clock.clone())));
+    fs.set_dir("", vec![make_file("a.mkv", "a.mkv", 4, None)]);
+    let (manager, db, _) = manager_with(
+        fs,
+        &clock,
+        MemorySecretStore::new(),
+        SourceManagerConfig::default(),
+    );
+    let id = add_smb(&db, "nas");
+    let media = manager.open_media(id, "a.mkv").await.unwrap();
+
+    assert_eq!(media.max_parallel_reads(), 3);
+    assert!(media.is_unreachable());
+    let told = NETWORK_CHANGES.load(Ordering::SeqCst);
+    media.network_changed();
+    assert_eq!(NETWORK_CHANGES.load(Ordering::SeqCst), told + 1);
+    assert_eq!(media.reconnects(), (7, Duration::from_millis(9)));
+}
