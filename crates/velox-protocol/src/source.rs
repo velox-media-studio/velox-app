@@ -39,6 +39,11 @@ pub trait MediaSource: Send + Sync {
 
     /// How often the source had to reconnect, and how long that took in all.
     fn reconnects(&self) -> (u64, Duration);
+
+    /// How long a source that ends silent reads itself may go without data.
+    /// A reader waits at least this long before giving up on it. `None` leaves
+    /// that to the reader.
+    fn silence_limit(&self) -> Option<Duration>;
 }
 
 /// Local filesystem media source that keeps a single file handle open and
@@ -90,6 +95,10 @@ impl MediaSource for LocalFileSource {
 
     fn reconnects(&self) -> (u64, std::time::Duration) {
         (0, std::time::Duration::ZERO)
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
     }
 
     fn content_length(&self) -> u64 {

@@ -3,7 +3,7 @@
 mod common;
 
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{delete_file_via_smb, write_file_via_smb, TestEnv, MAIN_SHARE};
@@ -24,20 +24,91 @@ struct Faults {
     swallow_reads: AtomicBool,
     /// Bytes per second from the server, zero for no limit.
     rate: AtomicU64,
+    /// Until then CREATE and READ requests are held back, as by a disk that
+    /// has to spin up. Signing in and ECHO are answered as usual.
+    asleep_until: Mutex<Option<tokio::time::Instant>>,
+    held: AtomicU64,
 }
 
 impl Faults {
     fn everything_open(&self) -> u64 {
         self.accepted.load(Ordering::SeqCst)
     }
+
+    fn sleep_for(&self, time: Duration) {
+        *self.asleep_until.lock().unwrap() = Some(tokio::time::Instant::now() + time);
+    }
 }
 
-async fn carry(
+/// Carries requests to the server one message at a time, holding back those
+/// that need a sleeping disk.
+async fn carry_requests(
     mut from: tokio::net::tcp::OwnedReadHalf,
     mut to: tokio::net::tcp::OwnedWriteHalf,
     faults: Arc<Faults>,
     number: u64,
-    limited: bool,
+) {
+    const CREATE: u16 = 5;
+    const READ: u16 = 8;
+    let (send, mut queued) = tokio::sync::mpsc::unbounded_channel::<Vec<u8>>();
+    tokio::spawn(async move {
+        while let Some(message) = queued.recv().await {
+            if to.write_all(&message).await.is_err() {
+                return;
+            }
+        }
+    });
+    let mut pending = Vec::new();
+    let mut buf = vec![0u8; 8 * 1024];
+    loop {
+        if number < faults.closed_below.load(Ordering::SeqCst) {
+            return;
+        }
+        let read = tokio::time::timeout(Duration::from_millis(50), from.read(&mut buf)).await;
+        let n = match read {
+            Err(_) => continue,
+            Ok(Ok(0)) | Ok(Err(_)) => return,
+            Ok(Ok(n)) => n,
+        };
+        if number < faults.silent_below.load(Ordering::SeqCst) {
+            continue;
+        }
+        pending.extend_from_slice(&buf[..n]);
+        while pending.len() >= 4 {
+            let length = u32::from_be_bytes([0, pending[1], pending[2], pending[3]]) as usize;
+            if pending.len() < 4 + length {
+                break;
+            }
+            let message: Vec<u8> = pending.drain(..4 + length).collect();
+            // The command sits 12 bytes into the SMB2 header.
+            let command = (message.len() >= 18 && &message[4..8] == b"\xfeSMB")
+                .then(|| u16::from_le_bytes([message[16], message[17]]));
+            let wake = *faults.asleep_until.lock().unwrap();
+            match wake {
+                Some(wake)
+                    if matches!(command, Some(CREATE | READ))
+                        && tokio::time::Instant::now() < wake =>
+                {
+                    faults.held.fetch_add(1, Ordering::SeqCst);
+                    let send = send.clone();
+                    tokio::spawn(async move {
+                        tokio::time::sleep_until(wake).await;
+                        let _ = send.send(message);
+                    });
+                }
+                _ => {
+                    let _ = send.send(message);
+                }
+            }
+        }
+    }
+}
+
+async fn carry_replies(
+    mut from: tokio::net::tcp::OwnedReadHalf,
+    mut to: tokio::net::tcp::OwnedWriteHalf,
+    faults: Arc<Faults>,
+    number: u64,
 ) {
     let mut buf = vec![0u8; 8 * 1024];
     let mut swallowing = false;
@@ -54,12 +125,12 @@ async fn carry(
         if number < faults.silent_below.load(Ordering::SeqCst) {
             continue;
         }
-        swallowing |= limited && n >= 4096 && faults.swallow_reads.load(Ordering::SeqCst);
+        swallowing |= n >= 4096 && faults.swallow_reads.load(Ordering::SeqCst);
         if swallowing {
             continue;
         }
         let rate = faults.rate.load(Ordering::SeqCst);
-        if limited && rate > 0 {
+        if rate > 0 {
             tokio::time::sleep(Duration::from_secs_f64(n as f64 / rate as f64)).await;
         }
         if to.write_all(&buf[..n]).await.is_err() {
@@ -84,19 +155,17 @@ async fn relay(upstream: (String, u16)) -> (u16, Arc<Faults>) {
                 .unwrap();
             let (client_read, client_write) = client.into_split();
             let (server_read, server_write) = server.into_split();
-            tokio::spawn(carry(
+            tokio::spawn(carry_requests(
                 client_read,
                 server_write,
                 shared.clone(),
                 number,
-                false,
             ));
-            tokio::spawn(carry(
+            tokio::spawn(carry_replies(
                 server_read,
                 client_write,
                 shared.clone(),
                 number,
-                true,
             ));
         }
     });
@@ -243,4 +312,59 @@ async fn a_direct_read_ends_when_reads_are_never_answered() {
         ),
         "{err:?}"
     );
+}
+
+const SPIN_UP: Duration = Duration::from_secs(15);
+
+/// Watches for the source ever saying that the server cannot be reached.
+fn watch_unreachable(source: &Arc<dyn MediaSource>) -> Arc<AtomicBool> {
+    let said = Arc::new(AtomicBool::new(false));
+    let (source, seen) = (Arc::clone(source), Arc::clone(&said));
+    tokio::spawn(async move {
+        loop {
+            seen.fetch_or(source.is_unreachable(), Ordering::SeqCst);
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    });
+    said
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn an_open_file_waits_for_a_sleeping_disk() {
+    let Some(file) = open("asleep-reading", 256 * 1024, Duration::from_secs(10)).await else {
+        return;
+    };
+    file.source.read_at(0, 4096).await.unwrap();
+    let said_unreachable = watch_unreachable(&file.source);
+    file.faults.sleep_for(SPIN_UP);
+    let started = Instant::now();
+    let data = file.source.read_at(4096, 65536).await.unwrap();
+    assert!(started.elapsed() >= SPIN_UP - Duration::from_secs(1));
+    assert!(file.faults.held.load(Ordering::SeqCst) > 0);
+    assert_eq!(&data[..], &file.content[4096..4096 + 65536]);
+    assert!(!said_unreachable.load(Ordering::SeqCst));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_file_opens_once_a_sleeping_disk_has_spun_up() {
+    let Some(env) = TestEnv::load() else {
+        return;
+    };
+    let path = "rw/asleep-opening.bin";
+    let content: Vec<u8> = (0..256 * 1024).map(|i| (i * 37 % 251) as u8).collect();
+    let _ = delete_file_via_smb(&env, env.port, path).await;
+    write_file_via_smb(&env, env.port, path, &content)
+        .await
+        .expect("seed file");
+    let (port, faults) = relay((env.host.clone(), env.port)).await;
+    let fs = env.fs(port, MAIN_SHARE, env.auth(), "", Duration::from_secs(10));
+    faults.sleep_for(SPIN_UP);
+    let started = Instant::now();
+    let source = fs.open(path).await.expect("open a sleeping file");
+    let said_unreachable = watch_unreachable(&source);
+    let data = source.read_at(0, 65536).await.unwrap();
+    assert!(started.elapsed() >= SPIN_UP - Duration::from_secs(1));
+    assert!(faults.held.load(Ordering::SeqCst) > 0);
+    assert_eq!(&data[..], &content[..65536]);
+    assert!(!said_unreachable.load(Ordering::SeqCst));
 }

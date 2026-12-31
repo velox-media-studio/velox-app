@@ -838,4 +838,5 @@ async fn a_file_opened_through_the_manager_passes_the_link_through() {
     media.network_changed();
     assert_eq!(NETWORK_CHANGES.load(Ordering::SeqCst), told + 1);
     assert_eq!(media.reconnects(), (7, Duration::from_millis(9)));
+    assert_eq!(media.silence_limit(), Some(Duration::from_secs(33)));
 }

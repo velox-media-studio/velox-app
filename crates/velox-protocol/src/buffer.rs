@@ -956,8 +956,11 @@ impl BufferInner {
         lock(&self.meter).started_reading();
         self.counters.requests.fetch_add(1, Ordering::Relaxed);
         flight.in_air.store(true, Ordering::SeqCst);
-        let silence = self.config.read_timeout;
-        let ceiling = started + silence * CEILING_FACTOR;
+        let ceiling = started + self.config.read_timeout * CEILING_FACTOR;
+        // A source that ends silent reads itself may know better, such as
+        // that a disk is still spinning up.
+        let own = self.source.silence_limit().unwrap_or_default();
+        let silence = self.config.read_timeout.max(own);
         let mut first = self.source.read_at(offset, len);
         let mut second: Option<BoxFuture<'_, Result<Bytes, ProtocolError>>> = None;
         let outcome = loop {

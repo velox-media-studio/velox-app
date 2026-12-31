@@ -144,17 +144,25 @@ impl Link {
     }
 
     /// Claims the one hedge a file may have, if the silence calls for it.
-    fn start_hedge(&self, waiting_since: Instant, at_most: Duration) -> Option<Hedging<'_>> {
+    ///
+    /// `unproven_most` bounds the wait only while no hedge has turned out to be
+    /// needless: early enough to know by the time limit. A server that has
+    /// shown it can be silent for longer is not asked twice that soon.
+    fn start_hedge(&self, waiting_since: Instant, unproven_most: Duration) -> Option<Hedging<'_>> {
         let quiet = self.quiet(waiting_since);
+        let learned = *locked(&self.hedge_after);
         let limit = if self.changed_network.load(Ordering::SeqCst) {
             HEDGE_AFTER_CHANGE
+        } else if learned == HEDGE_AFTER {
+            learned.min(unproven_most)
         } else {
-            *locked(&self.hedge_after)
+            learned
         };
-        if quiet < limit.min(at_most) || Instant::now() < *locked(&self.next_hedge) {
+        if quiet < limit || Instant::now() < *locked(&self.next_hedge) {
             return None;
         }
-        (!self.hedging.swap(true, Ordering::SeqCst)).then_some(Hedging(self))
+        // Built only when the claim succeeds: dropping one releases it.
+        (!self.hedging.swap(true, Ordering::SeqCst)).then(|| Hedging(self))
     }
 }
 
@@ -179,6 +187,33 @@ struct Hedged {
     live: Arc<Live>,
     reader: Arc<FileReader>,
     data: Vec<u8>,
+}
+
+/// Why a second connection brought nothing back.
+enum Miss {
+    /// Not reached, or still silent: worth waiting and trying again.
+    NotYet,
+    /// The server answered, and the answer is no.
+    Refused,
+}
+
+impl Miss {
+    fn from_error(error: &ProtocolError) -> Self {
+        if is_connection_error(error) {
+            Self::NotYet
+        } else {
+            Self::Refused
+        }
+    }
+}
+
+/// Whether a read failed only because nothing came back in time.
+fn is_silence(failure: &ReadFailure) -> bool {
+    matches!(
+        failure,
+        ReadFailure::Silent
+            | ReadFailure::Smb(smb2::Error::Timeout | smb2::Error::ServerUnresponsive { .. })
+    )
 }
 
 struct SourceState {
@@ -258,6 +293,10 @@ impl MediaSource for SmbMediaSource {
         WINDOW_READS
     }
 
+    fn silence_limit(&self) -> Option<Duration> {
+        Some(self.inner.config.timeout * SILENCE_CEILING)
+    }
+
     fn is_unreachable(&self) -> bool {
         self.inner.link.unreachable.load(Ordering::SeqCst)
     }
@@ -330,7 +369,7 @@ impl SourceInner {
         tokio::pin!(first);
         let mut first_failed = None;
         let mut newer: Option<BoxFuture<'_, Read>> = None;
-        let mut hedge: Option<BoxFuture<'_, Option<Hedged>>> = None;
+        let mut hedge: Option<BoxFuture<'_, Result<Hedged, Miss>>> = None;
         let mut tick = tokio::time::interval(WATCH_TICK);
         loop {
             tokio::select! {
@@ -345,8 +384,13 @@ impl SourceInner {
                         }
                         return Ok(data);
                     }
-                    // A second connection on its way gets its turn first.
-                    Err(failed) if newer.is_none() && hedge.is_none() => return Err(failed),
+                    // A second connection on its way gets its turn first, and
+                    // silence is no answer: the server may only be slow.
+                    Err(failed)
+                        if newer.is_none() && hedge.is_none() && !is_silence(&failed.1) =>
+                    {
+                        return Err(failed)
+                    }
                     Err(failed) => first_failed = Some(failed),
                 },
                 result = pending_or(&mut newer) => match result {
@@ -364,16 +408,20 @@ impl SourceInner {
                 },
                 found = pending_or(&mut hedge) => {
                     hedge = None;
-                    if let Some(found) = found {
-                        self.link.heard();
-                        *locked(&self.link.hedge_after) = HEDGE_AFTER;
-                        self.adopt(found.live, found.reader, since).await;
-                        return Ok(found.data);
-                    }
-                    if newer.is_none() {
-                        if let Some(failed) = first_failed.take() {
-                            return Err(failed);
+                    match found {
+                        Ok(found) => {
+                            self.link.heard();
+                            *locked(&self.link.hedge_after) = HEDGE_AFTER;
+                            self.adopt(found.live, found.reader, since).await;
+                            return Ok(found.data);
                         }
+                        Err(Miss::Refused) if newer.is_none() => {
+                            if let Some(failed) = first_failed.take() {
+                                return Err(failed);
+                            }
+                        }
+                        // The tick below says how long to keep trying.
+                        Err(_) => {}
                     }
                 }
                 changed = moved.changed() => {
@@ -395,7 +443,6 @@ impl SourceInner {
                         return Err(first_failed.take().unwrap_or(silent));
                     }
                     if hedge.is_none() && newer.is_none() {
-                        // Early enough to know by the time limit.
                         let half = self.config.timeout / 2;
                         if let Some(claim) = self.link.start_hedge(since, half) {
                             hedge = Some(Box::pin(self.hedged_read(claim, offset, len)));
@@ -406,35 +453,43 @@ impl SourceInner {
         }
     }
 
-    async fn hedged_read(&self, _claim: Hedging<'_>, offset: u64, len: usize) -> Option<Hedged> {
-        let opened = timeout(DIAL_LIMIT.min(self.config.timeout / 2), async {
-            let live = self.lease.dial().await?;
-            let tree = Arc::new(live.tree.clone());
-            let reader = tree
-                .open_file_reader(live.conn.clone(), &self.rel_path)
-                .await
-                .map_err(|err| map_smb_error(err, ErrorPhase::Read, self.config.timeout))?;
-            Ok::<_, ProtocolError>((live, reader))
-        })
-        .await;
-        let (live, reader) = match opened {
-            Ok(Ok(opened)) => opened,
-            Ok(Err(error)) if !is_connection_error(&error) => return None,
+    async fn hedged_read(
+        &self,
+        _claim: Hedging<'_>,
+        offset: u64,
+        len: usize,
+    ) -> Result<Hedged, Miss> {
+        // Only a failure to connect and sign in says the server cannot be
+        // reached. Past that a disk may be spinning up: slow is not gone, and
+        // the silence ceiling of the read is the only limit.
+        let limit = DIAL_LIMIT.min(self.config.timeout / 2);
+        let live = match timeout(limit, self.lease.dial()).await {
+            Ok(Ok(live)) => live,
+            Ok(Err(error)) if !is_connection_error(&error) => return Err(Miss::Refused),
             _ => {
                 self.link.unreachable.store(true, Ordering::SeqCst);
-                return None;
+                return Err(Miss::NotYet);
             }
         };
         self.link.unreachable.store(false, Ordering::SeqCst);
+        let map = |err| map_smb_error(err, ErrorPhase::Read, self.config.timeout);
+        let tree = Arc::new(live.tree.clone());
+        let reader = tree
+            .open_file_reader(live.conn.clone(), &self.rel_path)
+            .await
+            .map_err(|err| Miss::from_error(&map(err)))?;
         let info = reader.info();
         if info.is_directory || info.size != self.size || info.modified != self.modified {
-            return None;
+            return Err(Miss::Refused);
         }
         let reader = Arc::new(reader);
         let data = read_all_with_reader(&reader, live.max_read, offset, len)
             .await
-            .ok()?;
-        Some(Hedged { live, reader, data })
+            .map_err(|(_, failure)| match failure {
+                ReadFailure::Smb(err) => Miss::from_error(&map(err)),
+                ReadFailure::Short | ReadFailure::Silent => Miss::NotYet,
+            })?;
+        Ok(Hedged { live, reader, data })
     }
 
     async fn adopt(&self, live: Arc<Live>, reader: Arc<FileReader>, since: Instant) {
@@ -490,8 +545,10 @@ impl SourceInner {
         let since = Instant::now();
         let live = self.lease.reconnect(failed_generation).await?;
         let tree = Arc::new(live.tree.clone());
+        // The library ends this at the time limit on a connection that has
+        // stopped answering; a slow disk behind a live one gets longer.
         let opened = timeout(
-            self.config.timeout,
+            self.config.timeout * SILENCE_CEILING,
             tree.open_file_reader(live.conn.clone(), &self.rel_path),
         )
         .await;
@@ -563,6 +620,40 @@ fn is_connection_error(err: &ProtocolError) -> bool {
 mod tests {
     use super::*;
     use velox_protocol::ErrorCategory;
+
+    /// A link that has been quiet for `quiet`, having learned `learned`.
+    fn quiet_link(quiet: Duration, learned: Duration) -> (Link, Instant) {
+        let link = Link::new();
+        let since = Instant::now() - quiet;
+        *locked(&link.last_data) = since;
+        *locked(&link.hedge_after) = learned;
+        (link, since)
+    }
+
+    #[test]
+    fn only_one_second_connection_is_tried_at_a_time() {
+        let (link, since) = quiet_link(Duration::from_secs(8), HEDGE_AFTER);
+        let most = Duration::from_secs(5);
+        let held = link.start_hedge(since, most);
+        assert!(held.is_some());
+        // Other reads of the same file ask while it is still on its way.
+        for _ in 0..3 {
+            *locked(&link.next_hedge) = Instant::now();
+            assert!(link.start_hedge(since, most).is_none());
+        }
+    }
+
+    #[test]
+    fn a_server_that_proved_slow_is_not_asked_twice_as_soon() {
+        let most = Duration::from_secs(5);
+        let (link, since) = quiet_link(Duration::from_secs(8), HEDGE_AFTER_MOST);
+        assert!(link.start_hedge(since, most).is_none());
+        let (link, since) = quiet_link(Duration::from_secs(13), HEDGE_AFTER_MOST);
+        assert!(link.start_hedge(since, most).is_some());
+        // Nothing learned yet: early enough to know by the time limit.
+        let (link, since) = quiet_link(Duration::from_secs(2), HEDGE_AFTER);
+        assert!(link.start_hedge(since, Duration::from_secs(1)).is_some());
+    }
 
     #[test]
     fn splits_large_reads_at_server_limit() {

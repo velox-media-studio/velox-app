@@ -305,6 +305,10 @@ impl MediaSource for FakeMediaSource {
         (0, std::time::Duration::ZERO)
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.bytes.len() as u64
     }

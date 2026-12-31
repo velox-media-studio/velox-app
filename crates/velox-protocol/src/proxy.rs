@@ -1034,6 +1034,10 @@ mod tests {
             (0, std::time::Duration::ZERO)
         }
 
+        fn silence_limit(&self) -> Option<std::time::Duration> {
+            None
+        }
+
         fn content_length(&self) -> u64 {
             self.0.len() as u64
         }
@@ -1391,6 +1395,10 @@ mod delivery_tests {
 
         fn reconnects(&self) -> (u64, std::time::Duration) {
             (0, std::time::Duration::ZERO)
+        }
+
+        fn silence_limit(&self) -> Option<std::time::Duration> {
+            None
         }
 
         fn content_length(&self) -> u64 {

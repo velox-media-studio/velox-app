@@ -59,6 +59,10 @@ impl MediaSource for MemSource {
         (0, std::time::Duration::ZERO)
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }

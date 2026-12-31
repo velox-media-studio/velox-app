@@ -156,6 +156,10 @@ impl MediaSource for FakeSource {
         (0, std::time::Duration::ZERO)
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }
@@ -1131,6 +1135,10 @@ impl MediaSource for ProgressThenErrorSource {
 
     fn reconnects(&self) -> (u64, std::time::Duration) {
         (0, std::time::Duration::ZERO)
+    }
+
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
     }
 
     fn content_length(&self) -> u64 {

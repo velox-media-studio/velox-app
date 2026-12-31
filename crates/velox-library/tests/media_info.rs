@@ -100,6 +100,10 @@ impl MediaSource for Held {
         self.media.reconnects()
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        self.media.silence_limit()
+    }
+
     fn content_length(&self) -> u64 {
         self.media.content_length()
     }

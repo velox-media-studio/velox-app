@@ -25,6 +25,10 @@ struct Link {
     calls: AtomicUsize,
     running: Arc<AtomicUsize>,
     refuse: bool,
+    /// Nothing comes back until this long after the first request.
+    asleep: Duration,
+    patience: Option<Duration>,
+    first_call: std::sync::OnceLock<tokio::time::Instant>,
 }
 
 impl Link {
@@ -36,6 +40,9 @@ impl Link {
             calls: AtomicUsize::new(0),
             running: Arc::default(),
             refuse: false,
+            asleep: Duration::ZERO,
+            patience: None,
+            first_call: Default::default(),
         }
     }
 }
@@ -63,6 +70,10 @@ impl MediaSource for Link {
         (0, std::time::Duration::ZERO)
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        self.patience
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }
@@ -75,8 +86,10 @@ impl MediaSource for Link {
         self.calls.fetch_add(1, Ordering::SeqCst);
         self.running.fetch_add(1, Ordering::SeqCst);
         let running = Running(Arc::clone(&self.running));
+        let awake = *self.first_call.get_or_init(tokio::time::Instant::now) + self.asleep;
         Box::pin(async move {
             let _running = running;
+            tokio::time::sleep_until(awake).await;
             if self.refuse {
                 return Err(ProtocolError::Unauthorized);
             }
@@ -193,4 +206,19 @@ async fn a_link_too_slow_for_a_whole_chunk_still_moves_forward() {
         buffer.stats().timeouts >= 1,
         "the first request was too big"
     );
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_source_that_asks_for_patience_is_not_reported_as_trouble() {
+    // A disk spinning up: nothing for longer than the buffer's own limit.
+    let mut link = Link::new(CHUNK, 1024 * 1024);
+    link.asleep = Duration::from_secs(20);
+    link.patience = Some(Duration::from_secs(60));
+    let link = Arc::new(link);
+    let buffer = ReadAheadBuffer::new(link.clone(), ReadAheadConfig::default());
+    let health = buffer.subscribe_health();
+    let got = buffer.read_range(0, CHUNK).await.unwrap();
+    assert_eq!(got, link.data);
+    assert!(!health.has_changed().unwrap(), "reported as trouble");
+    assert_eq!(buffer.stats().timeouts, 0);
 }

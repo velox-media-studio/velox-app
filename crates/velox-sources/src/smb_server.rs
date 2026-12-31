@@ -193,6 +193,10 @@ impl MediaSource for TrackedMediaSource {
         self.inner.reconnects()
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        self.inner.silence_limit()
+    }
+
     fn content_length(&self) -> u64 {
         self.inner.content_length()
     }
@@ -451,6 +455,10 @@ mod tests {
         fn reconnects(&self) -> (u64, std::time::Duration) {
             (7, std::time::Duration::from_millis(9))
         }
+
+        fn silence_limit(&self) -> Option<std::time::Duration> {
+            Some(std::time::Duration::from_secs(33))
+        }
     }
 
     #[test]
@@ -467,6 +475,10 @@ mod tests {
             inner: fake.clone(),
             slot,
         };
+        assert_eq!(
+            tracked.silence_limit(),
+            Some(std::time::Duration::from_secs(33))
+        );
         assert_eq!(tracked.max_parallel_reads(), 3);
         assert!(tracked.is_unreachable());
         tracked.network_changed();

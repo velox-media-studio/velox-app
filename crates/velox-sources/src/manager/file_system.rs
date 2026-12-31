@@ -188,6 +188,10 @@ impl MediaSource for ManagedMediaSource {
         self.source.reconnects()
     }
 
+    fn silence_limit(&self) -> Option<std::time::Duration> {
+        self.source.silence_limit()
+    }
+
     fn content_length(&self) -> u64 {
         self.source.content_length()
     }
