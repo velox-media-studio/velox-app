@@ -16,9 +16,9 @@ use velox_model::library::{
     WATCHED_PERCENT,
 };
 use velox_model::library::{
-    RESOLUTION_1080_MIN_HEIGHT, RESOLUTION_1080_MIN_WIDTH, RESOLUTION_1440_MIN_HEIGHT,
-    RESOLUTION_1440_MIN_WIDTH, RESOLUTION_4K_MIN_HEIGHT, RESOLUTION_4K_MIN_WIDTH,
-    RESOLUTION_720_MIN_HEIGHT, RESOLUTION_720_MIN_WIDTH,
+    RESOLUTION_1080_MIN_LONG, RESOLUTION_1080_MIN_SHORT, RESOLUTION_1440_MIN_LONG,
+    RESOLUTION_1440_MIN_SHORT, RESOLUTION_4K_MIN_LONG, RESOLUTION_4K_MIN_SHORT,
+    RESOLUTION_720_MIN_LONG, RESOLUTION_720_MIN_SHORT,
 };
 
 const MOVIE_VISIBLE: &str = MOVIE_VISIBLE_M;
@@ -34,14 +34,14 @@ fn resolution_bucket_index(bucket: ResolutionBucket) -> i32 {
     }
 }
 
-fn resolution_sql(width: &str, height: &str) -> String {
+pub(crate) fn resolution_sql(width: &str, height: &str) -> String {
     format!(
         "(CASE
             WHEN {width} IS NULL OR {height} IS NULL OR {width} <= 0 OR {height} <= 0 THEN -1
-            WHEN {width} >= {RESOLUTION_4K_MIN_WIDTH} OR {height} >= {RESOLUTION_4K_MIN_HEIGHT} THEN 4
-            WHEN {width} >= {RESOLUTION_1440_MIN_WIDTH} OR {height} >= {RESOLUTION_1440_MIN_HEIGHT} THEN 3
-            WHEN {width} >= {RESOLUTION_1080_MIN_WIDTH} OR {height} >= {RESOLUTION_1080_MIN_HEIGHT} THEN 2
-            WHEN {width} >= {RESOLUTION_720_MIN_WIDTH} OR {height} >= {RESOLUTION_720_MIN_HEIGHT} THEN 1
+            WHEN max({width}, {height}) >= {RESOLUTION_4K_MIN_LONG} OR min({width}, {height}) >= {RESOLUTION_4K_MIN_SHORT} THEN 4
+            WHEN max({width}, {height}) >= {RESOLUTION_1440_MIN_LONG} OR min({width}, {height}) >= {RESOLUTION_1440_MIN_SHORT} THEN 3
+            WHEN max({width}, {height}) >= {RESOLUTION_1080_MIN_LONG} OR min({width}, {height}) >= {RESOLUTION_1080_MIN_SHORT} THEN 2
+            WHEN max({width}, {height}) >= {RESOLUTION_720_MIN_LONG} OR min({width}, {height}) >= {RESOLUTION_720_MIN_SHORT} THEN 1
             ELSE 0
          END)"
     )
@@ -548,6 +548,7 @@ fn movie_item_from(
     )? != 0;
     let sort_key = load_sort_key(conn, "movies", id, &movie.sort_title)?;
     Ok(Some(LibraryItem {
+        badges: Vec::new(),
         media_type: MediaType::Movie,
         id: movie.id,
         title: movie.title,
@@ -591,6 +592,7 @@ fn show_item_from(
     )? != 0;
     let sort_key = load_sort_key(conn, "shows", id, &show.sort_title)?;
     Ok(Some(LibraryItem {
+        badges: Vec::new(),
         media_type: MediaType::Show,
         id: show.id,
         title: show.title,
@@ -1119,6 +1121,9 @@ impl VeloxDatabase {
             }
         }
         populate_library_items(&tx, &mut items)?;
+        if query.poster_badges {
+            crate::quality::add_poster_badges(&tx, &mut items)?;
+        }
         tx.commit()?;
         Ok(LibraryPage {
             items,

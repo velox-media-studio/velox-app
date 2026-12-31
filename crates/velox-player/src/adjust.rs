@@ -376,6 +376,8 @@ pub struct VideoDetails {
     pub hardware_decoder: Option<String>,
     pub hardware: Option<bool>,
     pub dropped_frames: Option<u64>,
+    /// The picture is a still attached to a music file.
+    pub album_art: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -385,6 +387,8 @@ pub struct AudioDetails {
     pub sample_rate: Option<u32>,
     /// Bits per second right now.
     pub bitrate: Option<u64>,
+    /// As FFmpeg names it, which tells Atmos and DTS:X apart.
+    pub profile: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -455,6 +459,7 @@ impl PlaybackDetails {
             });
             let decoder = text("hwdec-current");
             VideoDetails {
+                album_art: track.is_album_art,
                 codec: text("video-format").or_else(|| track.codec.clone()),
                 profile: track.codec_profile.clone(),
                 bit_depth: format.flatten().and_then(|format| bit_depth(&format)),
@@ -478,6 +483,8 @@ impl PlaybackDetails {
             channels: small("audio-params/channel-count").or(track.channels),
             sample_rate: small("audio-params/samplerate"),
             bitrate: positive("audio-bitrate"),
+            profile: text("current-tracks/audio/codec-profile")
+                .or_else(|| track.codec_profile.clone()),
         });
         Self {
             video,

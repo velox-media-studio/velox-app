@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 
 pub mod browse;
 pub mod library;
+pub mod quality;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MediaKind {

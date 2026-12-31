@@ -88,10 +88,29 @@ impl VeloxDatabase {
         &self,
         file_ids: &[u64],
     ) -> Result<Vec<MediaInfoTarget>, StorageError> {
+        self.targets_where(file_ids, "AND in_library != 0")
+    }
+
+    /// Like [`Self::media_info_targets`], for files that have been played and
+    /// are outside the media library.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn played_media_info_targets(
+        &self,
+        file_ids: &[u64],
+    ) -> Result<Vec<MediaInfoTarget>, StorageError> {
+        self.targets_where(file_ids, "AND in_library = 0")
+    }
+
+    fn targets_where(
+        &self,
+        file_ids: &[u64],
+        condition: &str,
+    ) -> Result<Vec<MediaInfoTarget>, StorageError> {
         let conn = self.read_conn()?;
         let mut stmt = conn.prepare_cached(&format!(
             "SELECT {TARGET_COLUMNS}
-             WHERE id = ?1 AND probed = 0 AND in_library != 0
+             WHERE id = ?1 AND probed = 0 {condition}
                AND missing_since_epoch_sec IS NULL
                AND EXISTS (SELECT 1 FROM sources s
                            WHERE s.id = files.source_id AND s.removed_at_epoch_sec IS NULL)"

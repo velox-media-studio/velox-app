@@ -1961,6 +1961,10 @@ fn run_seed_model(seed: u64) {
                     bit_rate_bps: None,
                     has_atmos: false,
                     tracks: Vec::new(),
+                    frame_rate_milli: None,
+                    has_hdr10_plus: false,
+                    best_audio: None,
+                    best_audio_channels: None,
                 };
                 db.write_file_probe(file_id, &probe).expect("probe");
                 if let Some(file) = model.files.get_mut(&file_id) {

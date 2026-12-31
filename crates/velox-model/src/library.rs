@@ -7,6 +7,7 @@ pub use crate::browse::{
     GenreCount, LibraryCategory, LibraryOverview, LibrarySection, LibrarySections, OfflineSource,
     SectionLabel, UnrecognizedSummary, YearCount,
 };
+use crate::quality::{AudioKind, QualityBadge, QualityFacts};
 use crate::HdrFormat;
 use serde::{Deserialize, Serialize};
 
@@ -106,6 +107,14 @@ pub struct FileProbe {
     pub audio_channels: Option<u32>,
     pub bit_rate_bps: Option<u64>,
     pub has_atmos: bool,
+    /// Thousandths of a frame per second of the video track.
+    pub frame_rate_milli: Option<u32>,
+    /// HDR10+ data is present, also next to Dolby Vision.
+    pub has_hdr10_plus: bool,
+    /// The best sound among the audio tracks that are not commentaries.
+    pub best_audio: Option<AudioKind>,
+    /// Channels of that track, or of the default one without such a track.
+    pub best_audio_channels: Option<u32>,
     pub tracks: Vec<FileTrack>,
 }
 
@@ -776,6 +785,7 @@ pub struct FileDetail {
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
     pub tracks: Vec<FileTrack>,
+    pub badges: Vec<QualityBadge>,
 }
 
 /// One available file version of a movie.
@@ -795,6 +805,7 @@ pub struct MovieVersion {
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
     pub tracks: Vec<FileTrack>,
+    pub badges: Vec<QualityBadge>,
 }
 
 /// Kind of playback action chosen for a file.
@@ -860,6 +871,7 @@ pub struct EpisodeWithProgress {
     pub hdr_format: Option<HdrFormat>,
     pub has_atmos: bool,
     pub bit_rate_bps: Option<u64>,
+    pub badges: Vec<QualityBadge>,
 }
 
 /// A season with episodes in a show detail view.
@@ -883,6 +895,8 @@ pub struct ShowDetail {
     pub backdrop: Option<ArtRef>,
     pub logo: Option<ArtRef>,
     pub next_up: Option<NextUp>,
+    /// Of the file the main button plays; without one, of the show's best file.
+    pub badges: Vec<QualityBadge>,
 }
 
 /// Previous and next episodes relative to an episode.
@@ -962,29 +976,31 @@ impl ResolutionBucket {
     }
 }
 
-pub const RESOLUTION_4K_MIN_WIDTH: u32 = 3800;
-pub const RESOLUTION_4K_MIN_HEIGHT: u32 = 2100;
-pub const RESOLUTION_1440_MIN_WIDTH: u32 = 2500;
-pub const RESOLUTION_1440_MIN_HEIGHT: u32 = 1400;
-pub const RESOLUTION_1080_MIN_WIDTH: u32 = 1900;
-pub const RESOLUTION_1080_MIN_HEIGHT: u32 = 1000;
-pub const RESOLUTION_720_MIN_WIDTH: u32 = 1200;
-pub const RESOLUTION_720_MIN_HEIGHT: u32 = 700;
+pub const RESOLUTION_4K_MIN_LONG: u32 = 3800;
+pub const RESOLUTION_4K_MIN_SHORT: u32 = 2100;
+pub const RESOLUTION_1440_MIN_LONG: u32 = 2500;
+pub const RESOLUTION_1440_MIN_SHORT: u32 = 1400;
+pub const RESOLUTION_1080_MIN_LONG: u32 = 1900;
+pub const RESOLUTION_1080_MIN_SHORT: u32 = 1000;
+pub const RESOLUTION_720_MIN_LONG: u32 = 1200;
+pub const RESOLUTION_720_MIN_SHORT: u32 = 700;
 
-/// Classifies width and height using the shared resolution thresholds.
-/// Either dimension missing (or zero) means the resolution is unknown.
+/// Classifies the longer and shorter side against the shared thresholds, so a
+/// picture stored upright lands in the same bucket. Either dimension missing
+/// (or zero) means the resolution is unknown. 8K counts as 4K here.
 pub fn resolution_bucket(width: Option<u32>, height: Option<u32>) -> Option<ResolutionBucket> {
     let (width, height) = (width?, height?);
     if width == 0 || height == 0 {
         return None;
     }
-    if width >= RESOLUTION_4K_MIN_WIDTH || height >= RESOLUTION_4K_MIN_HEIGHT {
+    let (long, short) = (width.max(height), width.min(height));
+    if long >= RESOLUTION_4K_MIN_LONG || short >= RESOLUTION_4K_MIN_SHORT {
         Some(ResolutionBucket::Uhd4k)
-    } else if width >= RESOLUTION_1440_MIN_WIDTH || height >= RESOLUTION_1440_MIN_HEIGHT {
+    } else if long >= RESOLUTION_1440_MIN_LONG || short >= RESOLUTION_1440_MIN_SHORT {
         Some(ResolutionBucket::Qhd1440)
-    } else if width >= RESOLUTION_1080_MIN_WIDTH || height >= RESOLUTION_1080_MIN_HEIGHT {
+    } else if long >= RESOLUTION_1080_MIN_LONG || short >= RESOLUTION_1080_MIN_SHORT {
         Some(ResolutionBucket::FullHd1080)
-    } else if width >= RESOLUTION_720_MIN_WIDTH || height >= RESOLUTION_720_MIN_HEIGHT {
+    } else if long >= RESOLUTION_720_MIN_LONG || short >= RESOLUTION_720_MIN_SHORT {
         Some(ResolutionBucket::Hd720)
     } else {
         Some(ResolutionBucket::Sd)
@@ -1015,6 +1031,8 @@ pub struct LibraryItem {
     pub season_count: Option<u32>,
     /// Number of regular episodes with files that are not watched yet.
     pub unwatched_episodes: Option<u32>,
+    /// Filled only when the query asks for poster badges.
+    pub badges: Vec<QualityBadge>,
 }
 
 /// Filters for library browsing.
@@ -1062,6 +1080,8 @@ pub struct LibraryQuery {
     pub direction: SortDirection,
     pub limit: usize,
     pub offset: usize,
+    /// Put 8K, 4K and dynamic range badges on each card.
+    pub poster_badges: bool,
 }
 
 impl Default for LibraryQuery {
@@ -1072,6 +1092,7 @@ impl Default for LibraryQuery {
             direction: SortDirection::Desc,
             limit: 50,
             offset: 0,
+            poster_badges: false,
         }
     }
 }
@@ -1098,6 +1119,8 @@ pub struct FolderFile {
     pub watched: bool,
     /// Media duration when known from probing or playback state.
     pub duration_ms: Option<u64>,
+    /// What the file header said; `None` until it has been read.
+    pub quality: Option<QualityFacts>,
 }
 
 /// A single facet value and its item count.

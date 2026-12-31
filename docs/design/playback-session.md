@@ -523,7 +523,7 @@ session. `default_picture_settings`, `default_sound_settings`,
 | `step_frame_forward` / `backward` | one frame; pauses first |
 | `next_subtitle_line` / `previous_subtitle_line` | jumps between lines; does nothing without a subtitle |
 | `set_loop_start` / `set_loop_end` / `clear_loop` | loops once both ends are set; cleared with the file, kept over a retry |
-| `playback_details` | codec, size, bit rate, HDR type, decoder, dropped frames, file size; read it once a second; what the player does not report is empty |
+| `playback_details` | codec, size, bit rate, HDR type, decoder, dropped frames, file size, and the quality badges of the picture and the current audio track; read it once a second; what the player does not report is empty |
 
 `hdr_passthrough` and `hardware_decoding` are the same settings as in the
 player config, so changing the config changes them too.

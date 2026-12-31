@@ -1,10 +1,12 @@
+use crate::quality::quality_from_row;
 use crate::util::normalize_folder_path;
 use crate::{StorageError, VeloxDatabase};
 use rusqlite::params;
 use velox_model::library::{FolderFile, PlayState};
 
 pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
-        SELECT id, locator, in_library, duration_ms
+        SELECT id, locator, in_library, duration_ms, probed, width, height, hdr_format,
+               has_hdr10_plus, best_audio, best_audio_channels, frame_rate_milli
         FROM present_files
         WHERE source_id = ?1 AND folder = ?2
     ),
@@ -26,7 +28,9 @@ pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
            CASE WHEN ff.in_library != 0 AND mf.movie_id IS NULL THEN fe.episode_title ELSE NULL END,
            ps.position_ms, ps.duration_ms, ps.watched,
            ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec,
-           ff.duration_ms
+           ff.duration_ms,
+           ff.probed, ff.width, ff.height, ff.hdr_format, ff.has_hdr10_plus,
+           ff.best_audio, ff.best_audio_channels, ff.frame_rate_milli
     FROM folder_files ff
     LEFT JOIN movie_files mf ON mf.file_id = ff.id
     LEFT JOIN movies m ON m.id = mf.movie_id
@@ -85,6 +89,7 @@ impl VeloxDatabase {
                 progress,
                 watched: false,
                 duration_ms,
+                quality: quality_from_row(row, 12)?,
             })
         })?;
         let mut results = Vec::new();

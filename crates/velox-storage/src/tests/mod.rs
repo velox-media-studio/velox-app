@@ -5,6 +5,7 @@ mod filters_search_and_scan_state;
 mod library_views_and_folder_rules;
 mod media_lifecycle;
 mod playlist;
+mod quality;
 mod random;
 mod random_model;
 mod scan_rules;
@@ -144,6 +145,10 @@ fn probe_meta(width: u32, height: u32, hdr_format: HdrFormat) -> FileProbe {
         bit_rate_bps: None,
         has_atmos: false,
         tracks: Vec::new(),
+        frame_rate_milli: None,
+        has_hdr10_plus: false,
+        best_audio: None,
+        best_audio_channels: None,
     }
 }
 
@@ -1630,6 +1635,7 @@ fn library_filters_sort_pagination_and_facets() {
         direction: SortDirection::Desc,
         limit: 50,
         offset: 0,
+        poster_badges: false,
     };
     assert_eq!(
         db.get_library_page(&query(LibraryFilter {
@@ -2034,6 +2040,7 @@ fn explain_query_plans_use_indexes() {
         direction: SortDirection::Desc,
         limit: 20,
         offset: 0,
+        poster_badges: false,
     });
     let filtered_plan = explain_plan(db, &filtered_sql, &filtered_params);
     let show_state_sql = format!(
@@ -2723,6 +2730,7 @@ fn scale_home_library_and_search_under_50ms_in_debug() {
                 direction: SortDirection::Desc,
                 limit: 50,
                 offset: 0,
+                poster_badges: false,
             };
             timed(&format!("page_{mode_name}_{sort_name}"), 50.0, &mut || {
                 let page = db.get_library_page(&query).expect("sorted page");

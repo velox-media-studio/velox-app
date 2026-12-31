@@ -129,6 +129,13 @@ fn parse_mdpr(body: &[u8]) -> Option<(TrackInfo, u64)> {
                 info.width = Some(w);
                 info.height = Some(h);
             }
+            // Frames per second as 16.16 fixed point.
+            if let Some(&[a, b, c, d]) = td.get(22..26) {
+                let fps = u64::from(u32::from_be_bytes([a, b, c, d]));
+                if fps > 0 {
+                    info.frame_rate_milli = u32::try_from(fps * 1000 / 65536).ok();
+                }
+            }
         } else if td.len() >= 4 {
             let fcc = [td[0], td[1], td[2], td[3]];
             info.codec = Some(map_video_fourcc(&fcc));

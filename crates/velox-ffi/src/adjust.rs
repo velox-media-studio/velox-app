@@ -108,6 +108,9 @@ pub struct FfiPlaybackDetails {
     pub audio: Option<FfiAudioDetails>,
     pub container: Option<String>,
     pub file_size: Option<u64>,
+    /// Of the picture and the current audio track, already in order.
+    #[uniffi(default = [])]
+    pub badges: Vec<crate::quality::FfiQualityBadge>,
 }
 
 /// The centre frequencies of the equalizer, in the order of its gains.
@@ -344,6 +347,7 @@ impl From<AudioDetails> for FfiAudioDetails {
 impl From<PlaybackDetails> for FfiPlaybackDetails {
     fn from(value: PlaybackDetails) -> Self {
         Self {
+            badges: crate::quality::playing_badges(&value),
             video: value.video.map(Into::into),
             audio: value.audio.map(Into::into),
             container: value.container,

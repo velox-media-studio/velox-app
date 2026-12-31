@@ -279,6 +279,9 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
         info.width = width;
         info.height = height;
         info.hdr = hdr;
+        if kind == TrackKind::Video {
+            info.frame_rate_milli = average_frame_rate(reader, &t);
+        }
         track_refs.push((data.tracks.len(), t));
         data.tracks.push(info);
     }
@@ -347,6 +350,7 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
                         tr.hdr = Some(HdrFormat::DolbyVision);
                         tr.profile = Some("Dolby Vision".into());
                     }
+                    tr.has_hdr10_plus |= finfo.hdr10plus;
                     if finfo.hdr10plus && tr.hdr != Some(HdrFormat::DolbyVision) {
                         tr.hdr = Some(HdrFormat::Hdr10Plus);
                     }
@@ -394,6 +398,26 @@ pub(crate) async fn probe(reader: &mut Reader<'_>) -> Result<(Container, ProbeDa
     }
     // Keep chapter order stable.
     data.chapters.sort_by_key(|c| c.start_ms);
+    // Dolby Vision with HDR10+ next to it, where the first frame is at hand.
+    for (idx, t) in &track_refs {
+        let Some(info) = data.tracks.get_mut(*idx) else {
+            continue;
+        };
+        if info.codec.as_deref() != Some("hevc")
+            || info.hdr != Some(HdrFormat::DolbyVision)
+            || info.has_hdr10_plus
+        {
+            continue;
+        }
+        if let Some(sample) = cached_first_sample(reader, t) {
+            let len_size = match t.sample.nal_length_size {
+                0 => 4,
+                n => n,
+            };
+            let nals = length_prefixed_nals(&sample, len_size);
+            info.has_hdr10_plus = inspect_hevc_nals(&nals).hdr10plus;
+        }
+    }
     Ok((container, data))
 }
 
@@ -1513,6 +1537,48 @@ async fn read_meta_title(
         }
     }
     Ok(())
+}
+
+/// Frames per second over the whole track, from the sample durations when
+/// they are already here and from the sample count otherwise. Reads nothing.
+fn average_frame_rate(reader: &Reader<'_>, track: &Mp4Track) -> Option<u32> {
+    let timescale = u128::from(track.mdhd_timescale);
+    let be32 = |b: &[u8]| u128::from(u32::from_be_bytes([b[0], b[1], b[2], b[3]]));
+    let durations = track.stbl.stts.and_then(|stts| {
+        let head = reader.cached(stts.data_offset, 8);
+        let entries = usize::try_from(be32(head.get(4..8)?)).ok()?;
+        let len = entries.checked_mul(8).filter(|len| *len <= 512 * 1024)?;
+        let body = reader.cached(stts.data_offset + 8, len);
+        (body.len() == len).then(|| {
+            body.chunks_exact(8).fold((0, 0), |(frames, ticks), e| {
+                let n = be32(&e[..4]);
+                (frames + n, ticks + n * be32(&e[4..]))
+            })
+        })
+    });
+    let (frames, ticks) = match durations {
+        Some(found) => found,
+        None => {
+            let head = reader.cached(track.stbl.stsz?.data_offset, 12);
+            (be32(head.get(8..12)?), u128::from(track.mdhd_duration))
+        }
+    };
+    if frames == 0 || ticks == 0 {
+        return None;
+    }
+    u32::try_from((frames * timescale * 1000 + ticks / 2) / ticks).ok()
+}
+
+/// The start of the first sample, only when it has already been read.
+fn cached_first_sample(reader: &Reader<'_>, track: &Mp4Track) -> Option<Vec<u8>> {
+    let be = |b: &[u8]| b.iter().fold(0u64, |v, byte| (v << 8) | u64::from(*byte));
+    let offset = if let Some(co64) = track.stbl.co64 {
+        be(reader.cached(co64.data_offset, 16).get(8..16)?)
+    } else {
+        be(reader.cached(track.stbl.stco?.data_offset, 12).get(8..12)?)
+    };
+    let sample = reader.cached(offset, 16 * 1024);
+    (!sample.is_empty()).then_some(sample)
 }
 
 async fn read_first_sample(
