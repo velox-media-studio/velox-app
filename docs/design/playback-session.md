@@ -520,7 +520,7 @@ session. `default_picture_settings`, `default_sound_settings`,
 | `set_picture` | fit / fill / stretch, aspect, rotation on top of the file's own, brightness, contrast, saturation, gamma, hue (-50 to 50), HDR passthrough, deinterlace, hardware decoding |
 | `set_sound` | boost 100-200 %, night mode, ten equalizer bands (-12 to 12 dB) |
 | `set_subtitle_style` | font, size 60-180 %, lift 0-100, colour, outline 0-6, background |
-| `set_subtitle_placement` | text subtitles below the picture, and an extra size of 50-400 % |
+| `set_subtitle_placement` | the picture at the top, text subtitles below it, and an extra size of 50-400 % |
 | `step_frame_forward` / `backward` | one frame; pauses first |
 | `next_subtitle_line` / `previous_subtitle_line` | jumps between lines; does nothing without a subtitle |
 | `set_loop_start` / `set_loop_end` / `clear_loop` | loops once both ends are set; cleared with the file, kept over a retry |
@@ -546,9 +546,11 @@ window and text subtitles, SRT and ASS, may use the black bar below it; make
 the window as tall as the picture plus one subtitle. ASS lines with their own
 position (`\pos`, `\move`) stay on the picture, as do graphic subtitles and
 the second subtitle. `scale_percent` multiplies the size the user chose; it
-leaves graphic subtitles alone. A filled window has no bar, so filling decides.
-The setting changes at once, also while paused, without loading the file again.
-`default_subtitle_placement` gives the starting value.
+leaves graphic subtitles alone. `picture_on_top` keeps the picture at the top
+of the window while `below_picture` is off, so a layout can bring the
+subtitles back onto the picture without moving it. A filled window has no bar,
+so filling decides. The setting changes at once, also while paused, without
+loading the file again. `default_subtitle_placement` gives the starting value.
 
 Where something does not work:
 

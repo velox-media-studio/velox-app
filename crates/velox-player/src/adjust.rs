@@ -351,8 +351,8 @@ impl SubtitleStyle {
     }
 }
 
-/// Where text subtitles go and how much larger they are, as the app's layout
-/// asks. The user's own choices are in [`SubtitleStyle`].
+/// Where the picture and text subtitles go and how much larger the text is, as
+/// the app's layout asks. The user's own choices are in [`SubtitleStyle`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubtitlePlacement {
     /// Put the picture at the top of the window and let text subtitles use the
@@ -360,6 +360,9 @@ pub struct SubtitlePlacement {
     pub below_picture: bool,
     /// 50 to 400 percent, on top of [`SubtitleStyle::size_percent`].
     pub scale_percent: u32,
+    /// Keep the picture at the top of the window wherever the subtitles go.
+    #[serde(default)]
+    pub picture_on_top: bool,
 }
 
 impl Default for SubtitlePlacement {
@@ -367,6 +370,7 @@ impl Default for SubtitlePlacement {
         Self {
             below_picture: false,
             scale_percent: 100,
+            picture_on_top: false,
         }
     }
 }
@@ -388,7 +392,9 @@ pub fn placed_properties(
     graphic: bool,
 ) -> Vec<(&'static str, String)> {
     // A filled window has no black bars, so filling decides.
-    let below = placement.below_picture && picture.fit != VideoFit::Fill;
+    let bars = picture.fit != VideoFit::Fill;
+    let below = placement.below_picture && bars;
+    let on_top = below || placement.picture_on_top && bars;
     let scale = if graphic {
         100
     } else {
@@ -408,7 +414,7 @@ pub fn placed_properties(
     }
     let force = if below { "yes" } else { "no" };
     properties.push(("sub-ass-force-margins", force.into()));
-    properties.push(("video-align-y", if below { "-1" } else { "0" }.into()));
+    properties.push(("video-align-y", if on_top { "-1" } else { "0" }.into()));
     properties
 }
 

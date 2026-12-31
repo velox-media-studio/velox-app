@@ -172,6 +172,7 @@ fn subtitle_placement_is_merged_with_the_picture_and_the_style() {
         let placement = SubtitlePlacement {
             below_picture,
             scale_percent,
+            ..Default::default()
         };
         let properties = placed_properties(&picture, &style, placement, "font", graphic);
         let mut found = properties.iter().filter(|(n, _)| *n == name);
@@ -196,8 +197,8 @@ fn subtitle_placement_is_merged_with_the_picture_and_the_style() {
 
     for (scale_percent, valid) in [(49, false), (50, true), (400, true), (401, false)] {
         let placement = SubtitlePlacement {
-            below_picture: false,
             scale_percent,
+            ..Default::default()
         };
         assert_eq!(
             placement.invalid_field().is_none(),
@@ -205,6 +206,33 @@ fn subtitle_placement_is_merged_with_the_picture_and_the_style() {
             "{scale_percent}"
         );
     }
+}
+
+#[test]
+fn the_picture_can_stay_on_top_with_the_subtitles_on_it() {
+    let properties = |fit, below_picture| {
+        let picture = PictureSettings {
+            fit,
+            ..Default::default()
+        };
+        let placement = SubtitlePlacement {
+            below_picture,
+            picture_on_top: true,
+            ..Default::default()
+        };
+        let style = SubtitleStyle::default();
+        let properties = placed_properties(&picture, &style, placement, "font", false);
+        ["video-align-y", "sub-use-margins", "sub-ass-force-margins"].map(|name| {
+            let mut found = properties.iter().filter(|(n, _)| *n == name);
+            let value = found.next().map(|(_, v)| v.clone()).unwrap();
+            assert!(found.next().is_none(), "{name} is set twice");
+            value
+        })
+    };
+    assert_eq!(properties(VideoFit::Fit, false), ["-1", "no", "no"]);
+    assert_eq!(properties(VideoFit::Fit, true), ["-1", "yes", "yes"]);
+    // Filling places the text by the window, whatever the layout asks.
+    assert_eq!(properties(VideoFit::Fill, false), ["0", "yes", "no"]);
 }
 
 #[test]
