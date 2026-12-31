@@ -52,6 +52,7 @@ final class PlayerPageState {
     }
     /// The buffering line is up, which says what the spinner's words would.
     var sayingNetwork = false
+    let scrub = PlayerScrubState()
     /// The half of the list tab last looked at.
     var listSection = PlaylistSection.playlist
     private(set) var locked = false

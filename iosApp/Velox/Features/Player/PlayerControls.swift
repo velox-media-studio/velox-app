@@ -186,6 +186,12 @@ struct PlayerControls: View {
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .animation(.easeInOut(duration: 0.2), value: dragging)
+    }
+
+    /// The buttons at the top and in the middle give way to a drag.
+    private var dragging: Bool {
+        layout != .mac && page.scrub.active && model.position.isScrubbing
     }
 
     private var wideScreen: some View {
@@ -195,9 +201,10 @@ struct PlayerControls: View {
             if showsKeys {
                 transport
                     .offset(y: layout == .pad ? -5 : -17)
+                    .transition(.opacity)
             }
             VStack(spacing: 0) {
-                header
+                if !dragging { header.transition(.opacity) }
                 Spacer(minLength: 0)
                 if showsTransport {
                     PlayerTimeline(model: model, page: page, locale: locale)
@@ -216,7 +223,7 @@ struct PlayerControls: View {
     /// Everything but the two round buttons at the top is within reach of a thumb.
     private var upright: some View {
         VStack(spacing: 0) {
-            header.padding(.horizontal, side)
+            if !dragging { header.padding(.horizontal, side).transition(.opacity) }
             Spacer(minLength: 0)
             if showsTransport {
                 VStack(spacing: UprightMetrics.gap) {

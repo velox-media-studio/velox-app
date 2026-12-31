@@ -18,9 +18,10 @@ struct PlayerTimeline: View {
     @GestureState private var isTouching = false
     @State private var hoverX: Double?
 
+    private var scrub: PlayerScrubState { page.scrub }
+
     /// Room at either end for the knob.
     private let inset = 6.0
-    private let bubbleWidth = 220.0
 
     var body: some View {
         let _ = PlayerDrawCount.note("timeline")
@@ -89,6 +90,15 @@ struct PlayerTimeline: View {
                         b: loopEnd.map { inset + length * share($0, of: duration) },
                         barWidth: width, height: geometry.size.height, thickness: thick ? 9 : 4)
                 }
+                // Where playback was when the drag began.
+                if scrub.active, isDragging, duration > 0 {
+                    Capsule()
+                        .fill(.white)
+                        .frame(width: 3, height: 18)
+                        .shadow(color: .black.opacity(0.6), radius: 1)
+                        .offset(x: inset + length * share(scrub.originMs, of: duration) - 1.5)
+                        .accessibilityHidden(true)
+                }
                 Circle()
                     .fill(Color(hex: 0xFFF4DF))
                     .frame(width: 12, height: 12)
@@ -105,36 +115,35 @@ struct PlayerTimeline: View {
                 DragGesture(minimumDistance: 0)
                     .updating($isTouching) { _, touching, _ in touching = true }
                     .onChanged { drag in
-                        model.scrubMoved(to: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
+                        scrub.barMoved(
+                            x: drag.location.x - inset, lift: geometry.size.height / 2 - drag.location.y,
+                            length: length,
+                            finger: CGPoint(x: scrub.bar.minX + drag.location.x, y: scrub.bar.minY + drag.location.y),
+                            model: model)
                     }
-                    .onEnded { drag in
-                        model.scrubEnded(at: Scrub.fraction(atX: drag.location.x, width: width, inset: inset))
+                    .onEnded { _ in
+                        scrub.released(model: model)
                         page.show()
                     }
             )
             .onContinuousHover { phase in
                 if case .active(let location) = phase, duration > 0 { hoverX = location.x } else { hoverX = nil }
-            }
-            .overlay(alignment: .bottomLeading) {
-                if let pointed {
-                    bubble(at: pointed, starts: starts)
-                        .frame(width: bubbleWidth)
-                        .offset(x: ChapterMarks.bubbleCenter(
-                            x: inset + length * share(pointed, of: duration),
-                            barWidth: width, bubbleWidth: bubbleWidth) - bubbleWidth / 2,
-                            // Above the tags of a loop.
-                            y: loopStart == nil ? -34 : -54)
-                        .allowsHitTesting(false)
-                }
+                scrub.hovered(
+                    hoverX.map { Scrub.fraction(atX: $0, width: width, inset: inset) }, model: model)
             }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(playerSpace)) } action: { scrub.bar = $0 }
         .frame(height: 44)
         .disabled(duration == 0)
         .onChange(of: isTouching) { _, touching in
-            if !touching { model.scrubCancelled() }
+            // After the gesture's own end, when it has one.
+            if !touching { DispatchQueue.main.async { if !isTouching { scrub.cancelled(model: model) } } }
             page.show()
         }
-        .onDisappear { model.scrubCancelled() }
+        .onDisappear {
+            scrub.cancelled(model: model)
+            scrub.hovered(nil, model: model)
+        }
         .accessibilityElement()
         .accessibilityLabel(Text(verbatim: L10n.string("player.progress", locale: locale)))
         .accessibilityValue(Text(verbatim: spokenValue(shown: shown, duration: duration)))
@@ -160,23 +169,6 @@ struct PlayerTimeline: View {
             value += ", " + range
         }
         return value
-    }
-
-    private func bubble(at milliseconds: UInt64, starts: [UInt64]) -> some View {
-        var text = Text(verbatim: VeloxFormat.clock(milliseconds: milliseconds)).bold()
-        if let index = ChapterMarks.index(at: milliseconds, starts: starts) {
-            let title = ChapterMarks.title(
-                number: index + 1, name: model.chapters[index].title,
-                template: L10n.string("chapter", locale: locale, table: "Player"))
-            text = Text("\(text)  \(Text(verbatim: title))")
-        }
-        return text
-            .playerFont(14)
-            .monospacedDigit()
-            .lineLimit(1)
-            .foregroundStyle(.white)
-            .shadow(color: .black, radius: 2, y: 1)
-            .accessibilityIdentifier("playerBubble")
     }
 
     private func share(_ milliseconds: UInt64, of duration: UInt64) -> Double {
