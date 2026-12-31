@@ -812,6 +812,7 @@ struct PlayerScreenView: View {
         case .permissionDenied: key = "player.error.permissionDenied"
         case .unsupportedFormat: key = "player.error.unsupportedFormat"
         case .damagedFile: key = "player.error.damagedFile"
+        case .openFailed: key = "player.error.openFailed"
         case .other: key = "player.error.other"
         }
         return L10n.string(key, locale: locale)
