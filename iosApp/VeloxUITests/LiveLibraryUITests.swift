@@ -476,6 +476,8 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     private func openLibrary(_ app: XCUIApplication) {
         let entry = tab(app, "媒体库")
+        // A title's page on the iPad has no sidebar.
+        if isPad, !entry.waitForExistence(timeout: 3), app.buttons["backButton"].exists { goBack(app) }
         // The tab bar shrinks on a scrolled page.
         if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(entry.waitForExistence(timeout: 30))
