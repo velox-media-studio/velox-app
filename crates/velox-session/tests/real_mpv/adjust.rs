@@ -8,8 +8,8 @@ use std::process::{Child, Command, Stdio};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use velox_player::{
-    MpvBridge, PictureSettings, PlaybackStatus, SeekMode, SoundSettings, SubtitleBackground,
-    SubtitleStyle, VideoFit,
+    Deinterlace, MpvBridge, PictureSettings, PlaybackStatus, SeekMode, SoundSettings,
+    SubtitleBackground, SubtitleStyle, VideoFit,
 };
 use velox_session::{InMemoryProgressStore, PlayerSession, StartAt, SubtitleLocation};
 
@@ -124,11 +124,15 @@ fn real_settings_are_accepted_and_read_back() {
             saturation: 30,
             gamma: -40,
             hue: 50,
+            deinterlace: Deinterlace::On,
+            hdr_passthrough: false,
             ..Default::default()
         })
         .expect("picture");
     wait(session, "hue", |s| number(s, "hue") == 50.0);
     assert_eq!(number(session, "panscan"), 1.0);
+    assert_eq!(property(session, "deinterlace"), "yes");
+    assert_eq!(property(session, "target-colorspace-hint"), "no");
     assert!((number(session, "video-aspect-override") - 2.35).abs() < 0.001);
     for (name, expected) in [
         ("video-rotate", 90.0),
@@ -150,6 +154,10 @@ fn real_settings_are_accepted_and_read_back() {
         property(s, "keepaspect") == "no" && number(s, "video-rotate") == 0.0
     });
     assert_eq!(number(session, "panscan"), 0.0);
+    assert_eq!(property(session, "deinterlace"), "no");
+    wait(session, "HDR again", |s| {
+        property(s, "target-colorspace-hint") == "yes"
+    });
 
     let style = SubtitleStyle {
         font: Some("Courier New".into()),
