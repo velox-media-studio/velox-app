@@ -43,29 +43,10 @@ struct MovieDetailScreen: View {
     private var isCompact: Bool { sizeClass == .compact }
     private var schemePalette: VeloxPalette { .palette(for: colorScheme) }
 
-    private var backButtonLabel: some View {
-        Button {
-            dismiss()
-        } label: {
-            ZStack {
-                if backButtonUsesDarkScrim {
-                    Circle().fill(Color(hex: 0x0A0A0C).opacity(0.42))
-                }
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(backButtonColor)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            #if os(iOS)
-            .offset(x: veloxBackButtonLeadingOffset(isCompact: isCompact))
-            #endif
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("a11y.back"))
-        .accessibilityIdentifier("backButton")
+    private var backButton: VeloxBackButton {
+        VeloxBackButton(
+            color: backButtonColor, darkScrim: backButtonUsesDarkScrim, isCompact: isCompact
+        ) { dismiss() }
     }
 
     private var loadedDetail: MovieDetail? {
@@ -91,16 +72,7 @@ struct MovieDetailScreen: View {
             .navigationTitle("")
             .navigationBarBackButtonHidden(true)
             .toolbar {
-                #if os(iOS)
-                if #available(iOS 26.0, *) {
-                    ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                        .sharedBackgroundVisibility(.hidden)
-                } else {
-                    ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                }
-                #else
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                #endif
+                VeloxBackToolbarItem(button: backButton)
             }
             #if os(iOS)
             .background {
