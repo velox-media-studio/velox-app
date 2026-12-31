@@ -5,7 +5,6 @@ use std::collections::{HashMap, HashSet};
 use velox_model::library::{
     ItemProgress, PlayState, ResumePosition, WatchedChange, WatchedFileState, WATCHED_PERCENT,
 };
-use velox_model::TrackPreference;
 
 fn parse_play_state_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlayState> {
     let file_id: i64 = row.get(0)?;
@@ -752,84 +751,6 @@ impl VeloxDatabase {
         }
         tx.commit()?;
         Ok(())
-    }
-
-    /// Saves track preferences for a scope.
-    ///
-    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
-    pub fn save_track_preference(&self, pref: &TrackPreference) -> Result<(), StorageError> {
-        let conn = self.write_conn()?;
-        conn.execute(
-            "INSERT INTO track_preferences (
-                scope_id, preferred_audio_lang, preferred_audio_track_id,
-                preferred_subtitle_lang, preferred_subtitle_track_id,
-                preferred_subtitle_lang_2, preferred_subtitle_track_id_2,
-                subtitles_enabled
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
-             ON CONFLICT(scope_id) DO UPDATE SET
-                preferred_audio_lang = excluded.preferred_audio_lang,
-                preferred_audio_track_id = excluded.preferred_audio_track_id,
-                preferred_subtitle_lang = excluded.preferred_subtitle_lang,
-                preferred_subtitle_track_id = excluded.preferred_subtitle_track_id,
-                preferred_subtitle_lang_2 = excluded.preferred_subtitle_lang_2,
-                preferred_subtitle_track_id_2 = excluded.preferred_subtitle_track_id_2,
-                subtitles_enabled = excluded.subtitles_enabled",
-            params![
-                pref.scope_id,
-                pref.preferred_audio_lang,
-                pref.preferred_audio_track_id,
-                pref.preferred_subtitle_lang,
-                pref.preferred_subtitle_track_id,
-                pref.preferred_subtitle_lang_2,
-                pref.preferred_subtitle_track_id_2,
-                pref.subtitles_enabled as i64,
-            ],
-        )?;
-        Ok(())
-    }
-
-    /// Reads saved track preferences for a scope.
-    ///
-    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
-    pub fn get_track_preference(
-        &self,
-        scope_id: &str,
-    ) -> Result<Option<TrackPreference>, StorageError> {
-        let conn = self.read_conn()?;
-        conn.query_row(
-            "SELECT scope_id, preferred_audio_lang, preferred_audio_track_id,
-                    preferred_subtitle_lang, preferred_subtitle_track_id,
-                    preferred_subtitle_lang_2, preferred_subtitle_track_id_2,
-                    subtitles_enabled
-             FROM track_preferences WHERE scope_id = ?1",
-            params![scope_id],
-            |row| {
-                Ok(TrackPreference {
-                    scope_id: row.get(0)?,
-                    preferred_audio_lang: row.get(1)?,
-                    preferred_audio_track_id: row.get(2)?,
-                    preferred_subtitle_lang: row.get(3)?,
-                    preferred_subtitle_track_id: row.get(4)?,
-                    preferred_subtitle_lang_2: row.get(5)?,
-                    preferred_subtitle_track_id_2: row.get(6)?,
-                    subtitles_enabled: row.get::<_, i64>(7)? != 0,
-                })
-            },
-        )
-        .optional()
-        .map_err(StorageError::from)
-    }
-
-    /// Deletes saved track preferences for a scope.
-    ///
-    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
-    pub fn delete_track_preference(&self, scope_id: &str) -> Result<bool, StorageError> {
-        let conn = self.write_conn()?;
-        let changed = conn.execute(
-            "DELETE FROM track_preferences WHERE scope_id = ?1",
-            params![scope_id],
-        )?;
-        Ok(changed > 0)
     }
 
     /// Stores a setting value.

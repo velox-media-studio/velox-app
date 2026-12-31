@@ -77,31 +77,28 @@ fn merge_show_duplicate_transfers_preferences_and_recomputes_added() {
         )
         .unwrap();
     }
-    db.save_track_preference(&TrackPreference {
-        scope_id: format!("show:{}", show_a.id),
-        preferred_audio_lang: Some("jpn".to_string()),
-        preferred_audio_track_id: Some(1),
-        preferred_subtitle_lang: Some("eng".to_string()),
-        preferred_subtitle_track_id: Some(2),
-        subtitles_enabled: true,
-        preferred_subtitle_lang_2: None,
-        preferred_subtitle_track_id_2: None,
-    })
-    .expect("save pref");
+    db.save_track_choice(&TrackScope::Show(show_a.id), TrackSlot::Audio, &choice("a"))
+        .expect("save choice");
+    db.save_track_choice(
+        &TrackScope::Show(show_a.id),
+        TrackSlot::Subtitle,
+        &TrackChoice::Off,
+    )
+    .expect("save off");
     db.merge_show_duplicate(show_a.id, show_b.id)
         .expect("merge show");
     assert!(db.get_show(show_a.id).expect("old show").is_none());
     let merged = db.get_show(show_b.id).expect("show b").expect("exists");
     assert_eq!(merged.added_at_epoch_sec, 1000);
-    let pref = db
-        .get_track_preference(&format!("show:{}", show_b.id))
-        .expect("pref")
-        .expect("transferred preference");
-    assert_eq!(pref.preferred_audio_lang.as_deref(), Some("jpn"));
+    let moved = db
+        .track_choices(&TrackScope::Show(show_b.id))
+        .expect("moved");
+    assert_eq!(moved.audio, Some(choice("a")));
+    assert_eq!(moved.subtitle, Some(TrackChoice::Off));
     assert!(db
-        .get_track_preference(&format!("show:{}", show_a.id))
-        .expect("old pref")
-        .is_none());
+        .track_choices(&TrackScope::Show(show_a.id))
+        .expect("old")
+        .is_empty());
     let conn = db.read_conn().expect("read");
     let latest: i64 = conn
         .query_row(

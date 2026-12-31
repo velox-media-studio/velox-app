@@ -16,15 +16,22 @@ pub(crate) const UNRELEASED: bool = true;
 const MIGRATION_V1_TEMPLATE: &str = r#"
 DROP TABLE IF EXISTS playback_progress;
 
-CREATE TABLE IF NOT EXISTS track_preferences (
-    scope_id TEXT PRIMARY KEY,
-    preferred_audio_lang TEXT,
-    preferred_audio_track_id INTEGER,
-    preferred_subtitle_lang TEXT,
-    preferred_subtitle_track_id INTEGER,
-    preferred_subtitle_lang_2 TEXT,
-    preferred_subtitle_track_id_2 INTEGER,
-    subtitles_enabled INTEGER NOT NULL DEFAULT 1
+-- What the user chose, one row per selection. `choice` is JSON.
+CREATE TABLE IF NOT EXISTS track_choices (
+    scope_id TEXT NOT NULL,
+    slot TEXT NOT NULL,
+    choice TEXT NOT NULL,
+    -- Set for folders, so that their choices go with the source.
+    source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+    PRIMARY KEY (scope_id, slot)
+);
+CREATE INDEX IF NOT EXISTS idx_track_choices_source ON track_choices(source_id);
+
+-- Audio and subtitle delay of one file.
+CREATE TABLE IF NOT EXISTS file_delays (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    audio_delay_ms INTEGER NOT NULL DEFAULT 0,
+    subtitle_delay_ms INTEGER NOT NULL DEFAULT 0
 );
 
 CREATE TABLE IF NOT EXISTS settings (

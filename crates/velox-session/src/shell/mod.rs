@@ -15,6 +15,7 @@ mod resources;
 mod store;
 mod subtitle_jobs;
 mod timer;
+mod tracks;
 mod worker;
 
 use crate::core::types::{Command, CoreItem, Effect, Input, RequestError, RequestId};
@@ -35,6 +36,7 @@ use std::time::{Duration, Instant};
 use store::StoreWriter;
 use timer::Timer;
 use tokio_util::sync::CancellationToken;
+use tracks::TrackWriter;
 use velox_player::OpenErrorInfo;
 use velox_player::{MpvBridge, PlayerError, PlayerListener, PlayerState};
 use worker::WorkerPool;
@@ -103,6 +105,7 @@ pub(crate) struct Inner {
     pub workers: OnceLock<WorkerPool>,
     pub release: OnceLock<ReleaseLane>,
     pub store_writer: OnceLock<StoreWriter>,
+    pub track_writer: TrackWriter,
     pub notifier: OnceLock<Notifier>,
     pub timer: OnceLock<Timer>,
     player_tx: Mutex<Option<std::sync::mpsc::Sender<player::PlayerMsg>>>,
@@ -183,6 +186,7 @@ impl Inner {
             workers: OnceLock::new(),
             release: OnceLock::new(),
             store_writer: OnceLock::new(),
+            track_writer: TrackWriter::spawn(),
             notifier: OnceLock::new(),
             timer: OnceLock::new(),
             player_tx: Mutex::new(Some(player_tx)),
@@ -398,6 +402,12 @@ impl Inner {
                 Effect::Save { seq, sample } => {
                     if let Some(writer) = self.store_writer.get() {
                         writer.submit(seq, sample);
+                    }
+                }
+                Effect::Remember { media, write } => {
+                    let media = self.resources.media(media);
+                    if let Some(memory) = media.and_then(|media| media.track_memory()) {
+                        self.track_writer.submit(memory, write);
                     }
                 }
                 Effect::SetTimer(next) => {
@@ -653,6 +663,8 @@ impl Inner {
         if let Some(timer) = self.timer.get() {
             timer.stop();
         }
+        self.track_writer
+            .shutdown(remaining.min(Duration::from_millis(300)));
         if let Some(writer) = self.store_writer.get() {
             if closed {
                 let _ = writer.shutdown(true, remaining.min(Duration::from_millis(300)));

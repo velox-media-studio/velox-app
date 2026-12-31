@@ -15,6 +15,7 @@ mod playback;
 mod queue;
 mod scan;
 mod sources;
+mod track_memory;
 mod types;
 
 pub use errors::*;

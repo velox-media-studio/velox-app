@@ -103,6 +103,9 @@ pub struct PlayerConfig {
     /// `alang` preference list. Empty by default so mpv picks the file's own
     /// default audio track.
     pub preferred_audio_languages: Vec<String>,
+    /// Keep the tracks and delays the user chooses and use them again. When
+    /// off, nothing is kept or applied, and what was kept stays.
+    pub remember_tracks: bool,
     /// Subtitle rendering preferences.
     pub subtitle: SubtitleConfig,
 }
@@ -213,6 +216,7 @@ impl PlayerConfig {
             cache_secs: 30,
             demuxer_max_bytes_mb: 128,
             preferred_audio_languages: Vec::new(),
+            remember_tracks: true,
             subtitle: SubtitleConfig {
                 font_family,
                 ..SubtitleConfig::default()

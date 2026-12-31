@@ -111,6 +111,15 @@ fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
             LoadTrack::Id(id) => options.push(format!("{name}={id}")),
         }
     }
+    for (name, codes) in [
+        ("alang", &params.audio_languages),
+        ("slang", &params.subtitle_languages),
+    ] {
+        // The length-prefixed form keeps the commas of the list.
+        if let Some(codes) = codes {
+            options.push(format!("{name}=%{}%{codes}", codes.len()));
+        }
+    }
     for (name, delay) in [
         ("audio-delay", params.audio_delay_ms),
         ("sub-delay", params.subtitle_delay_ms),

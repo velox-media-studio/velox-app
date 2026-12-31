@@ -744,13 +744,13 @@ impl VeloxDatabase {
         };
         for movie_id in &orphan_movies {
             tx.execute(
-                "DELETE FROM track_preferences WHERE scope_id = ?1",
+                "DELETE FROM track_choices WHERE scope_id = ?1",
                 params![format!("movie:{movie_id}")],
             )?;
         }
         for show_id in &orphan_shows {
             tx.execute(
-                "DELETE FROM track_preferences WHERE scope_id = ?1",
+                "DELETE FROM track_choices WHERE scope_id = ?1",
                 params![format!("show:{show_id}")],
             )?;
         }

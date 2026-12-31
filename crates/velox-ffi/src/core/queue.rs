@@ -22,6 +22,7 @@ use velox_storage::{
 };
 
 use super::playback::{open_error, prepare, reconnect, resolve_error};
+use super::track_memory::remembering;
 use super::{CoreShared, FfiCore, FfiSourceError};
 use crate::library::FfiArtRef;
 use crate::{session_error, FfiPlayerSession, FfiStartAt, VeloxFfiError};
@@ -469,7 +470,9 @@ impl Entry {
                         reconnect(&worker, source_id).await?;
                     }
                     let (media, file_id) = prepare(&worker, source_id, &path, file_id).await?;
-                    Ok((media.resolved(&worker, source_id), file_id))
+                    let media = media.resolved(&worker, source_id);
+                    let media = remembering(media, &worker.db, source_id, &path, file_id);
+                    Ok((media, file_id))
                 })
                 .await
             };
@@ -895,11 +898,9 @@ impl FfiPlayerSession {
                 let (mut plan, (media, file_id)) = prepared?;
                 if let Some(entry) = plan.entries.get_mut(plan.start) {
                     entry.asked = file_id;
-                    *lock(&entry.ready) = Some(
-                        media
-                            .resolved(&worker, plan.source_id)
-                            .with_file_id(file_id),
-                    );
+                    let media = media.resolved(&worker, plan.source_id);
+                    let media = remembering(media, &worker.db, plan.source_id, &plan.path, file_id);
+                    *lock(&entry.ready) = Some(media.with_file_id(file_id));
                     *lock(&entry.used) = file_id;
                 }
                 let items: Vec<QueueItem> = plan

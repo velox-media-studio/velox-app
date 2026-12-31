@@ -205,6 +205,7 @@ impl Run {
             // Media may be released while a cancelled job still runs.
             Work::Prepare { media, .. } => match w.media.get(&media) {
                 Some(item) => JobResult::Prepared(Prepared {
+                    recalled: None,
                     url: format!("/m/{item}"),
                     route: Route::Direct,
                     resume: None,

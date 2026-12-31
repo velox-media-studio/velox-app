@@ -330,6 +330,10 @@ pub struct FfiPlayerConfig {
     pub demuxer_max_bytes_mb: u32,
     pub preferred_audio_languages: Vec<String>,
     pub subtitle: FfiSubtitleConfig,
+    /// Keep the tracks the user chooses for a show, movie or folder and the
+    /// delays set for a file, and use them. Off keeps what is already stored.
+    #[uniffi(default = true)]
+    pub remember_tracks: bool,
 }
 
 impl From<FfiPlayerConfig> for PlayerConfig {
@@ -344,6 +348,7 @@ impl From<FfiPlayerConfig> for PlayerConfig {
             demuxer_max_bytes_mb: value.demuxer_max_bytes_mb,
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
+            remember_tracks: value.remember_tracks,
         }
     }
 }
@@ -360,6 +365,7 @@ impl From<PlayerConfig> for FfiPlayerConfig {
             demuxer_max_bytes_mb: value.demuxer_max_bytes_mb,
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
+            remember_tracks: value.remember_tracks,
         }
     }
 }
@@ -1394,6 +1400,15 @@ impl FfiPlayerSession {
         self.inner
             .select_secondary_subtitle(track_id)
             .map_err(session_error)
+    }
+
+    /// Forgets the tracks chosen for the show, movie or folder of the item
+    /// playing. What plays now stays as it is, and delays stay with their
+    /// files.
+    ///
+    /// Thread-safe; does not wait for the player.
+    pub fn forget_track_choices(&self) -> Result<(), VeloxFfiError> {
+        self.inner.forget_track_choices().map_err(session_error)
     }
 
     /// Sets audio delay in milliseconds.

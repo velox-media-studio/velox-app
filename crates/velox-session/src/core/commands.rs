@@ -4,6 +4,7 @@ use super::attempt::{Origin, Phase, StartRule};
 use super::player::Sent;
 use super::*;
 use crate::queue::PlaysOnItsOwn;
+use velox_model::tracks::TrackSlot;
 use velox_player::{SeekMode, SubtitleRole};
 
 const MAX_AUDIO_DELAY_MS: i64 = 60_000;
@@ -61,6 +62,7 @@ impl<R: Clone> SessionCore<R> {
             },
             Command::SetAudioDelay(_)
             | Command::SetSubtitleDelay(_)
+            | Command::ForgetTrackChoices
             | Command::AddSubtitle { .. } => match &self.attempt {
                 Some(a) if !matches!(a.phase, Phase::OpenFailed(_)) => Ok(()),
                 _ => Err(NOT_LOADED),
@@ -206,6 +208,7 @@ impl<R: Clone> SessionCore<R> {
                     attempt.content.audio_delay_ms = delay;
                     self.dirty = true;
                     self.send_if_open(PlayerCommand::SetAudioDelay(delay));
+                    self.remember_audio_delay();
                 }
             }
             Command::SetSubtitleDelay(delay) => {
@@ -214,6 +217,7 @@ impl<R: Clone> SessionCore<R> {
                     attempt.content.subtitle_delay_ms = delay;
                     self.dirty = true;
                     self.send_if_open(PlayerCommand::SetSubtitleDelay(delay));
+                    self.remember_subtitle_delay();
                 }
             }
             Command::SelectAudio(id) => {
@@ -225,12 +229,18 @@ impl<R: Clone> SessionCore<R> {
                     if attempt.is_open() {
                         self.send(PlayerCommand::SetAudio(id), Sent::Audio(previous));
                     }
+                    self.remember_choice(TrackSlot::Audio, Some(id));
                 }
             }
-            Command::SelectSubtitle(id) => self.select_subtitle(id, SubtitleRole::Primary),
+            Command::SelectSubtitle(id) => {
+                self.select_subtitle(id, SubtitleRole::Primary);
+                self.remember_choice(TrackSlot::Subtitle, id);
+            }
             Command::SelectSecondarySubtitle(id) => {
                 self.select_subtitle(id, SubtitleRole::Secondary);
+                self.remember_choice(TrackSlot::SecondarySubtitle, id);
             }
+            Command::ForgetTrackChoices => self.forget_choices(),
             Command::AddSubtitle {
                 request,
                 source,

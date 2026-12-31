@@ -71,39 +71,33 @@ fn file_is_manual(conn: &Connection, file_id: u64) -> Result<bool, StorageError>
     Ok(state.as_deref() == Some("manual"))
 }
 
-fn transfer_track_preference(
+/// Moves the choices of a movie or show that is going away to the one that
+/// takes its files. A target with choices of its own keeps them.
+fn transfer_track_choices(
     conn: &Connection,
     old_scope: &str,
     new_scope: Option<&str>,
 ) -> Result<(), StorageError> {
-    match new_scope {
-        Some(new_scope) if new_scope != old_scope => {
-            let target_exists: Option<i64> = conn
-                .query_row(
-                    "SELECT 1 FROM track_preferences WHERE scope_id = ?1",
-                    params![new_scope],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if target_exists.is_some() {
-                conn.execute(
-                    "DELETE FROM track_preferences WHERE scope_id = ?1",
-                    params![old_scope],
-                )?;
-            } else {
-                conn.execute(
-                    "UPDATE track_preferences SET scope_id = ?1 WHERE scope_id = ?2",
-                    params![new_scope, old_scope],
-                )?;
-            }
-        }
-        _ => {
+    if new_scope == Some(old_scope) {
+        return Ok(());
+    }
+    if let Some(new_scope) = new_scope {
+        let taken: bool = conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM track_choices WHERE scope_id = ?1)",
+            params![new_scope],
+            |row| row.get(0),
+        )?;
+        if !taken {
             conn.execute(
-                "DELETE FROM track_preferences WHERE scope_id = ?1",
-                params![old_scope],
+                "UPDATE track_choices SET scope_id = ?1 WHERE scope_id = ?2",
+                params![new_scope, old_scope],
             )?;
         }
     }
+    conn.execute(
+        "DELETE FROM track_choices WHERE scope_id = ?1",
+        params![old_scope],
+    )?;
     Ok(())
 }
 
@@ -484,7 +478,7 @@ pub(crate) fn apply_links_batch_in_tx(
             } else {
                 None
             };
-            transfer_track_preference(conn, &format!("movie:{old_movie}"), new_scope.as_deref())?;
+            transfer_track_choices(conn, &format!("movie:{old_movie}"), new_scope.as_deref())?;
             conn.execute(
                 "DELETE FROM movies WHERE id = ?1",
                 params![*old_movie as i64],
@@ -541,7 +535,7 @@ pub(crate) fn apply_links_batch_in_tx(
             let new_scope = fallback_target_show
                 .filter(|target| target != show_id)
                 .map(|id| format!("show:{id}"));
-            transfer_track_preference(conn, &format!("show:{show_id}"), new_scope.as_deref())?;
+            transfer_track_choices(conn, &format!("show:{show_id}"), new_scope.as_deref())?;
             conn.execute("DELETE FROM shows WHERE id = ?1", params![*show_id as i64])?;
         } else {
             delete_empty_seasons(conn, *show_id)?;
@@ -1253,7 +1247,7 @@ impl VeloxDatabase {
             )?;
         }
         recompute_movie_added(&tx, into_movie_id)?;
-        transfer_track_preference(
+        transfer_track_choices(
             &tx,
             &format!("movie:{from_movie_id}"),
             Some(&format!("movie:{into_movie_id}")),
@@ -1389,7 +1383,7 @@ impl VeloxDatabase {
                 recompute_episode_added(&tx, old_episode_id)?;
             }
         }
-        transfer_track_preference(
+        transfer_track_choices(
             &tx,
             &format!("show:{from_show_id}"),
             Some(&format!("show:{into_show_id}")),
