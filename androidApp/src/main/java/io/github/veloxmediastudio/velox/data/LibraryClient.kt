@@ -1,6 +1,7 @@
 package io.github.veloxmediastudio.velox.data
 
 import io.github.veloxmediastudio.velox.BuildConfig
+import io.github.veloxmediastudio.velox.data.model.FileDetail
 import io.github.veloxmediastudio.velox.data.model.LibraryEntry
 import io.github.veloxmediastudio.velox.data.model.MovieDetail
 import io.github.veloxmediastudio.velox.data.model.ShowDetail
@@ -11,6 +12,7 @@ interface LibraryClient {
     suspend fun showDetail(id: Long): ShowDetail
     suspend fun setMovieWatched(id: Long, watched: Boolean): MovieDetail
     suspend fun setShowWatched(id: Long, watched: Boolean): ShowDetail
+    suspend fun fileDetail(fileId: Long): FileDetail? = null
 }
 
 /** Release placeholder until the Rust library is connected. */

@@ -55,7 +55,9 @@ data class VeloxColors(
     val sh2: Color,
     val hv: Color,
     val isDark: Boolean,
-)
+) {
+    val t3: Color get() = ft
+}
 
 val VeloxDarkColors = VeloxColors(
     g = Color(0xFF0A0A0C),
@@ -200,6 +202,7 @@ object VeloxType {
         lineHeight = 16.sp,
         fontWeight = FontWeight.Normal,
     )
+    val micro: TextStyle = tiny
     val button = TextStyle(
         fontFamily = FontFamily.Default,
         fontSize = 16.sp,

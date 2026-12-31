@@ -86,6 +86,7 @@ RUNTIME_DIRECT = [
     ("androidx.compose.material", "material-icons-extended", MATERIAL_ICONS_VERSION),
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
+    ("net.java.dev.jna", "jna", "5.15.0", "aar"),
     ("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
 ]
 COMPILER_DIRECT = [
@@ -826,16 +827,21 @@ class MetadataLoader:
         raise BuildError(f"dependency metadata not found for {group}:{artifact}:{version}: {last}")
 
 
-def resolve_group(direct: list[tuple[str, str, str | None]], loader: MetadataLoader,
+def resolve_group(direct: list[tuple[str, ...]], loader: MetadataLoader,
                   prefer_android: bool = True) -> list[dict]:
     dep_requests: dict[tuple[str, str], set[str]] = {}
     cons_requests: dict[tuple[str, str], set[str]] = {}
+    packaging_overrides: dict[tuple[str, str], str] = {}
     processed: set[tuple[tuple[str, str], str]] = set()
     infos: dict[tuple[tuple[str, str], str], dict] = {}
 
-    for g, a, v in direct:
+    for entry in direct:
+        g, a, v = entry[0], entry[1], entry[2]
+        pkg = entry[3] if len(entry) > 3 else None
         require(bool(v), f"no version for direct dependency {g}:{a}")
         dep_requests.setdefault((g, a), set()).add(v)
+        if pkg:
+            packaging_overrides[(g, a)] = pkg
 
     chosen: dict[tuple[str, str], str] = {}
     while True:
@@ -877,6 +883,18 @@ def resolve_group(direct: list[tuple[str, str, str | None]], loader: MetadataLoa
         artifact = info.get("artifact")
         if not artifact:
             continue
+        artifact = dict(artifact)
+        override = packaging_overrides.get(key)
+        if override and artifact["packaging"] != override:
+            old_ext = f".{artifact['packaging']}"
+            new_ext = f".{override}"
+            if artifact["url"].endswith(old_ext):
+                artifact["url"] = artifact["url"][:-len(old_ext)] + new_ext
+            if artifact["filename"].endswith(old_ext):
+                artifact["filename"] = artifact["filename"][:-len(old_ext)] + new_ext
+            artifact["packaging"] = override
+            artifact["sha256"] = None
+            artifact["size"] = None
         coord = artifact["coordinate"]
         if coord in by_actual:
             require(
@@ -885,7 +903,7 @@ def resolve_group(direct: list[tuple[str, str, str | None]], loader: MetadataLoa
                 f"conflicting artifacts for {coord}",
             )
         else:
-            by_actual[coord] = dict(artifact)
+            by_actual[coord] = artifact
     return [by_actual[coord] for coord in sorted(by_actual)]
 
 
@@ -1524,6 +1542,12 @@ def compiler_paths(artifact_paths: dict[str, Path], lock: dict) -> tuple[list[Pa
 def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
                          artifact_paths: dict[str, Path], runtime: dict, r_jar: Path,
                          jobs: int) -> Path:
+    uniffi_kt = SRC_ROOT / "main" / "java" / "uniffi" / "velox_ffi" / "velox_ffi.kt"
+    require(
+        uniffi_kt.is_file(),
+        "UniFFI Kotlin bindings are missing (androidApp/src/main/java/uniffi/velox_ffi/velox_ffi.kt). "
+        "Generate them with ./scripts/generate-bindings.sh or ./scripts/build-android.sh",
+    )
     sources = variant_sources(variant)
     require(bool(sources), f"no Kotlin sources found for {variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
