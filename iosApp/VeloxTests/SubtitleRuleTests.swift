@@ -109,4 +109,52 @@ struct SubtitleRuleTests {
         #expect(read.backing == .black)
         #expect(read.face == SubtitleChoice().face)
     }
+
+    /// The dark `points` above the bottom edge.
+    private func dark(_ stops: [SubtitleShade.Stop], _ points: Double, _ height: Double) -> Double {
+        let location = 1 - points / height
+        guard let next = stops.firstIndex(where: { $0.location >= location }), next > 0 else { return stops[0].opacity }
+        let (from, to) = (stops[next - 1], stops[next])
+        return from.opacity + (to.opacity - from.opacity) * (location - from.location) / (to.location - from.location)
+    }
+
+    @Test(arguments: SubtitleShade.Layout.allCases) func withNoSubtitleTheShadeIsTheDesigns(layout: SubtitleShade.Layout) {
+        #expect(SubtitleShade.stops(height: 700, foot: nil, layout: layout) == SubtitleShade.plain(layout))
+    }
+
+    @Test func theShadeStaysLightOverTheTextAndTurnsDarkUnderIt() {
+        let cases: [(SubtitleShade.Layout, Double, Double, Double, Double)] = [
+            // layout, window height, foot, progress bar, times
+            (.sideways, 402, 122, 96, 76), (.pad, 834, 136, 105, 83),
+            (.pad, 1210, 136, 105, 83), (.mac, 760, 116, 92, 72),
+        ]
+        for (layout, height, foot, bar, times) in cases {
+            let stops = SubtitleShade.stops(height: height, foot: foot, layout: layout)
+            for above in stride(from: foot, through: foot + 70, by: 5) {
+                #expect(dark(stops, above, height) <= 0.2)
+            }
+            #expect(dark(stops, bar, height) >= 0.5)
+            #expect(dark(stops, times, height) >= 0.55)
+            #expect(stops.last?.opacity == SubtitleShade.plain(layout).last?.opacity)
+            darkens(stops)
+        }
+    }
+
+    @Test func theUprightShadeReachesTheTitle() {
+        let (height, foot) = (874.0, 300.0)
+        let stops = SubtitleShade.stops(height: height, foot: foot, layout: .upright)
+        #expect(dark(stops, foot, height) <= 0.2)
+        #expect(dark(stops, foot + 70, height) <= 0.2)
+        #expect(dark(stops, foot - 36, height) >= 0.69)
+        #expect(stops.last?.opacity == 0.88)
+        darkens(stops)
+    }
+
+    /// Below the clear middle the shade only gets darker, in order.
+    private func darkens(_ stops: [SubtitleShade.Stop]) {
+        for (above, below) in zip(stops.dropFirst(), stops.dropFirst(2)) {
+            #expect(below.location >= above.location)
+            #expect(below.opacity >= above.opacity)
+        }
+    }
 }

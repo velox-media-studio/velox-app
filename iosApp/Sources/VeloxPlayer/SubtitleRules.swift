@@ -98,7 +98,7 @@ public enum SubtitleLift {
     public static let pad = 136.0
     public static let mac = 116.0
     /// Held upright, over the lower controls.
-    public static let uprightGap = 8.0
+    public static let uprightGap = 22.0
 
     /// The player's own margin under text subtitles, in 720 lines. It grows
     /// with their size.
@@ -132,6 +132,76 @@ public enum SubtitleLift {
         guard needed > margin else { return 0 }
         let share = (needed - margin) / (picture.height - margin)
         return min(max((share * 1000).rounded(.up) / 10, 0), 100)
+    }
+}
+
+/// The dark behind the controls. It lies over the video layer, subtitles
+/// included, so with a subtitle chosen its lower half stays light over the text
+/// and only then turns dark.
+public enum SubtitleShade {
+    public enum Layout: CaseIterable, Sendable { case sideways, upright, pad, mac }
+
+    /// `location` from 0 at the top of the window to 1 at its bottom.
+    public struct Stop: Equatable, Sendable {
+        public var location: Double
+        public var opacity: Double
+
+        public init(_ location: Double, _ opacity: Double) {
+            self.location = location
+            self.opacity = opacity
+        }
+    }
+
+    /// The most over the text.
+    public static let overText = 0.15
+    /// Room for two lines above their foot.
+    static let lines = 90.0
+    /// How far under the foot of upright subtitles the title is.
+    static let uprightTitle = 36.0
+
+    /// The gradient with no subtitle to read.
+    public static func plain(_ layout: Layout) -> [Stop] {
+        layout == .upright
+            ? [Stop(0, 0.6), Stop(0.18, 0), Stop(0.46, 0), Stop(0.62, 0.72), Stop(1, 0.88)]
+            : [Stop(0, 0.66), Stop(0.3, 0), Stop(0.48, 0), Stop(1, 0.82)]
+    }
+
+    /// `foot` is how far above the bottom edge the subtitles end, or where the
+    /// controls make them end when they are higher; nil with none chosen.
+    public static func stops(height: Double, foot: Double?, layout: Layout) -> [Stop] {
+        let plain = plain(layout)
+        guard let foot, height > 0, foot > 0, foot < height else { return plain }
+        let top = plain[1].location
+        let end = plain[plain.count - 1].opacity
+        // Points above the bottom edge and the dark wanted there, going down.
+        let below: [(Double, Double)] = switch layout {
+        case .upright: [(foot - uprightTitle, 0.7), (foot - 2 * uprightTitle, 0.78)]
+        case .sideways: [(96, 0.52), (76, 0.6)]
+        case .pad: [(105, 0.52), (83, 0.6)]
+        case .mac: [(92, 0.52), (72, 0.6)]
+        }
+        let footAt = max(1 - foot / height, top)
+        let clear = max(top, min(plain[2].location, 1 - (foot + lines) / height))
+        var stops = [plain[0], plain[1], Stop(clear, 0)]
+        func ease(to location: Double, _ opacity: Double) {
+            guard let from = stops.last, location > from.location, location < 1 else { return }
+            for step in [0.25, 0.5, 0.75, 1] {
+                let curve = step * step * (3 - 2 * step)
+                stops.append(Stop(
+                    from.location + (location - from.location) * step,
+                    from.opacity + (opacity - from.opacity) * curve))
+            }
+        }
+        ease(to: footAt, overText)
+        if let (points, opacity) = below.first { ease(to: 1 - points / height, opacity) }
+        for (points, opacity) in below.dropFirst() {
+            let location = 1 - points / height
+            if let last = stops.last, location > last.location, location < 1 {
+                stops.append(Stop(location, opacity))
+            }
+        }
+        stops.append(Stop(1, end))
+        return stops
     }
 }
 

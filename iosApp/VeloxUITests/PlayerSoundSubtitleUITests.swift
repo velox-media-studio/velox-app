@@ -101,12 +101,13 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         let wanted = isPad ? 136.0 : 122
         XCTAssertTrue(element(app, "playerProgress").waitForExistence(timeout: 5))
         sleep(2)
-        let up = try subtitleFoot(app, "lift-shown")
+        let (up, dimmed) = try subtitle(app, "lift-shown")
         tapPicture(app)
         XCTAssertTrue(element(app, "playerProgress").waitForNonExistence(timeout: 5))
         sleep(2)
-        let down = try subtitleFoot(app, "lift-hidden")
-        print("LIFT landscape: hidden \(down), shown \(up), wanted \(wanted)")
+        let (down, bright) = try subtitle(app, "lift-hidden")
+        print("LIFT landscape: hidden \(down), shown \(up), wanted \(wanted), red \(bright) to \(dimmed)")
+        XCTAssertGreaterThanOrEqual(dimmed, bright * 0.8)
         XCTAssertGreaterThanOrEqual(up, wanted)
         XCTAssertLessThanOrEqual(up, wanted + 6)
         XCTAssertLessThan(down, wanted - 30)
@@ -124,12 +125,13 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         XCTAssertTrue(title.waitForExistence(timeout: 5))
         sleep(2)
         let room = app.frame.height - title.frame.minY
-        let upright = try subtitleFoot(app, "lift-upright-shown")
+        let (upright, uprightDimmed) = try subtitle(app, "lift-upright-shown")
         tapPicture(app)
         XCTAssertTrue(title.waitForNonExistence(timeout: 5))
         sleep(2)
-        let plain = try subtitleFoot(app, "lift-upright-hidden")
-        print("LIFT upright: hidden \(plain), shown \(upright), title top \(room)")
+        let (plain, uprightBright) = try subtitle(app, "lift-upright-hidden")
+        print("LIFT upright: hidden \(plain), shown \(upright), title top \(room), red \(uprightBright) to \(uprightDimmed)")
+        XCTAssertGreaterThanOrEqual(uprightDimmed, uprightBright * 0.8)
         XCTAssertGreaterThanOrEqual(upright, room + 4)
         XCTAssertLessThan(plain, upright - 30)
     }
@@ -152,6 +154,23 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
             shot("\(name)-landscape-end")
             tap(app, "playerPanelClose")
         }
+    }
+
+    /// The shade on a bright picture, to look at.
+    @MainActor
+    func test06ShadeOnABrightPicture() throws {
+        let app = open("bright.mkv", keep: false)
+        pause(app)
+        shot("shade-sideways")
+        guard !isPad else { return }
+        XCUIDevice.shared.orientation = .portrait
+        sleep(3)
+        tap(app, "playerMore")
+        tap(app, "playerTab-picture")
+        tap(app, "playerFit-fill")
+        tap(app, "playerPanelClose")
+        sleep(2)
+        shot("shade-upright-fill")
     }
 
     /// Opens one of the test films by its path, lying down.
@@ -253,7 +272,7 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
 
     /// Points from the bottom of the screen to the lowest of the yellow text.
     @MainActor
-    private func subtitleFoot(_ app: XCUIApplication, _ name: String) throws -> Double {
+    private func subtitle(_ app: XCUIApplication, _ name: String) throws -> (foot: Double, red: Double) {
         shot(name)
         let image = XCUIScreen.main.screenshot().image
         // Drawn upright, as the page is seen.
@@ -268,19 +287,28 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
             data: &pixels, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
             space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue))
         context.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+        var foot: Int?
+        var reds: [Int] = []
         for y in stride(from: height - 1, through: 0, by: -1) {
-            var yellow = 0
+            if let foot, foot - y > 30 { break }
+            var yellow: [Int] = []
             for x in 0..<width {
                 let at = (y * width + x) * 4
                 // By proportion: the controls dim the picture. The bar's warm
                 // white has too much blue to count.
                 let red = Int(pixels[at]), green = Int(pixels[at + 1]), blue = Int(pixels[at + 2])
-                if red > 110, green > 110, blue * 2 < red, abs(red - green) < 60 { yellow += 1 }
+                if red > 110, green > 110, blue * 2 < red, abs(red - green) < 60 { yellow.append(red) }
             }
-            if yellow > 1 { return Double(height - 1 - y) }
+            guard yellow.count > 1 else { continue }
+            foot = foot ?? y
+            reds += yellow
         }
-        XCTFail("no yellow subtitle on screen: \(name)")
-        return 0
+        guard let foot else {
+            XCTFail("no yellow subtitle on screen: \(name)")
+            return (0, 0)
+        }
+        // The full colour of the letters, not their soft edges.
+        return (Double(height - 1 - foot), Double(reds.sorted()[reds.count * 9 / 10]))
     }
 
     @MainActor

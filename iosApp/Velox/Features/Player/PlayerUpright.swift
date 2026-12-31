@@ -137,16 +137,10 @@ struct PlayerUprightMeasure: View {
 
 /// The dark at both ends of the upright page, clear over the picture.
 struct PlayerUprightShade: View {
+    let stops: [Gradient.Stop]
+
     var body: some View {
-        LinearGradient(
-            stops: [
-                .init(color: .black.opacity(0.6), location: 0),
-                .init(color: .black.opacity(0), location: 0.18),
-                .init(color: .black.opacity(0), location: 0.46),
-                .init(color: .black.opacity(0.72), location: 0.62),
-                .init(color: .black.opacity(0.88), location: 1),
-            ],
-            startPoint: .top, endPoint: .bottom)
+        LinearGradient(stops: stops, startPoint: .top, endPoint: .bottom)
     }
 }
 
