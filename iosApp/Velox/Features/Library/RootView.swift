@@ -563,12 +563,13 @@ struct RootView: View {
     }
 
     /// Never over the big picture, which already offers the same thing, never
-    /// on a pushed page and never among the file sources.
+    /// on a pushed page, never among the file sources and never over search.
     private var showsAccessory: Bool {
         #if !os(macOS)
         if settingsOver != nil { return false }
         #endif
-        return app.library.resumeItem != nil && selectedTab != .settings && libraryPath.isEmpty
+        return app.library.resumeItem != nil && selectedTab != .settings && selectedTab != .search
+            && libraryPath.isEmpty
             && !selectedTab.isSources && (selectedTab != .library || pastHero)
     }
 

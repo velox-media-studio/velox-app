@@ -280,15 +280,47 @@ struct SearchTests {
         let (model, _) = make(client)
         // Return before the pause is over does not open a stale row.
         model.text = "a"
-        let target = await model.submit()
+        let target = await model.submit(opensTop: true)
         #expect(target == .media(movie(1, "top")))
         #expect(model.recent == ["a"])
         model.move(by: 1)
         model.move(by: 1)
-        #expect(await model.submit() == .file(file("f")))
+        #expect(await model.submit(opensTop: true) == .file(file("f")))
         #expect(!model.escape())
         #expect(model.text.isEmpty)
         #expect(model.escape())
+    }
+
+    @Test func theSearchKeyOnlyRemembersUnlessARowIsPicked() async {
+        let rows = [SearchRow(section: .files, target: .file(file("a"))),
+                    SearchRow(section: .files, target: .file(file("b")))]
+        #expect(SearchModel.returnTarget(rows: rows, selection: nil, opensTop: false) == nil)
+        #expect(SearchModel.returnTarget(rows: rows, selection: nil, opensTop: true) == .file(file("a")))
+        #expect(SearchModel.returnTarget(rows: rows, selection: rows[1].id, opensTop: false) == .file(file("b")))
+
+        let client = ScriptedSearch()
+        client.answers = ["a": found("top")]
+        let (model, _) = make(client)
+        model.text = "a"
+        #expect(await model.submit(opensTop: false) == nil)
+        #expect(model.recent == ["a"])
+    }
+
+    @Test func aChangeDuringAQueryIsAskedAboutAfterwards() async {
+        let client = ScriptedSearch()
+        client.held = ["a"]
+        let (model, clock) = make(client)
+        model.text = "a"
+        await clock.advance(by: SearchModel.debounce)
+        model.refresh()
+        model.refresh()
+        #expect(client.queries.count == 1)
+        client.answers = ["a": found("late")]
+        client.release("a")
+        await runReadyTasks()
+        await clock.advance(by: SearchModel.debounce)
+        #expect(client.queries.count == 2)
+        #expect(model.results?.best?.title == "late")
     }
 
     @Test func theSidebarListsOnlyCategoriesWithTitles() {

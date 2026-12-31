@@ -45,6 +45,12 @@ final class SearchUITests: XCTestCase {
                     : app.descendants(matching: .any)["searchNone"].firstMatch
                 XCTAssertTrue(marker.waitForExistence(timeout: 20), state)
                 sleep(1)
+                XCTAssertFalse(app.buttons["continueAccessory"].exists, "the resume bar covers search")
+                if state == "person" {
+                    XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists, "no back button")
+                } else if state != "recent" {
+                    print("SEARCH-TOP \(state) \(app.searchFields.firstMatch.frame.minY)")
+                }
                 shot("\(state)-\(appearance)")
                 app.terminate()
             }
@@ -82,6 +88,14 @@ final class SearchUITests: XCTestCase {
         XCUIDevice.shared.orientation = .portrait
         let portrait = launch("-uiPage", "search", "-uiCase", "search-results", "-uiAppearance", "dark")
         XCTAssertTrue(portrait.buttons["searchBest"].waitForExistence(timeout: 20))
+        sleep(1)
+        // The sidebar left open in landscape comes along; put it away.
+        let toggle = portrait.buttons.matching(NSPredicate(
+            format: "identifier CONTAINS[c] %@ OR label CONTAINS[c] %@ OR label CONTAINS %@",
+            "sidebar", "sidebar", "边栏")).firstMatch
+        if portrait.cells.containing(.staticText, identifier: "电影").firstMatch.exists, toggle.exists {
+            toggle.tap()
+        }
         sleep(2)
         shot("portrait")
         portrait.terminate()
@@ -104,9 +118,7 @@ final class SearchUITests: XCTestCase {
         let app = launch()
         add(app, address: address, user: user, password: password)
 
-        let tab = app.tabBars.buttons["搜索"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 20))
-        tab.tap()
+        go(app, "搜索")
         let field = isPad ? app.textFields["searchField"] : app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 8))
         type(app, field, "雾")
@@ -114,31 +126,104 @@ final class SearchUITests: XCTestCase {
         XCTAssertTrue(best.waitForExistence(timeout: 120), "the scan never found the title")
         sleep(3)
         shot("live-results")
+
+        // The search key puts the keyboard away and opens nothing.
+        field.typeText("\n")
+        XCTAssertTrue(app.keyboards.firstMatch.waitForNonExistence(timeout: 8), "the keyboard stayed")
+        XCTAssertFalse(app.buttons["backButton"].firstMatch.waitForExistence(timeout: 3), "something opened")
+        XCTAssertEqual(field.value as? String, "雾")
+
         best.tap()
         XCTAssertTrue(app.buttons["backButton"].firstMatch.waitForExistence(timeout: 15))
         shot("live-movie")
         app.buttons["backButton"].firstMatch.tap()
         XCTAssertTrue(best.waitForExistence(timeout: 8), "the results are gone after coming back")
-        XCTAssertEqual(field.value as? String, "雾")
 
-        // A folder opens among the sources.
-        let row = app.buttons.matching(
-            NSPredicate(format: "identifier == %@ AND label BEGINSWITH %@", "searchRow-files", "雾港 (2025)")).firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 30), "the folder never showed up")
-        row.tap()
+        // Searching from inside a folder puts that folder first.
+        go(app, "文件源")
+        if !row(app, "电影").waitForExistence(timeout: 5) {
+            let source = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "127.0.0.1")).firstMatch
+            XCTAssertTrue(source.waitForExistence(timeout: 10), "no source to open")
+            source.tap()
+        }
+        for folder in ["电影", "雾港 (2025)"] {
+            XCTAssertTrue(app.descendants(matching: .any).matching(
+                NSPredicate(format: "identifier BEGINSWITH %@", "sourceRow-")).firstMatch.waitForExistence(timeout: 20))
+            let entry = row(app, folder)
+            for _ in 0..<25 where !(entry.exists && entry.isHittable) { app.swipeUp() }
+            XCTAssertTrue(entry.isHittable, folder)
+            entry.tap()
+        }
+        go(app, "搜索")
+        let here = app.buttons.matching(
+            NSPredicate(format: "identifier == %@ AND label CONTAINS %@", "searchRow-here", "1080p"))
+        XCTAssertTrue(here.firstMatch.waitForExistence(timeout: 15), "nothing from the folder")
+        let heading = app.staticTexts["在“雾港 (2025)”里"]
+        XCTAssertTrue(heading.exists, "the folder group has no heading")
+        XCTAssertLessThan(heading.frame.minY, best.frame.minY, "the folder is not first")
+        shot("live-here")
+
+        // A video plays at once and closing it comes back to the results.
+        here.firstMatch.tap()
+        let close = app.buttons["playerClose"]
+        if !close.waitForExistence(timeout: 20) { app.windows.firstMatch.tap() }
+        XCTAssertTrue(close.waitForExistence(timeout: 8), "the video did not open")
+        sleep(2)
+        shot("live-player")
+        if !close.isHittable { app.windows.firstMatch.tap() }
+        close.tap()
+        XCTAssertTrue(here.firstMatch.waitForExistence(timeout: 15), "not back at the results")
+
+        here.firstMatch.press(forDuration: 1.3)
+        let show = app.buttons["在文件源里显示"]
+        XCTAssertTrue(show.waitForExistence(timeout: 8), "no menu")
+        shot("live-menu")
+        show.tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(
-            NSPredicate(format: "identifier BEGINSWITH %@", "sourceRow-")).firstMatch.waitForExistence(timeout: 20))
+            NSPredicate(format: "identifier BEGINSWITH %@ AND identifier CONTAINS %@", "sourceRow-", "1080p")
+        ).firstMatch.waitForExistence(timeout: 20), "the folder did not open")
         shot("live-folder")
 
-        // Back to search from inside that folder: its contents come first.
-        tab.tap()
+        // An episode opens its show at that episode.
+        go(app, "搜索")
         XCTAssertTrue(field.waitForExistence(timeout: 8))
+        replace(app, field, "三天后")
+        let episode = app.buttons["searchRow-episodes"].firstMatch
+        XCTAssertTrue(episode.waitForExistence(timeout: 30), "no episode")
+        episode.tap()
+        let title = app.staticTexts.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@ AND label ENDSWITH %@", "episodeTitle-", "三天后")).firstMatch
+        XCTAssertTrue(title.waitForExistence(timeout: 15), "the episode is not on the page")
+        sleep(1)
+        XCTAssertTrue(title.isHittable, "the page did not stop at the episode")
+        shot("live-episode")
+        app.buttons["backButton"].firstMatch.tap()
+
+        // More than a group holds.
+        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        replace(app, field, "20")
+        let more = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH %@", "searchMore-")).firstMatch
+        XCTAssertTrue(app.buttons["searchBest"].waitForExistence(timeout: 15))
+        if app.keyboards.firstMatch.exists { field.typeText("\n") }
+        for _ in 0..<12 where !(more.exists && more.isHittable) { app.swipeUp() }
+        XCTAssertTrue(more.isHittable, "no group has more")
+        more.tap()
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons.matching(
+            NSPredicate(format: "identifier BEGINSWITH %@", "searchRow-")).firstMatch.waitForExistence(timeout: 15))
+        sleep(2)
+        shot("live-more")
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(more.waitForExistence(timeout: 8), "not back at the results")
+
+        for _ in 0..<12 where !field.isHittable { app.swipeDown() }
         replace(app, field, "江晚渡")
         let person = app.buttons["searchRow-people"].firstMatch
         XCTAssertTrue(person.waitForExistence(timeout: 15))
         person.tap()
         XCTAssertTrue(app.staticTexts["personName"].waitForExistence(timeout: 8))
         XCTAssertTrue(app.buttons["searchPoster"].firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.navigationBars.buttons.firstMatch.exists, "no back button")
         sleep(2)
         shot("live-person")
         app.navigationBars.buttons.firstMatch.tap()
@@ -148,7 +233,67 @@ final class SearchUITests: XCTestCase {
         shot("live-recent")
     }
 
+    /// A hardware keyboard on the iPad: Command-F, arrows, Return and Escape.
+    @MainActor
+    func testPadHardwareKeys() throws {
+        try XCTSkipIf(!isPad, "iPad only")
+        let app = launch("-uiPage", "library")
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30)
+            || app.staticTexts.firstMatch.exists)
+        sleep(2)
+        app.typeKey("f", modifierFlags: .command)
+        let field = app.textFields["searchField"]
+        XCTAssertTrue(field.waitForExistence(timeout: 8), "Command-F")
+        sleep(1)
+        app.typeText("雾")
+        XCTAssertTrue(app.buttons["searchBest"].waitForExistence(timeout: 8), "typing after Command-F")
+        // Which of these the simulator delivers is written to the log, so one
+        // that does not arrive leaves the others to be tried.
+        let back = app.buttons["backButton"].firstMatch
+        app.typeKey(.downArrow, modifierFlags: [])
+        app.typeKey(.return, modifierFlags: [])
+        var opened = back.waitForExistence(timeout: 8)
+        print("SEARCH-KEYS arrow-then-key-return \(opened)")
+        if !opened {
+            app.typeKey("f", modifierFlags: .command)
+            app.typeKey(.downArrow, modifierFlags: [])
+            app.typeText("\n")
+            opened = back.waitForExistence(timeout: 8)
+            print("SEARCH-KEYS arrow-then-typed-return \(opened)")
+        }
+        if opened { back.tap() }
+        let person = app.buttons["searchRow-people"].firstMatch
+        XCTAssertTrue(person.waitForExistence(timeout: 8))
+        for _ in 0..<6 where !person.isHittable { app.swipeUp() }
+        person.tap()
+        XCTAssertTrue(app.staticTexts["personName"].waitForExistence(timeout: 8))
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.staticTexts["personName"].waitForNonExistence(timeout: 8), "Escape on a pushed page")
+        app.typeKey("f", modifierFlags: .command)
+        sleep(1)
+        app.typeKey(.escape, modifierFlags: [])
+        XCTAssertTrue(app.buttons["searchRecent"].firstMatch.waitForExistence(timeout: 8)
+            || app.staticTexts["searchHint"].exists, "Escape clears the field")
+    }
+
     // MARK: Steps
+
+    /// A tab, in the tab bar or in the iPad's sidebar. The keyboard's own
+    /// search key has the same label, so it is left out.
+    @MainActor
+    private func go(_ app: XCUIApplication, _ name: String) {
+        let inBar = app.tabBars.buttons[name].firstMatch
+        let tab = inBar.waitForExistence(timeout: 8)
+            ? inBar
+            : app.buttons.matching(NSPredicate(format: "label == %@ AND identifier != %@", name, "Search")).firstMatch
+        XCTAssertTrue(tab.waitForExistence(timeout: 20), name)
+        tab.tap()
+    }
+
+    @MainActor
+    private func row(_ app: XCUIApplication, _ name: String) -> XCUIElement {
+        app.descendants(matching: .any)["sourceRow-\(name)"].firstMatch
+    }
 
     @MainActor
     private func launch(_ arguments: String...) -> XCUIApplication {

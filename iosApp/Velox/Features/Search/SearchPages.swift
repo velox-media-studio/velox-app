@@ -65,6 +65,7 @@ struct SearchPersonPage: View {
             .searchPushedTop()
         }
         .background(palette.background.ignoresSafeArea())
+        .modifier(SearchPushedPage())
         .task { if works == nil { await load() } }
     }
 
@@ -123,6 +124,7 @@ struct SearchGroupPageView: View {
             .searchPushedTop()
         }
         .background(palette.background.ignoresSafeArea())
+        .modifier(SearchPushedPage())
         .task { if page == nil { await load() } }
     }
 
@@ -134,5 +136,30 @@ struct SearchGroupPageView: View {
         } catch {
             failed = true
         }
+    }
+}
+
+/// A page over the results: Escape goes back, and the Mac gets the same back
+/// button as the title pages. iPhone and iPad keep the system's.
+private struct SearchPushedPage: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+
+    func body(content: Content) -> some View {
+        content
+            #if os(macOS)
+            .navigationBarBackButtonHidden(true)
+            .toolbar {
+                VeloxBackToolbarItem(button: VeloxBackButton(
+                    color: VeloxPalette.palette(for: colorScheme).text, darkScrim: false, isCompact: false
+                ) { dismiss() })
+            }
+            #endif
+            .background {
+                Button("a11y.back") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                    .opacity(0)
+                    .accessibilityHidden(true)
+            }
     }
 }

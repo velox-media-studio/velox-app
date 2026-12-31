@@ -93,6 +93,10 @@ struct SearchScreen<Detail: View>: View {
                 .textInputAutocapitalization(.never)
                 .navigationTitle(Text(verbatim: text("title")))
                 .toolbarTitleDisplayMode(.inline)
+                // The page keeps its name for VoiceOver without showing it.
+                .toolbar(removing: .title)
+                .accessibilityElement(children: .contain)
+                .accessibilityLabel(Text(verbatim: text("title")))
                 .overlay(alignment: .top) {
                     if model.isSlow {
                         ProgressView()
@@ -153,8 +157,8 @@ struct SearchScreen<Detail: View>: View {
             .focused($focused)
             .submitLabel(.search)
             .onSubmit {
+                if Self.isMac { focused = true }
                 submit()
-                focused = true
             }
             .onKeyPress(.downArrow) {
                 model.move(by: 1)
@@ -240,9 +244,12 @@ struct SearchScreen<Detail: View>: View {
 
     // MARK: Actions
 
+    /// On a touch screen the search key only puts the keyboard away, unless
+    /// the arrow keys picked a row.
     private func submit() {
+        if !Self.isMac, model.selection == nil { focused = false }
         Task {
-            if let target = await model.submit() { open(target) }
+            if let target = await model.submit(opensTop: Self.isMac) { open(target) }
         }
     }
 

@@ -1155,6 +1155,55 @@ struct SidebarHider: UIViewControllerRepresentable {
 }
 #endif
 
+/// The round back button of pages that draw their own.
+struct VeloxBackButton: View {
+    let color: Color
+    let darkScrim: Bool
+    let isCompact: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            ZStack {
+                if darkScrim {
+                    Circle().fill(Color(hex: 0x0A0A0C).opacity(0.42))
+                }
+                Image(systemName: "chevron.left")
+                    .font(.system(size: 17, weight: .semibold))
+                    .foregroundStyle(color)
+            }
+            .frame(width: 44, height: 44)
+            .contentShape(Circle())
+            #if os(iOS)
+            .offset(x: veloxBackButtonLeadingOffset(isCompact: isCompact))
+            #endif
+        }
+        .frame(width: 44, height: 44)
+        .contentShape(Circle())
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("a11y.back"))
+        .accessibilityIdentifier("backButton")
+    }
+}
+
+/// Puts the back button at the leading end of the toolbar.
+struct VeloxBackToolbarItem: ToolbarContent {
+    let button: VeloxBackButton
+
+    var body: some ToolbarContent {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            ToolbarItem(placement: .veloxLeading) { button }
+                .sharedBackgroundVisibility(.hidden)
+        } else {
+            ToolbarItem(placement: .veloxLeading) { button }
+        }
+        #else
+        ToolbarItem(placement: .veloxLeading) { button }
+        #endif
+    }
+}
+
 extension ToolbarItemPlacement {
     static var veloxLeading: ToolbarItemPlacement {
         #if os(iOS)

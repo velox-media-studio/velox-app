@@ -335,16 +335,7 @@ struct SeriesDetailLoadedView: View {
         }
         #endif
         .toolbar {
-            #if os(iOS)
-            if #available(iOS 26.0, *) {
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-                    .sharedBackgroundVisibility(.hidden)
-            } else {
-                ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-            }
-            #else
-            ToolbarItem(placement: .veloxLeading) { backButtonLabel }
-            #endif
+            VeloxBackToolbarItem(button: backButton)
             if isCompact && showNavTitle {
                 ToolbarItem(placement: .principal) {
                     Text(verbatim: detail.show.title)
@@ -383,29 +374,10 @@ struct SeriesDetailLoadedView: View {
         }
     }
 
-    private var backButtonLabel: some View {
-        Button {
-            dismiss()
-        } label: {
-            ZStack {
-                if backButtonUsesDarkScrim {
-                    Circle().fill(Color(hex: 0x0A0A0C).opacity(0.42))
-                }
-                Image(systemName: "chevron.left")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(backButtonColor)
-            }
-            .frame(width: 44, height: 44)
-            .contentShape(Circle())
-            #if os(iOS)
-            .offset(x: veloxBackButtonLeadingOffset(isCompact: isCompact))
-            #endif
-        }
-        .frame(width: 44, height: 44)
-        .contentShape(Circle())
-        .buttonStyle(.plain)
-        .accessibilityLabel(Text("a11y.back"))
-        .accessibilityIdentifier("backButton")
+    private var backButton: VeloxBackButton {
+        VeloxBackButton(
+            color: backButtonColor, darkScrim: backButtonUsesDarkScrim, isCompact: isCompact
+        ) { dismiss() }
     }
 
     private func seasonName(_ season: SeasonDetail) -> String {

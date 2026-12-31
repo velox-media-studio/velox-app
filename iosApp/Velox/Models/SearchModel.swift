@@ -129,6 +129,8 @@ final class SearchModel {
     @ObservationIgnored private var asked = ""
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var pending = false
+    /// The library changed while a query was on its way.
+    @ObservationIgnored private var stale = false
     @ObservationIgnored private var querying: Task<Void, Never>?
     @ObservationIgnored private var spinning: Task<Void, Never>?
 
@@ -170,6 +172,7 @@ final class SearchModel {
         querying?.cancel()
         spinning?.cancel()
         pending = false
+        stale = false
         isSlow = false
     }
 
@@ -178,6 +181,7 @@ final class SearchModel {
         spinning?.cancel()
         generation += 1
         pending = true
+        stale = false
         let number = generation
         let typed = trimmed
         let scope = scope
@@ -226,6 +230,10 @@ final class SearchModel {
         pending = false
         spinning?.cancel()
         isSlow = false
+        if stale {
+            stale = false
+            refresh()
+        }
     }
 
     /// The letters without their spaces, when the text is nothing but Latin
@@ -243,11 +251,16 @@ final class SearchModel {
         ask(after: nil)
     }
 
-    /// Asks again after the library changed. A query already on its way, or a
-    /// page on top, is left alone.
+    /// Asks again after the library changed. A query already on its way may
+    /// have read it too early, so it is asked once more when that one is back.
+    /// With a page on top nothing is asked.
     func refresh() {
-        guard !isIdle, !pending, path.isEmpty else { return }
-        ask(after: Self.debounce)
+        guard !isIdle, path.isEmpty else { return }
+        if pending {
+            stale = true
+        } else {
+            ask(after: Self.debounce)
+        }
     }
 
     /// The user came to search, from a folder or from somewhere else.
@@ -289,16 +302,26 @@ final class SearchModel {
         selection = next < 0 ? nil : rows[min(next, rows.count - 1)].id
     }
 
-    /// Return: what to open, once the answer for what is typed is there.
-    func submit() async -> SearchTarget? {
+    /// What Return opens: the row the arrow keys are on. With `opensTop`, the
+    /// first row when they are on none.
+    nonisolated static func returnTarget(
+        rows: [SearchRow], selection: String?, opensTop: Bool
+    ) -> SearchTarget? {
+        (rows.first { $0.id == selection } ?? (opensTop ? rows.first : nil))?.target
+    }
+
+    /// Return, or the search key: remembers the word and says what to open,
+    /// once the answer for what is typed is there.
+    func submit(opensTop: Bool) async -> SearchTarget? {
         guard !isIdle else { return nil }
         record()
+        guard opensTop || selection != nil else { return nil }
         if pending {
             ask(after: nil)
             await querying?.value
         }
         guard !pending, answeredText == trimmed, let rows = results?.rows else { return nil }
-        return (rows.first { $0.id == selection } ?? rows.first)?.target
+        return Self.returnTarget(rows: rows, selection: selection, opensTop: opensTop)
     }
 
     /// Escape clears the field first. True when there was nothing to clear.
