@@ -548,6 +548,15 @@ async fn awkward_names(kind: Kind) {
     if kind != Kind::Smb {
         wanted.push("what?.mkv");
     }
+    // A Mac's disk takes the two spellings of "café" for one name, so only one
+    // of them can exist there. Linux, where CI runs this, keeps both.
+    let probe = rig.disk.join("caf\u{e9}.probe");
+    std::fs::write(&probe, []).unwrap();
+    if rig.disk.join("cafe\u{301}.probe").exists() {
+        eprintln!("skipping the decomposed \"café\": this disk takes it for the composed one");
+        wanted.retain(|name| *name != "cafe\u{301}.mkv");
+    }
+    std::fs::remove_file(&probe).unwrap();
     // Each file has its own length, so playing the wrong one shows.
     let length = |name: &str| 4_000 + 500 * wanted.iter().position(|n| *n == name).unwrap() as u64;
     for name in &wanted {

@@ -537,6 +537,9 @@ impl Search<'_> {
         if shows.is_empty() {
             return Ok(());
         }
+        // The show is recognised, so none of its episode files is listed again,
+        // such as episode 13 or 23 for a query that ends in "3".
+        matched.shows.extend(shows.keys().copied());
         let mut stmt = self.conn.prepare(
             "SELECT id, show_id, season_number, episode_number FROM episodes
              WHERE (?1 IS NULL OR season_number = ?1) AND (?2 IS NULL OR episode_number = ?2)",
@@ -562,7 +565,8 @@ impl Search<'_> {
     }
 
     /// Files already shown above as a movie or episode. A show found by its
-    /// title stands for the files of all its episodes.
+    /// title, or named beside an episode number, stands for the files of all its
+    /// episodes.
     fn covered_files(
         &self,
         matched: &Matched,

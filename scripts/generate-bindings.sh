@@ -7,7 +7,11 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     EXT="dylib"
 fi
 
-LIB="${ROOT_DIR}/target/debug/libvelox_ffi.${EXT}"
+LIB="${CARGO_TARGET_DIR:-${ROOT_DIR}/target}/debug/libvelox_ffi.${EXT}"
+
+# The bindings describe the library on disk, so bring it up to date first.
+cd "${ROOT_DIR}"
+cargo build -p velox-ffi
 
 cargo run -p velox-ffi --bin uniffi-bindgen -- generate \
     --library "${LIB}" \

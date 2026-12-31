@@ -1,7 +1,7 @@
 //! Reading what the user typed: words, episode numbers and match ranks.
 
 use crate::search_index::SEP;
-use crate::util::{mapped_search_chars, normalize_search, search_fold};
+use crate::util::{mapped_search_chars, normalize_search, pinyin_typed, search_fold};
 use rusqlite::types::Value;
 
 pub(crate) const EXACT: u32 = 0;
@@ -21,15 +21,16 @@ struct Word {
 struct Needle {
     exact: String,
     prefix: String,
-    pinyin: bool,
+    /// The needle for a pinyin prefix, for two or more letters.
+    pinyin: Option<String>,
 }
 
 impl Needle {
-    fn new(query: &str) -> Self {
+    fn new(query: &str, typed: &str) -> Self {
         Self {
             exact: format!("{SEP}{query}{SEP}"),
             prefix: format!("{SEP}{query}"),
-            pinyin: eligible_pinyin(query),
+            pinyin: pinyin_needle(typed),
         }
     }
 }
@@ -44,6 +45,10 @@ fn eligible_pinyin(word: &str) -> bool {
     word.len() >= 2 && word.bytes().all(|byte| byte.is_ascii_alphabetic())
 }
 
+fn pinyin_needle(typed: &str) -> Option<String> {
+    eligible_pinyin(typed).then(|| format!("{SEP}{typed}"))
+}
+
 fn year_of(word: &str) -> Option<i64> {
     (word.len() == 4 && word.bytes().all(|byte| byte.is_ascii_digit()))
         .then(|| word.parse().ok())
@@ -56,17 +61,21 @@ impl Terms {
         let raw: Vec<&str> = words.into_iter().collect();
         // Punctuation between words means nothing, unless it is all there is.
         let symbols_only = raw.iter().all(|word| normalize_search(word).is_empty());
-        let words: Vec<Word> = raw
+        // Each word as text, and as pinyin would be typed.
+        let (words, typed): (Vec<Word>, Vec<String>) = raw
             .iter()
             .filter(|word| symbols_only || !normalize_search(word).is_empty())
-            .map(|word| search_fold(word))
-            .filter(|word| !word.is_empty())
-            .map(|text| Word {
-                pinyin: eligible_pinyin(&text).then(|| format!("{SEP}{text}")),
-                year: year_of(&text),
-                text,
+            .map(|word| (search_fold(word), search_fold(&pinyin_typed(word))))
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, typed)| {
+                let word = Word {
+                    pinyin: pinyin_needle(&typed),
+                    year: year_of(&text),
+                    text,
+                };
+                (word, typed)
             })
-            .collect();
+            .unzip();
         if words.is_empty() {
             return None;
         }
@@ -76,9 +85,16 @@ impl Terms {
             .filter(|word| word.year.is_none())
             .map(|word| word.text.as_str())
             .collect();
-        let mut needles = vec![Needle::new(&all)];
+        let typed_all: String = typed.concat();
+        let typed_without_years: String = words
+            .iter()
+            .zip(&typed)
+            .filter(|(word, _)| word.year.is_none())
+            .map(|(_, typed)| typed.as_str())
+            .collect();
+        let mut needles = vec![Needle::new(&all, &typed_all)];
         if !without_years.is_empty() && without_years != all {
-            needles.push(Needle::new(&without_years));
+            needles.push(Needle::new(&without_years, &typed_without_years));
         }
         Some(Self { words, needles })
     }
@@ -122,7 +138,11 @@ impl Terms {
             }
             if text.contains(&needle.prefix) {
                 rank = rank.min(PREFIX);
-            } else if needle.pinyin && pinyin.contains(&needle.prefix) {
+            } else if needle
+                .pinyin
+                .as_ref()
+                .is_some_and(|typed| pinyin.contains(typed))
+            {
                 rank = rank.min(PINYIN_PREFIX);
             }
         }

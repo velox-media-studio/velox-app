@@ -1,41 +1,24 @@
 mod common;
 
 use common::*;
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio_util::sync::CancellationToken;
 use velox_library::LibraryPipeline;
 use velox_scan::ScanOptions;
-use velox_test_support::{fdir, ffile, FakeFs};
+use velox_test_support::{fdir, ffile, FakeFs, ScratchDir};
 
-fn temp_db_path(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "velox_perf_rescan_{}_{}_{}",
-        tag,
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
-    std::fs::create_dir_all(&dir).unwrap();
-    dir.join("library.sqlite")
+fn scratch(tag: &str) -> ScratchDir {
+    ScratchDir::new(
+        env!("CARGO_TARGET_TMPDIR"),
+        &format!("velox_perf_rescan_{tag}"),
+    )
 }
-
-fn cleanup_db(path: &Path) {
-    let _ = std::fs::remove_file(path);
-    let _ = std::fs::remove_file(format!("{}-wal", path.display()));
-    let _ = std::fs::remove_file(format!("{}-shm", path.display()));
-    if let Some(parent) = path.parent() {
-        let _ = std::fs::remove_dir_all(parent);
-    }
-}
-
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 #[ignore = "release-only: flat 300 shows / 5000 files + 100k archive rescan"]
 async fn flat_library_one_new_file_rescan_under_one_second() {
-    let path = temp_db_path("flat");
+    let dir = scratch("flat");
+    let path = dir.db();
     let db = Arc::new(velox_storage::VeloxDatabase::open(&path).unwrap());
     let source = create_source(&db);
     {
@@ -108,7 +91,6 @@ async fn flat_library_one_new_file_rescan_under_one_second() {
         "rescan took {:.3}s",
         elapsed.as_secs_f64()
     );
-    cleanup_db(&path);
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -206,7 +188,8 @@ async fn top_folder_hundred_thousand_files_chunked() {
     }
     fs.set_folder("Top", top_entries);
     fs.set_folder("", vec![fdir("", "Top")]);
-    let db_path = temp_db_path("top100k");
+    let dir = scratch("top100k");
+    let db_path = dir.db();
     let db = Arc::new(velox_storage::VeloxDatabase::open(&db_path).unwrap());
     let source = create_source(&db);
     let pipeline = LibraryPipeline::new(Arc::clone(&db), pipeline_options());
@@ -225,7 +208,6 @@ async fn top_folder_hundred_thousand_files_chunked() {
         report.files_ignored
     );
     assert_eq!(report.scan.files_scanned, (shows * episodes) as u64);
-    cleanup_db(&db_path);
 }
 
 #[allow(dead_code)]
