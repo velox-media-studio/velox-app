@@ -33,6 +33,7 @@ import uniffi.velox_ffi.FfiPlayerSession
 import uniffi.velox_ffi.FfiPlayerState
 import uniffi.velox_ffi.FfiSeekMode
 import uniffi.velox_ffi.FfiStartAt
+import uniffi.velox_ffi.FfiSubtitlePlacement
 import uniffi.velox_ffi.FfiTrackType
 import uniffi.velox_ffi.defaultPlayerConfig
 import java.io.File
@@ -82,6 +83,7 @@ data class PlayerUiState(
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
     val videoHdr: HdrFormat = HdrFormat.Sdr,
+    val picture: PictureSettings = PictureSettings(),
     val audioDelayMs: Long = 0L,
     val subtitleDelayMs: Long = 0L,
     val audioTracks: List<PlayerTrackItem> = emptyList(),
@@ -117,12 +119,17 @@ class PlayerController(
     private val onCloseRequested: () -> Unit,
 ) {
     private val appContext = context.applicationContext
+    private val pictureStore = PictureStore(
+        appContext.getSharedPreferences("velox_prefs", Context.MODE_PRIVATE),
+    )
     private val controlExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "velox-player-control").apply { isDaemon = true }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(
+        PlayerUiState(picture = PictureSettings(general = pictureStore.loadGeneral())),
+    )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private val _position = MutableStateFlow(PlayerPositionState())
@@ -201,6 +208,7 @@ class PlayerController(
                     videoWidth = state.video.width.toInt(),
                     videoHeight = state.video.height.toInt(),
                     videoHdr = state.video.hdr.toModel(),
+                    picture = PictureSettings.fromFfi(state.picture),
                     audioDelayMs = state.audioDelayMs,
                     subtitleDelayMs = state.subtitleDelayMs,
                     audioTracks = tracks.filter { it.type == FfiTrackType.AUDIO },
@@ -257,9 +265,14 @@ class PlayerController(
     fun open(target: PlayTarget) {
         currentTarget = target
         pauseRules.onUserAction()
+        val restoredPicture = PictureSettings(
+            general = pictureStore.loadGeneral(),
+            shape = pictureStore.loadShape(PictureRules.shapeKey(target)),
+        )
         _uiState.value = PlayerUiState(
             title = target.displayTitle,
             status = FfiPlaybackStatus.LOADING,
+            picture = restoredPicture,
         )
         _position.value = PlayerPositionState(positionMs = target.startMs)
         registerAudioSystem()
@@ -276,6 +289,7 @@ class PlayerController(
                 }
                 return@execute
             }
+            runCatching { activeSession.setPicture(restoredPicture.toFfi()) }
 
             val startAt = if (target.startMs > 0L) {
                 FfiStartAt.Position(target.startMs.toULong())
@@ -445,6 +459,80 @@ class PlayerController(
                 val name = uri.lastPathSegment?.substringAfterLast('/')
                 active.addSubtitleFd(fd, name, null, null, true)
             }
+        }
+    }
+
+    fun setPicture(next: PictureSettings) {
+        _uiState.update { it.copy(picture = next) }
+        pictureStore.saveGeneral(next.general)
+        pictureStore.saveShape(PictureRules.shapeKey(currentTarget), next.shape)
+        controlExecutor.execute {
+            runCatching { session?.setPicture(next.toFfi()) }
+        }
+    }
+
+    fun setFit(fit: PictureFit) {
+        val cur = _uiState.value.picture
+        if (cur.general.fit == fit) return
+        setPicture(cur.copy(general = cur.general.copy(fit = fit)))
+    }
+
+    fun cycleFit(): PictureFit {
+        val nextFit = _uiState.value.picture.general.fit.next()
+        setFit(nextFit)
+        return nextFit
+    }
+
+    fun setAspect(aspect: PictureAspect) {
+        val cur = _uiState.value.picture
+        if (cur.shape.aspect == aspect) return
+        setPicture(cur.copy(shape = cur.shape.copy(aspect = aspect)))
+    }
+
+    fun rotateClockwise(): Int {
+        val cur = _uiState.value.picture
+        val nextShape = cur.shape.rotatedClockwise()
+        setPicture(cur.copy(shape = nextShape))
+        return nextShape.normalizedRotation
+    }
+
+    fun updateColour(transform: (PictureGeneral) -> PictureGeneral) {
+        val cur = _uiState.value.picture
+        setPicture(cur.copy(general = transform(cur.general)))
+    }
+
+    fun resetColour() {
+        val cur = _uiState.value.picture
+        if (!cur.general.hasColourChanges) return
+        setPicture(cur.copy(general = cur.general.resetColour()))
+    }
+
+    fun setHdrPassthrough(enabled: Boolean) {
+        val cur = _uiState.value.picture
+        if (cur.general.hdrPassthrough == enabled) return
+        setPicture(cur.copy(general = cur.general.copy(hdrPassthrough = enabled)))
+    }
+
+    fun setDeinterlace(mode: PictureDeinterlace) {
+        val cur = _uiState.value.picture
+        if (cur.general.deinterlace == mode) return
+        setPicture(cur.copy(general = cur.general.copy(deinterlace = mode)))
+    }
+
+    fun setHardwareDecoding(enabled: Boolean) {
+        val cur = _uiState.value.picture
+        if (cur.general.hardwareDecoding == enabled) return
+        setPicture(cur.copy(general = cur.general.copy(hardwareDecoding = enabled)))
+    }
+
+    fun setSubtitlePlacement(belowPicture: Boolean, scalePercent: Int = 100, pictureOnTop: Boolean = false) {
+        val placement = FfiSubtitlePlacement(
+            belowPicture = belowPicture,
+            scalePercent = scalePercent.coerceIn(50, 400).toUInt(),
+            pictureOnTop = pictureOnTop,
+        )
+        controlExecutor.execute {
+            runCatching { session?.setSubtitlePlacement(placement) }
         }
     }
 
