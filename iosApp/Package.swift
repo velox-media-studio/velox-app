@@ -101,6 +101,7 @@ var package = Package(
                 "PlaylistRuleTests.swift",
                 "PreviewLogicTests.swift",
                 "ScrubDragTests.swift",
+                "QualityBadgeTests.swift",
                 "ScrubTests.swift",
                 "SearchTests.swift",
                 "SettingsTests.swift",

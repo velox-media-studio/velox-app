@@ -86,23 +86,6 @@
         }
       }
     },
-    "s.badge.dolbyVision": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dolby Vision"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "杜比视界"
-          }
-        }
-      }
-    },
     "s.badge.subtitle": {
       "extractionState": "manual",
       "localizations": {

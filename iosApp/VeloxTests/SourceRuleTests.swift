@@ -130,16 +130,6 @@ struct FileNameTests {
         #expect(FileNameParts(name).key == "")
     }
 
-    @Test(arguments: [
-        ("a.2160p.mkv", [FileBadge.uhd]), ("a 4k.mkv", [.uhd]), ("a_UHD_b.mkv", [.uhd]),
-        ("a_4K60_HDR.mkv", [.uhd, .hdr]), ("a.DV.mkv", [.dolbyVision]), ("a DoVi HDR.mkv", [.dolbyVision]),
-        ("a.HDR10+.mkv", [.hdr]), ("a.hdr10.mkv", [.hdr]), ("a-HLG.mkv", [.hdr]),
-        ("Advent.HDRip.4Kids.mkv", []), ("tape.dv", []),
-    ])
-    func tagsCountAsWholeWords(name: String, badges: [FileBadge]) {
-        #expect(FileBadge.badges(in: name) == badges)
-    }
-
     @Test func playFromStartIsOfferedOnlyWithProgress() {
         var entry = videoEntry("a.mkv")
         #expect(!entry.offersPlayFromStart)

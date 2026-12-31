@@ -73,6 +73,7 @@ nonisolated enum SampleTree {
         entry.durationMs = durationMs
         entry.watched = seen
         entry.title = raw ? nil : (title ?? info.title)
+        entry.badges = SampleQuality.badges(fileName: name)
         entry.movieId = raw ? nil : info.movie
         entry.thumbnail = focus.map { .asset(name: info.art, focusX: $0, zoom: 1.9) } ?? .asset(name: info.art)
         if progress > 0 {

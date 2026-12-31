@@ -614,7 +614,7 @@ nonisolated enum SampleData {
         bitrateMbps: Double? = nil
     ) -> MovieVersion {
         let computedBitrate = bitrateMbps ?? ((sizeGB * 8_000) / Double(max(runtimeSec, 1)))
-        return MovieVersion(
+        var version = MovieVersion(
             file: LibraryFile(
                 id: id,
                 sourceId: sourceId,
@@ -637,6 +637,8 @@ nonisolated enum SampleData {
             resumePositionMs: resumePositionMs,
             qualities: qualitiesFor(sourceName: sourceName, sourceAvailable: sourceAvailable, bitrateMbps: computedBitrate)
         )
+        version.badges = SampleQuality.badges(metadata: version.file.metadata)
+        return version
     }
 
     private static func makeSignalShow() -> ShowDetail {
@@ -694,7 +696,7 @@ nonisolated enum SampleData {
                 fileId: 501_100 + UInt64(number)
             )
         }
-        return recomputingNextUp(ShowDetail(
+        var detail = recomputingNextUp(ShowDetail(
             show: Show(
                 id: signalShowID,
                 title: "第七个信号",
@@ -713,6 +715,8 @@ nonisolated enum SampleData {
             posterImage: .asset("art_signal"),
             titleLogoImage: nil
         ))
+        detail.badges = [.uhd4k, .dolbyVision, .dolbyAtmos, .surround51]
+        return detail
     }
 
     private static func makeLanternShow() -> ShowDetail {
@@ -755,7 +759,7 @@ nonisolated enum SampleData {
                 fileId: 601_000 + UInt64(number)
             )
         }
-        return recomputingNextUp(ShowDetail(
+        var detail = recomputingNextUp(ShowDetail(
             show: Show(
                 id: lanternShowID,
                 title: "山海巡夜人",
@@ -773,6 +777,8 @@ nonisolated enum SampleData {
             posterImage: .asset("art_lantern"),
             titleLogoImage: .asset("title_lantern")
         ))
+        detail.badges = [.hd1080]
+        return detail
     }
 
     private static func makeWhaleShow() -> ShowDetail {
@@ -803,7 +809,7 @@ nonisolated enum SampleData {
                 fileId: fileId
             )
         }
-        return recomputingNextUp(ShowDetail(
+        var detail = recomputingNextUp(ShowDetail(
             show: Show(
                 id: whaleShowID,
                 title: "纸上的鲸",
@@ -821,6 +827,8 @@ nonisolated enum SampleData {
             posterImage: .asset("art_whale"),
             titleLogoImage: nil
         ))
+        detail.badges = [.hd720]
+        return detail
     }
 
     private static func makeThousandShow() -> ShowDetail {

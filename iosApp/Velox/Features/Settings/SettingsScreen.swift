@@ -314,11 +314,28 @@ struct LibrarySection: View {
     @State private var previewSize: UInt64?
     @State private var confirmingPreviews = SettingsStart.initial.action == "previews"
     @State private var previewsFailed = false
+    @AppStorage(PosterBadgeChoice.key) private var posterBadges = PosterBadgeChoice.off
 
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
 
     var body: some View {
         SettingsGroup(title: strings("library"), top: top) {
+            Menu {
+                Picker(strings("posterBadges"), selection: $posterBadges) {
+                    ForEach(PosterBadgeChoice.allCases, id: \.self) { choice in
+                        Text(verbatim: strings("posterBadges." + choice.rawValue)).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                SettingsRow(title: strings("posterBadges")) {
+                    SettingsValue(text: strings("posterBadges." + posterBadges.rawValue))
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsPosterBadges")
+            .accessibilityValue(Text(verbatim: strings("posterBadges." + posterBadges.rawValue)))
             Button {
                 confirming = true
             } label: {

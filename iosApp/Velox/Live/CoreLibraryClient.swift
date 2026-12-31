@@ -58,7 +58,8 @@ nonisolated final class CoreLibraryClient: LibraryClient {
             }
             let show = ShowDetail(
                 show: Show(detail.show), seasons: seasons, people: detail.people.map(Credit.init),
-                nextUp: detail.nextUp.map(NextUp.init), backdropImage: picture(detail.backdrop),
+                nextUp: detail.nextUp.map(NextUp.init),
+                badges: detail.badges.map(QualityBadge.init), backdropImage: picture(detail.backdrop),
                 posterImage: picture(detail.poster), titleLogoImage: picture(detail.logo))
             Self.readFirst(show.filesLackingMediaInfo, services)
             return show

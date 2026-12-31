@@ -95,30 +95,6 @@ struct FormattingTests {
         #expect(VeloxSpec.hdrLabel(.sdr, locale: zh) == nil)
     }
 
-    @Test func specLabelsTable() {
-        let metadata = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 3840, height: 1600, videoCodec: "hevc", hdrFormat: .hdr10Plus, audioCodec: "atmos", audioChannels: 8)
-        #expect(VeloxSpec.specLabels(for: metadata, locale: zh) == ["4K", "HDR10+", "全景声"])
-        let hd = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 2560, height: 1440, videoCodec: "hevc", hdrFormat: .hlg, audioCodec: "ac3", audioChannels: 6)
-        #expect(VeloxSpec.specLabels(for: hd, locale: zh) == ["1440p", "HLG", "5.1"])
-        let missing = FileMetadata(sizeBytes: 10, durationMs: 1000, width: nil, height: nil, videoCodec: nil, hdrFormat: nil, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.specLabels(for: missing, locale: zh).isEmpty)
-    }
-
-    @Test func versionTitleTable() {
-        let dv = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 3840, height: 2160, videoCodec: "hevc", hdrFormat: .dolbyVision, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.versionTitle(for: dv, fileName: "fog-2160p.mkv", locale: zh) == "4K 杜比视界")
-        #expect(VeloxSpec.versionTitle(for: dv, fileName: "fog-2160p.mkv", locale: en) == "4K Dolby Vision")
-        let hd = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 1920, height: 1080, videoCodec: "hevc", hdrFormat: .sdr, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.versionTitle(for: hd, fileName: "fog-1080p.mkv", locale: zh) == "1080p")
-        let hlg = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 2560, height: 1440, videoCodec: "hevc", hdrFormat: .hlg, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.versionTitle(for: hlg, fileName: "fog-1440p.mkv", locale: zh) == "1440p HLG")
-        let missing = FileMetadata(sizeBytes: 10, durationMs: 1000, width: nil, height: nil, videoCodec: nil, hdrFormat: nil, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.versionTitle(for: missing, fileName: "fog-mystery.mkv", locale: zh) == "fog-mystery.mkv")
-        #expect(VeloxSpec.versionTitle(for: missing, fileName: "fog-mystery.mkv", locale: zh) != "SD")
-        let sd = FileMetadata(sizeBytes: 10, durationMs: 1000, width: 854, height: 480, videoCodec: "h264", hdrFormat: .sdr, audioCodec: nil, audioChannels: nil)
-        #expect(VeloxSpec.versionTitle(for: sd, fileName: "old.mkv", locale: zh) == "SD")
-    }
-
     @Test func seasonDisplayNameTable() {
         #expect(VeloxFormat.seasonDisplayName(number: 0, title: nil, locale: zh) == "特别篇")
         #expect(VeloxFormat.seasonDisplayName(number: 0, title: nil, locale: en) == "Specials")
