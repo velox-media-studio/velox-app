@@ -1365,8 +1365,10 @@ struct VersionRow: View {
                     .accessibilityHidden(true)
             }
             VStack(alignment: .leading, spacing: 2) {
-                if version.badges.isEmpty {
-                    Text(verbatim: fileName)
+                if let title = QualityBadgeRules.plainTitle(
+                    version.badges, fileName: MovieDetailScreen.fileName(version.file.locator)
+                ) {
+                    Text(verbatim: title)
                         .veloxFont(.rowTitle)
                         .foregroundStyle(palette.text)
                         .lineLimit(1)
@@ -1388,11 +1390,6 @@ struct VersionRow: View {
         .padding(.vertical, compact ? 13 : 10)
         .frame(minHeight: compact ? 52 : 44)
         .contentShape(Rectangle())
-    }
-
-    private var fileName: String {
-        let name = MovieDetailScreen.fileName(version.file.locator)
-        return name.isEmpty ? "—" : name
     }
 
     private var subtitle: String {

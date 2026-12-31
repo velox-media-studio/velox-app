@@ -125,6 +125,13 @@ nonisolated enum QualityBadgeRules {
         compact(badges).filter { $0.isUltraHD || $0.group == .dynamicRange }
     }
 
+    /// A version is titled by its badges. One without any goes by its file
+    /// name, and this returns it.
+    static func plainTitle(_ badges: [QualityBadge], fileName: String) -> String? {
+        guard badges.isEmpty else { return nil }
+        return fileName.isEmpty ? "—" : fileName
+    }
+
     /// A group of badges read as one sentence.
     static func spoken(_ badges: [QualityBadge], output: QualityOutput? = nil, locale: Locale) -> String {
         let parts = shown(badges, output: output).map { badge -> String in

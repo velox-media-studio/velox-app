@@ -63,6 +63,12 @@ struct QualityBadgeTests {
         #expect(QualityBadgeRules.compact([]).isEmpty)
     }
 
+    @Test func aVersionWithoutBadgesGoesByItsFileName() {
+        #expect(QualityBadgeRules.plainTitle([], fileName: "Harbor.mkv") == "Harbor.mkv")
+        #expect(QualityBadgeRules.plainTitle([], fileName: "") == "—")
+        #expect(QualityBadgeRules.plainTitle([.hd720], fileName: "Harbor.mkv") == nil)
+    }
+
     @Test func postersMarkOnlyUltraHDAndHDR() {
         #expect(QualityBadgeRules.poster([.uhd4k, .dolbyVision, .dolbyAtmos]) == [.uhd4k, .dolbyVision])
         #expect(QualityBadgeRules.poster([.uhd8k]) == [.uhd8k])
