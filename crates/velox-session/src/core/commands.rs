@@ -477,19 +477,24 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn on_foreground(&mut self) {
-        let Some(attempt) = &self.attempt else {
-            return;
-        };
-        let opening = matches!(
-            attempt.phase,
-            Phase::Resolving(_) | Phase::Preparing(_) | Phase::OpenFailed(_)
-        );
-        if attempt.content.source_changed && !opening {
-            let start = attempt.resume_rule();
-            return self.reopen(start);
+        if let Some(attempt) = &self.attempt {
+            let opening = matches!(
+                attempt.phase,
+                Phase::Resolving(_) | Phase::Preparing(_) | Phase::OpenFailed(_)
+            );
+            if attempt.content.source_changed && !opening {
+                let start = attempt.resume_rule();
+                return self.reopen(start);
+            }
         }
-        if attempt.content.registration.is_some() && self.probe.is_none() {
-            let job = self.start_job(super::attempt::JobPurpose::Probe, Work::ProbeProxy);
+        // Also with nothing playing: the next item opens through the proxy.
+        if self.probe.is_none() {
+            let registration = self
+                .attempt
+                .as_ref()
+                .and_then(|attempt| attempt.content.registration);
+            let work = Work::ProbeProxy { registration };
+            let job = self.start_job(super::attempt::JobPurpose::Probe, work);
             self.probe = Some(job);
         }
     }

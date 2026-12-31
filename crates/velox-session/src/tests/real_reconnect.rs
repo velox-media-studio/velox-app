@@ -1,6 +1,7 @@
 //! The connections between the player and the local proxy can die while the
-//! source is fine, as when a phone suspends the app. The player connects again
-//! and nobody notices. Needs `VELOX_LIBMPV`.
+//! source is fine, as when a phone suspends the app. It may take the proxy's
+//! listener with them. Playback carries on and the next file opens. Needs
+//! `VELOX_LIBMPV`.
 
 #[allow(dead_code)]
 #[path = "../../tests/support/real_mpv.rs"]
@@ -9,6 +10,8 @@ mod mpv;
 #[path = "../../tests/user/server.rs"]
 mod server;
 
+use std::os::fd::AsRawFd;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -24,10 +27,13 @@ use mpv::{require_libmpv, EventSink, RealMpvBridge, TestDir};
 use server::Server;
 
 #[derive(Default)]
-struct Errors(Mutex<Vec<PlayerState>>);
+struct Errors(Mutex<Vec<PlayerState>>, AtomicUsize);
 
 impl PlayerListener for Errors {
     fn on_state_changed(&self, state: &PlayerState) {
+        if state.status == PlaybackStatus::Loading {
+            self.1.fetch_add(1, Ordering::SeqCst);
+        }
         if state.status == PlaybackStatus::Error {
             self.0.lock().unwrap().push(state.clone());
         }
@@ -52,7 +58,7 @@ struct Playing {
     mpv: Arc<RealMpvBridge>,
     errors: Arc<Errors>,
     pump: Option<JoinHandle<()>>,
-    _server: Server,
+    server: Server,
     _dir: TestDir,
 }
 
@@ -90,11 +96,67 @@ impl Playing {
             mpv,
             errors,
             pump: Some(pump),
-            _server: server,
+            server,
             _dir: dir,
         };
         playing.plays_past(1_000);
         Some(playing)
+    }
+
+    fn open(&self) {
+        let request = OpenRequest {
+            file_id: Some(2),
+            title: None,
+            start_at: StartAt::Beginning,
+            paused: false,
+        };
+        self.session
+            .open_url(&self.server.url(), request)
+            .expect("open");
+        self.plays_past(1_000);
+    }
+
+    fn loads(&self) -> usize {
+        self.errors.1.load(Ordering::SeqCst)
+    }
+
+    /// Takes the sockets away as a system does to a suspended app: the app's
+    /// side of them stays open and is of no use any more.
+    fn reclaim(&self, how: Reclaim) {
+        let port = self.proxy().addr().port();
+        let null = std::fs::File::open("/dev/null").expect("null");
+        let sockets = sockets_of(port);
+        assert!(sockets.iter().any(|&(_, listening)| listening));
+        for (fd, listening) in sockets {
+            // Only sockets of this proxy, and each stays owned by its holder.
+            match how {
+                Reclaim::Replaced if listening => unsafe {
+                    assert_eq!(libc::dup2(null.as_raw_fd(), fd), fd);
+                },
+                _ => unsafe {
+                    libc::shutdown(fd, libc::SHUT_RDWR);
+                },
+            }
+        }
+        // The connections to the source go the same way.
+        let url = self.server.url();
+        let port: u16 = url
+            .split(['/', ':'])
+            .find_map(|part| part.parse().ok())
+            .expect("server port");
+        for (fd, _) in sockets_of(port) {
+            if port_of(fd, libc::getpeername) == Some(port) {
+                unsafe {
+                    libc::shutdown(fd, libc::SHUT_RDWR);
+                }
+            }
+        }
+        std::thread::sleep(Duration::from_millis(500));
+    }
+
+    fn foreground(&self) {
+        self.session.on_foreground().unwrap();
+        self.session.test_settle();
     }
 
     fn proxy(&self) -> Arc<LocalRangeProxy> {
@@ -155,6 +217,46 @@ impl Drop for Playing {
             let _ = pump.join();
         }
     }
+}
+
+#[derive(Clone, Copy)]
+enum Reclaim {
+    /// Every socket is shut down.
+    Shut,
+    /// The listener's descriptor no longer is a socket, so `accept` never says
+    /// a word about it.
+    Replaced,
+}
+
+/// The port at one end of an IPv4 socket, `getsockname` or `getpeername`.
+fn port_of(
+    fd: i32,
+    call: unsafe extern "C" fn(
+        libc::c_int,
+        *mut libc::sockaddr,
+        *mut libc::socklen_t,
+    ) -> libc::c_int,
+) -> Option<u16> {
+    let mut address: libc::sockaddr_in = unsafe { std::mem::zeroed() };
+    let mut len = std::mem::size_of_val(&address) as libc::socklen_t;
+    let done = unsafe { call(fd, std::ptr::addr_of_mut!(address).cast(), &mut len) };
+    (done == 0 && i32::from(address.sin_family) == libc::AF_INET)
+        .then(|| u16::from_be(address.sin_port))
+}
+
+/// The sockets of this process that listen on `port` or talk to it, and which
+/// of them listen.
+fn sockets_of(port: u16) -> Vec<(i32, bool)> {
+    // A listener is bound to the port and has no peer. Not every system tells
+    // that through `SO_ACCEPTCONN`.
+    (3..4096)
+        .filter_map(|fd| {
+            let local = port_of(fd, libc::getsockname);
+            let peer = port_of(fd, libc::getpeername);
+            let listening = local == Some(port) && peer.is_none();
+            (local == Some(port) || peer == Some(port)).then_some((fd, listening))
+        })
+        .collect()
 }
 
 /// 192 KB a second.
@@ -224,4 +326,148 @@ fn a_proxy_on_a_new_port_carries_on() {
     assert_ne!(proxy.addr(), port);
     playing.plays_on_from(at);
     drop(occupied);
+}
+
+#[test]
+fn a_file_opens_after_the_sockets_were_shut_while_nothing_played() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    playing.session.stop().unwrap();
+    playing.session.test_settle();
+    playing.reclaim(Reclaim::Shut);
+    // No word about coming back to the foreground.
+    playing.open();
+}
+
+#[test]
+fn playback_carries_on_after_the_sockets_were_shut() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    let at = playing.session.state().position_ms;
+    playing.reclaim(Reclaim::Shut);
+    playing.foreground();
+    playing.plays_on_from(at);
+}
+
+#[test]
+fn a_pause_is_kept_after_the_sockets_were_shut() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    playing.plays_past(5_000);
+    playing.session.set_speed(1.25).unwrap();
+    playing.session.pause().unwrap();
+    let at = playing
+        .wait("paused", |s| s.status == PlaybackStatus::Paused)
+        .position_ms;
+    std::thread::sleep(Duration::from_secs(2));
+    playing.reclaim(Reclaim::Shut);
+    playing.foreground();
+    let state = playing.wait("loaded again", |s| {
+        s.status == PlaybackStatus::Paused && !s.seeking
+    });
+    assert!(state.position_ms.abs_diff(at) < 1_500, "{at} {state:?}");
+    assert_eq!(state.speed, 1.25);
+    playing.session.play().unwrap();
+    playing.plays_on_from(at);
+}
+
+#[test]
+fn a_file_opens_after_the_sockets_were_replaced_while_nothing_played() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    playing.session.stop().unwrap();
+    playing.session.test_settle();
+    playing.reclaim(Reclaim::Replaced);
+    // No word about coming back to the foreground.
+    playing.open();
+}
+
+#[test]
+fn playback_carries_on_after_the_sockets_were_replaced() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    let at = playing.session.state().position_ms;
+    playing.reclaim(Reclaim::Replaced);
+    playing.foreground();
+    playing.plays_on_from(at);
+}
+
+#[test]
+fn a_pause_is_kept_after_the_sockets_were_replaced() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    playing.plays_past(5_000);
+    playing.session.set_speed(1.25).unwrap();
+    playing.session.pause().unwrap();
+    let at = playing
+        .wait("paused", |s| s.status == PlaybackStatus::Paused)
+        .position_ms;
+    std::thread::sleep(Duration::from_secs(2));
+    playing.reclaim(Reclaim::Replaced);
+    playing.foreground();
+    let state = playing.wait("loaded again", |s| {
+        s.status == PlaybackStatus::Paused && !s.seeking
+    });
+    assert!(state.position_ms.abs_diff(at) < 1_500, "{at} {state:?}");
+    assert_eq!(state.speed, 1.25);
+    playing.session.play().unwrap();
+    playing.plays_on_from(at);
+}
+
+#[test]
+fn coming_back_rebuilds_the_listener_with_nothing_playing() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    playing.session.stop().unwrap();
+    playing.session.test_settle();
+    playing.reclaim(Reclaim::Replaced);
+    let address = playing.proxy().addr();
+    assert!(std::net::TcpStream::connect(address).is_err());
+    playing.foreground();
+    assert_eq!(playing.proxy().addr(), address);
+    std::net::TcpStream::connect(address).expect("listening");
+}
+
+#[test]
+fn coming_back_to_a_sound_listener_loads_nothing_again() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    let loads = playing.loads();
+    let at = playing.session.state().position_ms;
+    for _ in 0..20 {
+        playing.session.on_background().unwrap();
+        playing.foreground();
+    }
+    playing.plays_past(at + 2_000);
+    assert_eq!(playing.loads(), loads);
+}
+
+/// What the check before opening adds. Run with `--nocapture` to see it.
+#[test]
+fn checking_a_sound_listener_is_quick() {
+    let Some(playing) = Playing::start() else {
+        return;
+    };
+    let proxy = playing.proxy();
+    let mut took: Vec<Duration> = (0..200)
+        .map(|_| {
+            let started = Instant::now();
+            playing.session.test_block_on(proxy.ensure_alive()).unwrap();
+            started.elapsed()
+        })
+        .collect();
+    took.sort();
+    println!(
+        "ensure_alive: median {:?}, worst {:?}",
+        took[100], took[199]
+    );
+    assert!(took[100] < Duration::from_millis(50));
 }
