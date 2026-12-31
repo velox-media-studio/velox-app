@@ -130,6 +130,12 @@ impl HealthTracker {
         }
     }
 
+    /// Wakes subscribers even when the health value did not change.
+    fn reannounce(&self) {
+        let current = self.tx.borrow().clone();
+        self.tx.send_replace(current);
+    }
+
     fn publish_reconnecting(&self, active: &HashMap<u64, RetryRecord>) {
         let mut since: Option<Instant> = None;
         let mut attempts = 0u32;
@@ -465,6 +471,7 @@ impl ReadAheadBuffer {
     pub fn retry_now(&self) {
         let next = self.inner.retry_signal.borrow().wrapping_add(1);
         self.inner.retry_signal.send_replace(next);
+        self.inner.health.reannounce();
     }
 
     /// Stops all in-flight downloads and wakes their waiters. The buffer cannot

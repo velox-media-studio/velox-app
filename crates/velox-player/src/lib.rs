@@ -1,22 +1,24 @@
-//! Core playback state machine, configuration, and native mpv bridge contract.
+//! Player configuration, public playback state, and the native mpv bridge contract.
 
+pub mod bridge;
 pub mod config;
-pub mod controller;
 pub mod state;
 
+pub use bridge::{
+    EndFileReason, MpvBridge, PlayerError, PlayerEvent, PlayerListener, PropertyFormat,
+    PropertyValue, SeekMode,
+};
 pub use config::{
     default_platform, platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig,
     PlayerPlatform, SubtitleConfig,
 };
-pub use controller::{
-    EndFileReason, LoadRequest, MpvBridge, PlaybackController, PlaybackSnapshot, PlayerError,
-    PlayerEvent, PlayerListener, PropertyFormat, PropertyValue, SeekMode, OBSERVED_PROPERTIES,
-};
 pub use state::{
-    derive_state, error_from_mpv, mpv_error_text, player_error_kind, Chapter, ConnectionLostKind,
-    ConnectionState, HdrType, MediaTrack, PlaybackPhase, PlaybackStatus, PlayerErrorInfo,
-    PlayerErrorKind, PlayerState, RawPlayerState, RawVideoParams, SubtitleRole, TrackType,
-    VideoInfo,
+    derive_video_info, ended_far_from_duration, error_from_mpv, mpv_error_text, parse_chapter_list,
+    parse_track_list, parse_video_params, player_error_kind, same_non_progress_state,
+    selected_audio, selected_secondary_subtitle, selected_subtitle, AfterPlayback, Chapter,
+    ConnectionLostKind, ConnectionState, HdrType, MediaTrack, OpenErrorCategory, OpenErrorInfo,
+    PlaybackStatus, PlayerErrorInfo, PlayerErrorKind, PlayerState, QueueMode, QueueState,
+    RawVideoParams, SleepTimer, SubtitleRole, TrackType, VideoInfo,
 };
 
 #[cfg(test)]
