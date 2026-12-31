@@ -236,6 +236,9 @@ async fn local_folder_with_an_opaque_address() {
         .unwrap();
     until("scan", || app.events.finished_scans() == 1).await;
     assert_eq!(library_total(&core).await, 2);
+    // The app tells a first scan from a later one by this.
+    let stored = core.library().list_sources().await.unwrap();
+    assert!(stored.iter().all(|source| source.first_scan_done));
     let listing =
         last_snapshot(&sources.open_folder(source.id, String::new(), by_name(), false)).await;
     assert_eq!(names(&listing), ["Sub", "Test Clip Gamma (2018).mkv"]);

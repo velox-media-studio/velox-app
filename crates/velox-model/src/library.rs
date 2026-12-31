@@ -66,6 +66,10 @@ pub struct Source {
     pub created_at_epoch_sec: i64,
     /// Last time the source was known to be connected, persisted across restarts.
     pub last_connected_at_epoch_sec: Option<i64>,
+    /// When a scan of the whole source first finished, titles recognized and
+    /// all; unlike `last_scan_status` it is not written while they still are
+    /// being recognized, and later scans leave it alone.
+    pub first_full_scan_at_epoch_sec: Option<i64>,
 }
 
 /// Result of removing a source, distinguishing a missing source from a

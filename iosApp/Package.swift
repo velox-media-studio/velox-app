@@ -57,7 +57,8 @@ var package = Package(
                       "LibraryDataRuleTests.swift", "LibraryPlaybackTests.swift",
                       "ModelLoadingTests.swift", "SourcePlaybackTests.swift",
                       "ScrubTests.swift", "SettingsTests.swift",
-                      "SearchTests.swift", "SourceSetupTests.swift", "StatusBarClaimsTests.swift"],
+                      "SearchTests.swift", "SourceSetupTests.swift", "StatusBarClaimsTests.swift",
+                      "WallRestTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],

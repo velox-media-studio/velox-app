@@ -25,10 +25,10 @@ final class LibraryScrollModel {
     /// The wall's distance from the top of the scrolled content.
     @ObservationIgnored var wallTop: CGFloat = 0
     @ObservationIgnored var idle = true
+    @ObservationIgnored var rest = WallRest()
     @ObservationIgnored private var hiding: Task<Void, Never>?
 
     var maximumOffset: CGFloat { max(0, content + insetTop + insetBottom - viewport) }
-    var isAtTop: Bool { offset <= 1 }
 
     func reveal() {
         guard isLong else { return }
