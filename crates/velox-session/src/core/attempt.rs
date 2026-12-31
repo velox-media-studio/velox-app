@@ -12,6 +12,7 @@ use velox_model::library::is_in_progress;
 use velox_player::{
     ConnectionState, MediaTrack, OpenErrorCategory, PlayerErrorInfo, SubtitleRole, TrackType,
 };
+use velox_preview::bars::FoundBars;
 
 /// The one rule for carrying on where a file was left: at least a minute in and
 /// below 90 percent, by the same function the library database uses. Anything
@@ -110,6 +111,8 @@ pub(super) struct Content {
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub video_track: Option<i64>,
+    /// Black bars of this media, once known.
+    pub bars: Option<FoundBars>,
     pub ab_loop: velox_player::AbLoop,
     /// Position to save once the player has answered, after a jump of its own.
     pub save_jump: bool,
@@ -528,6 +531,9 @@ impl<R: Clone> SessionCore<R> {
         content.opened_bytes = None;
         content.bytes_now = None;
         let resized = std::mem::take(&mut content.source_changed);
+        if resized {
+            content.bars = None;
+        }
         let mirror = &attempt.mirror;
         match &mut content.restore {
             Some(restore) => restore.resized |= resized,
@@ -881,9 +887,11 @@ impl<R: Clone> SessionCore<R> {
     fn on_prepared(&mut self, mut prepared: Prepared) {
         let recalled = prepared.recalled.take();
         let remember = self.config.remember_tracks;
+        let bars = prepared.bars;
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
+        attempt.content.bars = attempt.content.bars.or(bars);
         attempt.start = attempt.start.settle(prepared.resume);
         if let Route::Proxy(registration) = prepared.route {
             let old = attempt.content.registration.replace(registration);
@@ -917,6 +925,12 @@ impl<R: Clone> SessionCore<R> {
             .content
             .load_hints(attempt.origin.file_id, &self.config);
         let content = &mut attempt.content;
+        let crop = content
+            .bars
+            .filter(|_| self.adjust.picture.crop_bars)
+            .and_then(|found| found.rect);
+        let video_crop = crop.map(|rect| rect.to_string()).unwrap_or_default();
+        self.adjust.sent.insert("video-crop", video_crop.clone());
         let params = Box::new(LoadParams {
             attempt: attempt.id,
             url: prepared.url.clone(),
@@ -943,6 +957,7 @@ impl<R: Clone> SessionCore<R> {
             subtitle_languages: hints.subtitle_languages,
             audio_delay_ms: content.audio_delay_ms,
             subtitle_delay_ms: content.subtitle_delay_ms,
+            video_crop,
         });
         content.in_player = true;
         content.local = match prepared.route {

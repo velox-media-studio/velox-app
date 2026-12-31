@@ -3,20 +3,25 @@
 //! An engine lives as long as one resolved media is current. It reads a second
 //! opening of the file, so the player's own reads go on undisturbed.
 //!
+//! The same engine finds the black bars in the picture. With the seek bar
+//! pictures off, one is opened for that alone and closed when it has an answer.
+//!
 //! The lock here is taken with or without the core lock held, and nothing that
 //! holds it calls into the core.
 
 use super::{CoreState, Handle, Inner};
+use crate::core::types::{Input, MediaId};
 use crate::core::PreviewFacts;
 use crate::session::{MediaLocation, PlayerSession, ResolvedMedia, SessionError};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, UNIX_EPOCH};
+use velox_preview::bars::{BarSurvey, BarsReport};
 use velox_preview::{
-    EngineConfig, GrabError, GrabOptions, GrabberFactory, Opened, Opener, Outbox, Playback,
-    PreviewCache, PreviewEngine, PreviewEvent, PreviewIdentity, PreviewListener, Quiet,
-    UnavailableReason,
+    BarsJob, EngineConfig, GrabError, GrabOptions, GrabberFactory, Opened, Opener, Outbox,
+    Playback, PreviewCache, PreviewEngine, PreviewEvent, PreviewIdentity, PreviewListener, Quiet,
+    Sender, UnavailableReason,
 };
 use velox_protocol::{LocalFileSource, MediaSource};
 
@@ -58,6 +63,9 @@ pub(crate) struct Slot {
 #[derive(Default)]
 struct State {
     setup: Option<Active>,
+    /// The frame decoder for finding black bars when there is no `setup`.
+    search: Option<Arc<dyn GrabberFactory>>,
+    running: Option<Running>,
     policy: PreviewPolicy,
     facts: Option<PreviewFacts>,
     /// What playback could not tell: why the media has no pictures.
@@ -65,37 +73,66 @@ struct State {
     finger: Option<u64>,
     in_background: bool,
     /// Back from the background: this media waits to be asked for.
-    on_demand: Option<crate::core::types::MediaId>,
+    on_demand: Option<MediaId>,
+    /// The search for black bars in the current media, kept across engines.
+    survey: Option<(MediaId, Arc<Mutex<BarSurvey>>)>,
+    /// Cutting was switched on while this media played: someone is waiting.
+    urgent: Option<MediaId>,
 }
 
 struct Active {
     factory: Arc<dyn GrabberFactory>,
     options: GrabOptions,
     outbox: Outbox,
-    running: Option<Running>,
 }
 
 struct Running {
     engine: PreviewEngine,
-    media: crate::core::types::MediaId,
+    media: MediaId,
     open_id: u64,
+    /// Opened to find black bars only: it shows nothing.
+    bars_only: bool,
+    /// What it was last told about the search: looking, and in a hurry.
+    search: (bool, bool),
 }
 
-impl Active {
-    fn retire(&mut self) -> Option<(Quiet, PreviewEngine)> {
+impl State {
+    /// Takes in the newest facts.
+    fn see(&mut self, facts: Option<PreviewFacts>) {
+        if let (Some(before), Some(now)) = (self.facts, facts) {
+            if before.media == now.media && before.ready && !before.crop_bars && now.crop_bars {
+                self.urgent = Some(now.media);
+            }
+        }
+        if facts.is_some_and(|facts| !facts.crop_bars) {
+            self.urgent = None;
+        }
+        self.facts = facts;
+    }
+
+    /// The engine that shows pictures, when one is running.
+    fn pictures(&self) -> Option<&Running> {
+        self.running.as_ref().filter(|running| !running.bars_only)
+    }
+
+    fn retire(&mut self) -> Retired {
         let running = self.running.take()?;
-        let quiet = self.outbox.retire();
+        let quiet = self
+            .setup
+            .as_ref()
+            .filter(|_| !running.bars_only)
+            .map(|active| active.outbox.retire());
         running.engine.stop();
         Some((quiet, running.engine))
     }
 }
 
 /// An engine that was stopped, to be waited for without any lock held.
-pub(super) type Retired = Option<(Quiet, PreviewEngine)>;
+pub(super) type Retired = Option<(Option<Quiet>, PreviewEngine)>;
 
 /// Returns once the listener is done with a retired file.
 pub(super) fn settle(retired: Retired) {
-    if let Some((quiet, _engine)) = retired {
+    if let Some((Some(quiet), _engine)) = retired {
         quiet.wait(LISTENER_PATIENCE);
     }
 }
@@ -104,6 +141,39 @@ fn lock(slot: &Slot) -> MutexGuard<'_, State> {
     slot.state
         .lock()
         .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+fn locked(survey: &Mutex<BarSurvey>) -> MutexGuard<'_, BarSurvey> {
+    survey
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Names a file for as long as it is unchanged, to keep its black bars for the
+/// session when the library does not hold it.
+pub(super) fn bars_key(media: &ResolvedMedia) -> Option<String> {
+    let identity = match &media.location {
+        MediaLocation::LocalPath(path) => media
+            .preview_identity
+            .clone()
+            .or_else(|| local_identity(path)),
+        #[cfg(unix)]
+        MediaLocation::Fd { fd, .. } => {
+            use std::os::unix::fs::MetadataExt;
+            let meta = std::fs::File::from(fd.try_clone().ok()?).metadata().ok()?;
+            Some(PreviewIdentity {
+                source: "local".into(),
+                path: format!("fd:{}:{}", meta.dev(), meta.ino()),
+                size: meta.len(),
+                modified: Some(meta.mtime()),
+            })
+        }
+        _ => media.preview_identity.clone(),
+    }?;
+    Some(format!(
+        "{}\n{}\n{}\n{:?}",
+        identity.source, identity.path, identity.size, identity.modified
+    ))
 }
 
 fn playback(facts: &PreviewFacts) -> Playback {
@@ -127,34 +197,87 @@ impl Inner {
         }
         let facts = state.core.preview_facts();
         let mut preview = lock(&self.preview);
-        preview.facts = facts;
+        preview.see(facts);
         self.apply_preview(state, &mut preview)
+    }
+
+    /// Where an engine's news about black bars goes.
+    fn bars_reporter(&self, media: MediaId) -> Arc<dyn Fn(BarsReport) + Send + Sync> {
+        let inner = self.self_weak();
+        Arc::new(move |report| {
+            if let Some(inner) = inner.upgrade() {
+                inner.feed_input(Input::Bars { media, report });
+            }
+        })
+    }
+
+    /// No frame can be had for the search: it ends with what it has.
+    fn give_up_search(&self, media: MediaId, survey: &Mutex<BarSurvey>) {
+        let news = {
+            let mut survey = locked(survey);
+            survey.give_up();
+            survey.news()
+        };
+        if let Some(news) = news {
+            let report = self.bars_reporter(media);
+            // Not from here: the core's lock may be held.
+            self.runtime_handle.spawn_blocking(move || report(news));
+        }
     }
 
     /// Starts, feeds or stops the engine to match the facts.
     fn apply_preview(&self, core: &CoreState, state: &mut State) -> Retired {
         let facts = state.facts;
-        let active = state.setup.as_mut()?;
-        let stale = active.running.as_ref().is_some_and(|running| {
-            state.in_background
-                || !state.policy.enabled
-                || !facts.is_some_and(|f| f.media == running.media && f.open_id == running.open_id)
+        let usable = facts.filter(|f| f.ready && f.has_video && f.seekable);
+        // The search for this media's bars, when they are to be cut.
+        let survey = usable.filter(|f| f.crop_bars).and_then(|f| {
+            let duration_ms = f.duration_ms?;
+            match &state.survey {
+                Some((media, survey)) if *media == f.media => Some(Arc::clone(survey)),
+                _ => {
+                    let survey = Arc::new(Mutex::new(match f.bars {
+                        Some(bars) => BarSurvey::remembered(bars),
+                        None => BarSurvey::new(duration_ms),
+                    }));
+                    state.survey = Some((f.media, Arc::clone(&survey)));
+                    Some(survey)
+                }
+            }
         });
-        let retired = if stale { active.retire() } else { None };
+        let searching = survey.as_ref().is_some_and(|s| !locked(s).is_over());
+        let asked = state.finger.is_some();
+        let shows = state.setup.is_some()
+            && state.policy.enabled
+            && facts.is_some_and(|f| state.on_demand != Some(f.media) || asked);
+
+        let stale = state.running.as_ref().is_some_and(|running| {
+            state.in_background
+                || !facts.is_some_and(|f| f.media == running.media && f.open_id == running.open_id)
+                || match running.bars_only {
+                    true => !searching || shows,
+                    false => !state.policy.enabled,
+                }
+        });
+        let retired = if stale { state.retire() } else { None };
         let Some(facts) = facts else {
             state.transcoded = false;
             return retired;
         };
-        if let Some(running) = &active.running {
+        let search = (survey.is_some(), state.urgent == Some(facts.media));
+        let job = survey.as_ref().map(|survey| BarsJob {
+            survey: Arc::clone(survey),
+            report: self.bars_reporter(facts.media),
+            urgent: search.1,
+        });
+        if let Some(running) = &mut state.running {
             running.engine.set_playback(playback(&facts));
+            if running.search != search {
+                running.search = search;
+                running.engine.set_bars(job);
+            }
             return retired;
         }
-        let asked = state.finger.is_some();
-        if state.in_background
-            || !state.policy.enabled
-            || (state.on_demand == Some(facts.media) && !asked)
-            || !(facts.ready && facts.has_video && facts.seekable)
-        {
+        if state.in_background || usable.is_none() || !(shows || searching) {
             return retired;
         }
         let (Some(duration_ms), Some(media)) =
@@ -163,13 +286,21 @@ impl Inner {
             return retired;
         };
         state.transcoded = media.transcoded;
-        if media.transcoded {
-            return retired;
-        }
-        let Some(resolver) = core.core.current_resolver() else {
-            return retired;
+        let factory = state
+            .setup
+            .as_ref()
+            .map(|active| Arc::clone(&active.factory))
+            .or_else(|| state.search.clone());
+        let opening = match (factory, core.core.current_resolver()) {
+            (Some(factory), Some(resolver)) if !media.transcoded => self
+                .preview_opener(&media, resolver)
+                .map(|opening| (factory, opening)),
+            _ => None,
         };
-        let Some((opener, local)) = self.preview_opener(&media, resolver) else {
+        let Some((factory, (opener, local))) = opening else {
+            if let Some(survey) = survey.filter(|_| searching) {
+                self.give_up_search(facts.media, &survey);
+            }
             return retired;
         };
         let engine = PreviewEngine::start(
@@ -177,23 +308,32 @@ impl Inner {
                 open_id: facts.open_id,
                 duration_ms,
                 local,
-                options: active.options,
-                cache: Some(self.preview_cache()),
-                fetch_ahead: state.policy.fetch_ahead,
+                options: state
+                    .setup
+                    .as_ref()
+                    .map_or_else(GrabOptions::default, |active| active.options),
+                cache: shows.then(|| self.preview_cache()),
+                fetch_ahead: shows && state.policy.fetch_ahead,
+                bars: job,
             },
-            Arc::clone(&active.factory),
+            factory,
             opener,
             self.runtime_handle.clone(),
-            active.outbox.sender(),
+            match &state.setup {
+                Some(active) if shows => active.outbox.sender(),
+                _ => Sender::nowhere(),
+            },
         );
         engine.set_playback(playback(&facts));
-        if let Some(finger) = state.finger {
+        if let Some(finger) = state.finger.filter(|_| shows) {
             engine.preview_at(finger);
         }
-        active.running = Some(Running {
+        state.running = Some(Running {
             engine,
             media: facts.media,
             open_id: facts.open_id,
+            bars_only: !shows,
+            search,
         });
         retired
     }
@@ -241,7 +381,7 @@ impl Inner {
             let mut state = lock(&self.preview);
             state.in_background = true;
             state.finger = None;
-            state.setup.as_mut().and_then(Active::retire)
+            state.retire()
         };
         settle(retired);
     }
@@ -257,13 +397,18 @@ impl Inner {
     /// Lets the pictures go for good.
     pub(super) fn close_preview(&self, patience: Duration) {
         self.preview.on.store(false, Ordering::SeqCst);
-        let active = lock(&self.preview).setup.take();
-        if let Some(mut active) = active {
-            if let Some((quiet, engine)) = active.retire() {
+        let (retired, setup) = {
+            let mut state = lock(&self.preview);
+            state.search = None;
+            (state.retire(), state.setup.take())
+        };
+        if let Some((quiet, engine)) = retired {
+            if let Some(quiet) = quiet {
                 quiet.wait(LISTENER_PATIENCE.min(patience));
-                engine.wait_stopped(patience);
             }
+            engine.wait_stopped(patience);
         }
+        drop(setup);
     }
 }
 
@@ -299,26 +444,44 @@ impl PlayerSession {
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut state = lock(&self.inner.preview);
-            let mut old = state.setup.take();
-            let retired = old.as_mut().and_then(Active::retire);
+            let retired = state.retire();
+            let old = state.setup.take();
             state.setup = setup.map(|setup| Active {
                 factory: setup.factory,
                 options: setup.options,
                 outbox: Outbox::new(setup.listener),
-                running: None,
             });
             state.finger = None;
-            self.inner
-                .preview
-                .on
-                .store(state.setup.is_some(), Ordering::SeqCst);
-            state.facts = core.core.preview_facts();
+            self.inner.preview.on.store(
+                state.setup.is_some() || state.search.is_some(),
+                Ordering::SeqCst,
+            );
+            state.see(core.core.preview_facts());
             self.inner.apply_preview(&core, &mut state);
             (old, retired)
         };
         settle(retired);
         drop(old);
         Ok(())
+    }
+
+    /// Gives the session a frame decoder to find black bars with, for while
+    /// there are no seek bar pictures. Without either, nothing is cut that
+    /// was not found before.
+    pub fn set_bar_search(&self, factory: Arc<dyn GrabberFactory>) {
+        if self.inner.closed.load(Ordering::SeqCst) {
+            return;
+        }
+        let core = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let mut state = lock(&self.inner.preview);
+        state.search = Some(factory);
+        self.inner.preview.on.store(true, Ordering::SeqCst);
+        state.see(core.core.preview_facts());
+        self.inner.apply_preview(&core, &mut state);
     }
 
     /// The finger is at `position_ms` on the seek bar. Never blocks on the
@@ -333,7 +496,7 @@ impl PlayerSession {
         if state.in_background {
             return;
         }
-        if let Some(running) = state.setup.as_ref().and_then(|a| a.running.as_ref()) {
+        if let Some(running) = state.pictures() {
             running.engine.preview_at(position_ms);
             return;
         }
@@ -345,12 +508,14 @@ impl PlayerSession {
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
         let mut state = lock(slot);
-        state.facts = core.core.preview_facts();
-        self.inner.apply_preview(&core, &mut state);
+        state.see(core.core.preview_facts());
+        let retired = self.inner.apply_preview(&core, &mut state);
+        // Only a search's engine can go here, and it has no listener.
+        drop(retired);
         let (Some(facts), Some(active)) = (state.facts, state.setup.as_ref()) else {
             return;
         };
-        if active.running.is_some() || !began {
+        if state.pictures().is_some() || !began {
             return;
         }
         let reason = if state.policy.enabled {
@@ -370,7 +535,7 @@ impl PlayerSession {
     pub fn preview_end(&self) {
         let mut state = lock(&self.inner.preview);
         state.finger = None;
-        if let Some(running) = state.setup.as_ref().and_then(|a| a.running.as_ref()) {
+        if let Some(running) = state.pictures() {
             running.engine.preview_end();
         }
     }
@@ -384,10 +549,10 @@ impl PlayerSession {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             let mut state = lock(&self.inner.preview);
             state.policy = policy;
-            if let Some(running) = state.setup.as_ref().and_then(|a| a.running.as_ref()) {
+            if let Some(running) = state.pictures() {
                 running.engine.set_fetch_ahead(policy.fetch_ahead);
             }
-            state.facts = core.core.preview_facts();
+            state.see(core.core.preview_facts());
             self.inner.apply_preview(&core, &mut state)
         };
         settle(retired);

@@ -153,6 +153,10 @@ pub struct ResolvedMedia {
 pub trait TrackMemory: Send + Sync {
     fn recall(&self) -> Recalled;
     /// A failure is logged and otherwise ignored.
+    /// The black bars kept for the file.
+    fn bars(&self) -> Option<velox_preview::bars::FoundBars> {
+        None
+    }
     fn write(&self, write: TrackWrite) -> Result<(), String>;
 }
 

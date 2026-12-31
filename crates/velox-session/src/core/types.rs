@@ -15,6 +15,7 @@ use velox_player::{
     QueueMode, SeekMode, SleepTimer,
 };
 use velox_player::{PictureSettings, SoundSettings, SubtitlePlacement, SubtitleStyle};
+use velox_preview::bars::{BarsReport, FoundBars};
 
 macro_rules! ids {
     ($($(#[$meta:meta])* $name:ident),* $(,)?) => {$(
@@ -283,6 +284,11 @@ pub enum Input<R> {
     },
     /// The proxy listens on a new address; URLs made earlier are dead.
     ProxyRebound,
+    /// The search for black bars has something to say about a media.
+    Bars {
+        media: MediaId,
+        report: BarsReport,
+    },
     Timer,
 }
 
@@ -370,6 +376,8 @@ pub struct Prepared {
     pub resume: Option<(u64, Option<u64>)>,
     /// What was chosen before for this media, when it keeps track choices.
     pub recalled: Option<Box<Recalled>>,
+    /// The black bars found in this file before.
+    pub bars: Option<FoundBars>,
 }
 
 /// What was chosen before for a media.
@@ -390,6 +398,8 @@ pub enum TrackWrite {
     SubtitleDelay(i64),
     /// Drops the choices; the delays of the file stay.
     Forget,
+    /// The black bars of the file.
+    Bars(FoundBars),
 }
 
 /// What the proxy knows at the moment the player reports the end.
@@ -476,6 +486,8 @@ pub struct LoadParams {
     pub subtitle_languages: Option<String>,
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
+    /// The `video-crop` to start with; empty cuts nothing.
+    pub video_crop: String,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

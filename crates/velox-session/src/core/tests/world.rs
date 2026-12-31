@@ -462,6 +462,7 @@ impl World {
                 JobResult::Prepared(Prepared {
                     url,
                     route,
+                    bars: None,
                     recalled: {
                         let (audio_delay_ms, subtitle_delay_ms) =
                             self.delays.get(&source).copied().unwrap_or_default();
@@ -626,6 +627,7 @@ impl World {
                         TrackWrite::SubtitleDelay(ms) => {
                             self.delays.entry(source).or_default().1 = ms
                         }
+                        TrackWrite::Bars(_) => {}
                     }
                     self.writes.push(write);
                 }

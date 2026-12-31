@@ -20,11 +20,12 @@ pub use config::{
 };
 pub use state::{
     derive_video_info, ended_far_from_duration, error_from_mpv, mpv_error_text, parse_chapter_list,
-    parse_track_list, parse_video_params, player_error_kind, same_non_progress_state,
-    selected_audio, selected_secondary_subtitle, selected_subtitle, AfterPlayback, Chapter,
-    ConnectionLostKind, ConnectionState, HdrType, MediaTrack, OpenErrorCategory, OpenErrorInfo,
-    PlaybackStatus, PlayerErrorInfo, PlayerErrorKind, PlayerState, QueueMode, QueueState,
-    RawVideoParams, SleepTimer, SubtitleRole, TrackType, VideoInfo,
+    parse_display_size, parse_track_list, parse_video_params, player_error_kind,
+    same_non_progress_state, selected_audio, selected_secondary_subtitle, selected_subtitle,
+    AfterPlayback, BarsState, Chapter, ConnectionLostKind, ConnectionState, HdrType, MediaTrack,
+    OpenErrorCategory, OpenErrorInfo, PlaybackStatus, PlayerErrorInfo, PlayerErrorKind,
+    PlayerState, QueueMode, QueueState, RawVideoParams, SleepTimer, SubtitleRole, TrackType,
+    VideoInfo,
 };
 
 #[cfg(test)]

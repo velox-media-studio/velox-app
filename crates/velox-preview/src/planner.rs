@@ -64,6 +64,8 @@ pub enum JobKind {
     Drag,
     /// The exact frame, once the finger rests.
     Exact,
+    /// To find the black bars in the picture.
+    Survey,
     /// Before anyone asks.
     Ahead,
 }
@@ -120,6 +122,10 @@ pub struct Planner {
     /// Requests that failed, and when they may be tried again.
     failed: BTreeMap<u64, u64>,
     failures_in_a_row: u8,
+    /// The next frame the search for black bars wants.
+    survey: Option<u64>,
+    /// Someone is waiting to see the bars gone.
+    survey_urgent: bool,
 }
 
 impl Planner {
@@ -138,7 +144,24 @@ impl Planner {
             next_fetch_at: 0,
             failed: BTreeMap::new(),
             failures_in_a_row: 0,
+            survey: None,
+            survey_urgent: false,
         }
+    }
+
+    pub(crate) fn keyframes(&self) -> &[u64] {
+        &self.keyframes
+    }
+
+    /// The frame wanted to find black bars, fetched after the finger's and
+    /// before any fetched ahead.
+    pub fn set_survey(&mut self, request: Option<u64>) {
+        self.survey = request;
+    }
+
+    /// A survey that is urgent does not wait for the buffer, like the finger.
+    pub fn set_survey_urgent(&mut self, urgent: bool) {
+        self.survey_urgent = urgent;
     }
 
     pub fn set_keyframes(&mut self, mut keyframes: Vec<u64>) {
@@ -187,6 +210,7 @@ impl Planner {
     pub fn may_open(&self) -> bool {
         self.config.local
             || self.finger.is_some()
+            || self.survey_urgent
             || self.playback.buffered_to_end
             || self
                 .playback
@@ -276,6 +300,15 @@ impl Planner {
                 });
             }
         }
+        if let Some(ms) = self.survey {
+            if self.may_survey(now) {
+                self.survey = None;
+                return Some(Job {
+                    kind: JobKind::Survey,
+                    request: GrabRequest::Keyframe { ms },
+                });
+            }
+        }
         if !self.may_fetch_ahead() || now < self.next_fetch_at {
             return None;
         }
@@ -292,6 +325,11 @@ impl Planner {
             && self
                 .nearest_picture(finger.target_ms)
                 .is_some_and(|ms| ms.abs_diff(finger.target_ms) > EXACT_IF_OFF_MS)
+    }
+
+    fn may_survey(&self, now: u64) -> bool {
+        self.survey_urgent
+            || ((self.config.local || self.buffer_is_deep) && now >= self.next_fetch_at)
     }
 
     fn may_fetch_ahead(&self) -> bool {
@@ -315,7 +353,8 @@ impl Planner {
                 return (due > now).then_some(due);
             }
         }
-        if !self.may_fetch_ahead() {
+        let survey_waits = self.survey.is_some() && (self.config.local || self.buffer_is_deep);
+        if !(self.may_fetch_ahead() || survey_waits) {
             return None;
         }
         if self.next_fetch_at > now {
@@ -341,19 +380,19 @@ impl Planner {
                 self.line_speed = line_speed.or(self.line_speed);
                 let answers = match job.kind {
                     JobKind::Exact => time_ms,
-                    JobKind::Drag | JobKind::Ahead => request.max(time_ms),
+                    JobKind::Drag | JobKind::Survey | JobKind::Ahead => request.max(time_ms),
                 };
                 self.add_picture(time_ms, answers);
                 self.failures_in_a_row = 0;
                 // A frame from after its request would be asked for again and
                 // again.
-                if job.kind != JobKind::Exact && !self.covered(request) {
+                if matches!(job.kind, JobKind::Drag | JobKind::Ahead) && !self.covered(request) {
                     self.failed.insert(request, u64::MAX);
                     if let Some(finger) = &mut self.finger {
                         finger.failures = DRAG_TRIES;
                     }
                 }
-                if job.kind == JobKind::Ahead && !self.config.local {
+                if matches!(job.kind, JobKind::Survey | JobKind::Ahead) && !self.config.local {
                     self.next_fetch_at = self.paced(started, bytes);
                 }
             }
@@ -366,7 +405,8 @@ impl Planner {
                         }
                     }
                 }
-                JobKind::Exact => {}
+                // The survey moves on to its next place.
+                JobKind::Exact | JobKind::Survey => {}
                 JobKind::Ahead => {
                     self.failed.insert(request, now + RETRY_MS);
                     self.failures_in_a_row += 1;
@@ -469,7 +509,7 @@ fn closer(ms: u64, before: Option<u64>, after: Option<u64>) -> Option<u64> {
 }
 
 /// The keyframe closest to `ms` on either side, or `ms` without an index.
-fn request_near(keyframes: &[u64], ms: u64) -> u64 {
+pub(crate) fn request_near(keyframes: &[u64], ms: u64) -> u64 {
     let split = keyframes.partition_point(|&at| at <= ms);
     let before = split.checked_sub(1).map(|i| keyframes[i]);
     closer(ms, before, keyframes.get(split).copied()).unwrap_or(ms)

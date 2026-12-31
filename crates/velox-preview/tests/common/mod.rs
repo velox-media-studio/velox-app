@@ -112,6 +112,8 @@ pub struct Plan {
     pub grab_error: Option<GrabError>,
     pub panics: bool,
     pub size: (u32, u32),
+    /// Rows of black above and below the content of each frame.
+    pub bar: u32,
 }
 
 impl Default for Plan {
@@ -125,6 +127,7 @@ impl Default for Plan {
             grab_error: None,
             panics: false,
             size: (64, 36),
+            bar: 0,
         }
     }
 }
@@ -187,11 +190,19 @@ impl FakeGrabber {
         input.read(at, self.plan.frame_bytes as usize)?;
         std::thread::sleep(self.plan.decode);
         let (width, height) = self.plan.size;
+        let mut bgra = vec![(time_ms / 1000) as u8; (width * height * 4) as usize];
+        if self.plan.bar > 0 {
+            bgra.fill(200);
+            let bar = (self.plan.bar * width * 4) as usize;
+            let end = bgra.len();
+            bgra[..bar].fill(0);
+            bgra[end - bar..].fill(0);
+        }
         Ok(GrabbedFrame {
             time_ms,
             width,
             height,
-            bgra: vec![(time_ms / 1000) as u8; (width * height * 4) as usize],
+            bgra,
         })
     }
 }

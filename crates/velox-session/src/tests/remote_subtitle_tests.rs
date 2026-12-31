@@ -479,6 +479,7 @@ fn local_filesystem_implements_companion_provider_for_subtitles() {
         calls: Arc::new(AtomicUsize::new(0)),
         fail: Arc::new(AtomicBool::new(false)),
         provider: Some(provider),
+        memory: None,
     });
     env.session
         .open_with_resolver(resolver, open_request_id(710))

@@ -23,6 +23,7 @@ use velox_protocol::source::BoxFuture;
 use velox_protocol::{ErrorCategory, MediaSource, ProtocolError};
 
 pub(crate) mod async_open_tests;
+mod bars_tests;
 pub(crate) mod concurrency_tests;
 mod end_of_item_tests;
 pub(crate) mod fakes;

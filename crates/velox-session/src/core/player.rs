@@ -472,6 +472,9 @@ impl<R: Clone> SessionCore<R> {
             false => !self.paused.want,
         };
         self.video.sent = params.video;
+        self.adjust
+            .sent
+            .insert("video-crop", params.video_crop.clone());
         let content = &attempt.content;
         let (audio, subtitle) = (content.audio, content.subtitle.clone());
         let secondary = content.secondary.clone();

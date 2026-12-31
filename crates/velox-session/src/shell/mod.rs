@@ -18,11 +18,13 @@ mod timer;
 mod tracks;
 mod worker;
 
+use crate::core::types::TrackWrite;
 use crate::core::types::{Command, CoreItem, Effect, Input, RequestError, RequestId};
 use crate::core::{CoreOptions, SessionCore};
 use crate::progress::ProgressStore;
 use crate::queue::{QueueContents, QueueEntry};
 use crate::session::MediaResolver;
+use crate::session::ResolvedMedia;
 use crate::session::{Clock, PlayerSession, SessionError, SessionOptions};
 use notifier::Notifier;
 pub use pending::PendingOpen;
@@ -39,6 +41,7 @@ use tokio_util::sync::CancellationToken;
 use tracks::TrackWriter;
 use velox_player::OpenErrorInfo;
 use velox_player::{MpvBridge, PlayerError, PlayerListener, PlayerState};
+use velox_preview::bars::FoundBars;
 use worker::WorkerPool;
 
 pub(crate) type Handle = Arc<dyn MediaResolver>;
@@ -115,6 +118,8 @@ pub(crate) struct Inner {
     weak_self: OnceLock<Weak<Inner>>,
     preview: preview::Slot,
     preview_cache: OnceLock<Arc<velox_preview::PreviewCache>>,
+    /// Black bars found in this session, by file.
+    session_bars: Mutex<HashMap<String, velox_preview::bars::FoundBars>>,
     #[cfg(test)]
     pub test_hooks: Mutex<TestHooks>,
     /// True while subtitle downloads have to stand aside for playback.
@@ -195,6 +200,7 @@ impl Inner {
             public_handles: AtomicUsize::new(1),
             weak_self: OnceLock::new(),
             preview: preview::Slot::default(),
+            session_bars: Mutex::default(),
             preview_cache: OnceLock::new(),
             #[cfg(test)]
             test_hooks: Mutex::new(TestHooks::default()),
@@ -331,6 +337,27 @@ impl Inner {
         Ok(open_id)
     }
 
+    fn keep_bars(&self, media: &ResolvedMedia, found: FoundBars) {
+        if let Some(key) = preview::bars_key(media) {
+            self.session_bars
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .insert(key, found);
+        }
+    }
+
+    /// The black bars known for a media before it is loaded.
+    fn known_bars(&self, media: &ResolvedMedia) -> Option<FoundBars> {
+        let this_session = preview::bars_key(media).and_then(|key| {
+            self.session_bars
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner())
+                .get(&key)
+                .copied()
+        });
+        this_session.or_else(|| media.track_memory()?.bars())
+    }
+
     pub(crate) fn feed_input(&self, input: Input<Handle>) {
         if self.closed.load(Ordering::SeqCst) {
             return;
@@ -406,6 +433,9 @@ impl Inner {
                 }
                 Effect::Remember { media, write } => {
                     let media = self.resources.media(media);
+                    if let (Some(media), TrackWrite::Bars(found)) = (&media, &write) {
+                        self.keep_bars(media, *found);
+                    }
                     if let Some(memory) = media.and_then(|media| media.track_memory()) {
                         self.track_writer.submit(memory, write);
                     }

@@ -12,6 +12,7 @@ use velox_player::{
     placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
     SubtitlePlacement, SubtitleStyle, TrackType,
 };
+use velox_preview::bars::{BarsReport, FoundBars};
 
 /// Least time between two rounds of changes, so that a dragged slider does not
 /// send every value it passes.
@@ -35,12 +36,12 @@ const NOT_SEEKABLE: CommandError = CommandError::InvalidState("stream is not see
 
 pub(super) struct Adjust {
     /// HDR and hardware decoding are not read from here but from the config.
-    picture: PictureSettings,
+    pub(super) picture: PictureSettings,
     pub sound: SoundSettings,
     pub style: SubtitleStyle,
     pub placement: SubtitlePlacement,
     /// Property values the player has.
-    sent: BTreeMap<&'static str, String>,
+    pub(super) sent: BTreeMap<&'static str, String>,
     /// The sound the text of the filter chain describes. A seek rebuilds the
     /// filters from it and forgets what commands changed since.
     written: SoundSettings,
@@ -66,6 +67,7 @@ impl Adjust {
         let font = &config.subtitle.font_family;
         let sent = placed_properties(&picture, &style, placement, font, false)
             .into_iter()
+            .chain([("video-crop", String::new())])
             .collect();
         Self {
             picture,
@@ -443,6 +445,56 @@ impl<R: Clone> SessionCore<R> {
         })
     }
 
+    /// What `video-crop` should be for the file in the player.
+    fn video_crop(&self) -> String {
+        let Some(attempt) = self.attempt.as_ref() else {
+            return String::new();
+        };
+        let Some(found) = attempt
+            .content
+            .bars
+            .filter(|_| self.adjust.picture.crop_bars)
+        else {
+            return String::new();
+        };
+        let mirror = &attempt.mirror;
+        let params = &mirror.video_params;
+        // Before the picture's size is known, what was remembered.
+        let rect = if params.width > 0 && params.height > 0 {
+            found
+                .bars
+                .crop(params.width, params.height, mirror.file_rotation)
+        } else {
+            found.rect
+        };
+        rect.map(|rect| rect.to_string()).unwrap_or_default()
+    }
+
+    /// A search for black bars found, or changed, its answer.
+    pub(super) fn on_bars(&mut self, media: MediaId, report: BarsReport) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        if attempt.content.media != Some(media) {
+            return;
+        }
+        let mirror = &attempt.mirror;
+        let params = &mirror.video_params;
+        let found = FoundBars {
+            bars: report.bars,
+            rect: report
+                .bars
+                .crop(params.width, params.height, mirror.file_rotation),
+        };
+        attempt.content.bars = Some(found);
+        if report.keep {
+            self.emit(Effect::Remember {
+                media,
+                write: TrackWrite::Bars(found),
+            });
+        }
+    }
+
     fn sync_settings(&mut self) {
         let graphic = self.shows_graphic_subtitle();
         let adjust = &self.adjust;
@@ -456,6 +508,7 @@ impl<R: Clone> SessionCore<R> {
         );
         let changed: Vec<_> = properties
             .into_iter()
+            .chain([("video-crop", self.video_crop())])
             .filter(|(name, value)| adjust.sent.get(name) != Some(value))
             .collect();
         let audible = self.audible();

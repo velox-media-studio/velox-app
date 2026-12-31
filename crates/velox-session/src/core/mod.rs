@@ -227,6 +227,7 @@ impl<R: Clone> SessionCore<R> {
                 health,
             } => self.on_source_health(registration, health),
             Input::ProxyRebound => self.on_proxy_rebound(),
+            Input::Bars { media, report } => self.on_bars(media, report),
             Input::Timer => {}
         }
         self.settle();
