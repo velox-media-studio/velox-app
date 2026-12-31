@@ -1,0 +1,429 @@
+//! Picture, sound, and subtitle settings, frame and line steps, and the A-B
+//! loop.
+//!
+//! Settings are whole values: the core works out what changed. They belong to
+//! the session, so they outlast files, retries, and reloads; the loop belongs
+//! to the content of one file.
+
+use super::attempt::Phase;
+use super::player::Sent;
+use super::*;
+use velox_player::{
+    selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitleStyle,
+    TrackType,
+};
+
+/// Least time between two rounds of changes, so that a dragged slider does not
+/// send every value it passes.
+pub(super) const ADJUST_INTERVAL_MS: u64 = 100;
+/// When to ask for the position after a step the player takes by itself.
+const JUMP_CHECK_MS: u64 = 300;
+/// The player loops only when it runs into the end point. A loop end set this
+/// close ahead of the shown position, or behind it, starts the loop by a seek.
+const LOOP_MARGIN_MS: u64 = 500;
+
+const NOT_LOADED: CommandError = CommandError::InvalidState("no media is loaded");
+const NOT_SEEKABLE: CommandError = CommandError::InvalidState("stream is not seekable");
+
+pub(super) struct Adjust {
+    /// HDR and hardware decoding are not read from here but from the config.
+    picture: PictureSettings,
+    pub sound: SoundSettings,
+    pub style: SubtitleStyle,
+    /// Property values the player has.
+    sent: BTreeMap<&'static str, String>,
+    /// The sound the text of the filter chain describes. A seek rebuilds the
+    /// filters from it and forgets what commands changed since.
+    written: SoundSettings,
+    /// The sound the running filters have.
+    applied: SoundSettings,
+    /// A command to a filter failed, so `applied` is a guess.
+    stale: bool,
+    loop_sent: [String; 2],
+    /// Whether the player reads as far ahead as for a network stream.
+    reading_ahead: bool,
+    next_send: u64,
+    waiting: bool,
+    jump_check: Option<u64>,
+}
+
+impl Adjust {
+    pub fn new(config: &PlayerConfig) -> Self {
+        let picture = PictureSettings::default();
+        let style = SubtitleStyle::default();
+        let sent = picture
+            .properties()
+            .into_iter()
+            .chain(style.properties(&config.subtitle.font_family))
+            .collect();
+        Self {
+            picture,
+            sound: SoundSettings::default(),
+            style,
+            sent,
+            written: SoundSettings::default(),
+            applied: SoundSettings::default(),
+            stale: false,
+            loop_sent: ["no".into(), "no".into()],
+            reading_ahead: false,
+            next_send: 0,
+            waiting: false,
+            jump_check: None,
+        }
+    }
+}
+
+fn check_range(field: Option<&'static str>) -> Result<(), CommandError> {
+    match field {
+        Some(field) => Err(CommandError::invalid(field, "out of range")),
+        None => Ok(()),
+    }
+}
+
+fn seconds(ms: u64) -> String {
+    format!("{:.3}", ms as f64 / 1000.0)
+}
+
+impl<R: Clone> SessionCore<R> {
+    pub(super) fn check_adjust(&self, command: &AdjustCommand) -> Result<(), CommandError> {
+        match command {
+            AdjustCommand::Picture(picture) => check_range(picture.invalid_field()),
+            AdjustCommand::Sound(sound) => check_range(sound.invalid_field()),
+            AdjustCommand::SubtitleStyle(style) => check_range(style.invalid_field()),
+            AdjustCommand::StepFrame { backward } => self.check_step(*backward),
+            AdjustCommand::StepSubtitle { .. } => self.check_step(true),
+            AdjustCommand::SetLoopStart(ms) => {
+                let end = self.check_loop_point(*ms)?.end_ms;
+                match end.is_some_and(|end| *ms >= end) {
+                    true => Err(CommandError::invalid(
+                        "loop start",
+                        "must be before the loop end",
+                    )),
+                    false => Ok(()),
+                }
+            }
+            AdjustCommand::SetLoopEnd(ms) => match self.check_loop_point(*ms)?.start_ms {
+                Some(start) if *ms > start => Ok(()),
+                Some(_) => Err(CommandError::invalid(
+                    "loop end",
+                    "must be after the loop start",
+                )),
+                None => Err(CommandError::invalid(
+                    "loop end",
+                    "set the loop start first",
+                )),
+            },
+            AdjustCommand::ClearLoop => Ok(()),
+        }
+    }
+
+    fn check_step(&self, needs_seek: bool) -> Result<(), CommandError> {
+        let attempt = self.attempt.as_ref().ok_or(NOT_LOADED)?;
+        if !attempt.is_open() || attempt.unloaded {
+            return Err(NOT_LOADED);
+        }
+        match needs_seek && !attempt.mirror.seekable {
+            true => Err(NOT_SEEKABLE),
+            false => Ok(()),
+        }
+    }
+
+    fn check_loop_point(&self, ms: u64) -> Result<velox_player::AbLoop, CommandError> {
+        let attempt = self
+            .attempt
+            .as_ref()
+            .filter(|a| !matches!(a.phase, Phase::OpenFailed(_)))
+            .ok_or(NOT_LOADED)?;
+        if attempt.is_open() && attempt.ready && !attempt.mirror.seekable {
+            return Err(NOT_SEEKABLE);
+        }
+        match attempt.mirror.duration_ms {
+            Some(duration) if ms > duration => Err(CommandError::invalid(
+                "loop point",
+                "is past the end of the file",
+            )),
+            _ => Ok(attempt.content.ab_loop),
+        }
+    }
+
+    pub(super) fn run_adjust(&mut self, command: AdjustCommand) {
+        self.dirty = true;
+        match command {
+            AdjustCommand::Picture(picture) => {
+                self.retry_refused();
+                let mut config = self.config.clone();
+                config.enable_hdr_passthrough = picture.hdr_passthrough;
+                config.hwdec = match (picture.hardware_decoding, config.hwdec) {
+                    (false, _) => Some(HwDecodeMode::SoftwareOnly),
+                    (true, Some(HwDecodeMode::SoftwareOnly)) => None,
+                    (true, other) => other,
+                };
+                self.adjust.picture = picture;
+                if config != self.config {
+                    self.update_config(config);
+                }
+            }
+            AdjustCommand::Sound(sound) => {
+                self.retry_refused();
+                self.adjust.sound = sound;
+            }
+            AdjustCommand::SubtitleStyle(style) => {
+                self.retry_refused();
+                self.adjust.style = style;
+            }
+            AdjustCommand::StepFrame { backward } => self.step_frame(backward),
+            AdjustCommand::StepSubtitle { backward } => self.step_subtitle(backward),
+            AdjustCommand::SetLoopStart(ms) => {
+                if let Some(attempt) = self.attempt.as_mut() {
+                    attempt.content.ab_loop.start_ms = Some(ms);
+                }
+            }
+            AdjustCommand::SetLoopEnd(ms) => self.set_loop_end(ms),
+            AdjustCommand::ClearLoop => {
+                if let Some(attempt) = self.attempt.as_mut() {
+                    attempt.content.ab_loop = Default::default();
+                }
+            }
+        }
+    }
+
+    /// The shown picture settings, with the two the config owns.
+    pub(super) fn picture_settings(&self) -> PictureSettings {
+        PictureSettings {
+            hdr_passthrough: self.config.enable_hdr_passthrough,
+            hardware_decoding: self.config.hwdec != Some(HwDecodeMode::SoftwareOnly),
+            ..self.adjust.picture.clone()
+        }
+    }
+
+    /// Settings the player refused are sent again with the next change.
+    fn retry_refused(&mut self) {
+        if self.refused_options.remove("af") {
+            self.adjust.stale = true;
+        }
+        let refused = &mut self.refused_options;
+        self.adjust.sent.retain(|name, _| !refused.remove(*name));
+    }
+
+    fn set_loop_end(&mut self, ms: u64) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        attempt.content.ab_loop.end_ms = Some(ms);
+        let start = attempt.content.ab_loop.start_ms;
+        let passed = attempt.phase == Phase::Ended
+            || (attempt.is_open() && attempt.position_ms().saturating_add(LOOP_MARGIN_MS) >= ms);
+        if let Some(start) = start.filter(|_| passed) {
+            self.sync_loop();
+            if self.can_seek() || self.can_load_at() {
+                self.seek(SeekTarget::Absolute(start), SeekMode::Exact);
+            }
+        }
+    }
+
+    fn step_frame(&mut self, backward: bool) {
+        // Before leaving the end, so that nothing is saved on the way.
+        self.pause();
+        if self.leave_end_for_step(backward) {
+            self.pause_player();
+            let command = if backward {
+                "frame-back-step"
+            } else {
+                "frame-step"
+            };
+            self.send_step(vec![command.into()]);
+        }
+    }
+
+    fn step_subtitle(&mut self, backward: bool) {
+        let shown = self
+            .attempt
+            .as_ref()
+            .is_some_and(|a| selected_subtitle(&a.mirror.tracks).is_some());
+        if shown && self.leave_end_for_step(backward) {
+            let direction = if backward { "-1" } else { "1" };
+            self.send_step(vec!["sub-seek".into(), direction.into()]);
+        }
+    }
+
+    /// Whether there is somewhere to step to. Only backwards from the end.
+    fn leave_end_for_step(&mut self, backward: bool) -> bool {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return false;
+        };
+        if attempt.phase == Phase::Ended {
+            if !backward {
+                return false;
+            }
+            attempt.phase = Phase::Loaded;
+            attempt.completed_saved = false;
+            attempt.end_wait = None;
+            self.leave_end();
+        }
+        true
+    }
+
+    fn send_step(&mut self, args: Vec<String>) {
+        self.send(PlayerCommand::Run(args), Sent::Other);
+        self.adjust.jump_check = Some(self.now + JUMP_CHECK_MS);
+        self.force_position = true;
+    }
+
+    /// The player moved without a seek of ours: a step, a line, or the loop.
+    /// Its position is asked for and saved, also while paused.
+    pub(super) fn on_player_jump(&mut self) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        if attempt.phase == Phase::Loaded && attempt.seek.is_none() && attempt.end_check.is_none() {
+            attempt.content.save_jump = true;
+            self.query(QueryKind::Position);
+        }
+    }
+
+    pub(super) fn save_after_jump(&mut self) {
+        let due = self.attempt.as_mut().is_some_and(|attempt| {
+            attempt.seek.is_none() && std::mem::take(&mut attempt.content.save_jump)
+        });
+        if due {
+            self.force_position = true;
+            self.save_progress(false);
+        }
+    }
+
+    pub(super) fn next_adjust_check(&self) -> Option<u64> {
+        if self.closing {
+            return None;
+        }
+        let send = self.adjust.waiting.then_some(self.adjust.next_send);
+        [send, self.adjust.jump_check].into_iter().flatten().min()
+    }
+
+    /// Sends what differs from what the player has.
+    pub(super) fn sync_adjust(&mut self) {
+        if self.closing {
+            return;
+        }
+        if self.adjust.jump_check.is_some_and(|at| at <= self.now) {
+            self.adjust.jump_check = None;
+            self.on_player_jump();
+        }
+        self.sync_loop();
+        self.sync_read_ahead();
+        self.sync_settings();
+    }
+
+    /// The player only knows the lines of an embedded subtitle that it has
+    /// read, and reads a local file one second ahead. A step to the next line
+    /// needs more.
+    fn sync_read_ahead(&mut self) {
+        let Some(tracks) = self.attempt.as_ref().map(|a| &a.mirror.tracks) else {
+            return;
+        };
+        if tracks.is_empty() {
+            return;
+        }
+        let shown = selected_subtitle(tracks);
+        let embedded = tracks.iter().any(|track| {
+            track.track_type == TrackType::Subtitle && Some(track.id) == shown && !track.is_external
+        });
+        if embedded != self.adjust.reading_ahead {
+            self.adjust.reading_ahead = embedded;
+            let seconds = if embedded { self.config.cache_secs } else { 1 };
+            self.set_property("demuxer-readahead-secs", seconds.to_string());
+        }
+    }
+
+    fn sync_loop(&mut self) {
+        let ab = self.attempt.as_ref().map(|a| a.content.ab_loop);
+        // With only one end the player would loop to it from the end of file.
+        let wanted = match ab.map(|ab| (ab.start_ms, ab.end_ms)) {
+            Some((Some(start), Some(end))) => [seconds(start), seconds(end)],
+            _ => ["no".into(), "no".into()],
+        };
+        for (index, (name, value)) in ["ab-loop-a", "ab-loop-b"]
+            .into_iter()
+            .zip(wanted)
+            .enumerate()
+        {
+            if self.adjust.loop_sent[index] != value {
+                self.adjust.loop_sent[index] = value.clone();
+                self.set_property(name, value);
+            }
+        }
+    }
+
+    fn set_property(&mut self, name: &str, value: String) {
+        let sent = Sent::Option(name.into());
+        let name = name.into();
+        self.send(PlayerCommand::SetOption { name, value }, sent);
+    }
+
+    /// Whether sound is coming out, so that rebuilding filters would be heard.
+    fn audible(&self) -> bool {
+        !self.paused.want
+            && self
+                .attempt
+                .as_ref()
+                .is_some_and(|a| a.phase == Phase::Loaded && !a.unloaded)
+    }
+
+    fn sync_settings(&mut self) {
+        let adjust = &self.adjust;
+        let changed: Vec<_> = adjust
+            .picture
+            .properties()
+            .into_iter()
+            .chain(adjust.style.properties(&self.config.subtitle.font_family))
+            .filter(|(name, value)| adjust.sent.get(name) != Some(value))
+            .collect();
+        let audible = self.audible();
+        let sound = adjust.stale
+            || adjust.applied != adjust.sound
+            || (!audible && adjust.written != adjust.applied);
+        self.adjust.waiting = false;
+        if changed.is_empty() && !sound {
+            return;
+        }
+        if self.now < self.adjust.next_send {
+            self.adjust.waiting = true;
+            return;
+        }
+        self.adjust.next_send = self.now + ADJUST_INTERVAL_MS;
+        for (name, value) in changed {
+            self.adjust.sent.insert(name, value.clone());
+            self.set_property(name, value);
+        }
+        if !sound {
+            return;
+        }
+        let adjust = &self.adjust;
+        if !audible || adjust.stale || adjust.applied.needs_new_chain(&adjust.sound) {
+            return self.write_chain();
+        }
+        for command in adjust.applied.commands_to(&adjust.sound) {
+            self.send(PlayerCommand::Run(command.args()), Sent::SoundCommand);
+        }
+        self.adjust.applied = self.adjust.sound.clone();
+    }
+
+    fn write_chain(&mut self) {
+        self.adjust.written = self.adjust.sound.clone();
+        self.adjust.applied = self.adjust.sound.clone();
+        self.adjust.stale = false;
+        let value = self.adjust.sound.filter_chain();
+        self.set_property("af", value);
+    }
+
+    /// Writes what commands changed into the chain itself. For moments when the
+    /// filters are rebuilt anyway.
+    pub(super) fn bake_sound(&mut self) {
+        if self.adjust.stale || self.adjust.written != self.adjust.applied {
+            self.write_chain();
+        }
+    }
+
+    pub(super) fn on_sound_command_failed(&mut self) {
+        self.adjust.stale = true;
+    }
+}
