@@ -19,8 +19,10 @@ import io.github.veloxmediastudio.velox.data.LibraryClient
 import io.github.veloxmediastudio.velox.data.RecentSearchStorage
 import io.github.veloxmediastudio.velox.data.SearchModel
 import io.github.veloxmediastudio.velox.data.SortPreferencesStore
+import io.github.veloxmediastudio.velox.data.model.EmptyPreviewCacheClient
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
+import io.github.veloxmediastudio.velox.data.model.PreviewCacheClient
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SortDirection
 import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
@@ -29,6 +31,7 @@ import io.github.veloxmediastudio.velox.data.model.WallSort
 import io.github.veloxmediastudio.velox.live.CoreImageCacheClient
 import io.github.veloxmediastudio.velox.live.CoreLibraryBrowseClient
 import io.github.veloxmediastudio.velox.live.CoreLibraryClient
+import io.github.veloxmediastudio.velox.live.CorePreviewCacheClient
 import io.github.veloxmediastudio.velox.live.CoreSearchClient
 import io.github.veloxmediastudio.velox.live.CoreSetupClient
 import io.github.veloxmediastudio.velox.live.CoreSourcesClient
@@ -37,6 +40,7 @@ import io.github.veloxmediastudio.velox.ui.LaunchConfig
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import java.io.File
 
 /**
  * Bundle of client implementations resolved for either Live (Rust core),
@@ -50,6 +54,7 @@ data class VeloxClients(
     val searchClient: SearchClient,
     val nearbyClient: NearbyDiscoveryClient,
     val imageCacheClient: ImageCacheClient,
+    val previewCacheClient: PreviewCacheClient = EmptyPreviewCacheClient,
 )
 
 /**
@@ -166,6 +171,7 @@ interface VeloxGraph {
         coreHost: CoreHost?,
         fallbackFactory: FallbackClientsFactory,
     ): VeloxClients = if (coreHost != null) {
+        val playerCacheDir = File(appContext.cacheDir, "velox-player").apply { mkdirs() }.absolutePath
         VeloxClients(
             libraryClient = CoreLibraryClient(coreHost),
             browseClient = CoreLibraryBrowseClient(coreHost),
@@ -174,6 +180,7 @@ interface VeloxGraph {
             searchClient = CoreSearchClient(coreHost),
             nearbyClient = AndroidNsdDiscovery(appContext),
             imageCacheClient = CoreImageCacheClient(coreHost),
+            previewCacheClient = CorePreviewCacheClient(playerCacheDir),
         )
     } else {
         fallbackFactory.create(launch.scenario)
@@ -199,6 +206,9 @@ interface VeloxGraph {
 
     @Provides
     fun provideImageCacheClient(clients: VeloxClients): ImageCacheClient = clients.imageCacheClient
+
+    @Provides
+    fun providePreviewCacheClient(clients: VeloxClients): PreviewCacheClient = clients.previewCacheClient
 
     @Provides
     @SingleIn(AppScope::class)

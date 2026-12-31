@@ -27,6 +27,7 @@ interface DebugClientsBindings {
                 searchClient = SampleSearchClient(),
                 nearbyClient = SampleNearbyDiscoveryClient(),
                 imageCacheClient = SampleImageCacheClient(),
+                previewCacheClient = io.github.veloxmediastudio.velox.sample.SamplePreviewCacheClient(),
             )
         }
     }

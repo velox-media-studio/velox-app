@@ -418,3 +418,9 @@ class SampleImageCacheClient : ImageCacheClient {
     override suspend fun size(): Long = bytes
     override suspend fun clear() { bytes = 0L }
 }
+
+class SamplePreviewCacheClient : io.github.veloxmediastudio.velox.data.model.PreviewCacheClient {
+    private var bytes = 48_600_000L
+    override suspend fun size(): Long = bytes
+    override suspend fun clear() { bytes = 0L }
+}
