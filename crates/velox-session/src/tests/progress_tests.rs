@@ -130,6 +130,8 @@ fn progress_on_switch_stop_flush_end_and_error() {
             .get(1)
             .is_some_and(|url| url.ends_with("two.mkv"))
     }));
+    // Events for a load are ignored until its reply is in.
+    env.session.test_wait_player_quiet();
     let entry_two = env.bridge.last_entry_id();
     env.session
         .on_event(PlayerEvent::StartFile {
@@ -138,9 +140,11 @@ fn progress_on_switch_stop_flush_end_and_error() {
         .unwrap();
     env.session.on_event(PlayerEvent::FileLoaded).unwrap();
     env.session.on_event(PlayerEvent::PlaybackRestart).unwrap();
+    // The answer about where the file started must be in before the player
+    // reports further progress, or it would replace that report.
+    env.session.test_wait_player_quiet();
     set_duration(&env, 100.0);
     set_time_pos(&env, 8.0);
-    env.session.test_wait_player_quiet();
     env.session.stop().unwrap();
     assert!(wait_until(Duration::from_secs(30), || {
         env.store.saves().iter().any(|sample| sample.file_id == 12)
