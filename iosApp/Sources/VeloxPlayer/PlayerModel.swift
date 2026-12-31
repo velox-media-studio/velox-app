@@ -140,7 +140,7 @@ public final class PlayerModel {
     @ObservationIgnored public var library: PlayerLibraryProvider?
     private var openTask: Task<Void, Never>?
     private var pendingFastSeekMs: UInt64?
-    var playsOverNetwork = false
+    public internal(set) var playsOverNetwork = false
     var networkChanges = 0
     /// Seeks sent while a drag is still going on.
     private(set) var debugDragSeeks = 0

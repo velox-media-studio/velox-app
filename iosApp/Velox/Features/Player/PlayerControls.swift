@@ -78,6 +78,7 @@ private struct PlayerButtonSpinner: View {
                 .rotationEffect(.degrees(context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) * 360))
         }
         .frame(width: 30, height: 30)
+        .playerSpinnerMark()
     }
 }
 
@@ -130,7 +131,7 @@ struct PlayerControls: View {
     let safe: EdgeInsets
     /// The width the panel takes from the right.
     let taken: Double
-    let headline: String?
+    let details: PlayerDetailsStore
     /// The words over the progress bar of a phone held upright.
     let words: UprightWords
     let showsTransport: Bool
@@ -218,7 +219,12 @@ struct PlayerControls: View {
             Spacer(minLength: 0)
             if showsTransport {
                 VStack(spacing: UprightMetrics.gap) {
-                    PlayerUprightHeading(words: words, hidden: model.position.isScrubbing) { turnButton }
+                    PlayerUprightHeading(words: words, hidden: model.position.isScrubbing) {
+                        PlayerTagRow(
+                            model: model, page: page, store: details, locale: locale, reach: (top: 18, bottom: 8))
+                    } trailing: {
+                        turnButton
+                    }
                         .padding(.horizontal, UprightMetrics.side)
                     PlayerTimeline(model: model, page: page, locale: locale, timeInset: 6)
                         .padding(.horizontal, UprightMetrics.side - 6)
@@ -264,15 +270,13 @@ struct PlayerControls: View {
                         .playerFont(16, weight: .semibold)
                         .foregroundStyle(.white)
                         .accessibilityIdentifier("playerTitle")
-                    if let headline {
-                        Text(verbatim: headline)
-                            .playerFont(13)
-                            .foregroundStyle(Color(hex: 0xCFCCC5))
-                            .accessibilityIdentifier("playerHeadline")
-                    }
+                    PlayerTagRow(model: model, page: page, store: details, locale: locale)
+                        .padding(.top, 3)
                 }
                 .lineLimit(1)
                 .shadow(color: .black.opacity(0.5), radius: 2)
+                // Ahead of the spacer, so that the badges get all the room there is.
+                .layoutPriority(1)
             }
             Spacer(minLength: 8)
             if layout == .phoneSideways, showsTransport, taken == 0 { turnButton }

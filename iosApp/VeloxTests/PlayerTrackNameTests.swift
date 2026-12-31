@@ -69,13 +69,4 @@ struct PlayerTrackNameTests {
         #expect(row(subtitle(title: "中文", forced: true)).detail == "内嵌，强制")
         #expect(row(subtitle(title: "歌词")).detail == "内嵌，歌词")
     }
-
-    @Test func theHeadlineSaysOnlyWhatIsKnown() {
-        func headline(_ width: UInt32, _ height: UInt32, _ hdr: HdrFormat?, atmos: Bool) -> String? {
-            PlayerTrackNames.headline(width: width, height: height, hdr: hdr, atmos: atmos, locale: chinese)
-        }
-        #expect(headline(3840, 1608, .dolbyVision, atmos: true) == "4K 杜比视界，全景声")
-        #expect(headline(1920, 1080, .sdr, atmos: false) == "1080p")
-        #expect(headline(0, 0, nil, atmos: false) == nil)
-    }
 }
