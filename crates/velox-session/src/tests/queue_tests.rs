@@ -985,9 +985,11 @@ fn repeat_one_restarts_without_reload_and_does_not_prefetch() {
     assert_eq!(state.speed, 1.5);
     assert!(state.tracks.iter().any(|track| track.is_external));
     // A replay lets the last of the sound play out first.
-    env.clock.advance(Duration::from_secs(1));
     assert!(
         wait_until(Duration::from_secs(2), || {
+            // The end is checked on another thread, and the wait before a
+            // replay counts from its answer.
+            env.clock.advance(Duration::from_secs(1));
             env.bridge
                 .commands()
                 .iter()
@@ -1039,10 +1041,11 @@ fn repeat_all_single_item_restarts_without_reload() {
     let loads = env.bridge.load_count();
     let calls = a_res.calls();
     end_current(&env);
-    env.clock.advance(Duration::from_secs(1));
     assert_eq!(env.bridge.load_count(), loads);
     assert_eq!(a_res.calls(), calls);
     assert!(wait_until(Duration::from_secs(2), || {
+        // As above: the replay is timed from the answer of the end check.
+        env.clock.advance(Duration::from_secs(1));
         env.bridge
             .commands()
             .iter()
