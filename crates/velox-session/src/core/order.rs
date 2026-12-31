@@ -35,6 +35,11 @@ type FastSet<T> = HashSet<T, BuildHasherDefault<FastHasher>>;
 /// Anything identified by a stable, unique queue key.
 pub(crate) trait Keyed {
     fn key(&self) -> &str;
+
+    /// Listed, but never started by itself.
+    fn manual(&self) -> bool {
+        false
+    }
 }
 
 /// Items plus everything needed to walk them in the selected mode.
@@ -42,6 +47,8 @@ pub(crate) struct QueueOrder<T> {
     pub items: Vec<T>,
     pub current: Option<String>,
     pub mode: QueueMode,
+    /// Goes up whenever the listed items or their order change.
+    pub revision: u64,
     history: Vec<String>,
     played: FastSet<String>,
     remaining: Vec<String>,
@@ -61,6 +68,7 @@ impl<T: Keyed> QueueOrder<T> {
             items: Vec::new(),
             current: None,
             mode: QueueMode::Sequential,
+            revision: 0,
             history: Vec::new(),
             played: FastSet::default(),
             remaining: Vec::new(),
@@ -122,6 +130,7 @@ impl<T: Keyed> QueueOrder<T> {
     /// Replaces all items with validated ones. Returns the old items.
     pub fn open(&mut self, items: Vec<T>, start_index: usize) -> Vec<T> {
         let old = std::mem::replace(&mut self.items, items);
+        self.revision += 1;
         self.current = self.items.get(start_index).map(|i| i.key().to_string());
         self.forget_walk();
         if self.mode == QueueMode::Shuffle {
@@ -132,6 +141,9 @@ impl<T: Keyed> QueueOrder<T> {
     }
 
     pub fn clear(&mut self) -> Vec<T> {
+        if !self.items.is_empty() {
+            self.revision += 1;
+        }
         self.current = None;
         self.forget_walk();
         std::mem::take(&mut self.items)
@@ -192,6 +204,7 @@ impl<T: Keyed> QueueOrder<T> {
         }
         drop(new_keys);
         let old = std::mem::replace(&mut self.items, items);
+        self.revision += 1;
         if !current_present {
             self.fresh_list = !self.items.is_empty()
                 && self.anchor_after.is_empty()
@@ -221,6 +234,7 @@ impl<T: Keyed> QueueOrder<T> {
         if target != old_position {
             let item = self.items.remove(old_position);
             self.items.insert(target, item);
+            self.revision += 1;
         }
         Ok(())
     }
@@ -278,6 +292,7 @@ impl<T: Keyed> QueueOrder<T> {
         let mut keys: Vec<String> = self
             .items
             .iter()
+            .filter(|item| !item.manual())
             .map(|item| item.key())
             .filter(|key| Some(*key) != current.as_deref())
             .map(str::to_string)
@@ -306,6 +321,7 @@ impl<T: Keyed> QueueOrder<T> {
         let mut additions: Vec<String> = self
             .items
             .iter()
+            .filter(|item| !item.manual())
             .map(|item| item.key())
             .filter(|key| !self.played.contains(*key) && !listed.contains(key))
             .map(str::to_string)
@@ -318,7 +334,10 @@ impl<T: Keyed> QueueOrder<T> {
 
     /// Items besides the current one that shuffle may pick.
     fn shuffle_has_candidates(&self) -> bool {
-        !self.items.is_empty() && (self.current.is_none() || self.items.len() > 1)
+        let current = self.current.as_deref();
+        self.items
+            .iter()
+            .any(|item| !item.manual() && Some(item.key()) != current)
     }
 
     fn peek_shuffle_key(&mut self) -> Option<String> {
@@ -359,6 +378,40 @@ impl<T: Keyed> QueueOrder<T> {
             return Some(self.items[(index + 1) % self.items.len()].key().to_string());
         }
         self.items.get(index + 1).map(|item| item.key().to_string())
+    }
+
+    /// The item playing on by itself goes to; the current one when it is the
+    /// only one to repeat. Items listed as manual are never picked.
+    pub fn peek_auto_key(&mut self) -> Option<String> {
+        if self.mode == QueueMode::Shuffle {
+            return self.peek_shuffle_key();
+        }
+        if self.mode != QueueMode::RepeatAll {
+            return self.peek_next_key().filter(|key| {
+                let index = self.position_of(key);
+                index.is_some_and(|index| !self.items[index].manual())
+            });
+        }
+        let len = self.items.len();
+        let from = match (self.current_index(), &self.current) {
+            (Some(index), _) => index + 1,
+            (None, Some(_)) => return None,
+            (None, None) => {
+                let next = self.next_after_removal();
+                match next.filter(|_| len > 0) {
+                    Some(key) if self.item(&key).is_some_and(|item| !item.manual()) => {
+                        return Some(key)
+                    }
+                    Some(key) => self.position_of(&key)?,
+                    None => return None,
+                }
+            }
+        };
+        // Comes round to the current item last, which then repeats.
+        (0..len)
+            .map(|step| &self.items[(from + step) % len])
+            .find(|item| !item.manual())
+            .map(|item| item.key().to_string())
     }
 
     /// Returns whether a user-triggered `next` can move somewhere.

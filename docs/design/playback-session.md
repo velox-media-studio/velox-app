@@ -438,7 +438,47 @@ A failure prints the seed, the shortest history that fails the same way, and the
 log. When real use shows a new habit of the player, add it to `tests/player.rs`
 first and see the test fail.
 
-## 14. Picture, sound, subtitle style, steps, and the A-B loop
+## 14. Playing a list
+
+For users of the FFI. `play_target` opens a movie, an episode or a file and
+builds the list around it.
+
+| Target | The list |
+| --- | --- |
+| Movie | Its parts in order, then the other videos in its folder |
+| Episode | Every episode of the show that has a file, across seasons. A special lists the specials only |
+| File | The videos of its folder, in name order |
+
+A movie or an episode list is complete when the call returns. A file list starts
+with that file alone and grows once the folder has been read; if the folder
+cannot be read it stays as it is. A movie nobody has started, opened without a
+`file_id`, starts at its first part.
+
+**What plays by itself.** Parts, episodes and folder videos follow each other.
+Videos beside a movie play only when picked (`plays_on_its_own` is false), so
+after the last part `finished` is true although `has_next` still is. The queue
+mode, `set_after_playback` and the sleep timer change what happens at the end of
+an item.
+
+**Which file an item plays** is decided when it is loaded, not when the list is
+built. The started item plays `file_id`, or without one the usual choice. A later item takes
+the version closest to the started one among the sources that are online: same
+source, folder and resolution; then same source and resolution; then same source;
+otherwise the usual choice. `start_at` applies to the started item only; later
+items resume where they were left, whichever version that was.
+
+**Reading the list.** The state carries `queue`: the current key, the index, the
+total and `revision`. Call `queue_contents` when `revision` changes, and again
+when showing the list, because watch marks, resume positions, availability and
+the file each item would play are worked out at the call. The current key and the
+contents are read separately, so a key may briefly be missing. A sleep timer
+counting down sends no states; ask `refresh_sleep_remaining`.
+
+**Saving after a seek.** The target is saved once playback gets 100 ms past it,
+or 500 ms pass without an end showing up, since a broken source can look like
+one. Leaving (stop, another open, background) saves it at once.
+
+## 15. Picture, sound, subtitle style, steps, and the A-B loop
 
 For whoever builds the player page. Each settings call takes the whole group;
 the core sends only what changed. The current values are in the player state

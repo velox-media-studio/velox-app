@@ -8,6 +8,8 @@ import VeloxPlayer
 final class AppModel {
     let client: any LibraryClient
     let browse: any LibraryBrowseClient
+    /// The search page's text and results, kept while other tabs are on screen.
+    let search: SearchModel
     /// Shared by the library page and the bar above the tabs.
     let library: LibraryBrowseStore
     let configuration: LaunchConfiguration
@@ -30,6 +32,7 @@ final class AppModel {
         configuration: LaunchConfiguration,
         initialLibraryPath: [LibraryRoute] = [],
         browse: any LibraryBrowseClient = EmptyLibraryBrowseClient(),
+        search: any SearchClient = EmptySearchClient(),
         core: CoreHost? = CoreBootstrap.host
     ) {
         self.client = client
@@ -49,6 +52,15 @@ final class AppModel {
             && CoreSettings.cleanedKey(
                 Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String) == nil
         sources = .forLaunch(configuration, browse: browse, core: core)
+        #if DEBUG
+        // Sample screens never touch what the user searched for.
+        let preview = core == nil ? UserDefaults(suiteName: "velox.search.preview") : nil
+        preview?.removePersistentDomain(forName: "velox.search.preview")
+        self.search = SearchModel(client: search, defaults: preview ?? SourcesSession.debugDefaults(configuration))
+        if core == nil { SampleSearchClient.stage(self.search, caseName: configuration.caseName) }
+        #else
+        self.search = SearchModel(client: search)
+        #endif
         #if DEBUG
         appearance = AppearancePreference(defaults: SourcesSession.debugDefaults(configuration))
         #else

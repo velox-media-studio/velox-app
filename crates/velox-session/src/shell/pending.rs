@@ -4,8 +4,9 @@
 use super::{CoreState, Handle, Inner};
 use crate::core::types::{Command, MediaId, OpenSpec, OpenTarget};
 use crate::core::OpenOutcome;
+use crate::queue::{QueueItem, QueueStart};
 use crate::session::{
-    MediaHold, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError,
+    MediaHold, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError, StartAt,
 };
 use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
@@ -173,6 +174,28 @@ impl PlayerSession {
         let open_id = self
             .inner
             .send_claimed(&pending.cancel, Command::Open(spec))?;
+        self.inner.wait_loaded(open_id)?;
+        Ok(open_id)
+    }
+
+    /// [`Self::open_pending`] for a whole queue: returns the `open_id` once the
+    /// started item has been handed to the player, or the error that stopped
+    /// it.
+    pub fn open_pending_queue(
+        &self,
+        pending: PendingOpen,
+        items: Vec<QueueItem>,
+        start: impl Into<QueueStart>,
+        start_at: StartAt,
+        paused: bool,
+    ) -> Result<u64, SessionError> {
+        let command = Command::OpenQueue {
+            items: Self::core_items(items),
+            start: start.into(),
+            start_at,
+            paused,
+        };
+        let open_id = self.inner.send_claimed(&pending.cancel, command)?;
         self.inner.wait_loaded(open_id)?;
         Ok(open_id)
     }

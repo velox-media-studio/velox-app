@@ -16,9 +16,10 @@ mod subtitle_jobs;
 mod timer;
 mod worker;
 
-use crate::core::types::{Command, Effect, Input, RequestError, RequestId};
+use crate::core::types::{Command, CoreItem, Effect, Input, RequestError, RequestId};
 use crate::core::{CoreOptions, SessionCore};
 use crate::progress::ProgressStore;
+use crate::queue::{QueueContents, QueueEntry};
 use crate::session::MediaResolver;
 use crate::session::{Clock, PlayerSession, SessionError, SessionOptions};
 use notifier::Notifier;
@@ -445,6 +446,24 @@ impl Inner {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .core
             .state()
+    }
+
+    pub(crate) fn queue_contents(&self) -> QueueContents {
+        let state = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let (revision, items) = state.core.queue_items();
+        let entry = |item: &CoreItem<Handle>| QueueEntry {
+            key: item.key.clone(),
+            title: item.title.clone(),
+            resolver: Arc::clone(&item.source),
+        };
+        QueueContents {
+            revision,
+            open_id: state.core.open_id(),
+            items: items.iter().map(entry).collect(),
+        }
     }
 
     pub(crate) fn queue_mode(&self) -> velox_player::QueueMode {

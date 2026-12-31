@@ -108,6 +108,9 @@ pub struct QueueState {
     pub has_previous: bool,
     pub has_next: bool,
     pub next_title: Option<String>,
+    pub next_key: Option<String>,
+    /// Goes up whenever the listed items or their order change.
+    pub revision: u64,
     pub mode: QueueMode,
     pub after_playback: AfterPlayback,
     pub sleep_timer: SleepTimer,

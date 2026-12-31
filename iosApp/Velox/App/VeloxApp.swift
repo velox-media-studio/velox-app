@@ -10,12 +10,14 @@ private struct LaunchClients {
     let client: any LibraryClient
     let browse: any LibraryBrowseClient
     let initialPath: [LibraryRoute]
+    let search: any SearchClient
 
     init(configuration: LaunchConfiguration) {
         if let host = CoreBootstrap.host {
             client = CoreLibraryClient(host: host)
             browse = CoreLibraryBrowseClient(host: host)
             initialPath = []
+            search = CoreSearchClient(host: host)
             return
         }
         #if DEBUG
@@ -30,10 +32,12 @@ private struct LaunchClients {
         )
         browse = SampleLibraryBrowseClient(caseName: configuration.caseName)
         initialPath = SampleData.initialPath(for: configuration)
+        search = SampleSearchClient(caseName: configuration.caseName)
         #else
         client = EmptyLibraryClient()
         browse = EmptyLibraryBrowseClient()
         initialPath = []
+        search = EmptySearchClient()
         #endif
     }
 }
@@ -56,7 +60,8 @@ struct VeloxApp: App {
             client: launch.client,
             configuration: configuration,
             initialLibraryPath: initialPath,
-            browse: launch.browse
+            browse: launch.browse,
+            search: launch.search
         )
         _appModel = State(initialValue: model)
         _initialTab = State(initialValue: RootView.AppTab(page: configuration.page))
@@ -269,7 +274,8 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
             client: launch.client,
             configuration: configuration,
             initialLibraryPath: initialPath,
-            browse: launch.browse
+            browse: launch.browse,
+            search: launch.search
         )
         let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
             .environment(model)

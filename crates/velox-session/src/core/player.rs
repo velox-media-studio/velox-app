@@ -11,6 +11,10 @@ use velox_player::{
     PlayerErrorKind, PlayerEvent, SubtitleRole,
 };
 
+/// How far playback has to get beyond a seek target to show that there is
+/// something there.
+const SEEN_PROGRESS_MS: u64 = 100;
+
 /// How long a seek may stay silent before the player is asked directly.
 const SEEK_CHECK_MS: u64 = 1_000;
 
@@ -529,7 +533,7 @@ impl<R: Clone> SessionCore<R> {
                 // Nothing was shown at the target of a seek cut off here.
                 if let Some(seek) = attempt.seek.take() {
                     if !seek.initial && !seek.replay {
-                        attempt.unseen = Some((attempt.mirror.position_ms, seek.target_ms));
+                        attempt.expect_to_see(seek.target_ms, self.now);
                     }
                 }
                 self.check_end();
@@ -579,6 +583,8 @@ impl<R: Clone> SessionCore<R> {
         }
         match prop {
             Prop::EofReached(true) => {
+                // The answer is what tells whether the target was reached.
+                attempt.postpone_seen(self.now);
                 if attempt.phase == Phase::Loaded && attempt.end_check.is_none() {
                     self.query(QueryKind::Position);
                 }
@@ -623,7 +629,38 @@ impl<R: Clone> SessionCore<R> {
         }
         attempt.mirror.position_ms = position;
         self.position_moved = true;
+        let moved_on = attempt
+            .unseen
+            .is_some_and(|unseen| position >= unseen.landed.saturating_add(SEEN_PROGRESS_MS));
+        if moved_on && !attempt.mirror.seeking {
+            return self.confirm_seen();
+        }
         self.save_periodically();
+    }
+
+    /// The target of the last seek turned out to have something in it.
+    fn confirm_seen(&mut self) {
+        if let Some(attempt) = self.attempt.as_mut() {
+            attempt.unseen = None;
+        }
+        self.save_progress(false);
+    }
+
+    /// A paused player, or one that only reports rarely, does not move on by
+    /// itself: without an end showing up for a while the target counts as seen.
+    pub(super) fn check_unseen(&mut self) {
+        let now = self.now;
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        if attempt.seen_deadline().is_none_or(|at| at > now) {
+            return;
+        }
+        if attempt.mirror.buffering {
+            attempt.postpone_seen(now);
+            return;
+        }
+        self.confirm_seen();
     }
 
     pub(super) fn query(&mut self, kind: QueryKind) {
@@ -690,9 +727,16 @@ impl<R: Clone> SessionCore<R> {
             // A start position the user dragged to counts as their seek.
             let chosen = !seek.initial || attempt.start_is_seek;
             // A seek that runs out of data lands here too, without having
-            // shown anything. The end check tells which it was.
-            attempt.unseen = (chosen && eof && !seek.replay)
-                .then_some((attempt.mirror.position_ms, seek.target_ms));
+            // shown anything, and the player may not have noticed yet. Until
+            // it has played on for a moment the target counts as not seen.
+            if chosen && !seek.replay {
+                attempt.expect_to_see(seek.target_ms, now);
+                if let Some(unseen) = attempt.unseen.as_mut() {
+                    unseen.landed = position;
+                }
+            } else {
+                attempt.unseen = None;
+            }
             attempt.mirror.position_ms = position;
             attempt.seek = None;
             attempt.position_known = true;
@@ -705,9 +749,6 @@ impl<R: Clone> SessionCore<R> {
                 left: END_RECHECKS,
             });
             self.force_position = true;
-            if chosen && !eof {
-                self.save_progress(false);
-            }
         } else if let Some(position) = position {
             attempt.mirror.position_ms = position;
             self.position_moved = true;
@@ -827,7 +868,6 @@ impl<R: Clone> SessionCore<R> {
         attempt.end_wait = None;
         attempt.held_seek = None;
         attempt.end_bytes = None;
-        attempt.unseen = None;
         let since = attempt.waiting.seek_since(self.now);
         // A failed seek goes back to where the first unfinished one began.
         let mut from_end = attempt.seek.as_ref().and_then(|seek| seek.from_end);
@@ -872,7 +912,7 @@ impl<R: Clone> SessionCore<R> {
         if let Some((finished, close_requested)) = seek.from_end {
             attempt.phase = Phase::Ended;
             attempt.completed_saved = true;
-            self.finished = finished && !self.order.has_next();
+            self.finished = finished && self.order.peek_auto_key().is_none();
             self.close_requested = close_requested;
             self.queue_dirty = true;
         } else if !attempt.position_known {
