@@ -49,7 +49,7 @@ public typealias PlayerLibraryProvider = @Sendable (TimeInterval) -> FfiLibrary?
 /// queue. The main thread never synchronously waits for mpv, creating the
 /// session, stopping, or destroying it.
 final class PlayerEngine: @unchecked Sendable {
-    private let controlQueue = SerialWorkQueue(label: "velox-player-control")
+    let controlQueue = SerialWorkQueue(label: "velox-player-control")
     private let layerPointer: Int64
     private let cacheDirectory: String
     private let onState: @Sendable (PlayerSnapshot) -> Void
@@ -57,7 +57,7 @@ final class PlayerEngine: @unchecked Sendable {
     private let library: PlayerLibraryProvider?
 
     // Only touched on controlQueue.
-    private var session: FfiPlayerSession?
+    private(set) var session: FfiPlayerSession?
     private var savesProgress = false
     private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?

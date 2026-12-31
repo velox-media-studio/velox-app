@@ -636,7 +636,7 @@ public final class PlayerModel {
         applyDetails(snapshot)
         if let message = snapshot.errorMessage, snapshot.status == .error {
             // With the source gone the player only says that loading failed,
-            // which would read as a damaged file.
+            // which says nothing about why.
             let sourceGone = openRequest != nil && connection != .ok
             errorInfo = PlayerErrorClassifier.presentation(
                 kind: sourceGone ? nil : snapshot.errorKind,
