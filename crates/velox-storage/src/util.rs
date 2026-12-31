@@ -76,6 +76,15 @@ pub(crate) fn title_search_text(input: &str) -> String {
     }
 }
 
+/// Pinyin as it is typed, with "v" for "ü". Folding would drop the dots and
+/// read "lü" as "lu".
+pub(crate) fn pinyin_typed(input: &str) -> String {
+    input
+        .replace("u\u{308}", "v")
+        .replace("U\u{308}", "v")
+        .replace(['ü', 'Ü'], "v")
+}
+
 /// [`title_search_text`] with traditional characters read as simplified ones.
 /// Only search uses it; matching keeps titles as they are.
 pub(crate) fn search_fold(input: &str) -> String {

@@ -1,17 +1,7 @@
-//! Public playback state and the pure derivation from raw mpv properties.
+//! Public playback state and the pure parsing of raw mpv values.
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-
-#[cfg(test)]
-thread_local! {
-    static DERIVE_STATE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
-}
-
-#[cfg(test)]
-pub(crate) fn derive_state_call_count() -> u64 {
-    DERIVE_STATE_CALLS.with(std::cell::Cell::get)
-}
 
 /// Structured category for a lost source connection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,26 +42,93 @@ pub enum ConnectionState {
     },
 }
 
+/// Error category retained from media resolution failures.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum OpenErrorCategory {
+    Io,
+    Unauthorized,
+    PermissionDenied,
+    NotFound,
+    Unreachable,
+    Timeout,
+    Interrupted,
+    SourceChanged,
+    Unsupported,
+    InvalidResponse,
+    InvalidRange,
+    Transient,
+    CertificateUntrusted,
+    TooLarge,
+    Other,
+}
+
+/// Structured error from resolving or opening media.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OpenErrorInfo {
+    pub category: OpenErrorCategory,
+    pub message: String,
+}
+
+/// Queue playback mode.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum QueueMode {
+    #[default]
+    Sequential,
+    RepeatOne,
+    RepeatAll,
+    Shuffle,
+}
+
+/// Action taken when the current item finishes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum AfterPlayback {
+    #[default]
+    Next,
+    Pause,
+    Close,
+}
+
+/// Sleep timer selection.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+pub enum SleepTimer {
+    #[default]
+    Off,
+    Minutes(u32),
+    EndOfItem,
+}
+
+/// Queue information included in the public player state.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct QueueState {
+    pub current_key: Option<String>,
+    /// Zero-based index of the current item, when it is still in the queue.
+    pub index: Option<usize>,
+    pub total: usize,
+    pub has_previous: bool,
+    pub has_next: bool,
+    pub next_title: Option<String>,
+    pub mode: QueueMode,
+    pub after_playback: AfterPlayback,
+    pub sleep_timer: SleepTimer,
+    pub sleep_remaining_ms: Option<u64>,
+    /// True when sequential playback reached the end of the queue.
+    pub finished: bool,
+    /// True when the "close" end action asked the UI to close playback.
+    pub close_requested: bool,
+}
+
 /// Public playback status shown by the UI.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum PlaybackStatus {
     Idle,
+    /// A resolver is still locating the media before it can be loaded.
+    Opening,
     Loading,
     Buffering,
     Playing,
     Paused,
     Ended,
     Error,
-}
-
-/// Internal lifecycle phase before deriving [`PlaybackStatus`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum PlaybackPhase {
-    #[default]
-    Idle,
-    Loading,
-    Loaded,
-    Failed,
 }
 
 /// Media track kind.
@@ -189,11 +246,11 @@ pub struct PlayerErrorInfo {
 /// Public player state rendered by the native UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerState {
+    /// Which explicit open this state belongs to. Retries, reloads, and
+    /// moving through a queue keep it. Zero before the first open.
+    pub open_id: u64,
     pub status: PlaybackStatus,
     pub current_url: Option<String>,
-    /// Identifies the explicit open that produced this state. Retries and
-    /// reloads of the same media keep it; zero means nothing is open.
-    pub open_id: u64,
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
@@ -219,14 +276,21 @@ pub struct PlayerState {
     pub active_subtitle_track_id: Option<i64>,
     pub error: Option<PlayerErrorInfo>,
     pub connection: ConnectionState,
+    /// Queue information when a queue (including a single item) is active.
+    pub queue: Option<QueueState>,
+    /// Category-preserving error from resolving media before playback.
+    pub open_error: Option<OpenErrorInfo>,
+    /// Whether video decoding/output is currently enabled. Audio keeps playing
+    /// when this is false.
+    pub video_enabled: bool,
 }
 
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
+            open_id: 0,
             status: PlaybackStatus::Idle,
             current_url: None,
-            open_id: 0,
             position_ms: 0,
             duration_ms: None,
             buffered_ms: None,
@@ -249,6 +313,9 @@ impl Default for PlayerState {
             active_subtitle_track_id: None,
             error: None,
             connection: ConnectionState::Ok,
+            queue: None,
+            open_error: None,
+            video_enabled: true,
         }
     }
 }
@@ -264,202 +331,8 @@ pub struct RawVideoParams {
     pub hdr10_plus: bool,
 }
 
-/// Raw property cache maintained by the controller. It is intentionally kept
-/// separate from [`PlayerState`] so that values are not erased on load, while
-/// the public state can hide stale data during `Loading`.
-#[derive(Debug, Clone, PartialEq)]
-pub struct RawPlayerState {
-    pub phase: PlaybackPhase,
-    pub current_url: Option<String>,
-    pub open_id: u64,
-    pub requested_start_ms: u64,
-    pub position_ms: u64,
-    pub duration_ms: Option<u64>,
-    pub buffered_ms: Option<u64>,
-    pub paused: bool,
-    pub buffering: bool,
-    pub eof_reached: bool,
-    pub seekable: bool,
-    pub seeking: bool,
-    pub pending_seek_ms: Option<u64>,
-    pub title: Option<String>,
-    pub tracks: Vec<MediaTrack>,
-    pub chapters: Vec<Chapter>,
-    pub current_chapter: Option<u32>,
-    pub video_params: RawVideoParams,
-    pub container_fps: Option<f64>,
-    pub audio_delay_ms: i64,
-    pub subtitle_delay_ms: i64,
-    pub volume: f64,
-    pub muted: bool,
-    pub speed: f64,
-    pub hwdec_active: Option<String>,
-    pub error: Option<PlayerErrorInfo>,
-    pub connection: ConnectionState,
-}
-
-impl Default for RawPlayerState {
-    fn default() -> Self {
-        Self {
-            phase: PlaybackPhase::Idle,
-            current_url: None,
-            open_id: 0,
-            requested_start_ms: 0,
-            position_ms: 0,
-            duration_ms: None,
-            buffered_ms: None,
-            paused: false,
-            buffering: false,
-            eof_reached: false,
-            seekable: false,
-            seeking: false,
-            pending_seek_ms: None,
-            title: None,
-            tracks: Vec::new(),
-            chapters: Vec::new(),
-            current_chapter: None,
-            video_params: RawVideoParams::default(),
-            container_fps: None,
-            audio_delay_ms: 0,
-            subtitle_delay_ms: 0,
-            volume: 100.0,
-            muted: false,
-            speed: 1.0,
-            hwdec_active: None,
-            error: None,
-            connection: ConnectionState::Ok,
-        }
-    }
-}
-
-impl RawPlayerState {
-    /// Clears transient playback state before starting a new load while
-    /// preserving cached media properties that mpv may not re-notify when the
-    /// new file has the same value.
-    pub(crate) fn begin_load(
-        &mut self,
-        url: &str,
-        start_ms: Option<u64>,
-        paused: bool,
-        open_id: u64,
-    ) {
-        self.phase = PlaybackPhase::Loading;
-        self.current_url = Some(url.to_string());
-        self.open_id = open_id;
-        self.requested_start_ms = start_ms.unwrap_or(0);
-        self.position_ms = self.requested_start_ms;
-        self.eof_reached = false;
-        self.paused = paused;
-        self.seeking = false;
-        self.pending_seek_ms = None;
-        self.error = None;
-        self.connection = ConnectionState::Ok;
-    }
-}
-
-/// Pure mapping from raw mpv state to the public [`PlayerState`].
-///
-/// `Loading` hides all media-derived values from the previous file and shows
-/// only the requested start position. In `Loaded`, the precedence is
-/// `Ended` -> `Paused` -> `Buffering` -> `Playing`.
-pub fn derive_state(raw: &RawPlayerState) -> PlayerState {
-    #[cfg(test)]
-    DERIVE_STATE_CALLS.with(|calls| calls.set(calls.get() + 1));
-    let mut state = PlayerState {
-        status: PlaybackStatus::Idle,
-        current_url: raw.current_url.clone(),
-        open_id: raw.open_id,
-        position_ms: 0,
-        duration_ms: None,
-        buffered_ms: None,
-        paused: raw.paused,
-        seeking: raw.seeking || raw.pending_seek_ms.is_some(),
-        seekable: false,
-        title: None,
-        speed: raw.speed,
-        volume: raw.volume,
-        is_muted: raw.muted,
-        chapters: Vec::new(),
-        current_chapter: None,
-        video: VideoInfo::default(),
-        audio_delay_ms: 0,
-        subtitle_delay_ms: 0,
-        secondary_subtitle_track_id: None,
-        hwdec_active: None,
-        tracks: Vec::new(),
-        active_audio_track_id: None,
-        active_subtitle_track_id: None,
-        error: None,
-        connection: raw.connection.clone(),
-    };
-
-    match raw.phase {
-        PlaybackPhase::Idle => {
-            state.status = PlaybackStatus::Idle;
-            state.position_ms = 0;
-        }
-        PlaybackPhase::Loading => {
-            state.status = PlaybackStatus::Loading;
-            state.position_ms = raw.requested_start_ms;
-        }
-        PlaybackPhase::Failed => {
-            state.status = PlaybackStatus::Error;
-            state.position_ms = display_position(raw);
-            state.duration_ms = raw.duration_ms;
-            state.buffered_ms = raw.buffered_ms;
-            state.seekable = raw.seekable;
-            state.hwdec_active = raw.hwdec_active.clone();
-            state.title = raw.title.clone();
-            state.chapters = raw.chapters.clone();
-            state.current_chapter = raw.current_chapter;
-            state.video = derive_video(raw);
-            state.audio_delay_ms = raw.audio_delay_ms;
-            state.subtitle_delay_ms = raw.subtitle_delay_ms;
-            state.tracks = raw.tracks.clone();
-            state.secondary_subtitle_track_id = secondary_subtitle_track(raw);
-            state.active_audio_track_id = active_audio_track(raw);
-            state.active_subtitle_track_id = active_subtitle_track(raw);
-            state.error = Some(raw.error.clone().unwrap_or_else(|| PlayerErrorInfo {
-                kind: PlayerErrorKind::Other,
-                code: 0,
-                message: "playback failed".to_string(),
-            }));
-        }
-        PlaybackPhase::Loaded => {
-            state.position_ms = display_position(raw);
-            state.duration_ms = raw.duration_ms;
-            state.buffered_ms = raw.buffered_ms;
-            state.seekable = raw.seekable;
-            state.hwdec_active = raw.hwdec_active.clone();
-            state.title = raw.title.clone();
-            state.chapters = raw.chapters.clone();
-            state.current_chapter = raw.current_chapter;
-            state.video = derive_video(raw);
-            state.audio_delay_ms = raw.audio_delay_ms;
-            state.subtitle_delay_ms = raw.subtitle_delay_ms;
-            state.tracks = raw.tracks.clone();
-            state.secondary_subtitle_track_id = secondary_subtitle_track(raw);
-            state.active_audio_track_id = active_audio_track(raw);
-            state.active_subtitle_track_id = active_subtitle_track(raw);
-            state.error = raw.error.clone();
-
-            state.status = if raw.eof_reached {
-                PlaybackStatus::Ended
-            } else if raw.paused {
-                PlaybackStatus::Paused
-            } else if raw.buffering {
-                PlaybackStatus::Buffering
-            } else {
-                PlaybackStatus::Playing
-            };
-        }
-    }
-
-    state
-}
-
 /// Compares state while ignoring position and buffer progress notifications.
-pub(crate) fn same_non_progress_state(a: &PlayerState, b: &PlayerState) -> bool {
+pub fn same_non_progress_state(a: &PlayerState, b: &PlayerState) -> bool {
     let mut a = a.clone();
     let mut b = b.clone();
     a.position_ms = 0;
@@ -469,35 +342,28 @@ pub(crate) fn same_non_progress_state(a: &PlayerState, b: &PlayerState) -> bool 
     a == b
 }
 
-/// True when EOF arrived far before the known duration. The threshold is the
-/// larger of 15 seconds and 2% of the duration.
-pub(crate) fn is_interrupted_at_eof(raw: &RawPlayerState) -> bool {
-    let Some(duration) = raw.duration_ms else {
+/// Whether `position_ms` is too far from a known duration to be the real end.
+pub fn ended_far_from_duration(position_ms: u64, duration_ms: Option<u64>) -> bool {
+    let Some(duration) = duration_ms else {
         return false;
     };
-    let position = raw.pending_seek_ms.unwrap_or(raw.position_ms).min(duration);
+    let position = position_ms.min(duration);
     let remaining = duration.saturating_sub(position);
     let threshold = 15_000u64.max(duration.saturating_mul(2) / 100);
     remaining > threshold
 }
 
-fn display_position(raw: &RawPlayerState) -> u64 {
-    let pos = raw.pending_seek_ms.unwrap_or(raw.position_ms);
-    match raw.duration_ms {
-        Some(duration) => pos.min(duration),
-        None => pos,
-    }
-}
-
-fn active_audio_track(raw: &RawPlayerState) -> Option<i64> {
-    raw.tracks
+/// ID of the selected audio track.
+pub fn selected_audio(tracks: &[MediaTrack]) -> Option<i64> {
+    tracks
         .iter()
         .find(|t| t.track_type == TrackType::Audio && t.is_selected)
         .map(|t| t.id)
 }
 
-fn active_subtitle_track(raw: &RawPlayerState) -> Option<i64> {
-    raw.tracks
+/// ID of the selected primary subtitle track.
+pub fn selected_subtitle(tracks: &[MediaTrack]) -> Option<i64> {
+    tracks
         .iter()
         .find(|t| {
             t.track_type == TrackType::Subtitle
@@ -507,8 +373,9 @@ fn active_subtitle_track(raw: &RawPlayerState) -> Option<i64> {
         .map(|t| t.id)
 }
 
-fn secondary_subtitle_track(raw: &RawPlayerState) -> Option<i64> {
-    raw.tracks
+/// ID of the selected secondary subtitle track.
+pub fn selected_secondary_subtitle(tracks: &[MediaTrack]) -> Option<i64> {
+    tracks
         .iter()
         .find(|t| {
             t.track_type == TrackType::Subtitle
@@ -518,27 +385,26 @@ fn secondary_subtitle_track(raw: &RawPlayerState) -> Option<i64> {
         .map(|t| t.id)
 }
 
-fn derive_video(raw: &RawPlayerState) -> VideoInfo {
-    let dv_profile = raw
-        .tracks
+/// Combines video parameters, track hints, and the container frame rate.
+pub fn derive_video_info(
+    tracks: &[MediaTrack],
+    video_params: &RawVideoParams,
+    container_fps: Option<f64>,
+) -> VideoInfo {
+    let dv_profile = tracks
         .iter()
         .find(|t| {
             t.track_type == TrackType::Video && t.is_selected && t.dolby_vision_profile.is_some()
         })
         .or_else(|| {
-            raw.tracks
+            tracks
                 .iter()
                 .find(|t| t.track_type == TrackType::Video && t.dolby_vision_profile.is_some())
         })
         .and_then(|t| t.dolby_vision_profile);
 
-    let gamma = raw
-        .video_params
-        .gamma
-        .as_deref()
-        .map(str::to_ascii_lowercase);
-    let primaries = raw
-        .video_params
+    let gamma = video_params.gamma.as_deref().map(str::to_ascii_lowercase);
+    let primaries = video_params
         .primaries
         .as_deref()
         .map(str::to_ascii_lowercase);
@@ -548,23 +414,22 @@ fn derive_video(raw: &RawPlayerState) -> VideoInfo {
         (Some("hlg"), _, _) => HdrType::Hlg,
         (Some("dolbyvision"), _, _) => HdrType::DolbyVision,
         (Some("pq"), _, Some(7)) => HdrType::Hdr10,
-        (Some("pq"), Some("bt.2020"), _) if raw.video_params.hdr10_plus => HdrType::Hdr10Plus,
+        (Some("pq"), Some("bt.2020"), _) if video_params.hdr10_plus => HdrType::Hdr10Plus,
         (Some("pq"), _, _) => HdrType::Hdr10,
         _ => HdrType::Sdr,
     };
 
-    let track_fps = raw
-        .tracks
+    let track_fps = tracks
         .iter()
         .find(|t| t.track_type == TrackType::Video && t.is_selected)
-        .or_else(|| raw.tracks.iter().find(|t| t.track_type == TrackType::Video))
+        .or_else(|| tracks.iter().find(|t| t.track_type == TrackType::Video))
         .and_then(|t| t.fps);
 
     VideoInfo {
-        width: raw.video_params.width,
-        height: raw.video_params.height,
-        rotation: raw.video_params.rotation,
-        fps: raw.container_fps.or(track_fps),
+        width: video_params.width,
+        height: video_params.height,
+        rotation: video_params.rotation,
+        fps: container_fps.or(track_fps),
         hdr,
     }
 }
@@ -618,7 +483,7 @@ pub fn error_from_mpv(code: i64) -> PlayerErrorInfo {
 }
 
 /// Parses mpv's JSON `track-list` value.
-pub(crate) fn parse_track_list(text: &str) -> Option<Vec<MediaTrack>> {
+pub fn parse_track_list(text: &str) -> Option<Vec<MediaTrack>> {
     let value: Value = serde_json::from_str(text).ok()?;
     let items = value.as_array()?;
     let mut tracks = Vec::with_capacity(items.len());
@@ -671,7 +536,7 @@ pub(crate) fn parse_track_list(text: &str) -> Option<Vec<MediaTrack>> {
 }
 
 /// Parses mpv's JSON `chapter-list` value.
-pub(crate) fn parse_chapter_list(text: &str) -> Option<Vec<Chapter>> {
+pub fn parse_chapter_list(text: &str) -> Option<Vec<Chapter>> {
     let value: Value = serde_json::from_str(text).ok()?;
     let items = value.as_array()?;
     let mut chapters = Vec::with_capacity(items.len());
@@ -694,7 +559,7 @@ pub(crate) fn parse_chapter_list(text: &str) -> Option<Vec<Chapter>> {
 }
 
 /// Parses mpv's JSON `video-params` value.
-pub(crate) fn parse_video_params(text: &str) -> Option<RawVideoParams> {
+pub fn parse_video_params(text: &str) -> Option<RawVideoParams> {
     let value: Value = serde_json::from_str(text).ok()?;
     let obj = value.as_object()?;
     Some(RawVideoParams {

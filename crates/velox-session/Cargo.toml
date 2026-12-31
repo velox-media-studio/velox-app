@@ -18,7 +18,11 @@ velox-model = { path = "../velox-model" }
 velox-player = { path = "../velox-player" }
 velox-protocol = { path = "../velox-protocol" }
 
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
 [dev-dependencies]
+libc = "0.2"
 libloading = "0.8"
 tokio = { workspace = true, features = ["test-util"] }
 velox-protocol = { path = "../velox-protocol", features = ["test-hooks"] }

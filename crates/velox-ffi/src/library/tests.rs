@@ -1049,8 +1049,13 @@ impl FfiMpvBridge for FakeFfiBridge {
         self.last_entry.store(id, Ordering::SeqCst);
         Ok(id as i64)
     }
-    fn get_property_string(&self, _name: String) -> Result<Option<String>, crate::VeloxFfiError> {
-        Ok(None)
+    fn get_property_string(&self, name: String) -> Result<Option<String>, crate::VeloxFfiError> {
+        // What the test reports as properties, so that a query agrees.
+        Ok(match name.as_str() {
+            "duration" => Some("600".into()),
+            "time-pos" => Some("300".into()),
+            _ => None,
+        })
     }
 }
 
@@ -1254,7 +1259,14 @@ async fn player_session_with_library_persists_resume_completion_and_next_up() {
             false,
         )
         .expect("open local");
+    for _ in 0..200 {
+        if bridge.last_entry.load(Ordering::SeqCst) != 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
     let entry = bridge.last_entry.load(Ordering::SeqCst);
+    assert_ne!(entry, 0, "the file was never loaded");
     player
         .on_event(crate::FfiPlayerEvent::StartFile {
             entry_id: entry as i64,
@@ -1264,11 +1276,22 @@ async fn player_session_with_library_persists_resume_completion_and_next_up() {
         .on_event(crate::FfiPlayerEvent::FileLoaded)
         .expect("loaded");
     player
+        .on_event(crate::FfiPlayerEvent::PlaybackRestart)
+        .expect("playing");
+    player
         .on_property_changed("duration".into(), crate::FfiPropertyValue::Double(600.0))
         .expect("duration");
     player
         .on_property_changed("time-pos".into(), crate::FfiPropertyValue::Double(300.0))
         .expect("time pos");
+    // The position counts once the player has answered for it.
+    for _ in 0..200 {
+        if player.state().position_ms == 300_000 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(player.state().position_ms, 300_000);
     player.pause().expect("pause");
     player.flush().expect("flush");
 

@@ -750,3 +750,61 @@ fn simplified_and_traditional_characters_find_each_other() {
     assert_eq!(lib.episodes("台湾面馆 第3集"), [(1, 3)]);
     assert_eq!(lib.search("陈远").people.items.len(), 1);
 }
+
+#[test]
+fn a_show_named_beside_a_number_stands_for_all_its_episode_files() {
+    let lib = Lib::new();
+    let show = lib.show("第七个信号");
+    for number in [3, 13, 23] {
+        let (_, file) = lib.episode(show, 1, number, "开端");
+        lib.sql(&format!(
+            "UPDATE files SET locator = 'tv/第七个信号.{number}.mkv', folder = 'tv'
+             WHERE id = {file}"
+        ));
+    }
+    lib.file("杂项/第七个信号 3 花絮.mp4");
+
+    let results = lib.search("第七个信号 3");
+    assert_eq!(lib.episodes("第七个信号 3"), [(1, 3)]);
+    // Episodes 13 and 23 have a "3" in their names, and are not listed.
+    assert_eq!(paths(&results.files.items), ["杂项/第七个信号 3 花絮.mp4"]);
+
+    // A number no episode has still means this show.
+    assert_eq!(
+        lib.files("第七个信号 2"),
+        Vec::<String>::new(),
+        "episode 23 has a 2"
+    );
+
+    // The current folder still lists everything in it that matches.
+    let results = lib.query("第七个信号 3", Some((1, "tv")), 20);
+    assert_eq!(results.here.items.len(), 3);
+}
+
+#[test]
+fn either_reading_of_a_character_finds_a_title() {
+    let lib = Lib::new();
+    lib.movie("长夜行");
+    lib.file("杂项/银行.mp4");
+    for query in ["changye", "zhangye", "cyx", "zyh", "changyexing"] {
+        assert_eq!(lib.titles(query), ["长夜行"], "{query}");
+    }
+    for query in ["yinhang", "yinxing", "yx"] {
+        assert_eq!(lib.files(query), ["杂项/银行.mp4"], "{query}");
+    }
+}
+
+#[test]
+fn u_with_dots_is_typed_as_v() {
+    let lib = Lib::new();
+    lib.movie("旅人");
+    lib.movie("女儿");
+    lib.movie("路口");
+    for query in ["lvren", "lv", "lüren", "LÜ", "lu\u{308}ren", "lr"] {
+        assert_eq!(lib.titles(query), ["旅人"], "{query}");
+    }
+    for query in ["nver", "nü"] {
+        assert_eq!(lib.titles(query), ["女儿"], "{query}");
+    }
+    assert_eq!(lib.titles("lu"), ["路口"]);
+}

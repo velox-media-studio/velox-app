@@ -2537,7 +2537,6 @@ dependencies = [
 name = "velox-player"
 version = "0.1.0"
 dependencies = [
- "libloading",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -2602,6 +2601,7 @@ dependencies = [
  "bytes",
  "chardetng",
  "encoding_rs",
+ "libc",
  "libloading",
  "sha2",
  "thiserror 2.0.27",

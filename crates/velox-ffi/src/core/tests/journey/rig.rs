@@ -321,17 +321,44 @@ impl Rig {
     /// Files or connections the source still holds open.
     pub fn held(&self) -> usize {
         match self.kind {
-            Kind::Local => std::fs::read_dir("/proc/self/fd")
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter_map(|entry| std::fs::read_link(entry.path()).ok())
-                .filter(|target| target.starts_with(&self.disk))
-                .count(),
+            Kind::Local => {
+                // The system reports resolved paths.
+                let disk = self.disk.canonicalize().unwrap_or(self.disk.clone());
+                let files = open_files().into_iter();
+                files.filter(|file| file.starts_with(&disk)).count()
+            }
             Kind::Webdav => self.dav.as_ref().unwrap().open.load(Ordering::SeqCst),
             Kind::Smb => self.samba.as_ref().unwrap().count("handles", self.port),
         }
     }
+}
+
+/// What every open descriptor of this process points at.
+#[cfg(not(target_os = "macos"))]
+pub fn open_files() -> Vec<PathBuf> {
+    std::fs::read_dir("/proc/self/fd")
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| std::fs::read_link(entry.path()).ok())
+        .collect()
+}
+
+/// macOS has no `/proc`, so each descriptor is asked for its path.
+#[cfg(target_os = "macos")]
+pub fn open_files() -> Vec<PathBuf> {
+    use std::os::unix::ffi::OsStringExt;
+    (0..4096)
+        .filter_map(|fd| {
+            let mut path = vec![0u8; libc::PATH_MAX as usize];
+            // SAFETY: the buffer holds `PATH_MAX` bytes, as F_GETPATH needs.
+            if unsafe { libc::fcntl(fd, libc::F_GETPATH, path.as_mut_ptr()) } == -1 {
+                return None;
+            }
+            path.truncate(path.iter().position(|byte| *byte == 0)?);
+            Some(PathBuf::from(std::ffi::OsString::from_vec(path)))
+        })
+        .collect()
 }
 
 impl Drop for Rig {
