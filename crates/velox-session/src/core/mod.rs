@@ -263,6 +263,11 @@ impl<R: Clone> SessionCore<R> {
         self.order.mode
     }
 
+    /// The listed items in order, with the handles they were given.
+    pub fn queue_items(&self) -> (u64, &[CoreItem<R>]) {
+        (self.order.revision, &self.order.items)
+    }
+
     pub fn is_closed(&self) -> bool {
         self.closing
     }

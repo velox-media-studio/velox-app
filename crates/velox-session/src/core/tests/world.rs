@@ -399,6 +399,7 @@ impl World {
                 self.own(Resource::Media(media));
                 self.medias.insert(media, source);
                 JobResult::Resolved(Resolved {
+                    file_id: None,
                     media,
                     filename: "Example.mkv".into(),
                     companions: match source {
@@ -680,6 +681,7 @@ pub fn item(key: &str, source: u32) -> CoreItem<u32> {
         key: key.into(),
         title: key.into(),
         file_id: facts(source).0.file_id,
+        manual: false,
         source,
     }
 }

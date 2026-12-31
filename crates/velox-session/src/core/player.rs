@@ -905,7 +905,7 @@ impl<R: Clone> SessionCore<R> {
         if let Some((finished, close_requested)) = seek.from_end {
             attempt.phase = Phase::Ended;
             attempt.completed_saved = true;
-            self.finished = finished && !self.order.has_next();
+            self.finished = finished && self.order.peek_auto_key().is_none();
             self.close_requested = close_requested;
             self.queue_dirty = true;
         } else if !attempt.position_known {

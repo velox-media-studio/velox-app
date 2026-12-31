@@ -795,6 +795,8 @@ impl<R: Clone> SessionCore<R> {
         if let Some(attempt) = self.attempt.as_mut() {
             attempt.content.media = Some(resolved.media);
             attempt.content.filename = resolved.filename;
+            // Progress and the saved position belong to the file really played.
+            attempt.origin.file_id = resolved.file_id.or(attempt.origin.file_id);
             attempt.content.subtitles.set_kind(resolved.companions);
             self.prepare();
         }

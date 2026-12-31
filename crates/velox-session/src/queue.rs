@@ -32,6 +32,21 @@ impl Keyed for QueueItem {
     }
 }
 
+/// The queue as it is listed right now.
+pub struct QueueContents {
+    /// Matches `QueueState::revision` of the state it belongs to.
+    pub revision: u64,
+    pub open_id: u64,
+    pub items: Vec<QueueEntry>,
+}
+
+/// One listed item.
+pub struct QueueEntry {
+    pub key: String,
+    pub title: String,
+    pub resolver: Arc<dyn MediaResolver>,
+}
+
 /// Where an explicitly opened queue should start.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum QueueStart {

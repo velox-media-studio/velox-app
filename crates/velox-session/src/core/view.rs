@@ -155,16 +155,18 @@ impl<R: Clone> SessionCore<R> {
     fn refresh_queue_view(&mut self) {
         // An emptied queue still has to say that the player should close.
         let shown = !self.order.items.is_empty() || self.close_requested;
+        let next_key = shown.then(|| self.order.peek_next_key()).flatten();
         self.queue_view = shown.then(|| QueueState {
             current_key: self.order.current.clone(),
             index: self.order.current_index(),
             total: self.order.items.len(),
             has_previous: self.order.has_previous(),
             has_next: self.order.has_next(),
-            next_title: self
-                .order
-                .peek_next_key()
-                .and_then(|key| self.order.item(&key).map(|item| item.title.clone())),
+            next_title: next_key
+                .as_ref()
+                .and_then(|key| self.order.item(key).map(|item| item.title.clone())),
+            next_key,
+            revision: self.order.revision,
             mode: self.order.mode,
             after_playback: self.after,
             sleep_timer: self.sleep.timer,

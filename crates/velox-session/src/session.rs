@@ -126,6 +126,9 @@ pub struct ResolvedMedia {
     pub filename: String,
     /// Optional provider for discovering and downloading companion subtitles.
     pub subtitle_provider: Option<Arc<dyn CompanionProvider>>,
+    /// The library file picked, when it is not the one the item was listed
+    /// with. Progress is saved under it and resumed from it.
+    pub file_id: Option<u64>,
     hold: Mutex<Option<MediaHold>>,
     playing_mark: Option<PlayingMark>,
 }
@@ -144,9 +147,15 @@ impl ResolvedMedia {
             location,
             filename: filename.into(),
             subtitle_provider: None,
+            file_id: None,
             hold: Mutex::new(None),
             playing_mark: None,
         }
+    }
+
+    pub fn with_file_id(mut self, file_id: Option<u64>) -> Self {
+        self.file_id = file_id;
+        self
     }
 
     /// Keeps `hold` for as long as this media is current.
@@ -188,6 +197,18 @@ pub trait MediaResolver: Send + Sync {
         &'a self,
         cancel: tokio_util::sync::CancellationToken,
     ) -> BoxFuture<'a, Result<ResolvedMedia, SessionError>>;
+
+    /// Whether a queue item of this media is only ever started by the user:
+    /// the item before it does not go on to it.
+    fn manual_only(&self) -> bool {
+        false
+    }
+
+    /// What a caller of [`PlayerSession::queue_contents`] attached to the
+    /// item, to be downcast.
+    fn as_any(&self) -> Option<&dyn std::any::Any> {
+        None
+    }
 }
 
 /// Where an external subtitle comes from.
