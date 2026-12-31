@@ -5,10 +5,15 @@ import Foundation
 nonisolated final class CoreSourceSetupClient: SourceSetupClient {
     private let host: CoreHost
     private let willRemove: @Sendable (UInt64) async -> Void
+    private let nearbyAsks = NearbyAsks()
 
     init(host: CoreHost, willRemove: @escaping @Sendable (UInt64) async -> Void = { _ in }) {
         self.host = host
         self.willRemove = willRemove
+    }
+
+    func resolveNearbyNow(_ id: NearbyServer.ID) {
+        nearbyAsks.ask(id)
     }
 
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt {
@@ -19,9 +24,15 @@ nonisolated final class CoreSourceSetupClient: SourceSetupClient {
         #if canImport(Network) && canImport(dnssd)
         var resolver = BonjourResolver()
         #if DEBUG
-        resolver.listsThisDevice = ProcessInfo.processInfo.arguments.contains("-nearbyIncludeSelf")
+        let arguments = ProcessInfo.processInfo.arguments
+        resolver.listsThisDevice = arguments.contains("-nearbyIncludeSelf")
+        // `-nearbyOnly a.local,b.local`: screenshots list the test's servers
+        // and nothing else that is on the network.
+        if let flag = arguments.firstIndex(of: "-nearbyOnly"), flag + 1 < arguments.count {
+            resolver.onlyHosts = arguments[flag + 1].split(separator: ",").map(String.init)
+        }
         #endif
-        return NearbyDiscovery.updates(browser: BonjourBrowser(), resolver: resolver)
+        return NearbyDiscovery.updates(browser: BonjourBrowser(), resolver: resolver, asks: nearbyAsks)
         #else
         return AsyncStream { $0.finish() }
         #endif

@@ -1,5 +1,17 @@
 import SwiftUI
 
+/// The one switch for automatic screenshots. Real glass makes a page drawn off
+/// screen come out transparent, so flat fills stand in for it: launch with
+/// `-flatGlass` or set `VELOX_FLAT_GLASS=1`. `-snapshot` implies it. A test in
+/// the app's own process may set `flatGlass` itself.
+enum ScreenshotMode {
+    static var flatGlass: Bool = {
+        let process = ProcessInfo.processInfo
+        return process.arguments.contains("-flatGlass") || process.arguments.contains("-snapshot")
+            || process.environment["VELOX_FLAT_GLASS"] == "1"
+    }()
+}
+
 enum GlassLevel {
     case control
     case panel
@@ -26,7 +38,7 @@ private struct VeloxGlassModifier: ViewModifier {
 
     @ViewBuilder
     func body(content: Content) -> some View {
-        if ProcessInfo.processInfo.arguments.contains("-snapshot") {
+        if ScreenshotMode.flatGlass {
             let palette = VeloxPalette.palette(for: colorScheme)
             let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
             content
@@ -71,7 +83,7 @@ private struct VeloxGlassPill: ViewModifier {
 
     @ViewBuilder
     private func backed(_ content: Content) -> some View {
-        if ProcessInfo.processInfo.arguments.contains("-snapshot") {
+        if ScreenshotMode.flatGlass {
             content.background(.white.opacity(0.12), in: .veloxCapsule)
         } else if #available(iOS 26.0, macOS 26.0, *) {
             content.glassEffect(.regular.interactive(), in: .veloxCapsule)

@@ -142,6 +142,8 @@ nonisolated protocol SourceSetupClient: Sendable {
     /// Servers on the local network. Each value replaces the one before; ending
     /// the iteration stops the search.
     func nearbyServers() -> AsyncStream<NearbyUpdate>
+    /// Looks up a server listed without an address again, without waiting.
+    func resolveNearbyNow(_ id: NearbyServer.ID)
     /// Whether the system keeps the app off the local network.
     func localNetworkDenied() async -> Bool
 
@@ -159,4 +161,9 @@ nonisolated protocol SourceSetupClient: Sendable {
     func libraryFolders(source: UInt64) async throws -> [LibraryFolderRule]
     func setLibraryFolders(source: UInt64, rules: [LibraryFolderRule]) async throws
     func suggestFolders(source: UInt64) -> any SetupOperation<FolderSuggestions>
+}
+
+nonisolated extension SourceSetupClient {
+    /// Clients whose list never lacks an address have nothing to do.
+    func resolveNearbyNow(_ id: NearbyServer.ID) {}
 }

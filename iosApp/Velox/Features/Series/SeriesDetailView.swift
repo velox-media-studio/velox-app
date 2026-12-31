@@ -83,7 +83,7 @@ struct SeriesDetailScreen: View {
                 .navigationTitle("")
                 .inlineNavigationTitle()
                 #if os(iOS)
-                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
                 .preferredColorScheme(colorScheme)
                 #endif
                 .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
@@ -94,7 +94,7 @@ struct SeriesDetailScreen: View {
             .navigationTitle("")
             .inlineNavigationTitle()
             #if os(iOS)
-            .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+            .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
             .preferredColorScheme(colorScheme)
             #endif
             .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)
@@ -103,7 +103,7 @@ struct SeriesDetailScreen: View {
                 .navigationTitle("")
                 .inlineNavigationTitle()
                 #if os(iOS)
-                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent, resetOnDisappear: false)
+                .veloxStatusBarStyle(colorScheme == .dark ? .lightContent : .darkContent)
                 .preferredColorScheme(colorScheme)
                 #endif
                 .transparentSystemNavigationBar(colorScheme: colorScheme == .dark ? .dark : .light)

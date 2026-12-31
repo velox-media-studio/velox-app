@@ -75,19 +75,22 @@ struct NearbyRuleTests {
 /// A clock that only moves when the test says so.
 private actor HeldClock {
     private(set) var asked: [Duration] = []
-    private var waiting: [CheckedContinuation<Void, Never>] = []
+    private var waiting: [(Duration, CheckedContinuation<Void, Never>)] = []
 
     func sleep(_ duration: Duration) async {
         asked.append(duration)
-        await withCheckedContinuation { waiting.append($0) }
+        await withCheckedContinuation { waiting.append((duration, $0)) }
     }
 
-    func release() {
-        waiting.forEach { $0.resume() }
-        waiting = []
+    /// Ends the waits of one length, or all of them.
+    func release(_ duration: Duration? = nil) {
+        let due = waiting.filter { duration == nil || $0.0 == duration }
+        waiting.removeAll { duration == nil || $0.0 == duration }
+        due.forEach { $0.1.resume() }
     }
 
     var held: Int { waiting.count }
+    func isHolding(_ duration: Duration) -> Bool { waiting.contains { $0.0 == duration } }
 }
 
 private nonisolated final class FakeBrowser: NearbyBrowsing, @unchecked Sendable {
@@ -141,9 +144,9 @@ struct NearbySearchTests {
     private let clock = HeldClock()
     private let reports = Reports()
 
-    private func start() -> Task<Void, Never> {
+    private func start(asks: NearbyAsks? = nil) -> Task<Void, Never> {
         let stream = NearbyDiscovery.updates(
-            browser: browser, resolver: resolver, sleep: { [clock] in await clock.sleep($0) })
+            browser: browser, resolver: resolver, asks: asks, sleep: { [clock] in await clock.sleep($0) })
         return Task { [reports] in
             for await update in stream { await reports.add(update) }
         }
@@ -186,23 +189,102 @@ struct NearbySearchTests {
         task.cancel()
     }
 
-    @Test func oneThatDoesNotResolveIsLeftOutAndTriedAgainOnTheNextChange() async {
+    /// Lets the next report out and waits for it.
+    private func report(_ count: Int) async {
+        await until { await clock.isHolding(NearbyDiscovery.holdBack) }
+        await clock.release(NearbyDiscovery.holdBack)
+        await until { await reports.all.count == count }
+    }
+
+    private func rows() async -> [String] {
+        await reports.all.last?.servers.map { "\($0.name)=\($0.address)" } ?? []
+    }
+
+    private func asked(_ name: String) async -> Int {
+        await resolver.asked.filter { $0 == name }.count
+    }
+
+    private func waits() async -> [Duration] {
+        await clock.asked.filter { $0 != NearbyDiscovery.holdBack }
+    }
+
+    @Test func oneThatDoesNotAnswerIsAskedAgainLessAndLessOften() async {
+        let task = start()
+        browser.send(services("Slow"))
+        await report(1)
+        // Listed, with no address to show.
+        #expect(await rows() == ["Slow="])
+        let delays: [Duration] = [.seconds(2), .seconds(5), .seconds(10), .seconds(30), .seconds(30)]
+        for (index, delay) in delays.enumerated() {
+            await until { await waits().count == index + 1 }
+            #expect(await waits().last == delay)
+            #expect(await asked("Slow") == index + 1)
+            await clock.release(delay)
+        }
+        await until { await asked("Slow") == 6 }
+        await resolver.set("Slow", "slow.local")
+        await until { await waits().count == 6 }
+        await clock.release(.seconds(30))
+        await report(2)
+        #expect(await rows() == ["Slow=slow.local"])
+        #expect(await asked("Slow") == 7)
+        task.cancel()
+    }
+
+    @Test func askingByHandDoesNotWait() async {
+        let asks = NearbyAsks()
+        let task = start(asks: asks)
+        browser.send(services("Slow"))
+        await report(1)
+        await until { await waits().count == 1 }
+        await resolver.set("Slow", "slow.local")
+        asks.ask(NearbyRules.pendingID(NearbyService(name: "Slow", type: .smb)))
+        await until { await asked("Slow") == 2 }
+        await report(2)
+        #expect(await rows() == ["Slow=slow.local"])
+        task.cancel()
+    }
+
+    @Test func aServerThatLeavesIsNotAskedAgain() async {
+        let task = start()
+        browser.send(services("Slow"))
+        await report(1)
+        await until { await waits().count == 1 }
+        browser.send(services())
+        await report(2)
+        #expect(await rows().isEmpty)
+        await clock.release(.seconds(2))
+        await pause()
+        #expect(await asked("Slow") == 1)
+        task.cancel()
+    }
+
+    @Test func closingThePageEndsTheAsking() async {
+        let asks = NearbyAsks()
+        let task = start(asks: asks)
+        browser.send(services("Slow"))
+        await report(1)
+        await until { await waits().count == 1 }
+        task.cancel()
+        await until { browser.stops == 1 }
+        await pause()
+        await clock.release(.seconds(2))
+        asks.ask(NearbyRules.pendingID(NearbyService(name: "Slow", type: .smb)))
+        await pause()
+        #expect(await asked("Slow") == 1)
+    }
+
+    @Test func thisDeviceIsNeitherListedNorAskedAgain() async {
+        await resolver.set("Mine", "me.local")
         await resolver.set("A", "a.local")
         let task = start()
-        browser.send(services("A", "Slow"))
+        browser.send(services("A", "Mine"))
+        await report(1)
+        #expect(await rows() == ["A=a.local"])
+        browser.send(services("A", "Mine"))
         await pause()
-        await clock.release()
-        await until { await reports.all.count == 1 }
-        #expect(await reports.all.last?.servers.map(\.name) == ["A"])
-
-        await resolver.set("Slow", "slow.local")
-        browser.send(services("A", "Slow"))
-        await pause()
-        await clock.release()
-        await until { await reports.all.count == 2 }
-        #expect(await reports.all.last?.servers.map(\.name) == ["A", "Slow"])
-        // The one that resolved is not asked about again.
-        #expect(await resolver.asked.filter { $0 == "A" }.count == 1)
+        #expect(await asked("Mine") == 1)
+        #expect(await waits().isEmpty)
         task.cancel()
     }
 

@@ -1225,6 +1225,40 @@
         }
       }
     },
+    "a.nearby.looking": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "looking up the address…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正在查地址…"
+          }
+        }
+      }
+    },
+    "a.nearby.noAddress": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no address yet, tap to try again"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "还没查到地址，点一下再查"
+          }
+        }
+      }
+    },
     "a.nearby.smb": {
       "extractionState": "manual",
       "localizations": {
