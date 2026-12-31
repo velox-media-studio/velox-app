@@ -394,3 +394,46 @@ final class LibraryBrowseStore {
         }
     }
 }
+
+/// Whether the wall rests at its top, which is when titles held back above it
+/// may appear. The scroll geometry and the scroll phase each say a part of it,
+/// in either order, so both are taken as they come.
+///
+/// Only a finger keeps a wall at its top from resting. The system also reports
+/// a scroll of its own while a page lays out, and may never report its end; if
+/// one does move the wall, the geometry says so.
+struct WallRest {
+    enum Motion {
+        case still
+        /// Under a finger, or coasting after it.
+        case touched
+        /// Scrolled by the app or the system.
+        case scripted
+    }
+
+    /// Nil until the two have said enough to tell.
+    private(set) var atRest: Bool?
+    private var touched = false
+    private var atTop: Bool?
+
+    /// `offset` is how far the wall is scrolled and `scrollable` how far it
+    /// can be; a wall that fits the window is always at its top.
+    /// Returns the answer when it changes.
+    mutating func moved(offset: CGFloat, scrollable: CGFloat) -> Bool? {
+        atTop = offset <= 1 || scrollable <= 1
+        return settle()
+    }
+
+    /// Returns the answer when it changes.
+    mutating func phase(_ motion: Motion) -> Bool? {
+        touched = motion == .touched
+        return settle()
+    }
+
+    private mutating func settle() -> Bool? {
+        let next = touched ? false : atTop
+        guard let next, next != atRest else { return nil }
+        atRest = next
+        return next
+    }
+}

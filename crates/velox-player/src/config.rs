@@ -284,6 +284,11 @@ impl PlayerConfig {
         );
         opts.insert("sub-font".into(), self.subtitle.font_family.clone());
         opts.insert("sub-font-size".into(), self.subtitle.font_size.to_string());
+        // Apps draw controls over the black bars around the video, or crop
+        // them, so text subtitles stay inside the picture and are sized by its
+        // height instead of the window's.
+        opts.insert("sub-use-margins".into(), "no".into());
+        opts.insert("sub-scale-with-window".into(), "no".into());
         opts.insert("embeddedfonts".into(), "yes".into());
         opts.insert("sub-auto".into(), "no".into());
 
