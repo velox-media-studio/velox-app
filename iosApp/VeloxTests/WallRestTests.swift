@@ -65,8 +65,8 @@ private struct Wall {
 struct WallRestTests {
     @Test func aWallThatFitsTheWindowShowsNewTitles() async {
         var wall = await Wall()
-        await wall.phase(idle: true)
         await wall.moved(to: 24, scrollable: 0)
+        await wall.phase(idle: true)
         await wall.recognizeOne()
         #expect(wall.store.shift == 0)
         #expect(wall.store.item(at: 0)?.id == 100)
