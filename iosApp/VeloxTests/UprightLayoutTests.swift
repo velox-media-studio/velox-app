@@ -188,7 +188,13 @@ struct UprightLayoutTests {
     @Test func spinnerAndWordsMoveUpFromAPanel() {
         let picture = CGRect(x: 0, y: 59, width: 393, height: 164)
         let lost = UprightLayout.lost(picture: picture, bottom: 223, words: 100)
-        #expect(lost == UprightLayout.Lost(mark: 91, words: 123))
+        #expect(lost == UprightLayout.Lost(mark: 79, words: 111))
+    }
+
+    @Test func wordsOnThePictureStayClearOfItsSubtitles() {
+        let picture = CGRect(x: 0, y: 59, width: 393, height: 221)
+        let lost = UprightLayout.lost(picture: picture, bottom: 280, words: 52)
+        #expect(lost == UprightLayout.Lost(mark: 152, words: 184))
     }
 
     @Test(arguments: phones) fileprivate func theWordsOfALostLinkStayInSight(_ phone: Phone) {

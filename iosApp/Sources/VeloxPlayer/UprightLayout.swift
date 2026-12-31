@@ -139,15 +139,20 @@ public struct UprightLayout: Equatable, Sendable {
 
     static let lostGap = 24.0
     static let lostMarkToWords = 32.0
+    /// The foot of the picture, where its subtitles are.
+    static let lostSubtitleRoom = 44.0
+    /// The least from the picture's top edge to words on it: room for the spinner.
+    static let lostMarkRoom = 52.0
 
     /// The spinner goes in the middle of the picture and the words under the
     /// picture. With no room there above `bottom`, they go on the picture under
-    /// the spinner, and both move up if that is still too low. `words` is the
-    /// height of the words.
+    /// the spinner, and both move up to stay clear of the subtitles and of
+    /// `bottom`. `words` is the height of the words.
     public static func lost(picture: CGRect, bottom: Double, words: Double) -> Lost {
         let below = picture.maxY + lostGap
         if below + words <= bottom { return Lost(mark: picture.midY, words: below) }
-        let top = min(picture.midY + lostMarkToWords, bottom - words)
+        let clear = max(picture.maxY - lostSubtitleRoom - words, picture.minY + lostMarkRoom)
+        let top = min(picture.midY + lostMarkToWords, clear, bottom - words)
         return Lost(mark: top - lostMarkToWords, words: top)
     }
 

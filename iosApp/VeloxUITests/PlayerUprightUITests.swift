@@ -67,7 +67,13 @@ final class PlayerUprightUITests: XCTestCase {
         sleep(3)
         XCTAssertGreaterThan(app.frame.height, app.frame.width, "a locked screen stays put")
         shot("locked")
-        element(app, "playerUnlock").tap()
+        // The button goes away by itself; a tap on the page brings it back.
+        let unlock = element(app, "playerUnlock")
+        if unlock.waitForNonExistence(timeout: 6) {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
+        }
+        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        unlock.tap()
         XCUIDevice.shared.orientation = .portrait
 
         element(app, "playerClose").tap()
