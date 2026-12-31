@@ -830,17 +830,25 @@ public final class PlayerModel {
 
     public private(set) var video = PlayerVideoInfo()
     public private(set) var secondarySubtitleTrackId: Int64?
+    /// The points of the A-B loop, as the player reports them.
+    public private(set) var loopStartMs: UInt64?
+    public private(set) var loopEndMs: UInt64?
+    @ObservationIgnored var framePacer = FramePacer()
     /// Files picked outside the sandbox, readable until the film is closed.
     @ObservationIgnored private var subtitleScopes: [URL] = []
 
     private func applyDetails(_ snapshot: PlayerSnapshot) {
         if video != snapshot.video { video = snapshot.video }
         secondarySubtitleTrackId = snapshot.secondarySubtitleTrackId
+        if loopStartMs != snapshot.loopStartMs { loopStartMs = snapshot.loopStartMs }
+        if loopEndMs != snapshot.loopEndMs { loopEndMs = snapshot.loopEndMs }
     }
 
     private func clearDetails() {
         video = PlayerVideoInfo()
         secondarySubtitleTrackId = nil
+        loopStartMs = nil
+        loopEndMs = nil
         for url in subtitleScopes { url.stopAccessingSecurityScopedResource() }
         subtitleScopes = []
     }

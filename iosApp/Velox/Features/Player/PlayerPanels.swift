@@ -287,6 +287,7 @@ struct PlayerPanel: View {
                 .accessibilityIdentifier("playerSpeed-\(SpeedScale.label(preset))")
             }
         }
+        PlayerAdjustSections(model: model, page: page, locale: locale)
     }
 
     // MARK: - Parts
