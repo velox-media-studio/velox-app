@@ -5,9 +5,6 @@ import Testing
 @testable import VeloxPlayer
 #endif
 
-// Until the player page uses this, the app the Xcode tests link against leaves
-// it out, so these run under `swift test` only.
-#if canImport(VeloxPlayerLogic)
 @Suite("Where the small picture goes")
 struct PreviewPlacementTests {
     /// A phone held sideways with the bar near the bottom.
@@ -74,7 +71,6 @@ struct PreviewPlacementTests {
         #expect(abs(turned.width - 108) < 1e-9 && abs(turned.height - 60.75) < 1e-9)
     }
 }
-#endif
 
 @Suite("Which picture the bar shows")
 struct PreviewShelfTests {
@@ -92,65 +88,65 @@ struct PreviewShelfTests {
     @Test func theLastPictureStaysUntilTheNext() {
         var shelf = shelf()
         #expect(shelf.picture == nil)
-        let answer1 = deliver(1, to: &shelf)
-        #expect(answer1)
-        let answer2 = shelf.receive()
-        #expect(!answer2)
+        let firstShows = deliver(1, to: &shelf)
+        #expect(firstShows)
+        let shownTwice = shelf.receive()
+        #expect(!shownTwice)
         #expect(shelf.picture == 1)
-        let answer3 = deliver(2, to: &shelf)
-        #expect(answer3)
+        let nextShows = deliver(2, to: &shelf)
+        #expect(nextShows)
         #expect(shelf.picture == 2)
     }
 
     @Test func onlyTheNewestWaits() {
         var shelf = shelf()
         let generation = shelf.mailbox.generation
-        let answer4 = shelf.mailbox.put(1, openId: 7, generation: generation)
-        #expect(answer4)
-        let answer5 = shelf.mailbox.put(2, openId: 7, generation: generation)
-        #expect(!answer5)
-        let answer6 = shelf.receive()
-        #expect(answer6)
+        let firstAsksForATake = shelf.mailbox.put(1, openId: 7, generation: generation)
+        #expect(firstAsksForATake)
+        let secondAsksToo = shelf.mailbox.put(2, openId: 7, generation: generation)
+        #expect(!secondAsksToo)
+        let takenOnce = shelf.receive()
+        #expect(takenOnce)
         #expect(shelf.picture == 2)
-        let answer7 = shelf.mailbox.put(3, openId: 7, generation: generation)
-        #expect(answer7)
+        let asksAgain = shelf.mailbox.put(3, openId: 7, generation: generation)
+        #expect(asksAgain)
     }
 
     @Test func anotherOpensPictureIsRefused() {
         var shelf = shelf()
-        let answer8 = deliver(1, openId: 6, to: &shelf)
-        #expect(!answer8)
+        let otherOpenShows = deliver(1, openId: 6, to: &shelf)
+        #expect(!otherOpenShows)
         #expect(shelf.picture == nil)
     }
 
     @Test func theNextEpisodeNeverShowsTheLastOnes() {
         var shelf = shelf()
-        let answer9 = deliver(1, to: &shelf)
-        #expect(answer9)
+        let beforeTheMoveShows = deliver(1, to: &shelf)
+        #expect(beforeTheMoveShows)
         // Still being decoded when the list moves on, under the same open.
         let begun = shelf.mailbox.generation
         shelf.follow(.init(openId: 7, itemKey: "b"))
         #expect(shelf.picture == nil)
-        let answer10 = shelf.mailbox.put(2, openId: 7, generation: begun)
-        #expect(!answer10)
-        let answer11 = shelf.receive()
-        #expect(!answer11)
+        let lateOneAsks = shelf.mailbox.put(2, openId: 7, generation: begun)
+        #expect(!lateOneAsks)
+        let lateOneShows = shelf.receive()
+        #expect(!lateOneShows)
     }
 
     @Test func aStopAndANewDragClearIt() {
         var shelf = shelf()
-        let answer12 = deliver(1, to: &shelf)
-        #expect(answer12)
+        let shownBeforeTheStop = deliver(1, to: &shelf)
+        #expect(shownBeforeTheStop)
         shelf.follow(.init(openId: 7, itemKey: "a"))
         #expect(shelf.picture == 1)
         shelf.clear()
         #expect(shelf.picture == nil)
-        let answer13 = deliver(2, to: &shelf)
-        #expect(answer13)
+        let shownAfterClear = deliver(2, to: &shelf)
+        #expect(shownAfterClear)
         shelf.follow(nil)
         #expect(shelf.picture == nil)
-        let answer14 = deliver(3, to: &shelf)
-        #expect(!answer14)
+        let shownAfterStop = deliver(3, to: &shelf)
+        #expect(!shownAfterStop)
     }
 
     @Test func picturesAreFetchedAheadOnlyWhenItCostsLittle() {
@@ -159,5 +155,17 @@ struct PreviewShelfTests {
         #expect(!PreviewRules.fetchesAhead(local: false, metered: true, lowPower: false, hot: false))
         #expect(!PreviewRules.fetchesAhead(local: true, metered: false, lowPower: true, hot: false))
         #expect(!PreviewRules.fetchesAhead(local: true, metered: false, lowPower: false, hot: true))
+    }
+
+    @Test func onlyTheNewestRequestWaits() {
+        let wanted = LatestValue<Int>()
+        let firstNeedsAQueuePlace = wanted.put(1)
+        #expect(firstNeedsAQueuePlace)
+        let secondNeedsOne = wanted.put(2)
+        #expect(!secondNeedsOne)
+        #expect(wanted.take() == 2)
+        #expect(wanted.take() == nil)
+        let laterNeedsOne = wanted.put(3)
+        #expect(laterNeedsOne)
     }
 }

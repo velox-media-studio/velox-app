@@ -98,3 +98,26 @@ public enum PreviewRules {
         (local || !metered) && !lowPower && !hot
     }
 }
+
+/// The newest of what is asked for, so that one request at a time waits.
+public nonisolated final class LatestValue<Value: Sendable>: Sendable {
+    private let waiting = Mutex<Value?>(nil)
+
+    public init() {}
+
+    /// True when nothing was waiting: the caller arranges for a `take`.
+    public func put(_ value: Value) -> Bool {
+        waiting.withLock {
+            let empty = $0 == nil
+            $0 = value
+            return empty
+        }
+    }
+
+    public func take() -> Value? {
+        waiting.withLock {
+            defer { $0 = nil }
+            return $0
+        }
+    }
+}

@@ -60,3 +60,23 @@ public enum SwipeSeek {
         return (PlayerGestureMachine.seekTarget(dx: dx, context: context), false)
     }
 }
+
+/// Tells when the picture of a seek is on screen.
+public struct SeekLanding: Equatable, Sendable {
+    let targetMs: UInt64
+    private var sawSeeking = false
+
+    public init(targetMs: UInt64) {
+        self.targetMs = targetMs
+    }
+
+    /// Given each state of the session; `over` once there is nothing to wait for.
+    public mutating func landed(seeking: Bool, positionMs: UInt64, over: Bool) -> Bool {
+        if over { return true }
+        if seeking {
+            sawSeeking = true
+            return false
+        }
+        return sawSeeking || abs(Int64(positionMs) - Int64(targetMs)) <= 200
+    }
+}

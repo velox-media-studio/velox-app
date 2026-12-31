@@ -64,6 +64,7 @@ final class PlayerEngine: @unchecked Sendable {
     private var destroyed = false
     private let previewListener: PreviewListenerProxy?
     private var previewPolicy: FfiPreviewPolicy
+    private let wantedPicture = LatestValue<UInt64>()
 
     init(
         layerPointer: Int64,
@@ -254,6 +255,15 @@ final class PlayerEngine: @unchecked Sendable {
         controlQueue.async { [weak self] in
             guard let session = self?.session else { return }
             command(session)
+        }
+    }
+
+    /// Only the newest place waits, however fast the finger moves.
+    func previewAt(_ milliseconds: UInt64) {
+        guard wantedPicture.put(milliseconds) else { return }
+        controlQueue.async { [weak self] in
+            guard let self, let wanted = self.wantedPicture.take() else { return }
+            self.session?.previewAt(positionMs: wanted)
         }
     }
 

@@ -1,8 +1,9 @@
-// Until the player page uses this, the app the Xcode tests link against leaves
-// it out, so these run under `swift test` only.
-#if canImport(VeloxPlayerLogic)
 import Testing
+#if canImport(VeloxPlayerLogic)
 @testable import VeloxPlayerLogic
+#else
+@testable import VeloxPlayer
+#endif
 
 @Suite("Where a drag on the bar points")
 struct ScrubDragTests {
@@ -81,4 +82,28 @@ struct ScrubDragTests {
         #expect(swipe.targetMs == 60_000)
     }
 }
-#endif
+
+@Suite("When the real picture of a seek is up")
+struct SeekLandingTests {
+    @Test func aSeekSeenRunningHasLandedOnceItStops() {
+        var landing = SeekLanding(targetMs: 60_000)
+        let beforeTheSeek = landing.landed(seeking: false, positionMs: 5_000, over: false)
+        #expect(!beforeTheSeek)
+        let whileSeeking = landing.landed(seeking: true, positionMs: 60_000, over: false)
+        #expect(!whileSeeking)
+        let afterwards = landing.landed(seeking: false, positionMs: 60_900, over: false)
+        #expect(afterwards)
+    }
+
+    @Test func aSeekTooQuickToBeSeenLandsByItsPlace() {
+        var landing = SeekLanding(targetMs: 60_000)
+        let there = landing.landed(seeking: false, positionMs: 60_150, over: false)
+        #expect(there)
+    }
+
+    @Test func theEndOrAFailureLeavesNothingToWaitFor() {
+        var landing = SeekLanding(targetMs: 60_000)
+        let over = landing.landed(seeking: true, positionMs: 0, over: true)
+        #expect(over)
+    }
+}

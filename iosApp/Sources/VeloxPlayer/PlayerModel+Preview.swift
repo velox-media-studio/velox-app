@@ -11,6 +11,8 @@ import Observation
 public final class PlayerPreview {
     /// Nil while there is only the time to show.
     public private(set) var picture: CGImage?
+    /// The core said this film gives no pictures.
+    public private(set) var unavailable = false
     @ObservationIgnored private var shelf = PreviewShelf<CGImage>()
     /// The user's setting.
     @ObservationIgnored fileprivate(set) var enabled = true
@@ -25,6 +27,7 @@ public final class PlayerPreview {
     }
 
     fileprivate func clear() {
+        unavailable = false
         shelf.clear()
         show()
     }
@@ -34,7 +37,9 @@ public final class PlayerPreview {
     }
 
     fileprivate func unavailable(openId: UInt64) {
-        if shelf.film?.openId == openId { clear() }
+        guard shelf.film?.openId == openId else { return }
+        clear()
+        unavailable = true
     }
 
     private func show() {
@@ -97,7 +102,7 @@ extension PlayerModel {
 
     public func previewMoved(to positionMs: UInt64) {
         guard preview.enabled else { return }
-        engine?.perform { $0.previewAt(positionMs: positionMs) }
+        engine?.previewAt(positionMs)
     }
 
     public func previewEnded() {
@@ -132,6 +137,13 @@ extension PlayerModel {
             fetchAhead: PreviewRules.fetchesAhead(
                 local: !playsOverNetwork, metered: preview.networkMetered,
                 lowPower: device.isLowPowerModeEnabled, hot: hot))
+    }
+
+    /// What a new engine starts with.
+    func startingPreviewPolicy() -> FfiPreviewPolicy {
+        let policy = previewPolicy
+        preview.sentPolicy = policy
+        return policy
     }
 
     func updatePreviewPolicy() {
