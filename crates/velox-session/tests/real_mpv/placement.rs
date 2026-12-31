@@ -8,7 +8,9 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
-use velox_player::{MpvBridge, PlaybackStatus, SeekMode, SubtitleStyle, TrackType};
+use velox_player::{
+    MpvBridge, PictureSettings, PlaybackStatus, SeekMode, SubtitleStyle, TrackType, VideoFit,
+};
 use velox_session::{InMemoryProgressStore, PlayerSession, StartAt, SubtitleLocation};
 
 const LIMIT: Duration = Duration::from_secs(10);
@@ -311,4 +313,35 @@ Dialogue: 0,0:00:01.00,0:00:15.00,Default,{\\pos(120,60)}HHHH\n";
             assert_eq!(old, new, "{window:?}");
         }
     }
+}
+
+/// Filling crops the picture, so there the window is what subtitles stay in.
+#[test]
+fn real_subtitles_stay_in_the_window_when_the_picture_fills_it() {
+    let Some(scene) = Scene::new("place-fill", 640, &[]) else {
+        return;
+    };
+    scene.subtitle("main", &srt("HHHH HHHH HHHH HHHH HHHH HHHH HHHH HHHH"));
+    let session = scene.session();
+    let fit = |fit, panscan| {
+        session
+            .set_picture(PictureSettings {
+                fit,
+                ..Default::default()
+            })
+            .expect("picture");
+        wait(session, "fit", |s| number(s, "panscan") == Some(panscan));
+    };
+    fit(VideoFit::Fill, 1.0);
+    for window in [(2000, 400), (400, 900)] {
+        let text = scene.lit(window);
+        eprintln!("fill {window:?}: text {text:?}");
+        assert!(
+            text.left > 0 && text.right < window.0 && text.bottom < window.1,
+            "{window:?}: {text:?} is cut off"
+        );
+    }
+    fit(VideoFit::Fit, 0.0);
+    let window = (400, 900);
+    assert_inside(scene.lit(window), picture(window, (640, 360)), "fit again");
 }
