@@ -4,6 +4,7 @@ mod browse_scale;
 mod filters_search_and_scan_state;
 mod library_views_and_folder_rules;
 mod media_lifecycle;
+mod playlist;
 mod random;
 mod random_model;
 mod scan_rules;
