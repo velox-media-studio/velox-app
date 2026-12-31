@@ -39,7 +39,8 @@ enum CoreBootstrap {
         if let documents = settings.documentsDirectory {
             let folder = AppFolderSync(
                 root: documents, file: settings.dataDirectory.appendingPathComponent("app-folder.json"),
-                services: { await created.services() })
+                services: { await created.services() },
+                removed: { created.events.onLibraryChanged(revision: 0) })
             appFolder = folder
             Task { await folder.start() }
         }

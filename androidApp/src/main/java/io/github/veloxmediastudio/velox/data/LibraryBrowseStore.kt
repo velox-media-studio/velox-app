@@ -1,5 +1,6 @@
 package io.github.veloxmediastudio.velox.data
 
+import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.data.model.ContinueItem
 import io.github.veloxmediastudio.velox.data.model.ContinueSplit
 import io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
@@ -22,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class LibraryBrowseUiState(
     val loading: Boolean = true,
     val error: String? = null,

@@ -35,6 +35,39 @@ final class SettingsUITests: XCTestCase {
         return app
     }
 
+    /// The gear of a tab's page opens settings over that tab, and coming back
+    /// stays there, however often.
+    @MainActor
+    func testTheGearOpensSettingsFromEachTab() {
+        let app = launch(["-uiCase", "settings", "-uiAppearance", "dark", "-uiPrefs", "velox.uitest.settings"])
+        let tabs = app.tabBars.buttons
+        for name in ["文件源", "媒体库"] {
+            tap(tabs[name])
+            let gear = app.buttons["settingsGear"].firstMatch
+            for visit in 1...2 {
+                tap(gear)
+                XCTAssertTrue(
+                    app.buttons["settingsSources"].waitForExistence(timeout: 8), "\(name), visit \(visit)")
+                wait(for: [expectation(for: NSPredicate(format: "hittable == false"), evaluatedWith: tabs[name])],
+                     timeout: 8)
+                // A page further into settings keeps the bar away.
+                tap(app.buttons["settingsSources"])
+                XCTAssertTrue(app.buttons["settingsSource-10"].waitForExistence(timeout: 8))
+                XCTAssertFalse(tabs[name].isHittable)
+                app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
+                    .last { $0.isHittable }?.tap()
+                XCTAssertTrue(app.buttons["settingsSource-10"].waitForNonExistence(timeout: 8))
+                XCTAssertFalse(tabs[name].isHittable)
+                app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
+                    .last { $0.isHittable }?.tap()
+                XCTAssertTrue(app.buttons["settingsSources"].waitForNonExistence(timeout: 8))
+                XCTAssertTrue(tabs[name].waitForExistence(timeout: 8))
+                XCTAssertTrue(tabs[name].isSelected, "Back on the tab it came from")
+                XCTAssertTrue(gear.isHittable)
+            }
+        }
+    }
+
     @MainActor
     func testRenamingASource() {
         let app = openSource()

@@ -213,6 +213,9 @@ public final class PlayerModel {
         openTask = Task { [weak self] in
             guard let self else { return }
             do {
+                #if DEBUG
+                try await Self.holdOpenForTesting()
+                #endif
                 try await self.waitForCloudDownload(url: url, generation: currentGeneration)
                 guard self.generation == currentGeneration, !Task.isCancelled else { return }
                 self.isDownloading = false
@@ -237,6 +240,17 @@ public final class PlayerModel {
             }
         }
     }
+
+    #if DEBUG
+    /// `-veloxSlowOpen <seconds>`: a UI test makes a local file load slowly.
+    private static func holdOpenForTesting() async throws {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let index = arguments.firstIndex(of: "-veloxSlowOpen"), arguments.indices.contains(index + 1),
+              let seconds = Double(arguments[index + 1])
+        else { return }
+        try await Task.sleep(for: .seconds(seconds))
+    }
+    #endif
 
     public func open(path: String, title: String? = nil, startAtMs: UInt64? = nil, paused: Bool = false) {
         open(url: URL(fileURLWithPath: path), title: title, startAtMs: startAtMs, paused: paused)

@@ -25,7 +25,7 @@ pub use subtitles::{
 };
 pub use velox_player::{
     AbLoop, AudioDetails, Deinterlace, PictureSettings, PlaybackDetails, SoundSettings,
-    SubtitleBackground, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
+    SubtitleBackground, SubtitlePlacement, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
 };
 pub use velox_player::{
     AfterPlayback, OpenErrorCategory, OpenErrorInfo, QueueMode, QueueState, SleepTimer,

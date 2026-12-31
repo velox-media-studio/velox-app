@@ -1,5 +1,6 @@
 package io.github.veloxmediastudio.velox.data
 
+import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.core.NearbyDiscoveryClient
 import io.github.veloxmediastudio.velox.data.model.Certificate
 import io.github.veloxmediastudio.velox.data.model.ConnectionUpdate
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
+@Immutable
 data class FolderDisplayPrefs(
     val gridMode: Boolean = false,
     val order: FolderOrder = FolderOrder(),
@@ -49,6 +51,7 @@ data class UndoBanner(
     val undoAction: (suspend () -> Unit)? = null,
 )
 
+@Immutable
 data class SourcesHomeState(
     val loading: Boolean = true,
     val sources: List<SourceItem> = emptyList(),

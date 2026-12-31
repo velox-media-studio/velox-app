@@ -18,7 +18,7 @@ import org.junit.Test
 
 class SearchModelTest {
     @Test fun joinedLettersHandlesPinyinImeSpacing() {
-        assertEquals("liulangdiqiu", SearchModel.joinedLetters("liu lang di qiu"))
+        assertEquals("wugang", SearchModel.joinedLetters("wu gang"))
         assertNull(SearchModel.joinedLetters("nospace"))
         assertNull(SearchModel.joinedLetters("中文 空格"))
         assertNull(SearchModel.joinedLetters("a 1"))
@@ -29,10 +29,10 @@ class SearchModelTest {
         val client = object : SearchClient {
             override suspend fun search(query: SearchQuery): SearchResults {
                 queriesSeen.add(query.text)
-                return if (query.text == "liulangdiqiu") {
+                return if (query.text == "wugang") {
                     SearchResults(
-                        best = SearchMedia(MediaType.Movie, 1L, "流浪地球"),
-                        media = SearchGroup(listOf(SearchMedia(MediaType.Movie, 1L, "流浪地球"))),
+                        best = SearchMedia(MediaType.Movie, 1L, "雾港"),
+                        media = SearchGroup(listOf(SearchMedia(MediaType.Movie, 1L, "雾港"))),
                     )
                 } else {
                     SearchResults()
@@ -44,10 +44,10 @@ class SearchModelTest {
         val storage = InMemoryRecentSearchStorage()
         val model = SearchModel(client, this, storage, debounceMs = 10L, spinnerDelayMs = 100L)
 
-        model.setQuery("liu lang di qiu")
+        model.setQuery("wu gang")
         advanceUntilIdle()
-        assertEquals(listOf("liu lang di qiu", "liulangdiqiu"), queriesSeen)
-        assertEquals("流浪地球", model.state.value.results.best?.title)
+        assertEquals(listOf("wu gang", "wugang"), queriesSeen)
+        assertEquals("雾港", model.state.value.results.best?.title)
 
         // Recents cap at 10 and deduplicate case-insensitively
         for (i in 1..12) {

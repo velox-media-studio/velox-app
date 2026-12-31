@@ -6,8 +6,9 @@ pub mod config;
 pub mod state;
 
 pub use adjust::{
-    AbLoop, AudioDetails, Deinterlace, FilterCommand, PictureSettings, PlaybackDetails,
-    SoundSettings, SubtitleBackground, SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS,
+    placed_properties, AbLoop, AudioDetails, Deinterlace, FilterCommand, PictureSettings,
+    PlaybackDetails, SoundSettings, SubtitleBackground, SubtitlePlacement, SubtitleStyle,
+    VideoDetails, VideoFit, EQUALIZER_BANDS,
 };
 pub use bridge::{
     EndFileReason, MpvBridge, PlayerError, PlayerEvent, PlayerListener, PropertyFormat,

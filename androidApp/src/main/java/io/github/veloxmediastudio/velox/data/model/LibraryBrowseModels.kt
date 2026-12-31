@@ -1,5 +1,6 @@
 package io.github.veloxmediastudio.velox.data.model
 
+import androidx.compose.runtime.Immutable
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import java.util.Calendar
@@ -50,6 +51,7 @@ enum class SortDirection {
         get() = if (this == Ascending) Descending else Ascending
 }
 
+@Immutable
 data class WallQuery(
     val category: WallCategory = WallCategory.All,
     val unwatched: Boolean = false,
@@ -68,11 +70,13 @@ data class WallQuery(
         get() = WallQuery(sort = sort, direction = direction)
 }
 
+@Immutable
 data class WallItemKey(
     val mediaType: MediaType,
     val id: Long,
 )
 
+@Immutable
 data class WallItem(
     val mediaType: MediaType,
     val id: Long,
@@ -95,12 +99,14 @@ data class WallItem(
     val key: WallItemKey get() = WallItemKey(mediaType, id)
 }
 
+@Immutable
 data class WallPage(
     val items: List<WallItem>,
     val total: Int,
     val revision: Long,
 )
 
+@Immutable
 sealed interface WallSectionLabel {
     data class Letter(val value: String) : WallSectionLabel
     data class Year(val value: Int?) : WallSectionLabel
@@ -108,11 +114,13 @@ sealed interface WallSectionLabel {
     data class Rating(val value: Double?) : WallSectionLabel
 }
 
+@Immutable
 data class WallSection(
     val label: WallSectionLabel,
     val startIndex: Int,
 )
 
+@Immutable
 data class PlayAction(
     val kind: Kind,
     val fileId: Long,
@@ -122,6 +130,7 @@ data class PlayAction(
     enum class Kind { Play, Resume, Replay }
 }
 
+@Immutable
 data class ContinueItem(
     val movie: Movie? = null,
     val show: Show? = null,
@@ -163,10 +172,14 @@ data class ContinueItem(
         get() = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f
 }
 
+@Immutable
 data class YearCount(val year: Int, val count: Int)
+@Immutable
 data class GenreCount(val genre: String, val count: Int)
+@Immutable
 data class OfflineSource(val sourceId: Long, val name: String, val affectedCount: Int)
 
+@Immutable
 data class ScanProgress(
     val sourceName: String,
     val recognized: Int,
@@ -174,6 +187,7 @@ data class ScanProgress(
     val totalFiles: Int?,
 )
 
+@Immutable
 data class UnrecognizedSummary(
     val sourceId: Long,
     val sourceName: String,
@@ -181,6 +195,7 @@ data class UnrecognizedSummary(
     val videoCount: Int,
 )
 
+@Immutable
 data class LibraryOverview(
     val hasSources: Boolean,
     val allCount: Int = 0,

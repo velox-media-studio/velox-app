@@ -1,6 +1,6 @@
 //! Public playback state and the pure parsing of raw mpv values.
 
-use crate::adjust::{AbLoop, PictureSettings, SoundSettings, SubtitleStyle};
+use crate::adjust::{AbLoop, PictureSettings, SoundSettings, SubtitlePlacement, SubtitleStyle};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -290,6 +290,7 @@ pub struct PlayerState {
     pub picture: PictureSettings,
     pub sound: SoundSettings,
     pub subtitle_style: SubtitleStyle,
+    pub subtitle_placement: SubtitlePlacement,
     pub ab_loop: AbLoop,
 }
 
@@ -327,6 +328,7 @@ impl Default for PlayerState {
             picture: PictureSettings::default(),
             sound: SoundSettings::default(),
             subtitle_style: SubtitleStyle::default(),
+            subtitle_placement: SubtitlePlacement::default(),
             ab_loop: AbLoop::default(),
         }
     }
