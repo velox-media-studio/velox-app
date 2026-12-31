@@ -309,7 +309,11 @@ impl PlayerConfig {
             "demuxer-max-bytes".into(),
             format!("{}MiB", self.demuxer_max_bytes_mb),
         );
-        opts.insert("demuxer-max-back-bytes".into(), "8MiB".into());
+        // Data already played would otherwise take over the unused part of the
+        // forward buffer, so memory keeps growing for as long as a file plays.
+        opts.insert("demuxer-donate-buffer".into(), "no".into());
+        // Enough that jumping back a few seconds rarely reads the network again.
+        opts.insert("demuxer-max-back-bytes".into(), "32MiB".into());
         opts.insert("keep-open".into(), "yes".into());
         opts.insert("keep-open-pause".into(), "no".into());
         opts.insert(

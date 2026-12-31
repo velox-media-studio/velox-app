@@ -31,6 +31,8 @@ struct RootView: View {
     /// The settings page pushed over the first-run page.
     @State private var firstRunSettings = false
     @Environment(\.horizontalSizeClass) private var sizeClass
+    /// Takes the tab bar away under the settings.
+    @State private var barSlider = TabBarSlider()
     #endif
 
     enum AppTab: Hashable {
@@ -169,7 +171,7 @@ struct RootView: View {
     private var wantsFirstRun: Bool? {
         let store = app.sources.store
         guard store.loaded else { return nil }
-        return FirstRun.wanted(sources: store.state.sources, appFolderHasContent: app.appFolderHasContent)
+        return FirstRun.wanted(sources: store.state.sources)
     }
 
     /// Changing the layout now would take away what the user is using.
@@ -357,6 +359,7 @@ struct RootView: View {
         .tint(barTint)
         .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
         .modifier(SearchTabActivation())
+        .environment(barSlider)
     }
     #endif
 
@@ -372,7 +375,13 @@ struct RootView: View {
     }
 
     private func settingsPushed(over tab: AppTab) -> Binding<Bool> {
-        Binding(get: { settingsOver == tab }, set: { if !$0, settingsOver == tab { settingsOver = nil } })
+        Binding(get: { settingsOver == tab }, set: { shown in
+            if shown {
+                settingsOver = tab
+            } else if settingsOver == tab {
+                settingsOver = nil
+            }
+        })
     }
 
     /// The accent of the pages, and of the tab bar wherever it writes in it.

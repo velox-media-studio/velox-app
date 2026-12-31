@@ -4,7 +4,7 @@ use super::super::*;
 use super::regression::world;
 use super::world::{Op, World};
 use crate::session::StartAt;
-use velox_player::{PictureSettings, SoundSettings, SubtitleStyle};
+use velox_player::{PictureSettings, SeekMode, SoundSettings, SubtitlePlacement, SubtitleStyle};
 
 const LOCAL_30S: u32 = 0;
 const PROXY_90S: u32 = 1;
@@ -312,6 +312,80 @@ fn the_loop_ends_with_the_file_and_stays_over_a_retry_and_a_reload() {
     assert_eq!(options(&world, mark, "ab-loop-b"), ["no"]);
 }
 
+/// Loaded with a loop from 2 s to 8 s, playing at about `position`.
+fn looping(source: u32, position: u64) -> World {
+    let mut world = loaded(source);
+    adjust(&mut world, AdjustCommand::SetLoopStart(2_000));
+    adjust(&mut world, AdjustCommand::SetLoopEnd(8_000));
+    // `loaded` and the two changes have played 1.4 s already.
+    let now = world.core.state().position_ms;
+    world.play(position - now);
+    world
+}
+
+fn seek_to(position: u64) -> String {
+    format!("{:?}", SeekTarget::Absolute(position))
+}
+
+#[test]
+fn taking_the_loop_end_away_close_to_it_seeks_in_place() {
+    for command in [AdjustCommand::ClearLoop, AdjustCommand::SetLoopEnd(20_000)] {
+        for paused in [false, true] {
+            let mut world = looping(PROXY_90S, 7_500);
+            if paused {
+                world.must(Command::Pause);
+                world.settle_all();
+            }
+            let position = world.core.state().position_ms;
+            let mark = world.log.len();
+            world.must(Command::Adjust(command.clone()));
+            world.settle_all();
+            let seeks = ran(&world, mark, "Seek {");
+            assert!(
+                seeks.len() == 1 && seeks[0].contains(&seek_to(position)),
+                "{command:?} {paused}: {position} {seeks:?}"
+            );
+            // The end point goes first.
+            let first = |what: &str| world.log[mark..].iter().position(|l| l.contains(what));
+            assert!(first("name: \"ab-loop-b\"") < first("Seek {"));
+            world.play(1_000);
+            let state = world.core.state();
+            assert_eq!(state.paused, paused);
+            assert!(state.error.is_none());
+        }
+    }
+}
+
+#[test]
+fn taking_the_loop_end_away_far_from_it_does_not_seek() {
+    for command in [AdjustCommand::ClearLoop, AdjustCommand::SetLoopEnd(20_000)] {
+        let mut world = looping(PROXY_90S, 5_000);
+        let mark = world.log.len();
+        adjust(&mut world, command);
+        assert_eq!(ran(&world, mark, "Seek {"), Vec::<String>::new());
+    }
+    // Past the end after a seek, the loop holds nothing back.
+    let mut world = looping(PROXY_90S, 5_000);
+    world.must(Command::SeekTo {
+        position_ms: 30_000,
+        mode: SeekMode::Exact,
+    });
+    world.settle_all();
+    let mark = world.log.len();
+    adjust(&mut world, AdjustCommand::ClearLoop);
+    assert_eq!(ran(&world, mark, "Seek {"), Vec::<String>::new());
+}
+
+#[test]
+fn a_faster_playback_counts_as_close_from_further_away() {
+    let mut world = looping(PROXY_90S, 5_000);
+    world.must(Command::SetSpeed(4.0));
+    world.settle_all();
+    let mark = world.log.len();
+    adjust(&mut world, AdjustCommand::ClearLoop);
+    assert_eq!(ran(&world, mark, "Seek {").len(), 1);
+}
+
 fn saved_since(world: &World, mark: usize, position: u64) -> bool {
     let wanted = format!("position_ms: {position},");
     world.log[mark..]
@@ -386,4 +460,39 @@ fn an_embedded_subtitle_is_read_further_ahead() {
     world.must(Command::SelectSubtitle(None));
     world.settle_all();
     assert_eq!(options(&world, mark, "demuxer-readahead-secs"), ["1"]);
+}
+
+#[test]
+fn the_subtitle_placement_is_sent_without_a_load_and_stays() {
+    let placement = SubtitlePlacement {
+        below_picture: true,
+        scale_percent: 200,
+    };
+    let mut world = loaded(PROXY_90S);
+    world.must(Command::Pause);
+    world.settle_all();
+    let mark = world.log.len();
+    adjust(&mut world, AdjustCommand::SubtitlePlacement(placement));
+    assert_eq!(options(&world, mark, "video-align-y"), ["-1"]);
+    assert_eq!(options(&world, mark, "sub-scale"), ["2.00"]);
+    assert_eq!(ran(&world, mark, "Load"), Vec::<String>::new());
+
+    let mark = world.log.len();
+    for command in [Command::Retry, Command::Next] {
+        world.must(command);
+        world.settle_all();
+        world.play(500);
+        assert_eq!(world.core.state().subtitle_placement, placement);
+    }
+    // The player keeps its options, so nothing is sent back.
+    assert_eq!(options(&world, mark, "video-align-y"), Vec::<String>::new());
+
+    let out_of_range = AdjustCommand::SubtitlePlacement(SubtitlePlacement {
+        scale_percent: 401,
+        ..placement
+    });
+    assert!(world
+        .core
+        .command(world.now, Command::Adjust(out_of_range))
+        .is_err());
 }

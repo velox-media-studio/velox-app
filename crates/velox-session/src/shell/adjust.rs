@@ -4,7 +4,8 @@
 use crate::core::types::{AdjustCommand, Command};
 use crate::session::{PlayerSession, SessionError};
 use velox_player::{
-    PictureSettings, PlaybackDetails, PlaybackStatus, SoundSettings, SubtitleStyle,
+    PictureSettings, PlaybackDetails, PlaybackStatus, SoundSettings, SubtitlePlacement,
+    SubtitleStyle,
 };
 
 impl PlayerSession {
@@ -19,6 +20,11 @@ impl PlayerSession {
 
     pub fn set_subtitle_style(&self, style: SubtitleStyle) -> Result<(), SessionError> {
         self.adjust(AdjustCommand::SubtitleStyle(style))
+    }
+
+    /// Where text subtitles go, for a layout with room below the picture.
+    pub fn set_subtitle_placement(&self, placement: SubtitlePlacement) -> Result<(), SessionError> {
+        self.adjust(AdjustCommand::SubtitlePlacement(placement))
     }
 
     /// Pauses and shows the next or the previous frame.

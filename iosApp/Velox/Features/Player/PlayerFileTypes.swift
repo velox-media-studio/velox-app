@@ -4,11 +4,7 @@ import UniformTypeIdentifiers
 import VeloxPlayer
 
 enum PlayerFileTypes {
-    static let extensions = [
-        "mp4", "mov", "m4v", "mkv", "webm", "ts", "m2ts", "mts",
-        "avi", "flv", "wmv", "rmvb", "rm", "mpg", "mpeg", "vob",
-        "3gp", "ogv", "divx"
-    ]
+    static let extensions = playableExtensions
 
     static var allowedContentTypes: [UTType] {
         var types: [UTType] = [.movie, .video, .audiovisualContent]

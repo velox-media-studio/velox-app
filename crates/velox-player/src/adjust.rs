@@ -351,6 +351,67 @@ impl SubtitleStyle {
     }
 }
 
+/// Where text subtitles go and how much larger they are, as the app's layout
+/// asks. The user's own choices are in [`SubtitleStyle`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SubtitlePlacement {
+    /// Put the picture at the top of the window and let text subtitles use the
+    /// black bar below it.
+    pub below_picture: bool,
+    /// 50 to 400 percent, on top of [`SubtitleStyle::size_percent`].
+    pub scale_percent: u32,
+}
+
+impl Default for SubtitlePlacement {
+    fn default() -> Self {
+        Self {
+            below_picture: false,
+            scale_percent: 100,
+        }
+    }
+}
+
+impl SubtitlePlacement {
+    pub fn invalid_field(&self) -> Option<&'static str> {
+        (!(50..=400).contains(&self.scale_percent)).then_some("subtitle scale")
+    }
+}
+
+/// Player properties for the picture and the subtitles together: some of them
+/// depend on both. `graphic` says that the shown subtitle is made of pictures,
+/// whose size the placement leaves alone.
+pub fn placed_properties(
+    picture: &PictureSettings,
+    style: &SubtitleStyle,
+    placement: SubtitlePlacement,
+    default_font: &str,
+    graphic: bool,
+) -> Vec<(&'static str, String)> {
+    // A filled window has no black bars, so filling decides.
+    let below = placement.below_picture && picture.fit != VideoFit::Fill;
+    let scale = if graphic {
+        100
+    } else {
+        placement.scale_percent
+    };
+    let mut properties = picture.properties();
+    properties.extend(style.properties(default_font));
+    for (name, value) in &mut properties {
+        match *name {
+            "sub-use-margins" if below => *value = "yes".into(),
+            "sub-scale" => {
+                let percent = f64::from(style.size_percent) * f64::from(scale);
+                *value = format!("{:.2}", percent / 10_000.0);
+            }
+            _ => {}
+        }
+    }
+    let force = if below { "yes" } else { "no" };
+    properties.push(("sub-ass-force-margins", force.into()));
+    properties.push(("video-align-y", if below { "-1" } else { "0" }.into()));
+    properties
+}
+
 /// The repeated part of the file, in milliseconds. It only repeats once both
 /// ends are set.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
