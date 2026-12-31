@@ -24,9 +24,6 @@ class FakeLoader:
     def __init__(self, modules):
         self.modules = modules
 
-    def load_bom_managed(self, group, artifact, version):
-        return {}
-
     def load_metadata(self, group, artifact, version, prefer_android=True):
         key = f"{group}:{artifact}:{version}"
         if key not in self.modules:
@@ -259,8 +256,8 @@ class ResolveTests(unittest.TestCase):
             "g:c:1.0": module("g", "c", "1.0"),
             "g:c:2.0": module("g", "c", "2.0"),
         }
-        spec = {"platforms": [], "deps": [("g", "a", "1.0"), ("g", "b", "1.0")]}
-        result = build.resolve_group(spec, FakeLoader(modules), prefer_android=False)
+        direct = [("g", "a", "1.0"), ("g", "b", "1.0")]
+        result = build.resolve_group(direct, FakeLoader(modules), prefer_android=False)
         self.assertEqual([entry["coordinate"] for entry in result], ["g:a:1.0", "g:b:1.0", "g:c:2.0"])
 
     def test_constraint_raises_version(self):
@@ -270,8 +267,8 @@ class ResolveTests(unittest.TestCase):
             "g:c:1.0": module("g", "c", "1.0"),
             "g:c:2.0": module("g", "c", "2.0"),
         }
-        spec = {"platforms": [], "deps": [("g", "a", "1.0"), ("g", "b", "1.0")]}
-        result = build.resolve_group(spec, FakeLoader(modules), prefer_android=False)
+        direct = [("g", "a", "1.0"), ("g", "b", "1.0")]
+        result = build.resolve_group(direct, FakeLoader(modules), prefer_android=False)
         self.assertIn("g:c:2.0", [entry["coordinate"] for entry in result])
 
     def test_module_available_at_redirect_and_android_variant(self):
