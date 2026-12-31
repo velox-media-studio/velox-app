@@ -607,6 +607,7 @@ public final class PlayerModel {
     func apply(_ snapshot: PlayerSnapshot) {
         guard hasMedia, let snapshot = openGate.admit(snapshot) else { return }
         debugCallbackCount += 1
+        layerHost.recorder?.follow(self, snapshot)
         let closing = followQueue(snapshot)
         if let target = pendingSeekTargetMs,
            !snapshot.seeking,

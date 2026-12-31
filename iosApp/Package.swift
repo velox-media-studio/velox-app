@@ -30,7 +30,8 @@ var package = Package(
             name: "VeloxPlayerLogic",
             path: "Sources/VeloxPlayer",
             sources: ["Scrub.swift", "SourceOpenTracker.swift", "PlayerGestures.swift", "PlayerRules.swift",
-                      "QueueListing.swift", "SystemPauseRules.swift"],
+                      "QueueListing.swift", "SystemPauseRules.swift",
+                      "PlaybackPacing.swift"],
             swiftSettings: swiftSettings
         ),
         .target(
@@ -62,7 +63,7 @@ var package = Package(
                       "SearchTests.swift", "SourceSetupTests.swift", "StatusBarClaimsTests.swift",
 
                       "PlayerGestureTests.swift", "PlayerRuleTests.swift", "PlayerTrackNameTests.swift",
-                      "WallRestTests.swift", "SystemPauseTests.swift"],
+                      "WallRestTests.swift", "SystemPauseTests.swift", "PlaybackPacingTests.swift"],
             swiftSettings: swiftSettings
         ),
     ],
