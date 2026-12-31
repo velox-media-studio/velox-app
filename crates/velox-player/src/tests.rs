@@ -253,7 +253,12 @@ fn controls_lift_subtitles_without_lowering_the_users_position() {
     assert_eq!(position(0, 30.5), "69.5");
     assert_eq!(position(40, 30.0), "60");
     assert_eq!(position(10, 30.0), "70");
-    for (min_lift, valid) in [(100.0, true), (100.5, false), (-1.0, false), (f64::NAN, false)] {
+    for (min_lift, valid) in [
+        (100.0, true),
+        (100.5, false),
+        (-1.0, false),
+        (f64::NAN, false),
+    ] {
         let placement = SubtitlePlacement {
             min_lift,
             ..Default::default()
