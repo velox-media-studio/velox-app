@@ -252,6 +252,7 @@ impl World {
                 let media = self.fresh();
                 self.media.insert(media, source);
                 JobResult::Resolved(Resolved {
+                    file_id: None,
                     media: MediaId(media),
                     filename: "movie.mkv".into(),
                     companions: self.companions.unwrap_or(CompanionKind::None),
@@ -642,6 +643,7 @@ fn flush_waits_for_a_write_when_a_newer_sample_arrives() {
     let flushed = *w.held_saves.last().expect("a sample was saved");
     seek_to(&mut w, 100_000).unwrap();
     w.pump();
+    w.advance(500);
     assert_eq!(w.held_saves.len(), 2, "a newer sample is on its way");
     assert!(w.replies.is_empty(), "nothing is written yet");
     w.answer_save(flushed.0, flushed.1, true);
@@ -876,6 +878,8 @@ fn dragging_from_the_end_after_the_proxy_moved_loads_from_there() {
     assert_eq!(state.open_id, open_id);
     assert_eq!(state.status, PlaybackStatus::Paused);
     assert_eq!(state.position_ms, 200_000);
+    // Saved once no end has shown up at the target.
+    w.advance(500);
     assert!(w.saves.iter().any(|s| s.position_ms == 200_000));
 }
 
@@ -895,6 +899,7 @@ fn item(n: u64) -> CoreItem<u64> {
         key: format!("k{n}"),
         title: format!("t{n}"),
         file_id: Some(n),
+        manual: false,
         source: n,
     }
 }

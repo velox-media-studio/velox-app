@@ -167,6 +167,22 @@ impl Restore {
     }
 }
 
+/// How long after a seek an end may still show that nothing was there.
+const SEEN_WAIT_MS: u64 = 500;
+
+/// The target of a seek that may hold nothing: a source that broke looks like
+/// an end, which the player can report after it says the seek is done.
+#[derive(Debug, Clone, Copy)]
+pub(super) struct Unseen {
+    /// Where playback really was.
+    pub was: u64,
+    /// Where the user went, and where the player says it got to.
+    pub target: u64,
+    pub landed: u64,
+    /// When the target counts as seen if no end has shown up.
+    pub at: u64,
+}
+
 pub(super) struct Attempt<R> {
     pub id: AttemptId,
     pub origin: Origin<R>,
@@ -189,9 +205,8 @@ pub(super) struct Attempt<R> {
     pub held_seek: Option<(SeekTarget, velox_player::SeekMode)>,
     /// File size and byte position reached, read when the player ran out.
     pub end_bytes: Option<(u64, u64)>,
-    /// A seek that ended without showing anything: where playback really was,
-    /// and where the user went.
-    pub unseen: Option<(u64, u64)>,
+    /// A seek that has not shown anything yet.
+    pub unseen: Option<Unseen>,
     /// Where the user went and playback did not get; a retry starts there.
     pub wanted_ms: Option<u64>,
     pub waiting: Waiting,
@@ -262,6 +277,34 @@ impl<R> Attempt<R> {
 
     pub fn has_failed(&self) -> bool {
         matches!(self.phase, Phase::OpenFailed(_) | Phase::PlayFailed(_))
+    }
+
+    /// Remembers a seek target as not proven yet. A position already waiting
+    /// for proof keeps standing for the last one really seen.
+    pub fn expect_to_see(&mut self, target: u64, now: u64) {
+        let was = self.unseen.map_or(self.mirror.position_ms, |u| u.was);
+        self.unseen = Some(Unseen {
+            was,
+            target,
+            landed: target,
+            at: now + SEEN_WAIT_MS,
+        });
+    }
+
+    pub fn postpone_seen(&mut self, now: u64) {
+        if let Some(unseen) = self.unseen.as_mut() {
+            unseen.at = now + SEEN_WAIT_MS;
+        }
+    }
+
+    /// When an unproven seek target is next to be accepted. Not while a seek or
+    /// the check of an end is still out.
+    pub fn seen_deadline(&self) -> Option<u64> {
+        let settled = self.phase == Phase::Loaded
+            && self.seek.is_none()
+            && self.end_check.is_none()
+            && !self.unloaded;
+        self.unseen.filter(|_| settled).map(|unseen| unseen.at)
     }
 
     pub fn start_ms(&self) -> u64 {
@@ -752,6 +795,8 @@ impl<R: Clone> SessionCore<R> {
         if let Some(attempt) = self.attempt.as_mut() {
             attempt.content.media = Some(resolved.media);
             attempt.content.filename = resolved.filename;
+            // Progress and the saved position belong to the file really played.
+            attempt.origin.file_id = resolved.file_id.or(attempt.origin.file_id);
             attempt.content.subtitles.set_kind(resolved.companions);
             self.prepare();
         }

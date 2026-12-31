@@ -296,12 +296,13 @@ pub(crate) fn resume_position_on(
                  FROM movie_files mf
                  JOIN play_states ps ON ps.file_id = mf.file_id
                  WHERE mf.movie_id = ?1
+                   AND mf.part IS (SELECT part FROM movie_files WHERE file_id = ?2 AND movie_id = ?1)
                  ORDER BY ps.last_played_at_epoch_sec IS NULL ASC,
                           ps.last_played_at_epoch_sec DESC,
                           ps.updated_at_epoch_sec DESC,
                           ps.file_id DESC
                  LIMIT 1",
-            params![movie_id],
+            params![movie_id, file_id as i64],
             parse_play_state_row,
         )
         .optional()?
@@ -316,7 +317,12 @@ pub(crate) fn resume_position_on(
                 "SELECT ps.file_id, ps.position_ms, ps.duration_ms, ps.watched,
                             ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
                      FROM play_states ps
-                     WHERE EXISTS (SELECT 1 FROM episode_files a WHERE a.file_id = ps.file_id)
+                     WHERE ps.file_id IN (
+                           SELECT other.file_id
+                           FROM episode_files mine
+                           JOIN episode_files other ON other.episode_id = mine.episode_id
+                           WHERE mine.file_id = ?1
+                       )
                        AND NOT EXISTS (
                            SELECT 1 FROM episode_files a
                            WHERE a.file_id = ps.file_id

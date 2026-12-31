@@ -24,14 +24,18 @@ impl<R: Clone> SessionCore<R> {
             Command::OpenQueue { items, start, .. } => {
                 QueueOrder::resolve_start(items, start).map(|_| ())
             }
-            Command::ReplaceQueue(items) => QueueOrder::validate(items),
-            Command::MoveItem { key, .. } | Command::Jump(key) => match self.order.item(key) {
-                Some(_) => Ok(()),
-                None => Err(CommandError::invalid(
-                    "queue key",
-                    "key is not in the queue",
-                )),
-            },
+            Command::ReplaceQueue(items) | Command::ReplaceQueueFor { items, .. } => {
+                QueueOrder::validate(items)
+            }
+            Command::MoveItem { key, .. } | Command::RemoveItem(key) | Command::Jump(key) => {
+                match self.order.item(key) {
+                    Some(_) => Ok(()),
+                    None => Err(CommandError::invalid(
+                        "queue key",
+                        "key is not in the queue",
+                    )),
+                }
+            }
             Command::SeekTo { .. } | Command::SeekBy { .. } if self.seek_must_wait() => Ok(()),
             Command::SeekTo { .. } | Command::SeekBy { .. } => self.check_seek(),
             Command::SeekToChapter(index) => {
@@ -100,11 +104,19 @@ impl<R: Clone> SessionCore<R> {
                 self.dirty = true;
                 self.open_queue(items, &start, start_at.into(), paused);
             }
-            Command::ReplaceQueue(items) => {
-                if let Ok(old) = self.order.replace(items) {
-                    self.discard(old);
-                    self.on_queue_edited();
+            Command::ReplaceQueue(items) => self.replace_queue(items),
+            Command::ReplaceQueueFor { open_id, items } => {
+                // Something else opened, or playback stopped, since it was made.
+                if open_id == self.open_id && !self.order.items.is_empty() {
+                    self.replace_queue(items);
+                } else {
+                    self.discard(items);
                 }
+            }
+            Command::RemoveItem(key) => {
+                let rest = self.order.items.iter().filter(|item| item.key != key);
+                let rest = rest.cloned().collect();
+                self.replace_queue(rest);
             }
             Command::MoveItem { key, to } => {
                 let _ = self.order.move_item(&key, to);
@@ -255,6 +267,13 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
+    fn replace_queue(&mut self, items: Vec<CoreItem<R>>) {
+        if let Ok(old) = self.order.replace(items) {
+            self.discard(old);
+            self.on_queue_edited();
+        }
+    }
+
     fn discard(&mut self, items: Vec<CoreItem<R>>) {
         self.discarded
             .extend(items.into_iter().map(|item| item.source));
@@ -274,6 +293,7 @@ impl<R: Clone> SessionCore<R> {
             key: key.clone(),
             title: display_title.clone().unwrap_or_default(),
             file_id: spec.file_id,
+            manual: false,
             source: spec.source.clone(),
         };
         self.start_queue(vec![item], 0, spec.paused);

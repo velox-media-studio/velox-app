@@ -8,7 +8,7 @@ pub(crate) mod shell;
 pub mod subtitles;
 
 pub use progress::{InMemoryProgressStore, ProgressSample, ProgressStore};
-pub use queue::{QueueItem, QueueStart};
+pub use queue::{QueueContents, QueueEntry, QueueItem, QueueStart};
 pub use session::{
     Clock, ManualClock, MediaHold, MediaLocation, MediaResolver, OpenRequest, PendingOpen,
     PlayerSession, PlayingMark, ResolvedMedia, SessionError, SessionOptions, StartAt,

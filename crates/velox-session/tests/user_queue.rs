@@ -196,6 +196,7 @@ impl Run {
                 let media = MediaId(w.next_media);
                 w.media.insert(media, source);
                 JobResult::Resolved(Resolved {
+                    file_id: None,
                     media,
                     filename: format!("{source}.mkv"),
                     companions: CompanionKind::None,
@@ -361,6 +362,7 @@ fn items(keys: &[u32]) -> Vec<CoreItem<u32>> {
             key: k.to_string(),
             title: format!("t{k}"),
             file_id: Some(*k as u64 + 1),
+            manual: false,
             source: *k,
         })
         .collect()

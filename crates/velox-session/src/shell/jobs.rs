@@ -126,11 +126,13 @@ impl super::Inner {
                 };
                 let media = self.resources.next_media_id();
                 let filename = resolved.filename.clone();
+                let file_id = resolved.file_id;
                 self.resources.insert_media(media, Arc::new(resolved));
                 JobResult::Resolved(Resolved {
                     media,
                     filename,
                     companions,
+                    file_id,
                 })
             }
             Err(error) => session_error(error),
