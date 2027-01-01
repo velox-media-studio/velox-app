@@ -36,13 +36,14 @@ final class StoreShotUITests: XCTestCase {
         typeShare(app)
         signIn(app)
         scanEverything(app)
-        // An iPad's wall takes no taps right after the first source is added;
-        // launched again it does. The password is in the keychain.
+        // Launched again, so no panel of the system is left over the wall. The
+        // password is in the keychain.
         app.terminate()
         app.launch()
         XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 60))
         sleep(5)
         XCTAssertFalse(app.staticTexts["libraryOffline"].exists, "the share is reachable")
+        hideSidebar(app)
 
         open(app, film)
         app.buttons["playButton"].tap()
@@ -101,6 +102,7 @@ final class StoreShotUITests: XCTestCase {
         signIn(app)
         sleep(2)
         scanEverything(app)
+        hideSidebar(app)
         sleep(4)
 
         open(app, film)
@@ -178,7 +180,8 @@ final class StoreShotUITests: XCTestCase {
         toTop(app)
         let first = app.buttons["wallPoster"].firstMatch
         XCTAssertTrue(first.waitForExistence(timeout: 10))
-        let distance = first.frame.minY - 70
+        // An iPad's floating tab bar takes the top, so the wall goes under it.
+        let distance = first.frame.minY - (UIDevice.current.userInterfaceIdiom == .pad ? 20 : 70)
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
         start.press(
             forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)),
@@ -202,17 +205,19 @@ final class StoreShotUITests: XCTestCase {
     private func declineSavingThePassword(_ app: XCUIApplication) {
         let inApp = app.buttons["Not Now"]
         let system = XCUIApplication(bundleIdentifier: "com.apple.springboard").buttons["Not Now"]
-        guard wait(6, { inApp.exists || system.exists }) else { return }
+        guard wait(15, { inApp.exists || system.exists }) else { return }
         sleep(1)
-        XCTAssertTrue(wait(30) {
-            if app.buttons["addStartScan"].isHittable { return true }
-            for button in [inApp, system] where button.exists && button.isHittable {
-                button.tap()
-                sleep(1)
-                break
-            }
-            return false
-        })
+        for button in [inApp, system] where button.exists { button.tap() }
+        sleep(1)
+    }
+
+    /// An upright iPad lays the sidebar over the wall, dimming it; the first tap
+    /// there would only put the sidebar away.
+    @MainActor
+    private func hideSidebar(_ app: XCUIApplication) {
+        guard app.buttons["sidebarSettings"].waitForExistence(timeout: 3) else { return }
+        app.buttons["ToggleSidebar"].firstMatch.tap()
+        sleep(2)
     }
 
     @MainActor
@@ -225,8 +230,20 @@ final class StoreShotUITests: XCTestCase {
             folders.element(boundBy: index).tap()
         }
         sleep(1)
-        app.buttons["addStartScan"].tap()
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 90))
+        let start = app.buttons["addStartScan"]
+        start.tap()
+        // The panel can come this late too, and then it took the tap.
+        XCTAssertTrue(wait(90) {
+            if app.buttons["wallPoster"].firstMatch.exists { return true }
+            let system = XCUIApplication(bundleIdentifier: "com.apple.springboard")
+            for button in [app.buttons["Not Now"], system.buttons["Not Now"]] where button.exists {
+                button.tap()
+                sleep(1)
+            }
+            if start.exists, start.isHittable { start.tap() }
+            sleep(2)
+            return false
+        })
         let scanning = app.descendants(matching: .any)["libraryScan"].firstMatch
         XCTAssertTrue(wait(400) { !scanning.exists }, "the scan ends")
         sleep(3)
