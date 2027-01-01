@@ -902,11 +902,11 @@ async fn playback_reporting_and_played_state_requests() {
         .await
         .expect("stop report");
     client
-        .set_played("movie-1", true)
+        .set_played("movie-1", true, None)
         .await
         .expect("mark played");
     client
-        .set_played("movie-1", false)
+        .set_played("movie-1", false, None)
         .await
         .expect("mark unplayed");
 

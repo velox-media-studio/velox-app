@@ -266,6 +266,25 @@ impl SourceManager {
         Ok(result)
     }
 
+    /// Whether the saved password was turned down and nothing should sign in.
+    pub fn sign_in_rejected(&self, source_id: u64) -> bool {
+        self.inner
+            .runtime_existing(source_id)
+            .is_some_and(|runtime| self.inner.runtime_blocked(&runtime))
+    }
+
+    /// The server turned the saved password down somewhere other than a
+    /// listing: no more sign-ins until it is replaced or tried again later.
+    pub async fn server_rejected_sign_in(&self, source_id: u64) {
+        if let Some(runtime) = self.inner.runtime_existing(source_id) {
+            if let Some(shared) = runtime.shared() {
+                self.inner
+                    .set_wrong_secret(&runtime, shared.generation)
+                    .await;
+            }
+        }
+    }
+
     pub async fn source_status(
         &self,
         source_id: u64,
@@ -297,6 +316,10 @@ impl SourceManager {
         source_id: u64,
         user_initiated: bool,
     ) -> Result<SourceStatusInfo, SourceError> {
+        if user_initiated {
+            // Asked for by the user, so a refused password gets one more try.
+            self.inner.session_store(source_id).forget_rejection().await;
+        }
         self.inner.check_source(source_id, user_initiated).await
     }
 

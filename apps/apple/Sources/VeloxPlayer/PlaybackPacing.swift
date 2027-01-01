@@ -208,6 +208,8 @@ nonisolated enum PlaybackRecordRules {
         "audio-params/samplerate", "sid", "current-tracks/sub/codec", "current-gpu-context",
         "video-params/gamma", "video-params/primaries", "video-params/sig-peak",
         "video-target-params/gamma", "video-target-params/primaries",
+        // Show whether the core switched to light rendering.
+        "scale", "hdr-compute-peak",
     ]
 
     /// The badge as the player page draws it.

@@ -68,6 +68,8 @@ pub struct FakePlayer {
     /// Duration of the previous file, still reported while the next one opens.
     old_duration: Option<u64>,
     fence: u64,
+    /// Width, height, and frame rate of the picture of files loaded from now.
+    pub size: Option<(u32, u32, f64)>,
     events: VecDeque<PlayerEvent>,
     changed: BTreeSet<Slot>,
 }
@@ -355,6 +357,11 @@ impl FakePlayer {
                     track(1, TrackType::Subtitle, "en"),
                     track(2, TrackType::Subtitle, "ja"),
                 ];
+                if let Some((width, height, fps)) = self.size {
+                    file.tracks[0].width = Some(width);
+                    file.tracks[0].height = Some(height);
+                    file.tracks[0].fps = Some(fps);
+                }
                 for (kind, choice) in [
                     (TrackType::Audio, file.params.audio),
                     (TrackType::Subtitle, file.params.subtitle),
@@ -364,6 +371,9 @@ impl FakePlayer {
                         LoadTrack::Off => select(&mut file.tracks, kind, None),
                         LoadTrack::Id(id) => select(&mut file.tracks, kind, Some(id)),
                     }
+                }
+                if !file.params.video {
+                    select(&mut file.tracks, TrackType::Video, None);
                 }
                 if let LoadTrack::Id(id) = file.params.secondary_subtitle {
                     select_as(&mut file.tracks, SubtitleRole::Secondary, Some(id));

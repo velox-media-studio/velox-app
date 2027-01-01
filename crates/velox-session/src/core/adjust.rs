@@ -7,10 +7,12 @@
 
 use super::attempt::Phase;
 use super::player::Sent;
+use super::track_match::language_of;
 use super::*;
 use velox_player::{
-    placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
-    SubtitlePlacement, SubtitleStyle, TrackType, VideoFit,
+    config::subtitle_font, config::SubtitleFont, needs_light_rendering, placed_properties,
+    selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitlePlacement,
+    SubtitleStyle, TrackType, VideoFit, LIGHT_RENDERING,
 };
 use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
@@ -52,6 +54,11 @@ pub(super) struct Adjust {
     loop_sent: [String; 2],
     /// Whether the player reads ahead for an embedded subtitle.
     reading_ahead: bool,
+    /// Light rendering was written for a file the player may still hold.
+    light_held: bool,
+    /// `hdr-compute-peak` changed in the config while light rendering was
+    /// held, and has yet to be written.
+    peak_owed: bool,
     next_send: u64,
     waiting: bool,
     jump_check: Option<u64>,
@@ -64,8 +71,9 @@ impl Adjust {
         let picture = PictureSettings::default();
         let style = SubtitleStyle::default();
         let placement = SubtitlePlacement::default();
-        let font = &config.subtitle.font_family;
-        let sent = placed_properties(&picture, &style, placement, font, false)
+        // What the player was created with.
+        let font = SubtitleFont::named(config.subtitle.font_family.clone());
+        let sent = placed_properties(&picture, &style, placement, &font, false)
             .into_iter()
             .chain([("video-crop", String::new())])
             .collect();
@@ -80,6 +88,8 @@ impl Adjust {
             stale: false,
             loop_sent: ["no".into(), "no".into()],
             reading_ahead: false,
+            light_held: false,
+            peak_owed: false,
             next_send: 0,
             waiting: false,
             jump_check: None,
@@ -365,9 +375,62 @@ impl<R: Clone> SessionCore<R> {
             self.adjust.jump_check = None;
             self.on_player_jump();
         }
+        self.sync_light_rendering();
         self.sync_loop();
         self.sync_read_ahead();
         self.sync_settings();
+    }
+
+    /// Writes [`LIGHT_RENDERING`] once for a load whose video is too large, as
+    /// soon as its tracks are known. Written as file-local options, so the
+    /// player takes them back when the file ends.
+    fn sync_light_rendering(&mut self) {
+        let platform = self.config.platform;
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        // Before the full answer the tracks may be those of the load before.
+        if attempt.light || attempt.phase != Phase::Loaded || !attempt.ready || attempt.unloaded {
+            return;
+        }
+        let large = attempt.mirror.tracks.iter().any(|track| {
+            track.track_type == TrackType::Video
+                && track.is_selected
+                && !track.is_album_art
+                && track
+                    .width
+                    .zip(track.height)
+                    .is_some_and(|(width, height)| {
+                        needs_light_rendering(platform, width, height, track.fps)
+                    })
+        });
+        if !large {
+            return;
+        }
+        attempt.light = true;
+        self.adjust.light_held = true;
+        for (name, value) in LIGHT_RENDERING {
+            self.set_property(&format!("file-local-options/{name}"), value.into());
+        }
+    }
+
+    /// Whether a changed config value has to wait: when the file ends the
+    /// player puts `hdr-compute-peak` back to what it was before the file,
+    /// which would undo a write made now.
+    pub(super) fn hold_for_light_rendering(&mut self, name: &str) -> bool {
+        let held = name == "hdr-compute-peak" && self.adjust.light_held;
+        self.adjust.peak_owed |= held;
+        held
+    }
+
+    /// A file has loaded, so what the one before held has been put back.
+    pub(super) fn release_light_rendering(&mut self) {
+        self.adjust.light_held = false;
+        if std::mem::take(&mut self.adjust.peak_owed) {
+            if let Some(value) = self.config.to_mpv_options().remove("hdr-compute-peak") {
+                self.set_property("hdr-compute-peak", value);
+            }
+        }
     }
 
     /// The player only knows the lines of an embedded subtitle that it has
@@ -445,6 +508,32 @@ impl<R: Clone> SessionCore<R> {
         })
     }
 
+    /// The font for the shown subtitle where the user chose none.
+    fn default_subtitle_font(&self) -> SubtitleFont {
+        let track = self.attempt.as_ref().and_then(|attempt| {
+            let tracks = &attempt.mirror.tracks;
+            let shown = selected_subtitle(tracks)?;
+            tracks
+                .iter()
+                .find(|track| track.track_type == TrackType::Subtitle && track.id == shown)
+        });
+        let language =
+            track.and_then(|track| language_of(track.lang.as_deref(), track.title.as_deref()));
+        let mut font = subtitle_font(
+            self.config.platform,
+            &self.config.subtitle,
+            language.as_deref(),
+        );
+        // Styled subtitles name their own fonts and sizes, which the factor of
+        // a font they do not use must not change.
+        let styled =
+            track.is_some_and(|track| matches!(track.codec.as_deref(), Some("ass" | "ssa")));
+        if styled && !self.config.subtitle.ass_override {
+            font.scale = 1.0;
+        }
+        font
+    }
+
     /// The part of the picture to keep of the file in the player.
     fn crop_rect(&self) -> Option<CropRect> {
         let attempt = self.attempt.as_ref()?;
@@ -477,7 +566,7 @@ impl<R: Clone> SessionCore<R> {
     /// beside the people in a picture cut shorter, also when it is moved below
     /// the picture. Filled text is sized by the window already, and subtitles
     /// made of pictures are left as they are.
-    fn cut_text_scale(&self, graphic: bool) -> Option<String> {
+    fn cut_text_scale(&self, graphic: bool, font: &SubtitleFont) -> Option<String> {
         let adjust = &self.adjust;
         if graphic || adjust.picture.fit == VideoFit::Fill {
             return None;
@@ -492,6 +581,7 @@ impl<R: Clone> SessionCore<R> {
         let factor = cut_factor(rect, params.width, params.height, turn);
         let percent =
             f64::from(adjust.style.size_percent) * f64::from(adjust.placement.scale_percent);
+        let factor = factor * adjust.style.font_scale(font);
         Some(format!("{:.2}", percent / 10_000.0 * factor))
     }
 
@@ -551,14 +641,14 @@ impl<R: Clone> SessionCore<R> {
 
     fn sync_settings(&mut self) {
         let graphic = self.shows_graphic_subtitle();
-        let text_scale = self.cut_text_scale(graphic);
+        let font = self.default_subtitle_font();
+        let text_scale = self.cut_text_scale(graphic, &font);
         let adjust = &self.adjust;
-        let font = &self.config.subtitle.font_family;
         let properties = placed_properties(
             &adjust.picture,
             &adjust.style,
             adjust.placement,
-            font,
+            &font,
             graphic,
         );
         let changed: Vec<_> = properties

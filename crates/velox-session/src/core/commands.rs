@@ -544,6 +544,9 @@ impl<R: Clone> SessionCore<R> {
             if name == "gpu-api" || name == "gpu-context" {
                 continue;
             }
+            if self.hold_for_light_rendering(&name) {
+                continue;
+            }
             let refused = self.refused_options.remove(&name);
             if refused || previous.get(&name) != Some(&value) {
                 let sent = Sent::Option(name.clone());

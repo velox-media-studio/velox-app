@@ -43,9 +43,10 @@ use tokio::runtime::{Builder, Handle, Runtime};
 use tokio_util::sync::CancellationToken;
 use velox_library::{
     ImageLoadError, ImageLoader, ImageLoaderConfig, LibraryOptions, LibraryPipeline,
-    MediaInfoReader,
+    MediaInfoReader, Pull, ServerProgress,
 };
 use velox_metadata::{TmdbClient, TmdbConfig};
+use velox_model::library::SourceKind;
 use velox_sources::{
     LocalRoots, SecretStore, SourceManager, SourceManagerConfig, SourceOptions, SourceState,
     SourceStatusInfo, SourceStatusListener,
@@ -59,6 +60,8 @@ use scan::ScanQueue;
 pub const RESCAN_AFTER: Duration = Duration::from_secs(30 * 60);
 /// How long closing waits for running scans to record that they stopped.
 const CLOSE_GRACE: Duration = Duration::from_secs(5);
+/// Changes made together are sent together.
+const SEND_AFTER: Duration = Duration::from_millis(200);
 
 /// Configuration for opening [`VeloxCore`].
 #[derive(Debug, Clone)]
@@ -82,6 +85,10 @@ pub struct VeloxCore {
     pub(crate) scans: ScanQueue,
     pub(crate) images: ImageLoader,
     pub(crate) media_info: MediaInfoReader,
+    /// Keeps playback state and media servers in step.
+    pub(crate) server_progress: Arc<ServerProgress>,
+    /// A send is already on its way.
+    send_queued: AtomicBool,
     /// Fires when the core closes.
     pub(crate) shutdown: CancellationToken,
     pub(crate) rescan_after: Duration,
@@ -162,6 +169,8 @@ impl VeloxCore {
                     &build_handle,
                 );
                 Ok::<_, CoreError>(Arc::new(VeloxCore {
+                    server_progress: ServerProgress::new(Arc::clone(&db)),
+                    send_queued: AtomicBool::new(false),
                     images,
                     media_info,
                     pipeline: LibraryPipeline::new(
@@ -204,7 +213,15 @@ impl VeloxCore {
         shared
             .manager
             .set_status_listener(Some(Arc::new(StatusForwarder(Arc::downgrade(&shared)))));
+        let weak = Arc::downgrade(&shared);
+        shared.db.set_server_progress_hook(Some(Arc::new(move || {
+            if let Some(core) = weak.upgrade() {
+                core.progress_changed();
+            }
+        })));
         shared.handle.spawn(check_on_open(Arc::clone(&shared)));
+        // Left unsent by the last run, and whatever changed since.
+        shared.sync_servers(Pull::OnReturn);
         Ok(shared)
     }
 
@@ -315,6 +332,7 @@ impl VeloxCore {
         self.manager.set_foreground(foreground);
         self.media_info.set_foreground(foreground);
         if foreground && !previous {
+            self.sync_servers(Pull::OnReturn);
             let core = Arc::clone(self);
             let handle = core.handle.clone();
             handle.spawn(async move {
@@ -375,6 +393,60 @@ impl VeloxCore {
     /// Cancels the running and queued scans of a source.
     pub fn cancel_scan(self: &Arc<Self>, source_id: u64) {
         scan::cancel(self, source_id);
+    }
+
+    /// Sends a media server what changed here and, as `pull` says, reads what
+    /// changed there. Returns at once.
+    pub(crate) fn sync_server(self: &Arc<Self>, source_id: u64, pull: Pull) {
+        if self.is_closed() {
+            return;
+        }
+        let core = Arc::clone(self);
+        self.handle.spawn(async move {
+            let sync = core
+                .server_progress
+                .sync_source(&core.manager, source_id, pull);
+            tokio::select! {
+                biased;
+                _ = core.shutdown.cancelled() => {}
+                result = sync => {
+                    if result.is_err() {
+                        tracing::debug!(source_id, "progress was not synced");
+                    }
+                }
+            }
+        });
+    }
+
+    /// [`Self::sync_server`] for every media server source.
+    pub(crate) fn sync_servers(self: &Arc<Self>, pull: Pull) {
+        let core = Arc::clone(self);
+        self.handle.spawn(async move {
+            let db = Arc::clone(&core.db);
+            let Ok(Ok(sources)) = tokio::task::spawn_blocking(move || db.list_sources()).await
+            else {
+                return;
+            };
+            for source in sources {
+                if matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby) {
+                    core.sync_server(source.id, pull);
+                }
+            }
+        });
+    }
+
+    /// Sends the changes marked by the database, gathering those that come
+    /// together.
+    fn progress_changed(self: &Arc<Self>) {
+        if self.is_closed() || self.send_queued.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let core = Arc::clone(self);
+        self.handle.spawn(async move {
+            tokio::time::sleep(SEND_AFTER).await;
+            core.send_queued.store(false, Ordering::SeqCst);
+            core.sync_servers(Pull::Never);
+        });
     }
 
     /// Evaluates whether `source_id` is due for an automatic scan.
@@ -495,6 +567,9 @@ impl SourceStatusListener for StatusForwarder {
         };
         let online = status.state.is_online();
         let source_id = status.source_id;
+        if online {
+            core.sync_server(source_id, Pull::IfDue);
+        }
         // A recheck in progress changes nothing yet.
         if status.state != SourceState::Connecting {
             core.media_info.set_online(source_id, online);
@@ -543,3 +618,6 @@ fn open_database(path: &str) -> Result<VeloxDatabase, CoreError> {
     }
     VeloxDatabase::open(&path).map_err(|_| CoreError::Storage)
 }
+
+#[cfg(test)]
+mod server_progress_tests;

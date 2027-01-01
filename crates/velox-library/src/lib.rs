@@ -12,6 +12,7 @@ mod progress;
 mod rematch;
 mod report;
 mod resolve;
+mod server_progress;
 mod sidecars;
 mod tmdb;
 mod types;
@@ -29,6 +30,7 @@ pub use rematch::{
     EpisodeRow, EpisodeTable, KeyCheck, RematchError, RowProblem, SearchOutcome,
 };
 pub use report::{file_report_value, write_file_report_json};
+pub use server_progress::{PlaybackReporter, ProgressSyncError, Pull, ServerProgress};
 pub use sidecars::sync_local_artwork;
 pub use types::{
     LibraryCancel, LibraryError, LibraryOptions, LibraryProgress, LibraryStage, RunReport,

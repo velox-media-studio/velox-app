@@ -30,6 +30,7 @@ var package = Package(
             name: "VeloxPlayerLogic",
             path: "Sources/VeloxPlayer",
             sources: [
+                "FilePositions.swift",
                 "LoopRules.swift",
                 "PictureBars.swift",
                 "PictureRules.swift",
@@ -76,6 +77,7 @@ var package = Package(
                 "AmbientToneTests.swift",
                 "AppFolderAppleTests.swift",
                 "CoreAppleTests.swift",
+                "FilePositionPlayTests.swift",
                 "LiveShareAppleTests.swift",
                 "PlayerAdjustAppleTests.swift",
                 "PlayerHdrOutputTests.swift",
@@ -94,6 +96,7 @@ var package = Package(
                 "AppFolderTests.swift",
                 "ArtworkDecodingTests.swift",
                 "ArtworkPipelineTests.swift",
+                "FilePositionTests.swift",
                 "FormattingTests.swift",
                 "GoldenVectorsTests.swift",
                 "LaunchCoverTests.swift",

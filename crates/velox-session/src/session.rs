@@ -141,6 +141,7 @@ pub struct ResolvedMedia {
     pub file_id: Option<u64>,
     hold: Mutex<Option<MediaHold>>,
     playing_mark: Option<PlayingMark>,
+    watch: Option<MakePlaybackWatch>,
     /// Which file this is, so its seek bar pictures can be kept on disk.
     pub preview_identity: Option<PreviewIdentity>,
     /// The server converts the file while it plays.
@@ -163,6 +164,15 @@ pub trait TrackMemory: Send + Sync {
 /// and on `close`, or right away if the file never loads.
 pub type MediaHold = Box<dyn std::any::Any + Send + Sync>;
 
+/// Told where the current media is while it can play; dropped when it no longer
+/// is. Neither may block.
+pub trait PlaybackWatch: Send {
+    fn at(&mut self, position_ms: u64, paused: bool);
+}
+
+/// Makes the watch of one playback.
+pub type MakePlaybackWatch = Box<dyn Fn() -> Box<dyn PlaybackWatch> + Send + Sync>;
+
 /// Makes a hold that marks a media source as being played.
 pub type PlayingMark = Box<dyn Fn() -> MediaHold + Send + Sync>;
 
@@ -175,6 +185,7 @@ impl ResolvedMedia {
             file_id: None,
             hold: Mutex::new(None),
             playing_mark: None,
+            watch: None,
             preview_identity: None,
             transcoded: false,
             track_memory: None,
@@ -219,6 +230,16 @@ impl ResolvedMedia {
     pub fn with_playing_mark(mut self, mark: PlayingMark) -> Self {
         self.playing_mark = Some(mark);
         self
+    }
+
+    /// Each time the media starts to be playable, `watch` makes a new watch.
+    pub fn with_watch(mut self, watch: MakePlaybackWatch) -> Self {
+        self.watch = Some(watch);
+        self
+    }
+
+    pub(crate) fn make_watch(&self) -> Option<Box<dyn PlaybackWatch>> {
+        self.watch.as_ref().map(|watch| watch())
     }
 
     pub(crate) fn take_hold(&self) -> Option<MediaHold> {

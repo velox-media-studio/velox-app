@@ -1294,6 +1294,46 @@ fn a_player_without_metal_draws_with_moltenvk() {
 }
 
 #[test]
+fn the_peak_is_measured_only_while_hdr_is_converted() {
+    let dir = TempDir::new();
+    let bridge = Arc::new(FakeBridge::new());
+    let config = PlayerConfig::for_platform(velox_player::PlayerPlatform::Ios);
+    let options = SessionOptions::new(config.clone(), dir.path().join("cache"));
+    let session =
+        PlayerSession::with_options(bridge.clone(), Arc::new(NoopListener), options).unwrap();
+    let sent = || {
+        session.test_settle();
+        bridge
+            .log_entries()
+            .into_iter()
+            .filter_map(|entry| {
+                let (_, value) = entry.split_once(":hdr-compute-peak=")?;
+                Some(value.to_string())
+            })
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sent(), ["no"]);
+
+    let converted = velox_player::PictureSettings {
+        hdr_passthrough: false,
+        ..Default::default()
+    };
+    session.set_picture(converted).unwrap();
+    assert_eq!(sent(), ["no", "yes"]);
+
+    session.set_picture(Default::default()).unwrap();
+    assert_eq!(sent(), ["no", "yes", "no"]);
+
+    // A new config that allows measuring does not turn it on while passing through.
+    let mut other = config;
+    other.cache_secs += 1;
+    other.hdr_compute_peak = true;
+    session.update_config(other).unwrap();
+    assert_eq!(sent(), ["no", "yes", "no"]);
+    session.close().unwrap();
+}
+
+#[test]
 fn the_state_says_what_the_picture_is_drawn_through() {
     let env = test_env();
     open_local_ready(&env, "video.mkv", OpenRequest::default());

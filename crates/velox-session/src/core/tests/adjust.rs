@@ -497,3 +497,128 @@ fn the_subtitle_placement_is_sent_without_a_load_and_stays() {
         .command(world.now, Command::Adjust(out_of_range))
         .is_err());
 }
+
+const HUGE: (u32, u32, f64) = (7680, 4320, 120.0);
+const ORDINARY: (u32, u32, f64) = (3840, 2160, 60.0);
+
+fn sized(size: (u32, u32, f64), source: u32) -> World {
+    let mut world = world();
+    world.player.size = Some(size);
+    world.open_queue(&[("a", source), ("b", source)], StartAt::Beginning);
+    world.settle_all();
+    world.play(1_000);
+    world
+}
+
+/// The light options written since `mark`, as `name=value`.
+fn light(world: &World, mark: usize) -> Vec<String> {
+    velox_player::LIGHT_RENDERING
+        .iter()
+        .flat_map(|(name, _)| {
+            options(world, mark, &format!("file-local-options/{name}"))
+                .into_iter()
+                .map(move |value| format!("{name}={value}"))
+        })
+        .collect()
+}
+
+fn all_light() -> Vec<String> {
+    velox_player::LIGHT_RENDERING
+        .iter()
+        .map(|(name, value)| format!("{name}={value}"))
+        .collect()
+}
+
+#[test]
+fn a_huge_video_renders_light_once_per_load() {
+    let mut world = sized(HUGE, LOCAL_30S);
+    assert_eq!(light(&world, 0), all_light());
+    let mark = world.log.len();
+    world.must(Command::SeekTo {
+        position_ms: 9_000,
+        mode: SeekMode::Exact,
+    });
+    adjust(&mut world, brightness(5));
+    world.play(1_000);
+    assert_eq!(light(&world, mark), Vec::<String>::new());
+}
+
+#[test]
+fn an_ordinary_video_and_sound_alone_write_nothing() {
+    assert_eq!(light(&sized(ORDINARY, LOCAL_30S), 0), Vec::<String>::new());
+    // No size: nothing to draw.
+    assert_eq!(light(&loaded(LOCAL_30S), 0), Vec::<String>::new());
+    let mut world = world();
+    world.player.size = Some(HUGE);
+    world.must(Command::SetVideoEnabled(false));
+    world.open_queue(&[("a", LOCAL_30S)], StartAt::Beginning);
+    world.settle_all();
+    assert_eq!(light(&world, 0), Vec::<String>::new());
+}
+
+#[test]
+fn every_load_decides_again() {
+    let mut world = sized(HUGE, LOCAL_30S);
+    let mark = world.log.len();
+    world.player.size = Some(ORDINARY);
+    world.must(Command::Next);
+    world.settle_all();
+    assert_eq!(light(&world, mark), Vec::<String>::new());
+    let mark = world.log.len();
+    world.player.size = Some(HUGE);
+    world.must(Command::Previous);
+    world.settle_all();
+    assert_eq!(light(&world, mark), all_light());
+}
+
+#[test]
+fn a_reload_and_a_reopen_write_again() {
+    let mut world = sized(HUGE, PROXY_90S);
+    let mark = world.log.len();
+    world.feed(Input::ProxyRebound).expect("rebound");
+    world.settle_all();
+    world.play(1_000);
+    assert_eq!(light(&world, mark), all_light());
+    let mark = world.log.len();
+    world
+        .player
+        .end_file(velox_player::EndFileReason::Error, -13);
+    world.settle_all();
+    world.must(Command::Retry);
+    world.settle_all();
+    world.play(1_000);
+    assert_eq!(light(&world, mark), all_light());
+}
+
+#[test]
+fn a_peak_setting_changed_meanwhile_is_written_with_the_next_file() {
+    let mut world = world();
+    world.core.config.platform = velox_player::PlayerPlatform::Macos;
+    world.player.size = Some(HUGE);
+    world.open_queue(&[("a", LOCAL_30S), ("b", LOCAL_30S)], StartAt::Beginning);
+    world.settle_all();
+    let mark = world.log.len();
+    adjust(
+        &mut world,
+        AdjustCommand::Picture(PictureSettings {
+            hdr_passthrough: false,
+            ..Default::default()
+        }),
+    );
+    assert_eq!(
+        options(&world, mark, "target-colorspace-hint"),
+        vec!["no".to_string()]
+    );
+    // The end of this file would put the old value back over it.
+    assert_eq!(
+        options(&world, mark, "hdr-compute-peak"),
+        Vec::<String>::new()
+    );
+    world.player.size = Some(ORDINARY);
+    world.must(Command::Next);
+    world.settle_all();
+    assert_eq!(
+        options(&world, mark, "hdr-compute-peak"),
+        vec!["yes".to_string()]
+    );
+}

@@ -586,6 +586,21 @@ Where something does not work:
 - **The A-B loop** turns back when playback runs into B. A seek past B by the
   user plays on. Setting B at or behind the current position jumps to A.
 
+### Very large videos
+
+A video with more pixels a second than the platform renders well is drawn with
+cheap scalers and without peak detection. The limit is 4096×2160 at 60 fps on
+iOS, tvOS, Android and HarmonyOS, and at 120 fps on macOS, Windows and Linux;
+an unknown frame rate counts as 60.
+
+- The core writes `file-local-options/*` once per load, when the full query has
+  answered with the tracks. The player puts the values back when the file ends.
+- A change to `hdr-compute-peak` made meanwhile waits for the next file, or the
+  restore would undo it.
+- **Limit:** the write lands around the first frame, sometimes after it. What
+  the renderer has allocated by then stays, so memory does not go down. Writing
+  before the first frame needs the `on_preloaded` hook of mpv.
+
 ### Cutting black bars
 
 `crop_bars` (off by default) applies to every file. The bars are found by

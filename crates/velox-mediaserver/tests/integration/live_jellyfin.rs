@@ -270,7 +270,7 @@ async fn live_jellyfin_demo() {
             .await
             .expect("progress report");
         server
-            .set_played(&detail.id, false)
+            .set_played(&detail.id, false, None)
             .await
             .expect("mark unplayed");
         let restored = server.get_item(&detail.id).await.expect("restored detail");

@@ -199,6 +199,10 @@ extension SharedPlayerTests.SourcePlayAppleTests {
         ]
 
         @Test(arguments: stages) func subtitlesClearTheControlsWhilePaused(stage: Stage) async throws {
+            // The margin is that of the font, which the language chooses.
+            let kept = player.trackLanguages
+            player.trackLanguages = TrackLanguages(subtitle: ["en"])
+            defer { player.trackLanguages = kept }
             // With a tail below the line, which is the lowest the text reaches.
             try await staged(window: stage.window, clip: stage.clip, line: "Happy ganging joy") { _ in
                 player.setPicture { $0.general.fit = stage.fit }

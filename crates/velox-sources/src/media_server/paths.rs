@@ -113,6 +113,19 @@ pub(crate) fn parse_leaf(path: &str) -> Option<Leaf> {
     })
 }
 
+/// The item and the version a video path of a server source stands for.
+pub fn video_ids(path: &str) -> Option<(String, String)> {
+    match parse_leaf(path)? {
+        Leaf::Video { item, version, .. } => Some((item, version)),
+        _ => None,
+    }
+}
+
+/// The id of the library a path of a server source is under.
+pub fn library_id(path: &str) -> String {
+    decode_id(path.split('/').next().unwrap_or_default())
+}
+
 /// Whether a path of a server source is a disc, which cannot be played.
 pub fn is_disc_path(path: &str) -> bool {
     matches!(parse_leaf(path), Some(Leaf::Video { disc: true, .. }))
