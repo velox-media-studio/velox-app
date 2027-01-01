@@ -22,7 +22,6 @@ private struct VeloxToastModifier: ViewModifier {
     @Binding var toast: ToastMessage?
     let palette: VeloxPalette
 
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.veloxToastReach) private var reach
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -40,18 +39,32 @@ private struct VeloxToastModifier: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay(alignment: .bottom) {
-                ZStack {
-                    if let toast {
-                        VeloxToastView(toast: toast, palette: palette) { self.toast = nil }
-                            .padding(.bottom, bottom)
-                            .id(toast.id)
-                            .transition(VeloxToastView.transition(from: .bottom, reduceMotion: reduceMotion))
-                    }
-                }
-                .padding(.leading, -reach)
-                .animation(.easeOut(duration: 0.25), value: toast?.id)
+                VeloxToastSlot(toast: $toast, palette: palette, edge: .bottom, inset: bottom)
+                    .padding(.leading, -reach)
             }
             .veloxToastTimer($toast)
+    }
+}
+
+/// Where a message comes and goes, `inset` away from one edge.
+struct VeloxToastSlot: View {
+    @Binding var toast: ToastMessage?
+    let palette: VeloxPalette
+    let edge: VerticalEdge
+    let inset: CGFloat
+
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        ZStack {
+            if let toast {
+                VeloxToastView(toast: toast, palette: palette) { self.toast = nil }
+                    .padding(edge == .bottom ? .bottom : .top, inset)
+                    .id(toast.id)
+                    .transition(VeloxToastView.transition(from: edge, reduceMotion: reduceMotion))
+            }
+        }
+        .animation(.easeOut(duration: 0.25), value: toast?.id)
     }
 }
 

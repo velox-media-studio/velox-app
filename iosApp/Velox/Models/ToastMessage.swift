@@ -27,6 +27,10 @@ struct ToastMessage: Equatable, Identifiable {
     /// How long it stays, in seconds. With a button it leaves time to reach it,
     /// and more with VoiceOver on.
     func duration(voiceOver: Bool = false) -> Double {
+        #if DEBUG
+        // UI tests find a toast only once the app is idle, which playback delays.
+        if ProcessInfo.processInfo.arguments.contains("-veloxLongToasts") { return 40 }
+        #endif
         if undo != nil { return voiceOver ? 20 : 6 }
         return text.count > 14 ? 3.5 : 2.2
     }

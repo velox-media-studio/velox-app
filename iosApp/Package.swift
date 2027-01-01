@@ -78,6 +78,7 @@ var package = Package(
                 "LiveShareAppleTests.swift",
                 "PlayerAdjustAppleTests.swift",
                 "PlayerHdrOutputTests.swift",
+                "PlayerMessageTests.swift",
                 "PlayerNetworkLineTests.swift",
                 "PlayerPictureAppleTests.swift",
                 "PlayerSoundSubtitleAppleTests.swift",
