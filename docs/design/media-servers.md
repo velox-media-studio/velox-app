@@ -109,6 +109,12 @@ The device name is `Velox`, unless the app calls
 When the server rejects the token, the core signs in again with the stored
 password, once. If that fails too, the source becomes `WrongPassword`.
 
+A refused password is also remembered across restarts, because a server locks an
+account after a few wrong ones: the entry of the login session is replaced by a
+mark, and while it is there the source is `WrongPassword` and nothing signs in.
+Replacing the password, or asking to reconnect, removes the mark and tries once.
+Other kinds of source are not affected.
+
 Removing a source asks the server to end the session (best effort) and deletes
 both entries.
 
@@ -334,9 +340,11 @@ still watched here and the server says it is not, it is sent again.
 
 Both happen when a source comes online, the app opens or returns to the
 foreground and a scan finishes; sending also happens right after a change.
-Reading is at most once every 15 minutes, except after a full scan, which is
-what a scan the user starts is. After reading failed it is not tried unasked for
-a minute. An item that is playing is left alone.
+When the app opens or returns to the foreground, reading is at most once a
+minute, so that what was watched on another device shows up. When a source comes
+online or a scan finishes it is at most once every 15 minutes, except after a
+full scan, which is what a scan the user starts is. After reading failed it is
+not tried unasked for a minute. An item that is playing is left alone.
 
 A position is compared and sent by the rule for what can be resumed here: under
 60 seconds, or from 90 % of the length on, it is 0. Sending reads only the files
@@ -380,8 +388,9 @@ version. A file holding several episodes is one item, and its state is theirs.
 A changed password also ends the token. The first sign-in that fails, from
 sending, reading or reporting, puts the source in the same "wrong password"
 state as browsing does. Nothing signs in or reports while it is in that state,
-and the changes stay marked. As when browsing, it is tried again by itself once
-after 10 minutes, and when the password is replaced.
+and the changes stay marked. As when browsing, it is not tried again by itself,
+also after a restart: only when the password is replaced or the user asks to
+reconnect.
 
 ### Removing a source
 

@@ -316,6 +316,10 @@ impl SourceManager {
         source_id: u64,
         user_initiated: bool,
     ) -> Result<SourceStatusInfo, SourceError> {
+        if user_initiated {
+            // Asked for by the user, so a refused password gets one more try.
+            self.inner.session_store(source_id).forget_rejection().await;
+        }
         self.inner.check_source(source_id, user_initiated).await
     }
 

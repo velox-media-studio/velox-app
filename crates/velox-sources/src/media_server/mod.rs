@@ -83,6 +83,27 @@ pub struct SessionStore {
     pub reference: String,
 }
 
+/// Kept in place of a login session once the server turns the password down, so
+/// that the next run does not sign in with it again. A server locks an account
+/// after a few wrong passwords.
+const REJECTED: &str = r#"{"rejected":true}"#;
+
+impl SessionStore {
+    async fn is_rejected(&self) -> Result<bool, SourceError> {
+        let kept = self.secrets.load(&self.reference).await?;
+        Ok(kept.is_some_and(|secret| secret.expose() == REJECTED))
+    }
+
+    /// Lets the password be tried again. A login session is left alone.
+    pub(crate) async fn forget_rejection(&self) {
+        if matches!(self.is_rejected().await, Ok(true))
+            && self.secrets.delete(&self.reference).await.is_err()
+        {
+            tracing::warn!("the refused sign-in could not be forgotten");
+        }
+    }
+}
+
 /// Everything needed to talk to one server. Building from it does no I/O.
 pub struct ServerSpec {
     pub kind: SourceKind,
@@ -275,6 +296,26 @@ impl Inner {
             }))
     }
 
+    async fn keep_rejection(&self) {
+        let Some(store) = &self.spec.sessions else {
+            return;
+        };
+        if self.retired.load(Ordering::SeqCst) {
+            return;
+        }
+        let saved = store
+            .secrets
+            .save(&store.reference, &Secret::new(REJECTED.to_string()))
+            .await;
+        if saved.is_err() {
+            tracing::warn!("the refused sign-in was not kept");
+        }
+        // Removed while it was being written.
+        if self.retired.load(Ordering::SeqCst) {
+            let _ = store.secrets.delete(&store.reference).await;
+        }
+    }
+
     /// Keeps the session for next time. Failing only costs a sign-in later.
     async fn keep_session(&self, server: &Arc<dyn MediaServer>) {
         let (Some(store), Some(session)) = (&self.spec.sessions, server.session()) else {
@@ -356,6 +397,14 @@ impl Inner {
                 return Err(failure.clone());
             }
         }
+        if let Some(store) = &self.spec.sessions {
+            let rejected = store.is_rejected().await;
+            if rejected.map_err(ProtocolFailure::Keychain)? {
+                return Err(ProtocolFailure::Server(
+                    MediaServerError::InvalidCredentials,
+                ));
+            }
+        }
         let mut restored = None;
         if stale.is_none() {
             if let Some(session) = self.stored_session().await? {
@@ -375,6 +424,12 @@ impl Inner {
                     server
                 }
                 Err(failure) => {
+                    if matches!(
+                        failure,
+                        ProtocolFailure::Server(MediaServerError::InvalidCredentials)
+                    ) {
+                        self.keep_rejection().await;
+                    }
                     slot.refused = Some((Instant::now(), failure.clone()));
                     return Err(failure);
                 }
