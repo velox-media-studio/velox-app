@@ -39,8 +39,8 @@ struct SubtitleRuleTests {
     @Test func subtitlesOnAFullScreenPictureGoAboveTheControls() {
         let lift = SubtitleLift.percent(
             window: phone, picture: CGRect(origin: .zero, size: phone), controls: 122)
-        // The margin is 402 × 28 / 720 and the rest of the way is the share.
-        let margin = 402.0 * 28 / 720
+        // The margin is 402 × 27 / 720 and the rest of the way is the share.
+        let margin = 402.0 * 27 / 720
         let bottom = margin + (402 - margin) * lift / 100
         #expect(bottom >= 122 && bottom < 122.5)
     }
@@ -53,7 +53,7 @@ struct SubtitleRuleTests {
             picture: SubtitleLift.seen(window: phone, fitted: picture.size, fit: .fill, stage: .full),
             controls: 122)
         #expect(barred > 0 && barred < filled)
-        let margin = 322.0 * 28 / 720
+        let margin = 322.0 * 27 / 720
         #expect(40 + margin + (322 - margin) * barred / 100 >= 122)
     }
 
@@ -81,7 +81,7 @@ struct SubtitleRuleTests {
         let usual = SubtitleLift.percent(window: phone, picture: picture, controls: 122)
         let large = SubtitleLift.percent(
             window: phone, picture: picture, controls: 122, scale: 1.8)
-        let margin = 402.0 * 28 / 720 * 1.8
+        let margin = 402.0 * 27 / 720 * 1.8
         #expect(large < usual)
         #expect(margin + (402 - margin) * large / 100 >= 122)
     }
