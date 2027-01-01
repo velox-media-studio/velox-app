@@ -425,7 +425,7 @@ struct PlayerHandleLockTests {
     /// that a native `FfiPlayerSession` shuts down cleanly and rejects subsequent
     /// operations without leaking or crashing.
     @Test func shutdownIsIdempotentAndRejectsLaterCalls() throws {
-        MpvSwiftBridge.ensureLinked()
+        try PlaybackLibrary.shared.load()
         let host = PlayerLayerHost()
         let listener = PlayerListenerProxy(onState: { _ in }, onPosition: { _, _, _ in })
         let cacheDir = FileManager.default.temporaryDirectory

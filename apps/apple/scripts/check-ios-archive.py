@@ -77,11 +77,35 @@ def ungated_reads():
     return found
 
 
+def loads_playback_library_later(app, executable, frameworks):
+    """The app starts without the playback library and loads it when it plays."""
+    linked = run("otool", "-L", str(executable))
+    for name in ("Libmpv", "MoltenVK"):
+        report(f"{name}.framework/" not in linked, f"{name} is not loaded at launch")
+        bundle = frameworks / f"{name}.framework"
+        signed = (bundle / name).is_file() and subprocess.run(
+            ["codesign", "--verify", "--strict", str(bundle)], timeout=120).returncode == 0
+        report(signed, f"{name} is embedded and signed")
+
+
+def finish():
+    print(f"\n{len(failures)} failed" + (f": {'; '.join(failures)}" if failures else ""))
+    sys.exit(1 if failures else 0)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=pathlib.Path)
-    parser.add_argument("--bundle-id", required=True)
+    parser.add_argument("--bundle-id")
     args = parser.parse_args()
+    # A built Mac app is only checked for how it loads the playback library.
+    if args.archive.suffix == ".app":
+        contents = args.archive / "Contents"
+        executable = contents / "MacOS" / load(contents / "Info.plist")["CFBundleExecutable"]
+        loads_playback_library_later(args.archive, executable, contents / "Frameworks")
+        finish()
+    if not args.bundle_id:
+        parser.error("--bundle-id is required for an archive")
     apps = list((args.archive / "Products/Applications").glob("*.app"))
     if len(apps) != 1:
         sys.exit(f"no app in {args.archive}; run release-ios.sh archive first")
@@ -151,6 +175,8 @@ def main():
         report(architectures == ["arm64"], f"architecture of {binary.name}", " ".join(architectures))
     report(not private and not foreign, "links public libraries only", ", ".join(private + foreign))
 
+    loads_playback_library_later(app, binaries[0], app / "Frameworks")
+
     size = sum(p.stat().st_size for p in app.rglob("*") if p.is_file() and not p.is_symlink()) / 1e6
     report(size <= SIZE_LIMIT_MB, "size of the app", f"{size:.1f} MB (limit {SIZE_LIMIT_MB})")
 
@@ -160,8 +186,7 @@ def main():
         uuid.findall(run("dwarfdump", "--uuid", str(binaries[0]))))
     report(same, "dSYM of the app")
 
-    print(f"\n{len(failures)} failed" + (f": {'; '.join(failures)}" if failures else ""))
-    sys.exit(1 if failures else 0)
+    finish()
 
 
 if __name__ == "__main__":

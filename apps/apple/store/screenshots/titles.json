@@ -1,0 +1,16 @@
+{
+  "en-US": {
+    "1-library": "All your films in one place",
+    "2-detail": "Every season, in order",
+    "3-player": "Pick up where you left off",
+    "4-sources": "Straight from your NAS",
+    "5-panel": "Two subtitles at once"
+  },
+  "zh-Hans": {
+    "1-library": "片子再多，一眼就找到",
+    "2-detail": "一季一季，整整齐齐",
+    "3-player": "上次看到哪，接着看",
+    "4-sources": "NAS 上的片子，点开就放",
+    "5-panel": "两条字幕一起看"
+  }
+}
