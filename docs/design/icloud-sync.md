@@ -273,6 +273,16 @@ the same way. One set-based statement then joins them to the waiting records,
 by title key and by source and path, and keeps the latest per file. It never
 replaces newer local progress.
 
+### Matches changed and taken back
+
+Changing what a file is matched as gives its progress, and a choice that moves
+with it, another key. The records under the new key are written with the change,
+at the times the rows already had. Taking the change back is not a choice made
+or dropped: it puts the rows back with their old times, and puts back the
+records the change wrote that were not sent yet. What already went out stays,
+so a choice sent under the other title also comes back to this device.
+
+
 ## 5. Switches
 
 Sources, progress (with tracks) and playback settings each have one, all on by

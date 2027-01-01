@@ -19,8 +19,92 @@ use apply::Scope;
 use record::{Held, Record, DEVICE, PROGRESS, SETTING, SOURCE, TRACKS};
 use rusqlite::{params, Connection, OptionalExtension};
 use serde_json::json;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+
+/// The names and revisions of the progress and choice records.
+pub(crate) type Revisions = HashMap<String, i64>;
+
+/// A record a change to the library wrote, to be taken back with it.
+pub(crate) struct Written {
+    name: String,
+    before: Option<Held>,
+    revision: i64,
+    server_tag: Option<Vec<u8>>,
+}
+
+/// Puts what waits in the records now, not when the write connection is
+/// released, and returns how they stand.
+pub(crate) fn collect_waiting(conn: &Connection) -> Result<Revisions, StorageError> {
+    collect::collect(conn, &config(conn)?)?;
+    let mut statement = conn
+        .prepare("SELECT name, revision FROM sync_records WHERE kind IN ('progress', 'tracks')")?;
+    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// The records that are new or different since `earlier`.
+pub(crate) fn written_since(
+    conn: &Connection,
+    earlier: &Revisions,
+) -> Result<Vec<String>, StorageError> {
+    let now = collect_waiting(conn)?;
+    Ok(now
+        .into_iter()
+        .filter(|(name, revision)| earlier.get(name) != Some(revision))
+        .map(|(name, _)| name)
+        .collect())
+}
+
+/// The named records as they are, ahead of a change that writes them.
+pub(crate) fn before_change(
+    conn: &Connection,
+    names: Vec<String>,
+) -> Result<Vec<(String, Option<Held>)>, StorageError> {
+    names
+        .into_iter()
+        .map(|name| record::load(conn, &name).map(|held| (name, held)))
+        .collect()
+}
+
+/// Notes what the change made of them.
+pub(crate) fn after_change(
+    conn: &Connection,
+    before: Vec<(String, Option<Held>)>,
+) -> Result<Vec<Written>, StorageError> {
+    collect_waiting(conn)?;
+    let mut written = Vec::new();
+    for (name, before) in before {
+        if let Some(after) = record::load(conn, &name)? {
+            written.push(Written {
+                name,
+                before,
+                revision: after.revision,
+                server_tag: after.server_tag,
+            });
+        }
+    }
+    Ok(written)
+}
+
+/// Takes back the records of a change that have not been sent since.
+pub(crate) fn take_back(conn: &Connection, written: &[Written]) -> Result<(), StorageError> {
+    for one in written {
+        let unsent = record::load(conn, &one.name)?.is_some_and(|now| {
+            now.queued && now.revision == one.revision && now.server_tag == one.server_tag
+        });
+        if !unsent {
+            continue;
+        }
+        match &one.before {
+            Some(before) => record::put(conn, before)?,
+            None => {
+                conn.execute("DELETE FROM sync_records WHERE name = ?1", [&one.name])?;
+            }
+        }
+    }
+    Ok(())
+}
 
 /// A deletion is kept this long.
 const DELETIONS_KEPT_MS: i64 = 180 * 24 * 60 * 60 * 1000;

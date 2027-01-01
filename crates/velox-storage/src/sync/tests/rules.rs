@@ -640,3 +640,42 @@ fn looking_for_missed_removals_keeps_an_edit_not_yet_sent() {
 
     assert_eq!(b.live_sources()[0].name, "Renamed here");
 }
+
+#[test]
+fn a_match_taken_back_is_not_a_change_of_the_users() {
+    let mut store = Store::default();
+    let mut a = device(1);
+    a.at(START_MS);
+    let source = a.add_source("films");
+    let files = a.scan(source.id, &["a.mkv", "b.mkv"]);
+    let first = a.movie(files[0], 7);
+    a.movie(files[1], 8);
+    a.play(files[0], 11_000, START_MS);
+    a.db.save_track_choice(
+        &TrackScope::Movie(first),
+        TrackSlot::Subtitle,
+        &TrackChoice::Off,
+    )
+    .unwrap();
+    a.sync(&mut store, START_MS);
+    let choices = "SELECT scope_id || slot || choice || changed_ms FROM track_choices ORDER BY 1";
+    let records = "SELECT name || deleted || queued || modified_ms || content
+                   FROM sync_records WHERE kind IN ('progress', 'tracks') ORDER BY 1";
+    let before = (a.rows(choices), a.rows(records));
+
+    // Onto a film that has no choice of its own, and back before a send.
+    a.at(START_MS + 1_000);
+    let undo =
+        a.db.rematch(&crate::Rematch::Movie {
+            files: vec![(files[0], None)],
+            scrape: Box::new(movie_scrape(8)),
+        })
+        .unwrap();
+    assert!(a.db.undo_rematch(&undo).unwrap());
+
+    let fresh: i64 = a.sql("SELECT COUNT(*) FROM sync_dirty WHERE fresh = 1");
+    assert_eq!(fresh, 0);
+    a.sync(&mut store, START_MS + 2_000);
+    // The same records under the same keys, and none says "removed".
+    assert_eq!((a.rows(choices), a.rows(records)), before);
+}
