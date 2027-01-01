@@ -82,7 +82,7 @@ fn file_ids(item: &GroupFile, nfo: &NfoMetadata) -> ExternalIds {
 }
 
 fn stem_key(item: &GroupFile) -> Option<(String, String)> {
-    let name = file_name_of(&item.file.locator);
+    let name = file_name_of(item.file.shown_path());
     let stem = normalize_title(&base_file_stem(name, item.parsed.part.is_some()));
     (!stem.is_empty()).then(|| (item.file.folder.clone(), stem))
 }
@@ -154,7 +154,7 @@ fn read_as_film(item: &mut GroupFile) {
     if item.parsed.kind != ParsedKind::Episode {
         return;
     }
-    let name = file_name_of(&item.file.locator);
+    let name = file_name_of(item.file.shown_path());
     if let Some(parsed) = parse_folder(&item.file.folder, &[name], FolderKind::Movie).pop() {
         item.parsed = parsed;
     }

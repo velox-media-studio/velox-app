@@ -3,7 +3,7 @@ use crate::StorageError;
 use rusqlite::Connection;
 use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
 
-pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
+pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 2;
 
 /// The fingerprint of version 1 as released, kept in `PRAGMA application_id`.
 ///
@@ -14,6 +14,83 @@ pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
 ///
 /// Never change the value, nor anything version 1 is built from.
 pub(crate) const RELEASED_V1_FINGERPRINT: i32 = 1120885151;
+
+/// The fingerprint of version 2, which is not released: while it may change, a
+/// database built from other statements is carried into a new one.
+pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = 1950610640;
+
+const MIGRATION_V2: &str = r#"
+-- `Title (Year).mkv` for a media server file, whose path is made of ids.
+ALTER TABLE files ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+-- The name, without folders, of a media server's file on its own disk, which
+-- tells when a folder source holds the same file.
+ALTER TABLE files ADD COLUMN server_file_name TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_files_size ON files(size_bytes);
+CREATE INDEX idx_movies_original_year ON movies(original_search, year);
+
+-- What each server item became in the library, with the values the entry had
+-- before this server wrote to it and the values it wrote, both JSON.
+CREATE TABLE server_items (
+    source_id INTEGER NOT NULL REFERENCES sources(id) ON DELETE CASCADE,
+    item_id TEXT NOT NULL,
+    owner_type TEXT NOT NULL,
+    owner_id INTEGER NOT NULL,
+    prior TEXT NOT NULL DEFAULT '{}',
+    written TEXT NOT NULL DEFAULT '{}',
+    PRIMARY KEY (source_id, item_id, owner_type, owner_id)
+);
+CREATE INDEX idx_server_items_owner ON server_items(owner_type, owner_id);
+
+-- The playback state last seen on the server.
+CREATE TABLE server_play_states (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    watched INTEGER NOT NULL DEFAULT 0,
+    last_played_at_epoch_sec INTEGER,
+    -- A change made here that the server has not been told about.
+    dirty INTEGER NOT NULL DEFAULT 0
+);
+
+CREATE TRIGGER trg_movies_server_cleanup
+AFTER DELETE ON movies
+BEGIN
+    DELETE FROM server_items WHERE owner_type = 'movie' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER trg_shows_server_cleanup
+AFTER DELETE ON shows
+BEGIN
+    DELETE FROM server_items WHERE owner_type = 'show' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER trg_seasons_server_cleanup
+AFTER DELETE ON seasons
+BEGIN
+    DELETE FROM server_items WHERE owner_type = 'season' AND owner_id = OLD.id;
+END;
+
+CREATE TRIGGER trg_episodes_server_cleanup
+AFTER DELETE ON episodes
+BEGIN
+    DELETE FROM server_items WHERE owner_type = 'episode' AND owner_id = OLD.id;
+END;
+
+DROP TRIGGER trg_files_search_update;
+CREATE TRIGGER trg_files_search_update
+AFTER UPDATE OF locator, display_name ON files
+BEGIN
+    INSERT INTO search_dirty (kind, id)
+    SELECT 5, NEW.id
+    WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 5 AND id = NEW.id);
+END;
+
+CREATE TRIGGER trg_files_display_name_changed
+AFTER UPDATE OF display_name ON files
+WHEN NEW.display_name != OLD.display_name
+BEGIN
+    DELETE FROM search_entries WHERE file_id = OLD.id AND browsed = 0;
+END;
+"#;
 
 const MIGRATION_V1_TEMPLATE: &str = r#"
 DROP TABLE IF EXISTS playback_progress;
@@ -872,10 +949,22 @@ fn apply_v1(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
     Ok(())
 }
 
-const MIGRATIONS: &[MigrationStep] = &[MigrationStep {
-    version: 1,
-    apply: apply_v1,
-}];
+fn apply_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
+    tx.execute_batch(MIGRATION_V2)?;
+    tx.pragma_update(None, "application_id", UNRELEASED_V2_FINGERPRINT)?;
+    Ok(())
+}
+
+const MIGRATIONS: &[MigrationStep] = &[
+    MigrationStep {
+        version: 1,
+        apply: apply_v1,
+    },
+    MigrationStep {
+        version: 2,
+        apply: apply_v2,
+    },
+];
 
 /// Applies all pending migration steps up to `current_version`, each inside its
 /// own transaction so partial upgrades are never persisted.
@@ -908,8 +997,8 @@ pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
     apply_migrations(conn, MIGRATIONS, CURRENT_SCHEMA_VERSION)
 }
 
-/// Builds version 1 alone, which the rows of a pre-release database are carried
-/// into before any upgrade step runs.
+/// Builds version 1 alone, which the rows of a pre-release version 1 database
+/// are carried into before any upgrade step runs.
 pub(crate) fn migrate_to_v1(conn: &mut Connection) -> Result<(), StorageError> {
     apply_migrations(conn, MIGRATIONS, 1)
 }
@@ -928,60 +1017,68 @@ mod migration_tests {
         );
     }
 
+    fn version_2_fingerprint() -> i32 {
+        let hash = MIGRATION_V2.bytes().fold(0x811c_9dc5_u32, |hash, byte| {
+            (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
+        });
+        hash as i32
+    }
+
     #[test]
-    fn incremental_migration_upgrades_v1_to_v2_and_preserves_rows() {
+    fn the_fingerprint_of_version_2_follows_its_statements() {
+        assert_eq!(version_2_fingerprint(), UNRELEASED_V2_FINGERPRINT);
+    }
+
+    fn structure(conn: &Connection) -> Vec<(String, String)> {
+        conn.prepare("SELECT name, COALESCE(sql, '') FROM sqlite_master ORDER BY name")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    }
+
+    #[test]
+    fn a_version_1_database_upgrades_without_losing_a_row() {
         let mut conn = Connection::open_in_memory().expect("in-memory db");
-        migrate(&mut conn).expect("v1 init");
-        conn.execute(
-            "INSERT INTO settings (key, value, updated_at_epoch_sec) VALUES ('lang', 'zh-CN', 42)",
-            [],
+        migrate_to_v1(&mut conn).expect("v1 init");
+        conn.execute_batch(
+            "INSERT INTO sources (id, kind, name, address, created_at_epoch_sec)
+                 VALUES (1, 'local', 'a', '/a', 1);
+             INSERT INTO files (id, source_id, locator, first_seen_at_epoch_sec)
+                 VALUES (7, 1, 'a.mkv', 1);
+             INSERT INTO play_states (file_id, position_ms, updated_at_epoch_sec)
+                 VALUES (7, 5000, 1);
+             INSERT INTO movies (id, title, sort_title, added_at_epoch_sec)
+                 VALUES (3, 'A', 'a', 1);
+             INSERT INTO movie_files (file_id, movie_id, added_at_epoch_sec) VALUES (7, 3, 1);",
         )
-        .expect("seed setting");
-
-        fn apply_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
-            tx.execute_batch(
-                "CREATE TABLE migration_probe (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
-            )?;
-            Ok(())
+        .expect("seed");
+        migrate(&mut conn).expect("upgrade");
+        for table in ["sources", "files", "play_states", "movies", "movie_files"] {
+            let rows: i64 = conn
+                .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |row| {
+                    row.get(0)
+                })
+                .expect("count");
+            assert_eq!(rows, 1, "{table}");
         }
-
-        let steps = [
-            MigrationStep {
-                version: 1,
-                apply: apply_v1,
-            },
-            MigrationStep {
-                version: 2,
-                apply: apply_v2,
-            },
-        ];
-        apply_migrations(&mut conn, &steps, 2).expect("v1 -> v2 upgrade");
-        let version: i64 = conn
-            .query_row("PRAGMA user_version", [], |row| row.get(0))
-            .expect("user_version");
-        assert_eq!(version, 2);
-
-        let lang: String = conn
-            .query_row("SELECT value FROM settings WHERE key = 'lang'", [], |row| {
+        let name: String = conn
+            .query_row("SELECT display_name FROM present_files", [], |row| {
                 row.get(0)
             })
-            .expect("preserved row");
-        assert_eq!(lang, "zh-CN");
+            .expect("new column through the old view");
+        assert_eq!(name, "");
 
-        // Running migrate against a v2 database with CURRENT_SCHEMA_VERSION == 1 fails cleanly.
-        assert!(matches!(
-            migrate(&mut conn),
-            Err(StorageError::UnsupportedSchemaVersion {
-                found: 2,
-                supported: 1
-            })
-        ));
+        let mut fresh = Connection::open_in_memory().expect("in-memory db");
+        migrate(&mut fresh).expect("v2 init");
+        assert_eq!(structure(&fresh), structure(&conn));
     }
 
     #[test]
     fn failed_migration_step_rolls_back_user_version_and_ddl() {
         let mut conn = Connection::open_in_memory().expect("in-memory db");
-        migrate(&mut conn).expect("v1 init");
+        migrate_to_v1(&mut conn).expect("v1 init");
 
         fn failing_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
             tx.execute_batch("CREATE TABLE half_applied (id INTEGER PRIMARY KEY);")?;

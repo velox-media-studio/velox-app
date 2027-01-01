@@ -3,6 +3,7 @@
 
 mod films;
 mod images;
+mod import;
 mod media_info;
 mod pipeline;
 mod plan;

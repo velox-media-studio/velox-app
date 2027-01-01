@@ -415,8 +415,12 @@ impl From<model::LibraryFile> for FfiLibraryFile {
         Self {
             id: value.id,
             source_id: value.source_id,
-            locator: value.locator,
-            folder: value.folder,
+            // The app shows the last part of the locator; ids are never shown.
+            folder: match value.display_name {
+                Some(_) => String::new(),
+                None => value.folder,
+            },
+            locator: value.display_name.unwrap_or(value.locator),
             metadata: value.metadata.into(),
             first_seen_at_epoch_sec: value.first_seen_at_epoch_sec,
             missing_since_epoch_sec: value.missing_since_epoch_sec,
@@ -1489,11 +1493,15 @@ pub struct FfiSearchFile {
     pub owner: Option<FfiSearchFileOwner>,
     /// The source is online.
     pub available: bool,
+    /// For a media server file, whose `path` is its name: where it really is.
+    #[uniffi(default = None)]
+    pub open_path: Option<String>,
 }
 
 impl From<model::SearchFile> for FfiSearchFile {
     fn from(value: model::SearchFile) -> Self {
         Self {
+            open_path: value.open_path,
             source_id: value.source_id,
             source_name: value.source_name,
             path: value.path,

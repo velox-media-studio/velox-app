@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
 use velox_library::{LibraryError, LibraryProgress, LibraryStage, TmdbStatus};
+use velox_model::library::SourceKind;
 use velox_model::library::{LibraryFilter, LibraryQuery, MediaType};
 use velox_sources::{SourceOptions, SourceState};
 use velox_storage::VeloxDatabase;
@@ -102,7 +103,20 @@ pub struct ScanState {
 struct Running {
     run_id: u64,
     path: Option<String>,
+    full: bool,
     cancel: CancellationToken,
+}
+
+impl Running {
+    /// Whether this run already does what a user asking for `path` wants. An
+    /// automatic import of a server only lists changes, so it does not.
+    fn covers(&self, path: Option<&str>, server: bool) -> bool {
+        !self.cancel.is_cancelled() && self.path.as_deref() == path && (self.full || !server)
+    }
+}
+
+fn is_media_server(kind: SourceKind) -> bool {
+    matches!(kind, SourceKind::Jellyfin | SourceKind::Emby)
 }
 
 #[derive(Default)]
@@ -110,6 +124,8 @@ struct SourceScan {
     state: Option<ScanState>,
     running: Option<Running>,
     pending: Vec<Option<String>>,
+    /// The queued scan was not asked for, so a server only lists changes.
+    auto: bool,
     cooldown_until: Option<Instant>,
 }
 
@@ -189,13 +205,19 @@ pub(crate) fn request(core: &Arc<VeloxCore>, source_id: u64, path: Option<String
     let path = path
         .map(|path| path.trim_matches('/').to_string())
         .filter(|path| !path.is_empty());
+    // Only a media server has a smaller scan than the one asked for.
+    let server = matches!(
+        core.db.get_source(source_id),
+        Ok(Some(source)) if is_media_server(source.kind)
+    );
     let mut queue = core.scans.lock();
     let source = queue.sources.entry(source_id).or_default();
     source.cooldown_until = None;
+    source.auto = false;
     let already_running = source
         .running
         .as_ref()
-        .is_some_and(|running| !running.cancel.is_cancelled() && running.path == path);
+        .is_some_and(|running| running.covers(path.as_deref(), server));
     if already_running || source.pending.contains(&None) || source.pending.contains(&path) {
         return;
     }
@@ -217,6 +239,7 @@ pub(crate) fn request_auto(core: &Arc<VeloxCore>, source_id: u64, finished_befor
     if source.running.is_some() || !source.pending.is_empty() || cooling {
         return;
     }
+    source.auto = true;
     enqueue(core, &mut queue, source_id, None);
 }
 
@@ -247,8 +270,10 @@ fn pump(core: &Arc<VeloxCore>, queue: &mut Queue) {
         }
         let path = source.pending.remove(0);
         let cancel = CancellationToken::new();
+        let full = !std::mem::take(&mut source.auto);
         source.running = Some(Running {
             run_id,
+            full,
             path: path.clone(),
             cancel: cancel.clone(),
         });
@@ -260,9 +285,11 @@ fn pump(core: &Arc<VeloxCore>, queue: &mut Queue) {
             let work = Arc::clone(&core_clone);
             // A separate task, so a panic still frees the slot.
             let phase =
-                tokio::spawn(async move { run(&work, source_id, run_id, path, cancel).await })
-                    .await
-                    .unwrap_or_else(|_| failed(ScanFailure::Other));
+                tokio::spawn(
+                    async move { run(&work, source_id, run_id, path, full, cancel).await },
+                )
+                .await
+                .unwrap_or_else(|_| failed(ScanFailure::Other));
             // A scan may have replaced or dropped local pictures.
             let _ = core_clone.images.remove_unused().await;
             finish(&core_clone, source_id, run_id, phase);
@@ -397,27 +424,38 @@ async fn run(
     source_id: u64,
     run_id: u64,
     path: Option<String>,
+    full: bool,
     cancel: CancellationToken,
 ) -> ScanPhase {
     let Some(before) = items(core, source_id).await else {
         return failed(ScanFailure::Storage);
     };
-    let file_system = core.manager.file_system(source_id);
+    let db = Arc::clone(&core.db);
+    let source = match tokio::task::spawn_blocking(move || db.get_source(source_id)).await {
+        Ok(Ok(source)) => source,
+        _ => return failed(ScanFailure::Storage),
+    };
+    let server = source.is_some_and(|source| is_media_server(source.kind));
     let weak = Arc::downgrade(core);
-    let result = core
-        .pipeline
-        .run(
-            source_id,
-            file_system,
-            path.as_deref().unwrap_or(""),
-            cancel.clone(),
-            move |update| {
-                if let Some(core) = weak.upgrade() {
-                    progress(&core, source_id, run_id, update);
-                }
-            },
-        )
-        .await;
+    let on_progress = move |update| {
+        if let Some(core) = weak.upgrade() {
+            progress(&core, source_id, run_id, update);
+        }
+    };
+    let scope = path.as_deref().unwrap_or("");
+    let result = if server {
+        let Ok(Some(server)) = core.manager.media_server(source_id).await else {
+            return failed(failure_reason(core, source_id, ScanFailure::Offline).await);
+        };
+        core.pipeline
+            .run_server(source_id, server, scope, full, cancel.clone(), on_progress)
+            .await
+    } else {
+        let file_system = core.manager.file_system(source_id);
+        core.pipeline
+            .run(source_id, file_system, scope, cancel.clone(), on_progress)
+            .await
+    };
     if cancel.is_cancelled() {
         return ScanPhase::Cancelled;
     }
@@ -510,5 +548,30 @@ pub(crate) async fn consider_auto(core: Arc<VeloxCore>, source_id: u64) {
     .await;
     if matches!(due, Ok(Ok(true))) && core.is_foreground() {
         request_auto(&core, source_id, finished_before);
+    }
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::*;
+
+    fn running(full: bool) -> Running {
+        Running {
+            run_id: 1,
+            path: None,
+            full,
+            cancel: CancellationToken::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_server_scans_again_while_an_automatic_scan_runs() {
+        assert!(running(false).covers(None, false), "a folder source");
+        assert!(!running(false).covers(None, true), "a server");
+        assert!(running(true).covers(None, true), "already a full import");
+        assert!(
+            !running(true).covers(Some("Films"), false),
+            "another folder"
+        );
     }
 }

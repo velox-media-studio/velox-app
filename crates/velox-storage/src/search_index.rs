@@ -123,11 +123,30 @@ impl<'c> Entries<'c> {
         file_id: Option<i64>,
         browsed: bool,
     ) -> Result<(), StorageError> {
-        let folder = folder_of_locator(path);
-        let name = file_name_of_locator(path);
+        let key = (
+            source_id,
+            folder_of_locator(path),
+            file_name_of_locator(path),
+        );
+        self.insert_at(key, is_dir, size_bytes, file_id, browsed)
+    }
+
+    /// Inserts under `(source, folder, name)`.
+    fn insert_at(
+        &self,
+        (source_id, folder, name): (i64, &str, &str),
+        is_dir: bool,
+        size_bytes: i64,
+        file_id: Option<i64>,
+        browsed: bool,
+    ) -> Result<(), StorageError> {
         let shown = if is_dir { name } else { file_stem(name) };
         let (text, pinyin) = title_keys(shown, "");
-        let depth = path.matches('/').count() as i64;
+        let depth = if folder.is_empty() {
+            0
+        } else {
+            folder.matches('/').count() as i64 + 1
+        };
         self.conn
             .prepare_cached(
                 "INSERT INTO search_entries (
@@ -221,16 +240,41 @@ pub(crate) fn flush_search_keys(conn: &Connection) -> Result<(), StorageError> {
     }
     {
         let mut stmt = tx.prepare_cached(
-            "SELECT f.id, f.source_id, f.locator, f.size_bytes FROM search_dirty d
-             CROSS JOIN files f ON f.id = d.id WHERE d.kind = ?1",
+            // A media server's paths are made of ids: its files are indexed
+            // under the whole path, which keeps equal names apart, and show
+            // and match their display name alone. Its folders are left out.
+            "SELECT f.id, f.source_id, f.locator, f.size_bytes, f.display_name,
+                    s.kind IN ('jellyfin', 'emby')
+             FROM search_dirty d
+             CROSS JOIN files f ON f.id = d.id
+             CROSS JOIN sources s ON s.id = f.source_id WHERE d.kind = ?1",
         )?;
-        let rows: Vec<(i64, i64, String, i64)> = stmt
+        let rows: Vec<(i64, i64, String, i64, String, bool)> = stmt
             .query_map([FILES], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
             })?
             .collect::<Result<_, _>>()?;
         let mut entries = Entries::new(&tx);
-        for (id, source_id, locator, size) in rows {
+        for (id, source_id, locator, size, display_name, server) in rows {
+            if server {
+                if !display_name.is_empty() {
+                    entries.insert_at(
+                        (source_id, &locator, &display_name),
+                        false,
+                        size,
+                        Some(id),
+                        false,
+                    )?;
+                }
+                continue;
+            }
             entries.insert(source_id, &locator, false, size, Some(id), false)?;
             entries.ensure_folders(source_id, folder_of_locator(&locator), false)?;
         }

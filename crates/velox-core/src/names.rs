@@ -7,5 +7,6 @@ use crate::VeloxCore;
 pub fn file_name(core: &VeloxCore, source_id: u64, path: &str) -> String {
     core.manager
         .known_name(source_id, path)
+        .or_else(|| core.db.server_file_name(source_id, path).ok().flatten())
         .unwrap_or_else(|| path.rsplit('/').next().unwrap_or(path).to_string())
 }

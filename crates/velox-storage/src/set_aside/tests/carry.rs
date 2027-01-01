@@ -29,6 +29,9 @@ const LIBRARY: &str = "
                              updated_at_epoch_sec)
         VALUES (1, 500, 1000, 5, 5), (2, 1900, 2000, 6, 6);
     INSERT INTO settings (key, value, updated_at_epoch_sec) VALUES ('k', 'v', 1);
+    INSERT INTO pinned_folders (source_id, path) VALUES (1, 'Films');
+    UPDATE play_states SET watched = 1 WHERE file_id = 2;
+    UPDATE movies SET match_status = 'manual';
     INSERT INTO people (name, name_search) VALUES ('P', 'p');
     INSERT INTO credits (media_type, media_id, person_id) VALUES ('movie', 1, 1);
     INSERT INTO search_entries (source_id, folder, name, is_dir, file_id, depth, sort_key,
@@ -38,7 +41,7 @@ const LIBRARY: &str = "
 ";
 
 /// What makes the database of an earlier build differ from a current one.
-const EARLIER: [(&str, &str); 8] = [
+const EARLIER: [(&str, &str); 9] = [
     ("a column was added", "ALTER TABLE files DROP COLUMN etag"),
     ("a table was added", "DROP TABLE tmdb_show_cache"),
     (
@@ -70,7 +73,15 @@ const EARLIER: [(&str, &str); 8] = [
         "the first rows are in a new table",
         "DROP TABLE library_revision",
     ),
+    EARLIER_VERSION_2,
 ];
+
+/// Version 2 before server files kept their names.
+const EARLIER_VERSION_2: (&str, &str) = (
+    "an earlier version 2",
+    "DROP INDEX idx_files_size;
+     ALTER TABLE files DROP COLUMN server_file_name",
+);
 
 /// A database of an earlier build: a current one, changed, then filled.
 fn earlier(path: &Path, change: &str, rows: &str) {
@@ -148,7 +159,7 @@ fn shape(path: &Path) -> Vec<Vec<Value>> {
 
 /// The rows of every table, limited to the columns `like` also has. `probed` is
 /// left out; it has tests of its own.
-fn rows(path: &Path, like: &Path) -> BTreeMap<String, Vec<String>> {
+pub(super) fn rows(path: &Path, like: &Path) -> BTreeMap<String, Vec<String>> {
     let connection = Connection::open(path).unwrap();
     let other = Connection::open(like).unwrap();
     let mut all = BTreeMap::new();
@@ -213,7 +224,7 @@ fn rows_are_carried_into_a_database_like_a_new_one() {
         assert!(expected["sources"].len() == 2 && expected["play_states"].len() == 2);
         assert_eq!(
             number(&path, "PRAGMA application_id"),
-            i64::from(schema::RELEASED_V1_FINGERPRINT)
+            i64::from(schema::UNRELEASED_V2_FINGERPRINT)
         );
         let kept = folder.set_aside();
         assert_eq!(kept.len(), 1, "{what}: {kept:?}");
@@ -331,51 +342,75 @@ fn stops_midway() {
     set_aside_if_stale(Path::new(&path)).unwrap();
 }
 
+/// Makes one kind of old database at a path.
+type Build = fn(&Path);
+
 #[test]
 fn an_app_stopped_at_any_step_loses_nothing() {
     let steps = [
         "locked", "tables", "copying", "copied", "built", "keeping", "kept", "replaced",
     ];
-    for step in steps {
-        let folder = Folder::new();
-        let path = folder.database();
-        earlier(&path, EARLIER[0].1, LIBRARY);
-        let before = folder.0.join("before.sqlite");
-        fs::copy(&path, &before).unwrap();
+    // Each kind of old database, and what carrying alone makes it.
+    let kinds: [(&str, Build, i32); 3] = [
+        (
+            "development version 2",
+            |path| earlier(path, EARLIER[0].1, LIBRARY),
+            schema::UNRELEASED_V2_FINGERPRINT,
+        ),
+        (
+            "earlier version 2",
+            |path| earlier(path, EARLIER_VERSION_2.1, LIBRARY),
+            schema::UNRELEASED_V2_FINGERPRINT,
+        ),
+        (
+            "development version 1",
+            super::release::pre_release,
+            schema::RELEASED_V1_FINGERPRINT,
+        ),
+    ];
+    for (kind, build, carried) in kinds {
+        for step in steps {
+            let folder = Folder::new();
+            let path = folder.database();
+            build(&path);
+            let before = folder.0.join("before.sqlite");
+            fs::copy(&path, &before).unwrap();
 
-        let status = Command::new(std::env::current_exe().unwrap())
-            .args(["--exact", "set_aside::tests::carry::stops_midway"])
-            .arg("--ignored")
-            .env("VELOX_STOP_CARRYING", step)
-            .env("VELOX_CARRY_DATABASE", &path)
-            .output()
-            .unwrap()
-            .status;
-        assert_eq!(status.code(), Some(86), "{step}");
+            let status = Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "set_aside::tests::carry::stops_midway"])
+                .arg("--ignored")
+                .env("VELOX_STOP_CARRYING", step)
+                .env("VELOX_CARRY_DATABASE", &path)
+                .output()
+                .unwrap()
+                .status;
+            assert_eq!(status.code(), Some(86), "{kind}, {step}");
 
-        // The name holds a whole database, the old or the new one.
-        let current =
-            number(&path, "PRAGMA application_id") == i64::from(schema::RELEASED_V1_FINGERPRINT);
-        assert_eq!(current, step == "replaced", "{step}");
-        assert_eq!(rows(&path, &before), rows(&before, &path), "{step}");
+            // The name holds a whole database, the old or the new one.
+            let current = number(&path, "PRAGMA application_id") == i64::from(carried);
+            assert_eq!(current, step == "replaced", "{kind}, {step}");
+            assert_eq!(rows(&path, &before), rows(&before, &path), "{kind}, {step}");
 
-        drop(VeloxDatabase::open(&path).unwrap());
-        assert_eq!(
-            number(&path, "PRAGMA application_id"),
-            i64::from(schema::RELEASED_V1_FINGERPRINT)
-        );
-        assert_eq!(number(&path, "SELECT count(*) FROM sources"), 2, "{step}");
-        assert_eq!(
-            number(&path, "SELECT count(*) FROM play_states"),
-            2,
-            "{step}"
-        );
-        assert_no_leftovers(&folder);
+            drop(VeloxDatabase::open(&path).unwrap());
+            assert_eq!(
+                number(&path, "PRAGMA application_id"),
+                i64::from(schema::UNRELEASED_V2_FINGERPRINT)
+            );
+            for table in ["sources", "pinned_folders", "play_states"] {
+                let sql = format!("SELECT count(*) FROM {table}");
+                assert_eq!(
+                    number(&path, &sql),
+                    number(&before, &sql),
+                    "{kind}, {step}: {table}"
+                );
+            }
+            assert_no_leftovers(&folder);
+        }
     }
 }
 
 /// 10,000 movies and 9,000 episodes, with what a scan and matching store.
-const LARGE: &str = "
+pub(super) const LARGE: &str = "
     INSERT INTO sources (kind, name, address, created_at_epoch_sec)
         VALUES ('webdav', 'One', 'a', 1);
     CREATE TEMP TABLE n AS WITH RECURSIVE c(i) AS
@@ -421,7 +456,7 @@ fn carrying_a_large_library() {
     // Opening once computes the search keys, as using the library would have.
     Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "application_id", schema::RELEASED_V1_FINGERPRINT)
+        .pragma_update(None, "application_id", schema::UNRELEASED_V2_FINGERPRINT)
         .unwrap();
     drop(VeloxDatabase::open(&path).unwrap());
     Connection::open(&path)

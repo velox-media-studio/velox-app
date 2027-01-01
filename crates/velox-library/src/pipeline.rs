@@ -20,6 +20,7 @@ use velox_protocol::FileSystem;
 use velox_scan::{
     scan_source, scan_source_with_folder_events, ScanOptions, ScanOutcome, ScanProgress, ScanReport,
 };
+use velox_sources::media_server::MediaServerFileSystem;
 use velox_storage::{GroupApply, StorageError, VeloxDatabase};
 
 fn now_epoch_sec() -> i64 {
@@ -175,6 +176,7 @@ struct Job {
     source_id: u64,
     kind: RequestKind,
     fs: Arc<dyn FileSystem>,
+    server: Option<MediaServerFileSystem>,
     cancel: CancellationToken,
     result: Mutex<Option<Result<Arc<RunReport>, Arc<LibraryError>>>>,
     done: watch::Sender<bool>,
@@ -186,8 +188,15 @@ struct Job {
 
 #[derive(Clone, PartialEq, Eq)]
 enum RequestKind {
-    Run { scope: String },
+    Run {
+        scope: String,
+    },
     MatchPending,
+    /// A media server source; `full` lists everything again.
+    Import {
+        scope: String,
+        full: bool,
+    },
 }
 
 impl Job {
@@ -367,10 +376,31 @@ impl LibraryPipeline {
                 scope: scope.to_string(),
             },
             fs,
+            None,
             cancel,
             progress,
         )
         .await
+    }
+
+    /// Imports the libraries of a media server source, in place of a scan.
+    /// Without `full` only what changed since the last import is listed.
+    pub async fn run_server(
+        self: &Arc<Self>,
+        source_id: u64,
+        server: MediaServerFileSystem,
+        scope: &str,
+        full: bool,
+        cancel: CancellationToken,
+        progress: impl FnMut(LibraryProgress) + Send + 'static,
+    ) -> Result<RunReport, LibraryError> {
+        let kind = RequestKind::Import {
+            scope: scope.to_string(),
+            full,
+        };
+        let fs = Arc::new(server.clone());
+        self.request(source_id, kind, fs, Some(server), cancel, progress)
+            .await
     }
 
     /// Matches pending files of a source without scanning.
@@ -381,8 +411,15 @@ impl LibraryPipeline {
         cancel: CancellationToken,
         progress: impl FnMut(LibraryProgress) + Send + 'static,
     ) -> Result<RunReport, LibraryError> {
-        self.request(source_id, RequestKind::MatchPending, fs, cancel, progress)
-            .await
+        self.request(
+            source_id,
+            RequestKind::MatchPending,
+            fs,
+            None,
+            cancel,
+            progress,
+        )
+        .await
     }
 
     async fn request(
@@ -390,6 +427,7 @@ impl LibraryPipeline {
         source_id: u64,
         kind: RequestKind,
         fs: Arc<dyn FileSystem>,
+        server: Option<MediaServerFileSystem>,
         cancel: CancellationToken,
         progress: impl FnMut(LibraryProgress) + Send + 'static,
     ) -> Result<RunReport, LibraryError> {
@@ -416,6 +454,7 @@ impl LibraryPipeline {
                     source_id,
                     kind,
                     fs,
+                    server,
                     cancel: CancellationToken::new(),
                     result: Mutex::new(None),
                     done: watch::channel(false).0,
@@ -675,13 +714,24 @@ impl LibraryPipeline {
         if matches!(
             source.kind,
             SourceKind::Jellyfin | SourceKind::Emby | SourceKind::Plex
-        ) && matches!(job.kind, RequestKind::Run { .. })
+        ) && (matches!(job.kind, RequestKind::Run { .. })
+            || (source.kind == SourceKind::Plex && matches!(job.kind, RequestKind::Import { .. })))
         {
             return Err(LibraryError::Scan(
                 velox_scan::ScanError::UnsupportedSourceKind {
                     kind: format!("{:?}", source.kind),
                 },
             ));
+        }
+        if let RequestKind::Import { scope, full } = &job.kind {
+            return self.execute_import(&job, scope, *full, started).await;
+        }
+        // The server has already said what its files are.
+        if matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby) {
+            return Ok(RunReport {
+                scan: empty_scan_report(ScanOutcome::Completed, started.elapsed()),
+                ..self.cancelled_report(started)
+            });
         }
         let client = self.current_tmdb();
         let session = TmdbSession::new(Arc::clone(&self.db), client);
@@ -704,7 +754,8 @@ impl LibraryPipeline {
                     scan_report = self.run_later_scan(&job, &state, source_id, scope).await?;
                 }
             }
-            RequestKind::MatchPending => {
+            // Imports returned above.
+            RequestKind::MatchPending | RequestKind::Import { .. } => {
                 scan_report = empty_scan_report(ScanOutcome::Completed, Duration::ZERO);
                 state.listing_done.store(true, Ordering::Relaxed);
                 self.matching_pass(
@@ -826,6 +877,74 @@ impl LibraryPipeline {
             tmdb_status,
             tmdb_requests,
             elapsed,
+        })
+    }
+
+    async fn execute_import(
+        &self,
+        job: &Arc<Job>,
+        scope: &str,
+        full: bool,
+        started: Instant,
+    ) -> Result<RunReport, LibraryError> {
+        let Some(server) = &job.server else {
+            return Err(LibraryError::TaskFailed("no server connection".to_string()));
+        };
+        let progress = |done: u64, total: u64, recognized: u64| {
+            job.publish_throttled(
+                &LibraryProgress {
+                    recognized_items: recognized,
+                    files_done: done,
+                    files_total: total,
+                    listing_done: false,
+                    stage: LibraryStage::Scanning,
+                },
+                false,
+            );
+        };
+        let source_id = job.source_id;
+        let summary = crate::import::import(
+            &self.db,
+            server,
+            source_id,
+            scope,
+            full,
+            &job.cancel,
+            &progress,
+        )
+        .await?;
+        let stage = match summary.outcome {
+            ScanOutcome::Completed => LibraryStage::Completed,
+            ScanOutcome::Cancelled => LibraryStage::Cancelled,
+            ScanOutcome::Offline => LibraryStage::Offline,
+            ScanOutcome::Failed => LibraryStage::Failed,
+        };
+        job.publish_throttled(
+            &LibraryProgress {
+                recognized_items: summary.movies + summary.shows,
+                files_done: summary.files_seen,
+                files_total: summary.files_seen,
+                listing_done: true,
+                stage,
+            },
+            true,
+        );
+        if scope.is_empty() && stage == LibraryStage::Completed && !job.cancel.is_cancelled() {
+            let db = Arc::clone(&self.db);
+            tokio::task::spawn_blocking(move || db.record_first_full_scan(source_id))
+                .await
+                .map_err(|error| LibraryError::TaskFailed(error.to_string()))?
+                .map_err(LibraryError::Storage)?;
+        }
+        let mut scan = empty_scan_report(summary.outcome, started.elapsed());
+        scan.files_scanned = summary.files_seen;
+        scan.files_marked_missing = summary.files_marked_missing;
+        Ok(RunReport {
+            scan,
+            movies_matched: summary.movies,
+            shows_matched: summary.shows,
+            episodes_linked: summary.episodes,
+            ..self.cancelled_report(started)
         })
     }
 

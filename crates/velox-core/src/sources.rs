@@ -217,7 +217,6 @@ impl CoreSources {
             .await
     }
 
-    /// Starts connecting to a new source.
     /// More about why a saved media server source failed.
     pub fn server_failure(&self, source_id: u64) -> Option<ServerProblem> {
         self.core.manager.server_problem(source_id)
@@ -228,6 +227,7 @@ impl CoreSources {
         self.core.manager.set_device_name(name);
     }
 
+    /// Starts connecting to a new source.
     pub fn start_connect(&self, draft: Draft) -> CoreConnectAttempt {
         CoreConnectAttempt::start(Arc::clone(&self.core), draft)
     }

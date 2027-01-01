@@ -273,7 +273,8 @@ impl VeloxDatabase {
              WHERE (owner_type, owner_id, kind) =
                    (SELECT owner_type, owner_id, kind FROM images WHERE id = ?1)
              ORDER BY id != ?1,
-                      CASE WHEN remote_url IS NULL THEN 0 ELSE 1 END,
+                      CASE WHEN remote_url IS NOT NULL THEN 1
+                           WHEN sidecar_rank >= 1000 THEN 2 ELSE 0 END,
                       sidecar_rank, created_at_epoch_sec, id"
         );
         let mut stmt = conn.prepare_cached(&sql)?;

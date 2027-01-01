@@ -3,8 +3,8 @@
 use crate::backend::Backend;
 use crate::error::MediaServerError;
 use crate::types::{
-    ticks_to_ms, Chapter, CollectionKind, ItemPage, Library, LibraryPage, MediaItem, MediaKind,
-    MediaTrack, MediaVersion, Session, TimeRange, TrackKind, UserItemData,
+    ticks_to_ms, Chapter, CollectionKind, HdrKind, ItemPage, ItemPerson, Library, LibraryPage,
+    MediaItem, MediaKind, MediaTrack, MediaVersion, Session, TimeRange, TrackKind, UserItemData,
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -256,7 +256,99 @@ fn parse_track(value: &Value, media_source_id: &str) -> Option<MediaTrack> {
         height: u64_field(value, "Height").and_then(|n| u32::try_from(n).ok()),
         channels: u64_field(value, "Channels").and_then(|n| u32::try_from(n).ok()),
         delivery_url: str_field(value, "DeliveryUrl"),
+        profile: str_field(value, "Profile"),
+        bitrate_bps: u64_field(value, "BitRate"),
+        frame_rate_milli: f64_field(value, "RealFrameRate")
+            .or_else(|| f64_field(value, "AverageFrameRate"))
+            .filter(|rate| *rate > 0.0 && *rate < 1000.0)
+            .map(|rate| (rate * 1000.0).round() as u32),
+        hdr: parse_hdr(value),
+        dolby_vision_profile: parse_dolby_vision_profile(value),
+        hdr10_plus: bool_field(value, "Hdr10PlusPresentFlag").is_some_and(|flag| flag)
+            || parse_hdr(value) == Some(HdrKind::Hdr10Plus)
+            || str_field(value, "VideoRangeType")
+                .is_some_and(|range| range.to_ascii_lowercase().ends_with("hdr10plus")),
+        atmos: ["AudioSpatialFormat", "Profile", "DisplayTitle"]
+            .iter()
+            .filter_map(|key| str_field(value, key))
+            .any(|text| text.to_ascii_lowercase().contains("atmos")),
     })
+}
+
+/// Jellyfin says `VideoRangeType`; Emby says `ExtendedVideoType`.
+fn parse_hdr(value: &Value) -> Option<HdrKind> {
+    let named = str_field(value, "VideoRangeType")
+        .into_iter()
+        .chain(str_field(value, "ExtendedVideoType"))
+        .find_map(|raw| {
+            let raw = raw.to_ascii_lowercase();
+            if raw.starts_with("dovi") || raw == "dolbyvision" {
+                Some(HdrKind::DolbyVision)
+            } else {
+                match raw.as_str() {
+                    "hdr10plus" => Some(HdrKind::Hdr10Plus),
+                    "hdr10" => Some(HdrKind::Hdr10),
+                    "hlg" | "hyperloggamma" => Some(HdrKind::Hlg),
+                    _ => None,
+                }
+            }
+        });
+    named.or_else(|| {
+        str_field(value, "VideoRange")
+            .filter(|range| range.eq_ignore_ascii_case("HDR"))
+            .map(|_| HdrKind::Hdr10)
+    })
+}
+
+/// Emby spells profile 8.1 as `DoviProfile81`.
+fn parse_dolby_vision_profile(value: &Value) -> Option<u8> {
+    if let Some(profile) = u64_field(value, "DvProfile") {
+        return u8::try_from(profile).ok();
+    }
+    let sub_type = str_field(value, "ExtendedVideoSubType")?;
+    let digits = sub_type.strip_prefix("DoviProfile")?;
+    digits
+        .chars()
+        .next()?
+        .to_digit(10)
+        .and_then(|digit| u8::try_from(digit).ok())
+}
+
+/// `ProviderIds` keys differ in case between servers and plugins.
+fn provider_id(value: &Value, name: &str) -> Option<String> {
+    let Some(Value::Object(ids)) = field(value, "ProviderIds") else {
+        return None;
+    };
+    ids.iter()
+        .find(|(key, _)| key.eq_ignore_ascii_case(name))
+        .and_then(|(_, id)| non_empty_string(Some(id)))
+}
+
+fn parse_people(value: &Value) -> Vec<ItemPerson> {
+    array_field(value, "People")
+        .iter()
+        .filter_map(|person| {
+            Some(ItemPerson {
+                name: str_field(person, "Name").filter(|name| !name.is_empty())?,
+                role: str_field(person, "Role").filter(|role| !role.is_empty()),
+                kind: str_field(person, "Type").unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// Reads the `2024-01-02T03:04:05.000Z` form both servers send, in UTC.
+fn parse_date_time(raw: &str) -> Option<i64> {
+    let number = |from: usize, to: usize| raw.get(from..to)?.parse::<i64>().ok();
+    let (year, month, day) = (number(0, 4)?, number(5, 7)?, number(8, 10)?);
+    let seconds = number(11, 13)? * 3600 + number(14, 16)? * 60 + number(17, 19)?;
+    // Days since 1970 of a proleptic Gregorian date.
+    let year = if month <= 2 { year - 1 } else { year };
+    let era = year.div_euclid(400);
+    let of_era = year - era * 400;
+    let of_year = (153 * ((month + 9) % 12) + 2) / 5 + day - 1;
+    let days = era * 146_097 + of_era * 365 + of_era / 4 - of_era / 100 + of_year - 719_468;
+    Some(days * 86_400 + seconds)
 }
 
 fn parse_version(
@@ -288,7 +380,16 @@ fn parse_version(
                 .iter()
                 .any(|disc| name.eq_ignore_ascii_case(disc))
         });
+    // Only the last part is kept; the server's folders are nobody's business.
+    let file_name = str_field(value, "Path").and_then(|path| {
+        path.rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+    });
+
     Some(MediaVersion {
+        file_name,
         disc,
         id,
         name: str_field(value, "Name"),
@@ -315,6 +416,8 @@ fn parse_user_data(value: &Value) -> UserItemData {
         played_percentage: f64_field(user_data, "PlayedPercentage").map(|value| value as f32),
         unplayed_item_count: u64_field(user_data, "UnplayedItemCount")
             .and_then(|n| u32::try_from(n).ok()),
+        last_played_at_epoch_sec: str_field(user_data, "LastPlayedDate")
+            .and_then(|raw| parse_date_time(&raw)),
     }
 }
 
@@ -402,6 +505,16 @@ pub(crate) fn parse_item(value: &Value) -> Option<MediaItem> {
         versions,
         chapters,
         image_tags,
+        tmdb_id: provider_id(value, "Tmdb").and_then(|id| id.parse().ok()),
+        imdb_id: provider_id(value, "Imdb"),
+        tvdb_id: provider_id(value, "Tvdb"),
+        rating: f64_field(value, "CommunityRating"),
+        premiere_date: str_field(value, "PremiereDate")
+            .and_then(|date| date.get(..10).map(str::to_string)),
+        people: parse_people(value),
+        index_number_end: u64_field(value, "IndexNumberEnd").and_then(|n| u32::try_from(n).ok()),
+        is_virtual: str_field(value, "LocationType")
+            .is_some_and(|location| location.eq_ignore_ascii_case("Virtual")),
     })
 }
 

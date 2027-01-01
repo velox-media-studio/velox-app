@@ -175,6 +175,10 @@ pub enum FileMatchState {
 /// A file known to the library.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LibraryFile {
+    /// The name to show instead of the path, for a file whose path is made of
+    /// ids.
+    #[serde(default)]
+    pub display_name: Option<String>,
     pub id: u64,
     pub source_id: u64,
     pub locator: String,
@@ -185,6 +189,13 @@ pub struct LibraryFile {
     pub missing_since_epoch_sec: Option<i64>,
     pub match_state: FileMatchState,
     pub in_library: bool,
+}
+
+impl LibraryFile {
+    /// The path to show, or to read a name from.
+    pub fn shown_path(&self) -> &str {
+        self.display_name.as_deref().unwrap_or(&self.locator)
+    }
 }
 
 /// A file reported by a running scan.
@@ -1261,6 +1272,9 @@ pub enum SearchFileOwner {
 /// A folder or video file whose name matched.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SearchFile {
+    /// Where to open a media server file, whose `path` is only its name.
+    #[serde(default)]
+    pub open_path: Option<String>,
     pub source_id: u64,
     pub source_name: String,
     /// Path relative to the source root, including the name.
