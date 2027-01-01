@@ -12,9 +12,6 @@ show Debug-only sample data.
 - Optional `apps/apple/Config/Local.xcconfig` for device signing
   (`DEVELOPMENT_TEAM = ...`). It is not committed, and Simulator and Mac builds
   work without it.
-- Optional TMDB API key to look titles up online: copy
-  `apps/apple/Config/Local.example.xcconfig` to `Local.xcconfig` and set
-  `VELOX_TMDB_KEY`. Without it nothing is looked up.
 
 ## Build
 
@@ -147,7 +144,7 @@ The Debug build supports direct navigation for screenshots:
 ## Releasing
 
 `apps/apple/scripts/release-ios.sh archive` builds the App Store archive (team from
-`VELOX_TEAM`, TMDB key from `Config/Local.xcconfig`), `check` inspects it
+`VELOX_TEAM`), `check` inspects it
 offline, and `upload --conf asc.conf --yes` sends it. The build number is the
 time of the archive. The app declares that it uses no non-exempt encryption,
 which holds only while it is not offered in France.

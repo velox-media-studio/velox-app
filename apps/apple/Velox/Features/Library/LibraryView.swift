@@ -15,8 +15,6 @@ struct LibraryView: View {
     var openSettings: (() -> Void)?
     /// Carries on with a title, from the big picture or the row under it.
     var onContinue: (ContinueItem) -> Void = { _ in }
-    /// This build can not look anything up online.
-    var missingKey = false
 
     @State private var store: LibraryBrowseStore
     @State private var scroll = LibraryScrollModel()
@@ -52,8 +50,7 @@ struct LibraryView: View {
         pastHero: Binding<Bool> = .constant(false),
         covered: Bool = false,
         openSettings: (() -> Void)? = nil,
-        onContinue: @escaping (ContinueItem) -> Void = { _ in },
-        missingKey: Bool = false
+        onContinue: @escaping (ContinueItem) -> Void = { _ in }
     ) {
         _store = State(initialValue: store)
         self.namespace = namespace
@@ -62,7 +59,6 @@ struct LibraryView: View {
         self.covered = covered
         self.openSettings = openSettings
         self.onContinue = onContinue
-        self.missingKey = missingKey
     }
 
     static func route(_ key: WallItemKey) -> LibraryRoute {
@@ -167,7 +163,6 @@ struct LibraryView: View {
                     symbol: "folder", title: text("unk.title"),
                     message: text.format("unk.message", found.sourceName, found.videoCount),
                     actionTitle: text("unk.open"), identifier: "libraryUnrecognized",
-                    footnote: missingKey ? text("unk.nokey") : nil,
                     palette: palette, action: showSources
                 ))
             } else if overview.isBare {

@@ -111,11 +111,12 @@ SHA-256。
 
 Velox 没有自建后端，没有账号，没有统计。
 
-- 现在的 App 自己不发任何网络请求。打开放在 iCloud 云盘里的文件时，苹果端会请系统先把它下载下来。
+- 苹果 App 不联网查资料：海报和简介只用片子旁边自带的文件。打开放在 iCloud 云盘里的文件时，
+  它会请系统先把文件下载下来。
 - 核心库只连你给它的来源（HTTP、WebDAV、SMB、Jellyfin、Emby）。如果这些服务器把
   请求重定向，核心库可能跟到另一台主机。
-- 只有拿到你自己的 TMDB 密钥时，核心库才能访问 TMDB
-  （`api.themoviedb.org`、`image.tmdb.org`）。
+- 核心库里仍有可选的 TMDB 客户端（`api.themoviedb.org`、`image.tmdb.org`），只有拿到你自己的
+  TMDB 密钥时才会访问：安卓 App 可以填，苹果 App 不能。
 - 播放代理只监听 `127.0.0.1`。
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.

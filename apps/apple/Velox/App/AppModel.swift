@@ -22,8 +22,6 @@ final class AppModel {
     /// Whether the library knows the picture being opened to be taller than wide.
     private(set) var knownUpright: Bool?
     private let core: CoreHost?
-    /// Whether this build cannot look titles up online.
-    let missingMetadataKey: Bool
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
     let previewCache: any ImageCacheClient
@@ -51,9 +49,6 @@ final class AppModel {
         self.configuration = configuration
         self.initialLibraryPath = initialLibraryPath
         self.core = core
-        missingMetadataKey = core != nil
-            && CoreSettings.cleanedKey(
-                Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String) == nil
         sources = .forLaunch(configuration, browse: browse, core: core)
         #if DEBUG
         // Sample screens never touch what the user searched for.
