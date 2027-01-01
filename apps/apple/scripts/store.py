@@ -7,6 +7,13 @@
                    (without --contact: no contact details, no copyright line)
   store.py register-bundle-id --yes
   store.py screenshots --yes DIR      (DIR/<locale>/*.png)
+  store.py attach --yes FILE          (a file for App Review, such as a recording)
+  store.py builds
+  store.py select-build --yes [BUILD] (the newest processed build, or this one)
+  store.py status                     (what is still missing before submitting)
+  store.py submit                     (says what it would do; --yes-submit does it)
+
+push --content-rights also declares that the app has no third-party content.
 
 The API key is read from <key dir>/AuthKey_<KEY_ID>.p8; KEY_ID and ISSUER_ID
 come from the file given by --conf or VELOX_ASC_CONF. Secrets are never printed.
@@ -33,7 +40,8 @@ APP_NAME = "Velox"
 VERSION = "1.0.0"
 PLATFORM = "IOS"
 STORE = Path(__file__).resolve().parent.parent / "store"
-LOCALES = ("zh-Hans", "en-US")
+LOCALES = ("zh-Hans", "zh-Hant", "en-US", "ja", "ko", "de-DE", "fr-FR", "it",
+           "pt-BR", "ru", "es-ES", "es-MX")
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED",
             "METADATA_REJECTED", "INVALID_BINARY"}
 # (limit, unit). Source: App Store Connect Help, "App information" and
@@ -50,13 +58,32 @@ PLACEHOLDER = "TO BE FILLED IN"
 URL_FIELDS = ("support_url", "privacy_url", "marketing_url")
 BANNED = [r"最好", r"最强", r"第一", r"唯一", r"免费", r"价格", r"杜比", r"\bbest\b",
           r"\bfree\b", r"#1\b", r"\bnumber one\b", r"\bprice\b", r"[$¥€]\s?\d",
-          r"\bdolby\b", r"\batmos\b", r"\bdts\b", r"\bhdr\b"]
+          r"\bdolby\b", r"\batmos\b", r"\bdts\b",
+          # Best, free, first or number one and price in the other languages.
+          r"最佳", r"免費", r"價格",
+          r"最強", r"最良", r"ベスト", r"一番", r"ナンバーワン", r"1位", r"無料", r"価格", r"値段", r"ドルビー",
+          r"최고", r"1위", r"무료", r"가격", r"돌비",
+          r"\bbeste[mnrs]?\b", r"nummer (eins|1)\b", r"\bkostenlos", r"\bgratis\b", r"\bpreise?\b",
+          r"\bmeilleure?s?\b", r"numéro (un|1)\b", r"\bgratuit", r"\bprix\b",
+          r"\bmiglior[ei]\b", r"numero (uno|1)\b", r"\bprezzo\b",
+          r"\bmelhor(es)?\b", r"número (um|1)\b", r"\bgrátis\b", r"\bpreço",
+          r"\bmejor(es)?\b", r"número (uno|1)\b", r"\bprecio",
+          r"\bлучш", r"номер (один|1)\b", r"№\s?1\b", r"\bбесплатн", r"\bцен(а|у|ы|ой)\b"]
 # Display type by screenshot pixel size, portrait or landscape.
 DISPLAY_TYPES = {
     (1320, 2868): "APP_IPHONE_67", (1290, 2796): "APP_IPHONE_67",
     (1260, 2736): "APP_IPHONE_67", (2064, 2752): "APP_IPAD_PRO_3GEN_129",
     (2048, 2732): "APP_IPAD_PRO_3GEN_129",
 }
+
+
+# What App Store Connect has no API for, as far as this tool goes.
+BY_HAND = ("App Privacy answers are published",
+           "the EU Digital Services Act trader declaration is made")
+CONTENT_RIGHTS = "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+# A language without its own screenshots shows the primary language's, so only
+# these have to have them.
+SCREENSHOT_LOCALES = ("en-US", "zh-Hans")
 
 
 class Fail(Exception):
@@ -304,9 +331,17 @@ def price(client, write, app):
     write("price: free", "POST", "/v1/appPriceSchedules", body)
 
 
-def sync(client, apply, icloud, contact):
+def app_record(client, app):
+    return client.get(f"/v1/apps/{app}")["attributes"]
+
+
+def sync(client, apply, icloud, contact, rights=False):
     write = Writer(client, apply)
     app = find_app(client)
+    if rights and app_record(client, app).get("contentRightsDeclaration") != CONTENT_RIGHTS:
+        write("content rights: no third-party content",
+              "PATCH", f"/v1/apps/{app}",
+              resource("apps", {"contentRightsDeclaration": CONTENT_RIGHTS}, app))
     texts = {locale: metadata(locale, icloud) for locale in LOCALES}
 
     # App information: name, subtitle, privacy URL, categories, age rating.
@@ -353,7 +388,9 @@ def sync(client, apply, icloud, contact):
     first = all(v["attributes"].get("appStoreState") in EDITABLE for v in versions)
     if not contact:
         print("skipped: contact details and copyright line (no --contact)")
-    wanted = {"versionString": VERSION, "copyright": (contact or {}).get("COPYRIGHT")}
+    # Released by hand once approved, never on its own.
+    wanted = {"versionString": VERSION, "copyright": (contact or {}).get("COPYRIGHT"),
+              "releaseType": "MANUAL"}
     if version:
         ident = version["id"]
         diff = changed(version["attributes"], wanted)
@@ -364,7 +401,7 @@ def sync(client, apply, icloud, contact):
         made = write(f"create version {VERSION}", "POST", "/v1/appStoreVersions",
                      resource("appStoreVersions",
                               {**{k: v for k, v in wanted.items() if v},
-                               "platform": PLATFORM, "releaseType": "MANUAL"},
+                               "platform": PLATFORM},
                               app=("apps", app)))
         ident = made["id"] if made else None
 
@@ -488,9 +525,14 @@ def upload(client, screenshot_set, existing, path, locale):
             print(f"kept   {locale}/{path.name}")
             return
         client.call("DELETE", f"/v1/appScreenshots/{old['id']}")
-    made = client.call("POST", "/v1/appScreenshots", resource(  # 1. reserve
-        "appScreenshots", {"fileName": path.name, "fileSize": len(data)},
-        appScreenshotSet=("appScreenshotSets", screenshot_set)))["data"]
+    send(client, "appScreenshots", path, data,
+         appScreenshotSet=("appScreenshotSets", screenshot_set))
+    print(f"sent   {locale}/{path.name}")
+
+
+def send(client, kind, path, data, **parent):
+    made = client.call("POST", f"/v1/{kind}", resource(  # 1. reserve
+        kind, {"fileName": path.name, "fileSize": len(data)}, **parent))["data"]
     for part in made["attributes"]["uploadOperations"]:  # 2. upload the parts
         request = urllib.request.Request(
             part["url"], method=part["method"],
@@ -501,9 +543,197 @@ def upload(client, screenshot_set, existing, path, locale):
                 pass
         except urllib.error.URLError:
             raise Fail(f"upload of {path.name} failed")  # the URL is signed
-    client.call("PATCH", f"/v1/appScreenshots/{made['id']}", resource(  # 3. commit
-        "appScreenshots", {"uploaded": True, "sourceFileChecksum": checksum}, made["id"]))
-    print(f"sent   {locale}/{path.name}")
+    client.call("PATCH", f"/v1/{kind}/{made['id']}", resource(  # 3. commit
+        kind, {"uploaded": True,
+               "sourceFileChecksum": hashlib.md5(data).hexdigest()}, made["id"]))
+
+
+# --- review attachment, build, submission --------------------------------
+
+def current_version(client, app):
+    version, _ = editable_version(client, app)
+    if not version:
+        raise Fail("no editable version; run push first")
+    return version
+
+
+def attach(client, path):
+    data = path.read_bytes()
+    version = current_version(client, find_app(client))
+    detail = client.get(f"/v1/appStoreVersions/{version['id']}/appStoreReviewDetail")
+    if not detail:
+        raise Fail("no review details yet; run push with --contact first")
+    for old in client.get(
+            f"/v1/appStoreReviewDetails/{detail['id']}/appStoreReviewAttachments") or []:
+        if old["attributes"].get("fileName") != path.name:
+            continue
+        if old["attributes"].get("sourceFileChecksum") == hashlib.md5(data).hexdigest():
+            print(f"kept   {path.name}")
+            return
+        client.call("DELETE", f"/v1/appStoreReviewAttachments/{old['id']}")
+    send(client, "appStoreReviewAttachments", path, data,
+         appStoreReviewDetail=("appStoreReviewDetails", detail["id"]))
+    print(f"sent   {path.name}")
+
+
+def find_builds(client, app):
+    """This version's uploads, newest first."""
+    return client.get("/v1/builds", **{
+        "filter[app]": app, "filter[preReleaseVersion.version]": VERSION,
+        "filter[preReleaseVersion.platform]": PLATFORM,
+        "sort": "-uploadedDate", "limit": 50}) or []
+
+
+def describe(build):
+    a = build["attributes"]
+    return (f"build {a.get('version')}: {a.get('processingState')}"
+            f"{', expired' if a.get('expired') else ''}, uploaded {a.get('uploadedDate')}")
+
+
+def usable(build):
+    return (build["attributes"].get("processingState") == "VALID"
+            and not build["attributes"].get("expired"))
+
+
+def builds(client):
+    found = find_builds(client, find_app(client))
+    for build in found:
+        print(describe(build))
+    if not found:
+        print(f"no build of {VERSION} has been uploaded")
+
+
+def select_build(client, number):
+    app = find_app(client)
+    version = current_version(client, app)
+    found = [b for b in find_builds(client, app)
+             if not number or b["attributes"].get("version") == number]
+    if not found:
+        raise Fail(f"no build {number or 'of ' + VERSION} has been uploaded")
+    build = next((b for b in found if usable(b)), None)
+    if not build:
+        raise Fail(f"not ready: {describe(found[0])}")
+    now = client.get(f"/v1/appStoreVersions/{version['id']}/build")
+    if now and now["id"] == build["id"]:
+        print(f"kept   {describe(build)}")
+        return
+    client.call("PATCH", f"/v1/appStoreVersions/{version['id']}/relationships/build",
+                {"data": {"type": "builds", "id": build["id"]}})
+    print(f"chosen {describe(build)}")
+
+
+def missing(client, app):
+    """What the API shows is still to be done before the version can be submitted."""
+    found = [f"local {line}" for line in pending()]
+    if app_record(client, app).get("contentRightsDeclaration") is None:
+        found.append("content rights are not declared (push --content-rights)")
+    version, _ = editable_version(client, app)
+    if not version:
+        return found + ["there is no editable version (run push)"]
+    ident = version["id"]
+    if version["attributes"].get("releaseType") != "MANUAL":
+        found.append("the version is not set to manual release (run push)")
+    if not version["attributes"].get("copyright"):
+        found.append("no copyright line (push --contact)")
+
+    build = client.get(f"/v1/appStoreVersions/{ident}/build")
+    if not build:
+        found.append("no build is chosen (select-build)")
+    else:
+        if not usable(build):
+            found.append(f"the chosen build cannot be used: {describe(build)}")
+        if build["attributes"].get("usesNonExemptEncryption") is None:
+            found.append("the build's encryption question is not answered (website)")
+
+    locales = {x["attributes"]["locale"]: x for x in client.get(
+        f"/v1/appStoreVersions/{ident}/appStoreVersionLocalizations") or []}
+    for locale in LOCALES:
+        if locale not in locales:
+            found.append(f"{locale}: no texts (run push)")
+            continue
+        for key in ("description", "keywords", "supportUrl"):
+            if not locales[locale]["attributes"].get(key):
+                found.append(f"{locale}: no {key}")
+        if locale not in SCREENSHOT_LOCALES:
+            continue
+        have = set()
+        for shots in client.get(f"/v1/appStoreVersionLocalizations/{locales[locale]['id']}"
+                                "/appScreenshotSets", limit=50) or []:
+            if client.get(f"/v1/appScreenshotSets/{shots['id']}/appScreenshots", limit=50):
+                have.add(shots["attributes"]["screenshotDisplayType"])
+        for kind, device in (("APP_IPHONE_67", "iPhone"), ("APP_IPAD_PRO_3GEN_129", "iPad")):
+            if kind not in have:
+                found.append(f"{locale}: no {device} screenshots")
+
+    detail = client.get(f"/v1/appStoreVersions/{ident}/appStoreReviewDetail")
+    if not detail:
+        found.append("no review details (push --contact)")
+    else:
+        for key in ("contactFirstName", "contactLastName", "contactPhone",
+                    "contactEmail", "notes"):
+            if not detail["attributes"].get(key):
+                found.append(f"review details: no {key}")
+        if not client.get(
+                f"/v1/appStoreReviewDetails/{detail['id']}/appStoreReviewAttachments"):
+            found.append("no attachment for App Review (attach)")
+    if not client.get(f"/v1/apps/{app}/appAvailabilityV2"):
+        found.append("no availability (run push)")
+    if not current_prices(client, app):
+        found.append("no price (run push)")
+    return found
+
+
+def report(found):
+    for line in found:
+        print("missing  " + line)
+    for line in BY_HAND:
+        print("by hand  check that " + line)
+    print(f"{len(found)} thing(s) missing")
+
+
+def status(client):
+    found = missing(client, find_app(client))
+    report(found)
+    return 1 if found else 0
+
+
+def submit(client, apply):
+    app = find_app(client)
+    version = current_version(client, app)
+    found = missing(client, app)
+    report(found)
+    if found and apply:
+        raise Fail("not submitted: see what is missing above")
+    write = Writer(client, apply)
+    mine = client.get("/v1/reviewSubmissions", **{
+        "filter[app]": app, "filter[platform]": PLATFORM, "limit": 200}) or []
+    busy = next((s for s in mine if s["attributes"].get("state") not in
+                 ("READY_FOR_REVIEW", "COMPLETE")), None)
+    if busy:
+        raise Fail(f"a submission is already {busy['attributes'].get('state')}; "
+                   "see the website")
+    draft = next((s for s in mine
+                  if s["attributes"].get("state") == "READY_FOR_REVIEW"), None)
+    ident = draft["id"] if draft else None
+    added = False
+    if ident:
+        for item in client.get(f"/v1/reviewSubmissions/{ident}/items",
+                               include="appStoreVersion") or []:
+            link = item.get("relationships", {}).get("appStoreVersion", {}).get("data")
+            added = added or bool(link and link["id"] == version["id"])
+    else:
+        made = write("create a review submission", "POST", "/v1/reviewSubmissions",
+                     resource("reviewSubmissions", {"platform": PLATFORM},
+                              app=("apps", app)))
+        ident = made["id"] if made else None
+    if not added:
+        write(f"add version {VERSION} to it", "POST", "/v1/reviewSubmissionItems",
+              resource("reviewSubmissionItems",
+                       reviewSubmission=("reviewSubmissions", ident),
+                       appStoreVersion=("appStoreVersions", version["id"])))
+    write("submit it for review", "PATCH", f"/v1/reviewSubmissions/{ident}",
+          resource("reviewSubmissions", {"submitted": True}, ident))
+    print("submitted" if apply else "nothing was written; --yes-submit submits")
 
 
 # --- check ---------------------------------------------------------------
@@ -565,9 +795,15 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=(
-        "check", "plan", "push", "register-bundle-id", "screenshots"))
-    parser.add_argument("directory", nargs="?", type=Path)
+        "check", "plan", "push", "register-bundle-id", "screenshots", "attach",
+        "builds", "select-build", "status", "submit"))
+    parser.add_argument("target", nargs="?",
+                        help="screenshot directory, file to attach or build number")
     parser.add_argument("--yes", action="store_true", help="really write")
+    parser.add_argument("--yes-submit", action="store_true",
+                        help="submit: really send the version to App Review")
+    parser.add_argument("--content-rights", action="store_true",
+                        help="plan, push: declare that there is no third-party content")
     parser.add_argument("--with-icloud", action="store_true",
                         help="add the iCloud paragraph to the description")
     parser.add_argument("--offline", action="store_true", help="check: skip the URLs")
@@ -583,7 +819,8 @@ def main(argv=None):
         if args.banned:
             extra = [w for w in Path(args.banned).expanduser().read_text(
                 encoding="utf-8").splitlines() if w and not w.startswith("#")]
-        if args.command in ("push", "register-bundle-id", "screenshots") and not args.yes:
+        writes = ("push", "register-bundle-id", "screenshots", "attach", "select-build")
+        if args.command in writes and not args.yes:
             raise Fail(f"{args.command} writes to App Store Connect; add --yes")
         if args.command == "check":
             found = problems(args.with_icloud, extra)
@@ -602,13 +839,26 @@ def main(argv=None):
             contact = conf(args.contact, (
                 "FIRST_NAME", "LAST_NAME", "PHONE", "EMAIL", "COPYRIGHT")
             ) if args.contact else None
-            sync(Client(args), args.command == "push", args.with_icloud, contact)
+            sync(Client(args), args.command == "push", args.with_icloud, contact,
+                 args.content_rights)
         elif args.command == "register-bundle-id":
             register_bundle_id(Client(args))
-        else:
-            if not args.directory or not args.directory.is_dir():
+        elif args.command == "screenshots":
+            if not args.target or not Path(args.target).is_dir():
                 raise Fail("give the screenshot directory")
-            screenshots(Client(args), args.directory)
+            screenshots(Client(args), Path(args.target))
+        elif args.command == "attach":
+            if not args.target or not Path(args.target).is_file():
+                raise Fail("give the file to attach")
+            attach(Client(args), Path(args.target))
+        elif args.command == "builds":
+            builds(Client(args))
+        elif args.command == "select-build":
+            select_build(Client(args), args.target)
+        elif args.command == "status":
+            return status(Client(args))
+        else:
+            submit(Client(args), args.yes_submit)
     except (Fail, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

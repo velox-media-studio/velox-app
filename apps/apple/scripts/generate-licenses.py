@@ -88,6 +88,11 @@ def fill_copyright(text, folder):
     return text.replace(PLACEHOLDER, "\n".join(lines))
 
 
+def rust_license(path):
+    """The toolchain ships the bare MIT template; rust-lang/rust's LICENSE-MIT names the holder."""
+    return read(path).replace(PLACEHOLDER, "Copyright (c) The Rust Project Contributors")
+
+
 def mpv_release():
     for line in (ROOT / "mpv.lock").read_text().splitlines():
         if line.startswith("release="):
@@ -116,7 +121,7 @@ def import_native(builds, sources):
                            "source": url, "texts": texts})
     sysroot = pathlib.Path(subprocess.check_output(
         ["rustc", "--print", "sysroot"], text=True, timeout=60).strip())
-    standard = [read(sysroot / "share/doc/rust/licenses" / f) for f in ("MIT.txt", "Apache-2.0.txt")]
+    standard = [rust_license(sysroot / "share/doc/rust/licenses" / f) for f in ("MIT.txt", "Apache-2.0.txt")]
     data = {
         "release": mpv_release(),
         "components": components,

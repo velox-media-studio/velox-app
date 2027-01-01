@@ -21,6 +21,10 @@ struct RootView: View {
     /// Whether the iPad is showing the tabs as a sidebar, as the page on screen
     /// reports it.
     @State private var sidebarShown = false
+    /// Whether the window is one whose iPad tabs start as a sidebar. The top
+    /// tab bar until the window has been measured: a sidebar there at first
+    /// would lie over an upright page.
+    @State private var sidebarByDefault = false
     /// The tab Escape goes back to from an empty search field.
     @State private var tabBeforeSearch: AppTab = .library
     #if os(macOS)
@@ -90,6 +94,7 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
+        .modifier(LaunchCoverModifier(model: app, facts: launchFacts))
         .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
         .onChange(of: layoutIsHeld) { updateFirstRun() }
         .onChange(of: selectedTab) { old, new in
@@ -169,6 +174,23 @@ struct RootView: View {
             return true
         }
         #endif
+    }
+
+    private var launchFacts: LaunchCover.Facts {
+        var facts = LaunchCover.Facts()
+        if let core = CoreBootstrap.host, case .failed = core.state { facts.coreFailed = true }
+        facts.playerPresented = app.playerPresented
+        switch selectedTab {
+        case .library, .category: break
+        case .sources, .source, .search, .settings: facts.startsElsewhere = true
+        }
+        #if !os(macOS)
+        if settingsOver != nil { facts.startsElsewhere = true }
+        #endif
+        facts.sourcesLoaded = app.sources.store.loaded
+        facts.firstRun = wantsFirstRun == true
+        facts.libraryAnswered = wantsFirstRun == false && app.library.phase != .loading
+        return facts
     }
 
     // MARK: First run
@@ -336,14 +358,15 @@ struct RootView: View {
                 Text(verbatim: app.sources.strings("sources"))
             }
             .tabPlacement(.sidebarOnly)
-            // Reached from the bottom of the sidebar, not from a row in it.
+            // A tab of the top bar. The sidebar has it at its foot instead of
+            // in a row, and the bar of a narrow window leaves it to the gear.
             if isPad {
                 Tab(value: AppTab.settings) {
                     SettingsScreen().modifier(pageTint)
                 } label: {
                     Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
                 }
-                .tabPlacement(.sidebarOnly)
+                .tabPlacement(sizeClass == .compact ? .sidebarOnly : .automatic)
                 .defaultVisibility(.hidden, for: .sidebar)
             }
         }
@@ -365,7 +388,8 @@ struct RootView: View {
             .accessibilityIdentifier("sidebarSettings")
         }
         .tabViewStyle(.sidebarAdaptable)
-        .defaultAdaptableTabBarPlacement(.sidebar)
+        .defaultAdaptableTabBarPlacement(sidebarByDefault ? .sidebar : .tabBar)
+        .background { windowShape }
         .tint(barTint)
         .modifier(SystemTabChrome(accessory: accessory, isAccessoryEnabled: showsAccessory))
         .modifier(SearchTabActivation())
@@ -375,6 +399,17 @@ struct RootView: View {
 
     #if !os(macOS)
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
+
+    /// Measures the whole window: the keyboard and the bars take nothing off it.
+    private var windowShape: some View {
+        GeometryReader { proxy in
+            Color.clear.onChange(
+                of: NavigationLayout.startsWithSidebar(width: proxy.size.width, height: proxy.size.height),
+                initial: true
+            ) { _, wide in sidebarByDefault = wide }
+        }
+        .ignoresSafeArea()
+    }
 
     private var settingsTitle: String { SettingsStrings(locale: app.locale)("title") }
 

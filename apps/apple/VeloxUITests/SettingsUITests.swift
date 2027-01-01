@@ -128,6 +128,43 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["settingsSource-10"].exists)
     }
 
+    /// On the phone the tab bar is away under a source's settings, down to the
+    /// last row, and comes back with the tab's page.
+    @MainActor
+    func testASourceInSettingsIsClearOfTheTabBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = openSource()
+        let bar = app.tabBars.buttons["媒体库"]
+        let remove = app.buttons["sourceRemove"]
+        for _ in 0..<6 { app.swipeUp() }
+        sleep(1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "source-settings"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(bar.isHittable, "the tab bar is over the page")
+        XCTAssertTrue(remove.isHittable)
+        XCTAssertLessThanOrEqual(remove.frame.maxY, app.windows.firstMatch.frame.maxY - 20)
+        for _ in 0..<3 {
+            app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
+                .last { $0.isHittable }?.tap()
+            sleep(1)
+        }
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: bar)], timeout: 8)
+    }
+
+    @MainActor
+    func testTheLaunchCoverGivesWayToTheFirstPage() {
+        var app = launch(["-uiCase", "nosources", "-launchCover"])
+        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+        app.terminate()
+        app = launch(["-uiCase", "default", "-launchCover"])
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testFirstRunAddsAShareAndStartsScanning() {
         let app = launch(["-uiCase", "nosources", "-uiAppearance", "dark"])

@@ -293,7 +293,7 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
         StatusBarStyleStore.shared.defaultStyle = defaultStyle
         let hosting = VeloxHostingController(rootView: AnyView(root))
         let window = UIWindow(windowScene: windowScene)
-        window.backgroundColor = .white
+        window.backgroundColor = UIColor(named: "LaunchBackground")
         window.rootViewController = hosting
         self.window = window
         StatusBarStyleStore.shared.controller = hosting
@@ -457,6 +457,10 @@ enum MacSnapshotRunner {
     static func schedule(path: String, configuration: LaunchConfiguration, model: AppModel, initialPath: [LibraryRoute]) {
         let app = NSApplication.shared
         app.setActivationPolicy(.prohibited)
+        // The launch cover follows the system's appearance, not the app's.
+        if let appearance = configuration.appearance {
+            app.appearance = NSAppearance(named: appearance == .dark ? .darkAqua : .aqua)
+        }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
             let size = requestedSize()
             let root = RootView(initialTab: RootView.AppTab(page: configuration.page), initialLibraryPath: initialPath)
