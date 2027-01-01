@@ -4,8 +4,8 @@ use std::sync::Arc;
 use tokio_util::sync::CancellationToken;
 use velox_metadata::naming::ExternalIds;
 use velox_metadata::{
-    base_file_stem, normalize_title, parse_folder, parse_nfo_documents, Confidence, NfoMetadata,
-    NfoRootKind, Numbering, ParsedKind, ParsedMedia, TitleOrigin,
+    base_file_stem, is_dvd_stem, normalize_title, parse_folder, parse_nfo_documents, Confidence,
+    NfoMetadata, NfoRootKind, Numbering, ParsedKind, ParsedMedia, TitleOrigin,
 };
 use velox_model::library::{
     AttachmentKind, FileLinkInfo, FileMatchState, FolderKind, LibraryFile, LibraryFolderRule,
@@ -49,6 +49,8 @@ pub(crate) struct MatchGroup {
     pub episode_nfos: HashMap<u64, Vec<NfoMetadata>>,
     pub season_nfos: HashMap<String, NfoMetadata>,
     pub mixed_folder: bool,
+    /// The folder holds one video besides extras, or only one DVD's files.
+    pub sole_feature: bool,
     pub parsed_seasons: Vec<u32>,
     pub season_max_episodes: Vec<(u32, u32)>,
     pub max_running_number: Option<u32>,
@@ -87,6 +89,7 @@ struct FolderData {
     folder: String,
     kind: FolderKind,
     mixed: bool,
+    sole_feature: bool,
     entries: Vec<FolderEntry>,
 }
 
@@ -192,7 +195,7 @@ pub(crate) fn confidence_rank(confidence: Confidence) -> u8 {
     }
 }
 
-fn filename_stem(name: &str) -> &str {
+pub(crate) fn filename_stem(name: &str) -> &str {
     match name.rfind('.') {
         Some(index) if index > 0 => &name[..index],
         _ => name,
@@ -528,10 +531,19 @@ async fn load_folder_data(
         }
     }
     let mixed = movie_groups.len() >= 2;
+    let features: Vec<&FolderEntry> = entries
+        .iter()
+        .filter(|entry| !matches!(entry.parsed.kind, ParsedKind::Extra(_)))
+        .collect();
+    let sole_feature = features.len() == 1
+        || features
+            .iter()
+            .all(|entry| is_dvd_stem(filename_stem(file_name_of(&entry.file.locator))));
     Ok(FolderData {
         folder: folder.to_string(),
         kind,
         mixed,
+        sole_feature,
         entries,
     })
 }
@@ -1110,6 +1122,7 @@ pub(crate) async fn build_groups(
                     episode_nfos: HashMap::new(),
                     season_nfos: HashMap::new(),
                     mixed_folder: data.mixed,
+                    sole_feature: data.sole_feature,
                     parsed_seasons: Vec::new(),
                     season_max_episodes: Vec::new(),
                     max_running_number: None,

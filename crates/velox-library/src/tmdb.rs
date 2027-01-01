@@ -121,6 +121,11 @@ impl TmdbSession {
         }
     }
 
+    /// Whether this run was given a metadata client at all.
+    pub(crate) fn has_client(&self) -> bool {
+        self.inner.client.is_some()
+    }
+
     pub(crate) fn status(&self) -> TmdbStatus {
         *self
             .inner

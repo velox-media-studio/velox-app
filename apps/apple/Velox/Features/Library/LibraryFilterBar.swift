@@ -63,7 +63,7 @@ struct LibraryFilterBar: View {
 
     @ViewBuilder
     private var categories: some View {
-        ForEach(WallCategory.allCases, id: \.self) { category in
+        ForEach(overview.filterCategories(selected: query.category), id: \.self) { category in
             let selected = query.category == category
             chip(selected: selected, identifier: "libraryCategory-\(category.rawValue)") {
                 var next = query
@@ -84,8 +84,13 @@ struct LibraryFilterBar: View {
         toggle("flt.long", \.longUnwatched, id: "long")
         toggle("flt.4k", \.uhd4K, id: "4k")
         toggle("flt.hdr", \.hdr, id: "hdr")
-        pick(.year, value: query.year.map(text.yearName), placeholder: text("flt.year"))
-        pick(.genre, value: query.genre, placeholder: text("flt.genre"))
+        // A menu with nothing in it but "all" is left out.
+        if !overview.years.isEmpty || query.year != nil {
+            pick(.year, value: query.year.map(text.yearName), placeholder: text("flt.year"))
+        }
+        if !overview.genres.isEmpty || query.genre != nil {
+            pick(.genre, value: query.genre, placeholder: text("flt.genre"))
+        }
     }
 
     private func toggle(_ key: String, _ path: WritableKeyPath<WallQuery, Bool>, id: String) -> some View {

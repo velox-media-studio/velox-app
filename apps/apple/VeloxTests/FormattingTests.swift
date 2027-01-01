@@ -57,6 +57,8 @@ struct FormattingTests {
         #expect(VeloxFormat.seasonCount(2, locale: zh) == "2 季")
         #expect(VeloxFormat.seasonCount(2, locale: en) == "2 Seasons")
         #expect(VeloxFormat.episodeTitle(number: 3, title: "静默", locale: zh) == "3. 静默")
+        #expect(VeloxFormat.episodeTitle(number: 3, title: "", locale: zh) == "第 3 集")
+        #expect(VeloxFormat.episodeTitle(number: 3, title: " ", locale: en) == "Episode 3")
         #expect(VeloxFormat.playEpisode(4, locale: zh) == "播放第 4 集")
         #expect(VeloxFormat.resumeEpisode(4, locale: zh) == "接着放第 4 集")
         #expect(VeloxFormat.seasonEpisode(season: 2, episode: 1, locale: zh) == "第 2 季第 1 集")

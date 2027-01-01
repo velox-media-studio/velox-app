@@ -11,6 +11,7 @@ mod images;
 mod kill_resume;
 mod lifecycle_and_follow;
 mod media_info;
+mod names_only;
 mod nfo_and_completion_edges;
 mod nfo_and_status;
 mod own_films;

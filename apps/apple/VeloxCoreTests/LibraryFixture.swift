@@ -65,7 +65,8 @@ nonisolated func writeVideo(_ data: Data, to url: URL) throws {
 }
 
 /// Two sources: `films`, with a movie per folder, and `series`, with one show
-/// of two seasons. `loose.mkv` has no NFO and stays out of the library.
+/// of two seasons. `Camera/loose.mkv` has no NFO and stays out of the library,
+/// as anything in a camera folder does.
 @MainActor
 final class LibraryFixture {
     let sandbox: Sandbox
@@ -108,7 +109,9 @@ final class LibraryFixture {
             try fixture.write(movie)
             try await fixture.scan(fixture.filmsId)
         }
-        try writeVideo(Data(), to: fixture.films.appendingPathComponent("loose.mkv"))
+        let camera = fixture.films.appendingPathComponent("Camera", isDirectory: true)
+        try FileManager.default.createDirectory(at: camera, withIntermediateDirectories: true)
+        try writeVideo(Data(), to: camera.appendingPathComponent("loose.mkv"))
         try await fixture.scan(fixture.filmsId)
         return fixture
     }

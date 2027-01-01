@@ -89,6 +89,7 @@ impl FfiCore {
                 database_path: config.database_path,
                 cache_dir: config.cache_dir,
                 language: config.language,
+                library_from_names: config.library_from_names,
             },
             Arc::new(SecretStoreAdapter(secret_store)),
             Arc::new(LocalRootsAdapter(Arc::from(local_roots))),
