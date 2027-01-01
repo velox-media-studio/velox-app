@@ -3,7 +3,7 @@ name: Android
 on:
   pull_request:
     paths:
-      - "androidApp/**"
+      - "apps/android/**"
       - "i18n/**"
       - "scripts/i18n.py"
       - "scripts/test_i18n.py"
@@ -18,7 +18,7 @@ on:
   push:
     branches: [main]
     paths:
-      - "androidApp/**"
+      - "apps/android/**"
       - "i18n/**"
       - "scripts/i18n.py"
       - "scripts/test_i18n.py"
@@ -60,7 +60,7 @@ jobs:
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/velox-android-build
-          key: ${{ runner.os }}-velox-android-${{ hashFiles('androidApp/dependencies.json') }}
+          key: ${{ runner.os }}-velox-android-${{ hashFiles('apps/android/dependencies.json') }}
           restore-keys: |
             ${{ runner.os }}-velox-android-
       - name: Cache cargo
@@ -88,7 +88,7 @@ jobs:
             "$SDK/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0" "build-tools;37.0.0" >/dev/null
           fi
       - name: Build script unit tests
-        run: python3 -m unittest discover -s androidApp -p 'test_build.py' -v
+        run: python3 -m unittest discover -s apps/android -p 'test_build.py' -v
       - name: Cross-platform i18n check
         run: |
           python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
@@ -99,10 +99,10 @@ jobs:
           cargo run -p uniffi-bindgen --locked -- generate \
             --library target/debug/libvelox_ffi.so \
             --language kotlin \
-            --out-dir androidApp/src/main/java
+            --out-dir apps/android/src/main/java
       - name: Android unit tests
-        run: python3 androidApp/build.py test --jobs 4
+        run: python3 apps/android/build.py test --jobs 4
       - name: Android debug APK
-        run: python3 androidApp/build.py debug --jobs 4
+        run: python3 apps/android/build.py debug --jobs 4
       - name: Android release APK
-        run: python3 androidApp/build.py release --jobs 4
+        run: python3 apps/android/build.py release --jobs 4

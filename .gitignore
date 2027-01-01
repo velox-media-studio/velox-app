@@ -4,16 +4,16 @@
 .DS_Store
 build/
 dist/
-androidApp/build/
-iosApp/build/
-iosApp/Frameworks/
-iosApp/Generated/*
-!iosApp/Generated/.gitkeep
-androidApp/src/main/jniLibs/
-androidApp/src/main/java/uniffi/
+apps/android/build/
+apps/apple/build/
+apps/apple/Frameworks/
+apps/apple/Generated/*
+!apps/apple/Generated/.gitkeep
+apps/android/src/main/jniLibs/
+apps/android/src/main/java/uniffi/
 
 __pycache__/
 *.pyc
-iosApp/.build/
-iosApp/.core-test/
-iosApp/Config/Local.xcconfig
+apps/apple/.build/
+apps/apple/.core-test/
+apps/apple/Config/Local.xcconfig

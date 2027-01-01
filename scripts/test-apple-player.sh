@@ -12,7 +12,7 @@ set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "${ROOT_DIR}"
 OUT="${VELOX_APPLE_TEST_OUT:-/private/tmp/velox-apple-player}"
-DERIVED_ROOT="${VELOX_APPLE_DERIVED_DATA:-${ROOT_DIR}/iosApp/build}"
+DERIVED_ROOT="${VELOX_APPLE_DERIVED_DATA:-${ROOT_DIR}/apps/apple/build}"
 FINAL="${OUT}/final"
 XCODE_JOBS_ARGS=()
 if [[ -n "${XCODEBUILD_JOBS:-}" ]]; then
@@ -163,7 +163,7 @@ run_mac() {
     echo "==> Building macOS Debug app..."
     local dd="${DERIVED_ROOT}/dd-mac"
     rm -rf "${dd}"
-    xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Debug \
+    xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Debug \
         -destination 'platform=macOS' -derivedDataPath "${dd}" ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} \
         CODE_SIGNING_ALLOWED=NO VELOX_TEST_MEDIA_DIR="${MEDIA}" \
         build > "${LOGS}/build-mac-debug.log" 2>&1 || { tail -n 100 "${LOGS}/build-mac-debug.log" >&2; fail "macOS Debug build failed"; }
@@ -378,7 +378,7 @@ PY
         echo "==> Building VeloxCore release framework (all slices)..."
         "${ROOT_DIR}/scripts/build-apple.sh" --slice all --profile release
         local rel_mac_dd="${DERIVED_ROOT}/dd-release-mac"
-        xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Release \
+        xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Release \
             -destination 'platform=macOS' -derivedDataPath "${rel_mac_dd}" ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build > "${LOGS}/build-mac-release.log" 2>&1 || { tail -n 100 "${LOGS}/build-mac-release.log" >&2; fail "macOS Release build failed"; }
         local rel_app="${rel_mac_dd}/Build/Products/Release/Velox.app"
@@ -388,10 +388,10 @@ PY
         fi
         pass "macOS Release codesign verified and debug entry absent"
 
-        xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Release \
+        xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Release \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "${DERIVED_ROOT}/dd-release-sim" \
             ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} CODE_SIGNING_ALLOWED=NO build > "${LOGS}/build-sim-release.log" 2>&1 || { tail -n 100 "${LOGS}/build-sim-release.log" >&2; fail "iOS Simulator Release build failed"; }
-        xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Release \
+        xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath "${DERIVED_ROOT}/dd-release-device" \
             ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} CODE_SIGNING_ALLOWED=NO ARCHS=arm64 ONLY_ACTIVE_ARCH=YES build > "${LOGS}/build-device-release.log" 2>&1 || { tail -n 100 "${LOGS}/build-device-release.log" >&2; fail "iOS device Release build failed"; }
         pass "iOS Simulator and device Release builds succeeded"
@@ -635,7 +635,7 @@ run_sim_runtime() {
         local results="${OUT}/results/ios-${version}.xcresult"
         rm -rf "${results}"
         rm -rf "${test_dd}"
-        xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Debug \
+        xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Debug \
             -destination "platform=iOS Simulator,id=${SIM_UDID}" ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "${test_dd}" \
             ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} CODE_SIGNING_ALLOWED=NO VELOX_TEST_MEDIA_DIR="${MEDIA}" \
             -only-testing:VeloxTests -only-testing:VeloxUITests -resultBundlePath "${results}" test > "${LOGS}/uitests-${version}.log" 2>&1 \
@@ -650,7 +650,7 @@ run_sim() {
     echo "==> Building iOS Simulator Debug app..."
     local dd="${DERIVED_ROOT}/dd-sim"
     rm -rf "${dd}"
-    xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Debug \
+    xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Debug \
         -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "${dd}" ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} \
         CODE_SIGNING_ALLOWED=NO VELOX_TEST_MEDIA_DIR="${MEDIA}" \
         build > "${LOGS}/build-sim-debug.log" 2>&1 || { tail -n 120 "${LOGS}/build-sim-debug.log" >&2; fail "iOS Simulator Debug build failed"; }
@@ -692,7 +692,7 @@ run_sim() {
     if want release; then
         # Release simulator build.
         "${ROOT_DIR}/scripts/build-apple.sh" --slice all --profile release
-        xcodebuild -project "${ROOT_DIR}/iosApp/Velox.xcodeproj" -scheme Velox -configuration Release \
+        xcodebuild -project "${ROOT_DIR}/apps/apple/Velox.xcodeproj" -scheme Velox -configuration Release \
             -destination 'generic/platform=iOS Simulator' ARCHS=arm64 ONLY_ACTIVE_ARCH=YES -derivedDataPath "${DERIVED_ROOT}/dd-release-sim" \
             ${XCODE_JOBS_ARGS[@]+"${XCODE_JOBS_ARGS[@]}"} CODE_SIGNING_ALLOWED=NO build > "${LOGS}/build-sim-release.log" 2>&1 \
             || { tail -n 100 "${LOGS}/build-sim-release.log" >&2; fail "iOS Simulator Release build failed"; }

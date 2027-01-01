@@ -40,7 +40,7 @@ python3 scripts/i18n.py export --format rust --out build/i18n.rs
 
 1. Add the locale entry to `i18n/locales.json`.
 2. Create `i18n/strings/<locale>/<domain>.json` for all 7 domains.
-3. Update `L10n.supportedLanguages` / `L10n.languageFolder(for:)` in `iosApp/Velox/Support/Formatting.swift` and `knownRegions` in `iosApp/Velox.xcodeproj/project.pbxproj`.
+3. Update `L10n.supportedLanguages` / `L10n.languageFolder(for:)` in `apps/apple/Velox/Support/Formatting.swift` and `knownRegions` in `apps/apple/Velox.xcodeproj/project.pbxproj`.
 4. Run `python3 scripts/i18n.py sync` and `python3 scripts/i18n.py check`.
    - Android `values-*/strings.xml`, `res/xml/locales_config.xml`, `build.py` release resource configs, and Apple `*.xcstrings` update automatically.
 

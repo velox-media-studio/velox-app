@@ -27,15 +27,15 @@ android:
 
 # Build Android debug APK (add --install -s SERIAL through build.py)
 android-debug:
-    python3 androidApp/build.py debug
+    python3 apps/android/build.py debug
 
 # Build signed or unsigned Android release APK
 android-release:
-    python3 androidApp/build.py release
+    python3 apps/android/build.py release
 
 # Run Android JVM unit tests
 android-test:
-    python3 androidApp/build.py test
+    python3 apps/android/build.py test
 
 # Build Apple XCFramework (iOS device + iOS simulator + macOS arm64) + Swift bindings
 apple:
