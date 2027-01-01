@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+@preconcurrency import VeloxCoreBindings
 @testable import VeloxPlayer
 #if os(iOS)
 import UIKit

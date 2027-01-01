@@ -93,6 +93,8 @@ impl FfiPlayerSession {
             options,
         )
         .map_err(session_error)?;
+        #[cfg(unix)]
+        inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
         Ok(Arc::new(Self {
             inner,
             library: Some(Arc::clone(&library.db)),

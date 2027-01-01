@@ -8,6 +8,8 @@
 //! - `handle_lock` protects only the lifetime of the `mpv` pointer (`active_calls`
 //!   and `destroying`). It is never held across an `mpv_*` C call.
 //! - `event_lock` protects the event thread handle and stop flag.
+//! - `join_lock` is held while the event thread is joined, so that no second
+//!   caller destroys the handle while that thread is still inside mpv.
 //! - **Lock order**: never acquire `handle_lock` while holding `event_lock`.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
@@ -273,6 +275,7 @@ pub struct MpvCBridge {
     handle_lock: Mutex<HandleState>,
     handle_cond: Condvar,
     event_lock: Mutex<EventState>,
+    join_lock: Mutex<()>,
     debug_logs: bool,
 }
 
@@ -334,6 +337,7 @@ impl MpvCBridge {
             }),
             handle_cond: Condvar::new(),
             event_lock: Mutex::new(EventState::default()),
+            join_lock: Mutex::new(()),
             debug_logs,
         }))
     }
@@ -469,6 +473,7 @@ impl MpvCBridge {
         let bridge = Arc::clone(self);
         let builder = thread::Builder::new().name("velox-mpv-events".into());
         match builder.spawn(move || {
+            raise_thread_priority();
             let my_id = thread::current().id();
             {
                 let mut ev = bridge
@@ -489,26 +494,39 @@ impl MpvCBridge {
     }
 
     /// Signals the event loop to exit via `mpv_wakeup` and joins it unless
-    /// called from the event thread itself.
+    /// called from the event thread itself. Every other caller returns only
+    /// once the thread has been joined.
     pub fn stop_event_loop(&self) {
-        let (join_handle, is_self) = {
+        let is_self = {
             let mut ev = self
                 .event_lock
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             ev.stop_requested = true;
-            let is_self = ev.thread_id == Some(thread::current().id());
-            let join_handle = if is_self { None } else { ev.thread.take() };
-            (join_handle, is_self)
+            ev.thread_id == Some(thread::current().id())
         };
-        // Lock order: event_lock is released before reading handle_lock.
-        if let Some(handle) = self.current_handle_ptr() {
+        // Lock order: event_lock is released before taking handle_lock. The
+        // call is counted, so the handle stays alive during the wakeup. It
+        // fails only when the handle is already gone.
+        let _ = self.with_handle(|handle| {
             unsafe { (self.syms.mpv_wakeup)(handle) };
+            Ok(())
+        });
+        if is_self {
+            return;
         }
-        if !is_self {
-            if let Some(handle) = join_handle {
-                let _ = handle.join();
-            }
+        let _joining = self
+            .join_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        let join_handle = self
+            .event_lock
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .thread
+            .take();
+        if let Some(handle) = join_handle {
+            let _ = handle.join();
         }
     }
 
@@ -863,6 +881,16 @@ impl MpvBridge for MpvCBridge {
     }
 }
 
+/// The events drive what is on screen, so on Apple platforms their thread runs
+/// at the priority of work the user is waiting for.
+fn raise_thread_priority() {
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    // SAFETY: changes only the calling thread; a refusal leaves it as it was.
+    unsafe {
+        libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_USER_INITIATED, 0);
+    }
+}
+
 fn error_text(syms: MpvSymbols, code: c_int) -> String {
     let ptr = unsafe { (syms.mpv_error_string)(code) };
     if ptr.is_null() {
@@ -1124,15 +1152,9 @@ mod tests {
         assert_eq!(shot.data, pixels);
     }
 
-    #[test]
-    fn slow_call_blocks_only_teardown() {
-        use std::sync::atomic::{AtomicBool, Ordering};
-        use std::sync::mpsc;
-        use std::time::Duration;
-
+    /// A libmpv that does nothing and succeeds.
+    fn stub_symbols() -> MpvSymbols {
         static FAKE_HANDLE: u8 = 0;
-        static DESTROYED: AtomicBool = AtomicBool::new(false);
-
         unsafe extern "C" fn stub_create() -> *mut c_void {
             (&raw const FAKE_HANDLE) as *mut c_void
         }
@@ -1140,9 +1162,7 @@ mod tests {
             0
         }
         unsafe extern "C" fn stub_destroy(_: *mut c_void) {}
-        unsafe extern "C" fn stub_terminate_destroy(_: *mut c_void) {
-            DESTROYED.store(true, Ordering::SeqCst);
-        }
+        unsafe extern "C" fn stub_terminate_destroy(_: *mut c_void) {}
         unsafe extern "C" fn stub_wakeup(_: *mut c_void) {}
         unsafe extern "C" fn stub_set_opt(
             _: *mut c_void,
@@ -1201,7 +1221,7 @@ mod tests {
             c"stub error".as_ptr()
         }
 
-        let syms = MpvSymbols {
+        MpvSymbols {
             mpv_create: stub_create,
             mpv_initialize: stub_init,
             mpv_destroy: stub_destroy,
@@ -1221,7 +1241,24 @@ mod tests {
             mpv_free_node_contents: stub_free_node,
             mpv_error_string: stub_err,
             mpv_request_log_messages: None,
+        }
+    }
+
+    #[test]
+    fn slow_call_blocks_only_teardown() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use std::sync::mpsc;
+        use std::time::Duration;
+
+        static DESTROYED: AtomicBool = AtomicBool::new(false);
+
+        let syms = MpvSymbols {
+            mpv_terminate_destroy: stub_terminate_destroy,
+            ..stub_symbols()
         };
+        unsafe extern "C" fn stub_terminate_destroy(_: *mut c_void) {
+            DESTROYED.store(true, Ordering::SeqCst);
+        }
         DESTROYED.store(false, Ordering::SeqCst);
         let bridge = MpvCBridge::create_with_symbols(syms, None, false).expect("bridge");
 
@@ -1264,5 +1301,70 @@ mod tests {
 
         t_slow.join().unwrap();
         t_term.join().unwrap();
+    }
+
+    #[test]
+    fn two_threads_terminating_destroy_once_after_the_event_thread_left() {
+        use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+        use std::time::Duration;
+
+        static WOKEN: AtomicBool = AtomicBool::new(false);
+        static IN_MPV: AtomicBool = AtomicBool::new(false);
+        static DESTROYED: AtomicUsize = AtomicUsize::new(0);
+        static TOO_EARLY: AtomicBool = AtomicBool::new(false);
+
+        unsafe extern "C" fn wakeup(_: *mut c_void) {
+            WOKEN.store(true, Ordering::SeqCst);
+        }
+        unsafe extern "C" fn wait(_: *mut c_void, _: f64) -> *mut MpvEvent {
+            IN_MPV.store(true, Ordering::SeqCst);
+            while !WOKEN.load(Ordering::SeqCst) {
+                thread::sleep(Duration::from_millis(1));
+            }
+            // Slow to leave, so that a caller that does not wait gets ahead.
+            thread::sleep(Duration::from_millis(100));
+            IN_MPV.store(false, Ordering::SeqCst);
+            std::ptr::null_mut()
+        }
+        unsafe extern "C" fn terminate_destroy(_: *mut c_void) {
+            if IN_MPV.load(Ordering::SeqCst) {
+                TOO_EARLY.store(true, Ordering::SeqCst);
+            }
+            DESTROYED.fetch_add(1, Ordering::SeqCst);
+        }
+        struct Sink;
+        impl MpvEventSink for Sink {
+            fn on_event(&self, _: PlayerEvent) {}
+            fn on_property_changed(&self, _: &str, _: PropertyValue) {}
+        }
+
+        let syms = MpvSymbols {
+            mpv_wakeup: wakeup,
+            mpv_wait_event: wait,
+            mpv_terminate_destroy: terminate_destroy,
+            ..stub_symbols()
+        };
+        let bridge = MpvCBridge::create_with_symbols(syms, None, false).expect("bridge");
+        let sink = Arc::new(Sink);
+        bridge.start_event_loop(Arc::downgrade(&sink));
+        while !IN_MPV.load(Ordering::SeqCst) {
+            thread::sleep(Duration::from_millis(1));
+        }
+        let together = Arc::new(std::sync::Barrier::new(2));
+        let callers: Vec<_> = (0..2)
+            .map(|_| {
+                let bridge = Arc::clone(&bridge);
+                let together = Arc::clone(&together);
+                thread::spawn(move || {
+                    together.wait();
+                    bridge.terminate();
+                })
+            })
+            .collect();
+        for caller in callers {
+            caller.join().expect("terminate");
+        }
+        assert_eq!(DESTROYED.load(Ordering::SeqCst), 1);
+        assert!(!TOO_EARLY.load(Ordering::SeqCst));
     }
 }

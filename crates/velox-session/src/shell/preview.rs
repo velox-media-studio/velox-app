@@ -484,6 +484,12 @@ impl PlayerSession {
         self.inner.apply_preview(&core, &mut state);
     }
 
+    /// Whether [`Self::set_bar_search`] has been called.
+    #[doc(hidden)]
+    pub fn searches_for_bars(&self) -> bool {
+        lock(&self.inner.preview).search.is_some()
+    }
+
     /// The finger is at `position_ms` on the seek bar. Never blocks on the
     /// file; pictures arrive at the listener.
     pub fn preview_at(&self, position_ms: u64) {

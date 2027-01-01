@@ -1,7 +1,12 @@
 import Foundation
 import Testing
 @testable import Velox
+// The package splits the player out; the Xcode targets have it in VeloxPlayer.
+#if canImport(VeloxPlayerLogic)
 import VeloxPlayerLogic
+#else
+@testable import VeloxPlayer
+#endif
 
 private nonisolated struct SourceSetupVectors: Decodable {
     nonisolated struct LoginCase: Decodable {
