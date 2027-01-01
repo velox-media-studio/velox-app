@@ -99,6 +99,7 @@ var package = Package(
                 "LibraryPlaybackTests.swift",
                 "LoopRuleTests.swift",
                 "ModelLoadingTests.swift",
+                "NavigationLayoutTests.swift",
                 "NearbyTests.swift",
                 "PictureBarsTests.swift",
                 "PictureRuleTests.swift",

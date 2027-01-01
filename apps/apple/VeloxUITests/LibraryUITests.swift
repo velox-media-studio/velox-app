@@ -171,6 +171,62 @@ final class LibraryUITests: XCTestCase {
         XCTAssertEqual(firstRow(app), 6)
     }
 
+    /// An upright iPad starts with the tab bar, so that nothing lies over the
+    /// page; the sidebar, and the settings at its foot, are one tap away.
+    @MainActor
+    func testPadUprightStartsWithTheTabBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        XCUIDevice.shared.orientation = .portrait
+        let app = launch("none", extra: ["-uiAppearance", "light"])
+        XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        keepScreenshot("ipad-upright")
+        let settings = element(app, "sidebarSettings")
+        XCTAssertFalse(settings.exists, "the sidebar covers an upright page")
+        XCTAssertTrue(posters(app).firstMatch.isHittable)
+
+        // Opened by hand, the sidebar stays until it is closed.
+        let toggle = app.buttons["ToggleSideBar"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 8), app.debugDescription)
+        toggle.tap()
+        XCTAssertTrue(settings.waitForExistence(timeout: 8))
+        sleep(3)
+        XCTAssertTrue(settings.isHittable, "the sidebar closed by itself")
+        keepScreenshot("ipad-upright-sidebar")
+        settings.tap()
+        XCTAssertTrue(app.staticTexts["设置"].firstMatch.waitForExistence(timeout: 8))
+        sleep(2)
+        keepScreenshot("ipad-upright-settings")
+    }
+
+    @MainActor
+    func testPadLyingStartsWithTheSidebarAndFollowsRotation() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .pad, "iPad only")
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch("none", extra: ["-uiAppearance", "light"])
+        XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 20))
+        sleep(2)
+        keepScreenshot("ipad-lying")
+        let settings = element(app, "sidebarSettings")
+        XCTAssertTrue(settings.exists, "no sidebar on a lying page")
+
+        XCUIDevice.shared.orientation = .portrait
+        XCTAssertTrue(settings.waitForNonExistence(timeout: 8), "the sidebar stayed over the upright page")
+        XCTAssertTrue(posters(app).firstMatch.isHittable)
+        keepScreenshot("ipad-turned-upright")
+
+        XCUIDevice.shared.orientation = .landscapeLeft
+        XCTAssertTrue(settings.waitForExistence(timeout: 8), "no sidebar after turning back")
+    }
+
+    @MainActor
+    private func keepScreenshot(_ name: String) {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
+
     @MainActor
     private func firstRow(_ app: XCUIApplication) -> Int {
         let frames = posters(app).allElementsBoundByIndex.map(\.frame)
