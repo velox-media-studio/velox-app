@@ -24,7 +24,7 @@ ACT="$PKG/.MainActivity"
 adb() { "$ADB" -s "$SERIAL" "$@"; }
 if [ "${SKIP_BUILD:-0}" != "1" ]; then
   ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}" \
-    python3 "$ROOT/androidApp/build.py" debug --install -s "$SERIAL" --jobs "${JOBS:-2}"
+    python3 "$ROOT/apps/android/build.py" debug --install -s "$SERIAL" --jobs "${JOBS:-2}"
 fi
 mkdir -p "$OUT"
 

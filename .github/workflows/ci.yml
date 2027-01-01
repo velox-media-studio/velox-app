@@ -59,13 +59,13 @@ jobs:
           apple=false
           swift_core=false
 
-          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|iosApp/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|apps/apple/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
-          if echo "$changed" | grep -qE '^(iosApp/|i18n/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(apps/apple/|i18n/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
             apple=true
           fi
-          if echo "$changed" | grep -qE '^(iosApp/|crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(apps/apple/|crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
             swift_core=true
           fi
 
@@ -106,7 +106,7 @@ jobs:
         run: cargo deny check licenses bans sources
 
       - name: Check the app's license list
-        run: python3 iosApp/scripts/generate-licenses.py --check
+        run: python3 apps/apple/scripts/generate-licenses.py --check
 
   test:
     name: Test (ubuntu-24.04-arm)
@@ -170,8 +170,8 @@ jobs:
       - name: Cache Swift build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: iosApp/.build
-          key: ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-${{ hashFiles('iosApp/Package.swift') }}
+          path: apps/apple/.build
+          key: ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-${{ hashFiles('apps/apple/Package.swift') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-
       - name: Check cross-platform i18n catalog
@@ -179,11 +179,11 @@ jobs:
           python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
           python3 scripts/i18n.py check
       - name: Test the string catalog converter
-        run: python3 -m unittest discover -s iosApp/scripts
+        run: python3 -m unittest discover -s apps/apple/scripts
       - name: Generate strings
-        run: python3 iosApp/scripts/generate-strings.py
+        run: python3 apps/apple/scripts/generate-strings.py
       - name: Test the app logic
-        run: swift test --package-path iosApp
+        run: swift test --package-path apps/apple
 
   swift-core:
     name: Swift tests with the core (ubuntu-24.04-arm)
@@ -208,8 +208,8 @@ jobs:
       - name: Cache Swift core build
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
-          path: iosApp/.core-test/build
-          key: ${{ runner.os }}-${{ runner.arch }}-swift-core-build-${{ hashFiles('iosApp/Package.swift') }}
+          path: apps/apple/.core-test/build
+          key: ${{ runner.os }}-${{ runner.arch }}-swift-core-build-${{ hashFiles('apps/apple/Package.swift') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-swift-core-build-
       - name: Install lld, Samba and Apache

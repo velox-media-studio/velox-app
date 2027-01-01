@@ -21,8 +21,8 @@ python3 docs/brand/generate.py
 
 It writes the files above and:
 
-- `iosApp/Velox/AppIcon.icon` (iPhone, iPad and Mac)
-- `androidApp/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml`
+- `apps/apple/Velox/AppIcon.icon` (iPhone, iPad and Mac)
+- `apps/android/src/main/res/drawable/ic_launcher_{background,foreground,monochrome}.xml`
 
 Do not edit any of those by hand. `AppIcon.icon` opens in Icon Composer for previews,
 but a change saved there is overwritten the next time the script runs.

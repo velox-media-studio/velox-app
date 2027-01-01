@@ -12,8 +12,8 @@ import subprocess
 
 BRAND = pathlib.Path(__file__).resolve().parent
 ROOT = BRAND.parent.parent
-APPLE = ROOT / "iosApp/Velox/AppIcon.icon"
-ANDROID = ROOT / "androidApp/src/main/res/drawable"
+APPLE = ROOT / "apps/apple/Velox/AppIcon.icon"
+ANDROID = ROOT / "apps/android/src/main/res/drawable"
 
 # Geometry, on a 1024 canvas.
 A = (268, 310)  # end of the left arm
