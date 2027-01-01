@@ -1,0 +1,48 @@
+Velox Player lit vos propres fichiers vidéo. Aucun film ni série n’est fourni : vous apportez ce que vous regardez.
+
+OÙ QUE SOIENT VOS FICHIERS
+• Les fichiers et dossiers de votre iPhone ou iPad
+• Les dossiers partagés d’un NAS ou d’un ordinateur (SMB)
+• Les serveurs WebDAV
+Les appareils de votre réseau local apparaissent tout seuls, ou vous saisissez une adresse. Velox se contente de lire vos fichiers : il ne les supprime, ne les renomme et ne les déplace jamais.
+
+VOTRE BIBLIOTHÈQUE
+• Choisissez des dossiers : Velox les classe en films et séries d’après le nom des fichiers
+• Les affiches et les résumés viennent des images et des fichiers d’informations placés à côté de vos vidéos
+• Filtrez par année, genre, non vus, 4K ou HDR ; triez par nom, année, note ou date d’ajout
+• Cherchez dans toute la bibliothèque
+• Ou laissez tout cela et parcourez les dossiers
+
+REPRENEZ OÙ VOUS EN ÉTIEZ
+• Retient la position dans chaque vidéo
+• Retient la piste audio et les sous-titres choisis
+• Lance l’épisode suivant à la fin d’un épisode
+
+IMAGE
+• MKV, MP4, MOV, AVI et autres formats courants, jusqu’à la 4K
+• Les vidéos HDR s’affichent en HDR sur les écrans compatibles, et un badge vous l’indique
+• Rogner les bandes noires, remplir ou étirer, changer le format d’image, pivoter
+• Luminosité, contraste, couleur, désentrelacement
+
+SOUS-TITRES ET SON
+• Sous-titres intégrés et externes, deux à la fois si vous voulez
+• Taille, couleur, contour et position au choix
+• Égaliseur, amplification du volume et mode nuit qui calme les explosions et fait ressortir les dialogues
+• Ajout d’un fichier audio séparé
+• Décalez les sous-titres ou le son quand ils ne sont pas synchrones
+
+SOUS VOS DOIGTS
+• Faites glisser la barre de lecture et voyez l’image à cet endroit
+• Balayez pour le volume et la luminosité, touchez deux fois pour avancer ou reculer, maintenez pour accélérer
+• Vitesse de lecture, chapitres, boucle A-B, image par image, minuteur de veille
+• Files de lecture avec ordre aléatoire et répétition
+• Regardez à l’horizontale ou à la verticale
+• Vous prévient quand le réseau est lent ou coupé, et reprend à son retour
+
+CONFIDENTIALITÉ
+• Aucun compte
+• Ni publicité ni mesure d’audience
+• Les mots de passe du NAS sont conservés dans le trousseau du système
+• Se connecte uniquement aux stockages que vous ajoutez et n’envoie rien ailleurs
+
+En 11 langues, en clair et en sombre. Velox est un logiciel open source.

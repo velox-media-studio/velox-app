@@ -64,7 +64,8 @@ Tests: `cd apps/apple/scripts && python3 -m unittest test_store`
 
 ## Before submitting
 
-- Not yet in the description, waiting for confirmation on a real device: HDR
-  playback, sound effects and equalizer, subtitle style, black bar cropping,
-  external audio files, preview pictures while dragging, quality badges.
+- The description already promises HDR, the equalizer and sound effects,
+  subtitle style, black bar cropping, external audio files and preview pictures
+  while dragging. Confirm each one on a real device with the TestFlight build,
+  and take out of every language whatever does not work.
 - `status` lists nothing as missing.
