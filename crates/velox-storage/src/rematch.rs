@@ -397,6 +397,7 @@ fn apply(conn: &Connection, change: &Rematch) -> Result<(), StorageError> {
                 files,
                 scrape,
                 MatchOrigin::Manual,
+                None,
                 now,
             )?;
             let show = outcome

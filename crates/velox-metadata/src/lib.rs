@@ -23,7 +23,8 @@ pub use tmdb::{
     TMDB_ATTRIBUTION,
 };
 pub use velox_naming::{
-    base_file_stem, file_badges, parse_folder, parse_media_filename, quality_from_name,
-    season_folder_title, Confidence, ExternalIds, ExtraKind, Numbering, ParsedFilename, ParsedKind,
-    ParsedMedia, ParsedTitle, ReleaseInfo, TitleOrigin, TitleScript,
+    base_file_stem, file_badges, folder_film_title, is_capture_folder, is_capture_stem,
+    is_descriptive_title, is_dvd_stem, is_number_title, parse_folder, parse_media_filename,
+    quality_from_name, season_folder_title, Confidence, ExternalIds, ExtraKind, Numbering,
+    ParsedFilename, ParsedKind, ParsedMedia, ParsedTitle, ReleaseInfo, TitleOrigin, TitleScript,
 };
