@@ -138,10 +138,12 @@ impl FrameGrabber for LoggedGrabber {
     ) -> Result<GrabberInfo, GrabError> {
         let (hardware, side) = (options.hardware, options.longest_side);
         let opened = self.0.open(input, options);
-        velox_player::mpv_log::info(&format!(
-            "preview decoder open hardware={hardware} side={side} ok={}",
-            opened.is_ok()
-        ));
+        velox_player::mpv_log::info(|| {
+            format!(
+                "preview decoder open hardware={hardware} side={side} ok={}",
+                opened.is_ok()
+            )
+        });
         opened
     }
 
@@ -151,7 +153,7 @@ impl FrameGrabber for LoggedGrabber {
 
     fn close(&self) {
         self.0.close();
-        velox_player::mpv_log::info("preview decoder closed");
+        velox_player::mpv_log::info(|| "preview decoder closed".to_owned());
     }
 }
 

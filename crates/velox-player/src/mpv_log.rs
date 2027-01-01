@@ -75,9 +75,10 @@ pub(crate) fn set_enabled(enabled: bool) {
 }
 
 /// Writes one line of our own. The caller must leave names and addresses out.
-pub fn info(message: &str) {
+/// The line is built only when logging is on.
+pub fn info(message: impl FnOnce() -> String) {
     if ENABLED.load(Ordering::Relaxed) {
-        platform::write(INFO, message);
+        platform::write(INFO, &message());
     }
 }
 
@@ -138,7 +139,13 @@ mod platform {
 
 #[cfg(test)]
 mod tests {
-    use super::{line, TEXT_MODULES};
+    use super::{info, line, set_enabled, TEXT_MODULES};
+
+    #[test]
+    fn nothing_is_built_while_logging_is_off() {
+        set_enabled(false);
+        info(|| panic!("the line was built with logging off"));
+    }
 
     #[test]
     fn decoder_and_output_messages_keep_their_text() {
