@@ -1,5 +1,5 @@
-use velox_metadata::parse_folder;
 use velox_model::library::FolderKind;
+use velox_naming::parse_folder;
 
 use crate::naming_support;
 use naming_support::{generate_combo_cases, numbering_ok};
@@ -55,17 +55,17 @@ fn combo_20000_folders_title_and_episode_accuracy() {
             let numbering_ok_flag =
                 numbering_ok(&media.numbering, expected, media.part, media.final_season);
             let kind_ok = match c.expected_kind {
-                Some("disc") => media.kind == velox_metadata::ParsedKind::Disc,
-                Some("extra") => matches!(media.kind, velox_metadata::ParsedKind::Extra(_)),
+                Some("disc") => media.kind == velox_naming::ParsedKind::Disc,
+                Some("extra") => matches!(media.kind, velox_naming::ParsedKind::Extra(_)),
                 Some("movie") => {
-                    media.kind == velox_metadata::ParsedKind::Movie
-                        && media.numbering == velox_metadata::Numbering::None
+                    media.kind == velox_naming::ParsedKind::Movie
+                        && media.numbering == velox_naming::Numbering::None
                 }
                 _ if is_movie => {
-                    media.kind == velox_metadata::ParsedKind::Movie
-                        && media.numbering == velox_metadata::Numbering::None
+                    media.kind == velox_naming::ParsedKind::Movie
+                        && media.numbering == velox_naming::Numbering::None
                 }
-                _ => media.kind == velox_metadata::ParsedKind::Episode && numbering_ok_flag,
+                _ => media.kind == velox_naming::ParsedKind::Episode && numbering_ok_flag,
             };
             let year_ok = c.expected_year.is_none_or(|y| media.year == Some(y));
             let res_ok = exp_res.is_none_or(|r| media.release.resolution.as_deref() == Some(r));

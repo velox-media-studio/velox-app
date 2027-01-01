@@ -224,13 +224,12 @@ fn library_category(category: Option<FolderCategory>) -> Option<FolderCategory> 
 }
 
 fn is_disc_or_season_folder(name: &str) -> bool {
-    let parsed = velox_metadata::parse_folder(name.trim(), &["01.mkv"], FolderKind::Show);
+    let parsed = velox_naming::parse_folder(name.trim(), &["01.mkv"], FolderKind::Show);
     parsed.first().is_some_and(|media| {
-        matches!(media.kind, velox_metadata::ParsedKind::Disc)
+        matches!(media.kind, velox_naming::ParsedKind::Disc)
             || matches!(
                 media.numbering,
-                velox_metadata::Numbering::Season { .. }
-                    | velox_metadata::Numbering::Special { .. }
+                velox_naming::Numbering::Season { .. } | velox_naming::Numbering::Special { .. }
             )
     })
 }

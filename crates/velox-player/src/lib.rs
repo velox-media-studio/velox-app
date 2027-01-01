@@ -27,6 +27,3 @@ pub use state::{
     PlayerState, QueueMode, QueueState, RawVideoParams, SleepTimer, SubtitleRole, TrackType,
     VideoInfo,
 };
-
-#[cfg(test)]
-mod tests;

@@ -70,7 +70,7 @@ pub(crate) fn quality_from_row(
         return Ok(None);
     }
     if !probed {
-        let named = velox_metadata::quality_from_name(file_name);
+        let named = velox_naming::quality_from_name(file_name);
         facts.width = facts.width.or(named.width);
         facts.height = facts.height.or(named.height);
         facts.hdr = facts.hdr.or(named.hdr);
@@ -87,7 +87,7 @@ fn badges_of(row: &Row<'_>, locator_at: usize) -> rusqlite::Result<Vec<QualityBa
     let locator: String = row.get(locator_at)?;
     let name = file_name_of_locator(&locator);
     let header = quality_from_row(row, locator_at + 1, name)?;
-    Ok(velox_metadata::file_badges(name, header.as_ref()))
+    Ok(velox_naming::file_badges(name, header.as_ref()))
 }
 
 impl VeloxDatabase {

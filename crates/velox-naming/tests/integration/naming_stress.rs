@@ -1,5 +1,5 @@
-use velox_metadata::parse_folder;
 use velox_model::library::FolderKind;
+use velox_naming::parse_folder;
 
 fn xorshift64(state: &mut u64) -> u64 {
     let mut x = *state;
