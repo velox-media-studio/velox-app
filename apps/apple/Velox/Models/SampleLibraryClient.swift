@@ -721,7 +721,7 @@ nonisolated enum SampleData {
             posterImage: .asset("art_signal"),
             titleLogoImage: nil
         ))
-        detail.badges = [.uhd4k, .dolbyVision, .dolbyAtmos, .surround51]
+        detail.badges = [.uhd4k, .hdr, .dolbyVision, .dolbyAtmos, .surround51]
         return detail
     }
 

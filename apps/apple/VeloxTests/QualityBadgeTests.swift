@@ -14,6 +14,7 @@ struct QualityBadgeTests {
         (.hd1080, "HD 1080p", "HD", "高清 1080p", "HD 1080p"),
         (.hd720, "HD 720p", "HD", "高清 720p", "HD 720p"),
         (.sd, "SD", "SD", "标清", "Standard definition"),
+        (.hdr, "HDR", "HDR", "HDR", "HDR"),
         (.dolbyVision, "Dolby Vision", "DV", "杜比视界", "Dolby Vision"),
         (.hdr10Plus, "HDR10+", "HDR10+", "HDR10+", "HDR10+"),
         (.hdr10, "HDR10", "HDR", "HDR10", "HDR10"),
@@ -44,21 +45,35 @@ struct QualityBadgeTests {
         #expect(QualityBadgeRules.spoken(badges, locale: en) == "4K Ultra HD, Dolby Vision, Dolby Atmos")
     }
 
-    @Test func playingKeepsOneRangeAndSaysHowItIsPutOut() {
-        let badges: [QualityBadge] = [.uhd4k, .dolbyVision, .hdr10Plus, .surround71]
+    @Test func playingKeepsOneFormatAndSaysHowHDRIsPutOut() {
+        let badges: [QualityBadge] = [.uhd4k, .hdr, .dolbyVision, .hdr10Plus, .surround71]
         #expect(QualityBadgeRules.shown(badges, output: nil) == badges)
-        #expect(QualityBadgeRules.shown(badges, output: .hdr) == [.uhd4k, .dolbyVision, .surround71])
+        #expect(QualityBadgeRules.shown(badges, output: .hdr) == [.uhd4k, .hdr, .dolbyVision, .surround71])
         #expect(QualityBadgeRules.spoken(badges, output: .hdr, locale: zh)
-            == "4K 超高清，杜比视界，按 HDR 输出，7.1 声道")
+            == "4K 超高清，HDR，按 HDR 输出，杜比视界，7.1 声道")
         #expect(QualityBadgeRules.spoken(badges, output: .sdr, locale: en)
-            == "4K Ultra HD, Dolby Vision, converted to SDR, 7.1 channels")
+            == "4K Ultra HD, HDR, converted to SDR, Dolby Vision, 7.1 channels")
     }
 
-    @Test func listsShowOneResolutionAndOneRange() {
-        #expect(QualityBadgeRules.compact([.uhd4k, .dolbyVision, .hdr10Plus, .dolbyAtmos, .frameRate(60)])
-            == [.uhd4k, .dolbyVision])
+    @Test func hdrIsSaidBeforeTheFormats() {
+        let core: [QualityBadge] = [.uhd8k, .dolbyVision, .hdr10Plus, .dolbyAtmos, .surround71, .frameRate(120)]
+        let all = QualityBadgeRules.withHDR(core)
+        #expect(all == [.uhd8k, .hdr, .dolbyVision, .hdr10Plus, .dolbyAtmos, .surround71, .frameRate(120)])
+        #expect(QualityBadgeRules.withHDR(all) == all)
+        #expect(QualityBadgeRules.shown(all, output: .hdr).map(\.fullText)
+            == ["8K UHD", "HDR", "Dolby Vision", "Dolby Atmos", "7.1", "120 FPS"])
+        #expect(QualityBadgeRules.withHDR([.uhd4k, .hdr10, .surround51]) == [.uhd4k, .hdr, .surround51])
+        #expect(QualityBadgeRules.withHDR([.hd1080, .hlg]) == [.hd1080, .hdr, .hlg])
+        #expect(QualityBadgeRules.withHDR([.hd1080, .dtsX]) == [.hd1080, .dtsX])
+        #expect(QualityBadgeRules.withHDR([]).isEmpty)
+    }
+
+    @Test func listsShowAResolutionHDRAndOneFormat() {
+        #expect(QualityBadgeRules.compact([.uhd4k, .hdr, .dolbyVision, .hdr10Plus, .dolbyAtmos, .frameRate(60)])
+            == [.uhd4k, .hdr, .dolbyVision])
+        #expect(QualityBadgeRules.compact([.uhd4k, .hdr, .dolbyAtmos]) == [.uhd4k, .hdr])
         #expect(QualityBadgeRules.compact([.hd1080, .dtsX]) == [.hd1080])
-        #expect(QualityBadgeRules.compact([.hlg, .surround51]) == [.hlg])
+        #expect(QualityBadgeRules.compact([.hdr, .hlg, .surround51]) == [.hdr, .hlg])
         #expect(QualityBadgeRules.compact([.dolbyAtmos]).isEmpty)
         #expect(QualityBadgeRules.compact([]).isEmpty)
     }
@@ -70,9 +85,9 @@ struct QualityBadgeTests {
     }
 
     @Test func postersMarkOnlyUltraHDAndHDR() {
-        #expect(QualityBadgeRules.poster([.uhd4k, .dolbyVision, .dolbyAtmos]) == [.uhd4k, .dolbyVision])
+        #expect(QualityBadgeRules.poster([.uhd4k, .hdr, .dolbyVision, .dolbyAtmos]) == [.uhd4k, .hdr])
         #expect(QualityBadgeRules.poster([.uhd8k]) == [.uhd8k])
-        #expect(QualityBadgeRules.poster([.hd1080, .hlg]) == [.hlg])
+        #expect(QualityBadgeRules.poster([.hd1080, .hdr, .hlg]) == [.hdr])
         #expect(QualityBadgeRules.poster([.hd1080, .surround51]).isEmpty)
     }
 

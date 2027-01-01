@@ -56,7 +56,7 @@ nonisolated extension WallItem {
             available: value.available, indexLetter: value.indexLetter,
             poster: picture(value.poster), progressPercent: value.progressPercent,
             seasonCount: value.seasonCount, unwatchedEpisodes: value.unwatchedEpisodes,
-            badges: value.badges.map(QualityBadge.init))
+            badges: [QualityBadge](core: value.badges))
     }
 }
 
@@ -129,6 +129,13 @@ nonisolated extension HdrFormat {
         case .hlg: self = .hlg
         case .dolbyVision: self = .dolbyVision
         }
+    }
+}
+
+nonisolated extension [QualityBadge] {
+    /// A file's badges as the app shows them.
+    init(core values: [FfiQualityBadge]) {
+        self = QualityBadgeRules.withHDR(values.map(QualityBadge.init))
     }
 }
 
@@ -257,6 +264,6 @@ nonisolated extension MovieVersion {
             fileName: value.fileName, folder: value.folder, part: value.part,
             resolution: value.resolution.map(ResolutionBucket.init), hasAtmos: value.hasAtmos,
             bitRateBps: value.bitRateBps, tracks: value.tracks.map(MediaTrack.init),
-            durationMs: value.file.metadata.durationMs, badges: value.badges.map(QualityBadge.init))
+            durationMs: value.file.metadata.durationMs, badges: [QualityBadge](core: value.badges))
     }
 }
