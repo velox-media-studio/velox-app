@@ -359,6 +359,10 @@ pub struct UserItemData {
     /// When the user last played the item, in seconds since 1970.
     #[serde(default)]
     pub last_played_at_epoch_sec: Option<i64>,
+    /// The server said whether it is played: without this the other fields
+    /// are only defaults.
+    #[serde(default)]
+    pub reported: bool,
 }
 
 /// A track inside a media version.
@@ -635,6 +639,8 @@ pub enum QueryDetail {
     LibraryNoPeople,
     /// Little more than the id, to find what was removed.
     IdsOnly,
+    /// Little more than the id and the user's playback state.
+    UserData,
 }
 
 /// HDR kind of a video stream.
@@ -665,6 +671,8 @@ pub struct ItemPerson {
 /// Filters and pagination for listing items.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemQuery {
+    /// Only these items; empty means no such limit.
+    pub ids: Vec<String>,
     /// Parent library/folder identifier; omit for the root.
     pub parent_id: Option<String>,
     /// Zero-based start index.
@@ -675,6 +683,8 @@ pub struct ItemQuery {
     pub kinds: Vec<MediaKind>,
     /// `Some(true)` for watched, `Some(false)` for unwatched, `None` for either.
     pub watched: Option<bool>,
+    /// Only items with a saved position.
+    pub resumable: bool,
     /// Genre/category filter.
     pub genre: Option<String>,
     /// Production year filter.
@@ -696,11 +706,13 @@ pub struct ItemQuery {
 impl Default for ItemQuery {
     fn default() -> Self {
         Self {
+            ids: Vec::new(),
             parent_id: None,
             start_index: 0,
             limit: None,
             kinds: Vec::new(),
             watched: None,
+            resumable: false,
             genre: None,
             year: None,
             search_term: None,

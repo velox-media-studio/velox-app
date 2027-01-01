@@ -30,6 +30,14 @@ pub(crate) struct PreviewFacts {
 }
 
 impl<R: Clone> SessionCore<R> {
+    /// Where the current media is and whether it is paused, once that is
+    /// known and no seek is under way.
+    pub(crate) fn watch_point(&self) -> Option<(u64, bool)> {
+        let attempt = self.attempt.as_ref()?;
+        (attempt.position_known && !attempt.mirror.seeking)
+            .then(|| (self.shown_position().0, self.paused.want))
+    }
+
     pub(super) fn status(&self) -> PlaybackStatus {
         let Some(attempt) = &self.attempt else {
             return PlaybackStatus::Idle;

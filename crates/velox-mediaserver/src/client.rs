@@ -16,8 +16,8 @@ use crate::types::{
     JELLYFIN_MIN_VERSION,
 };
 use crate::url_util::{
-    address_changed, address_plan, endpoint_url, join_base_path, normalized_base_string,
-    resolve_server_url, same_origin, strip_token_query, AddressPlan,
+    address_changed, address_plan, encode_path_segment, endpoint_url, join_base_path,
+    normalized_base_string, resolve_server_url, same_origin, strip_token_query, AddressPlan,
 };
 use crate::MediaServer;
 use async_trait::async_trait;
@@ -1135,6 +1135,9 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
     };
     pairs.push(("limit".to_string(), limit.to_string()));
     pairs.push(("recursive".to_string(), query.recursive.to_string()));
+    if !query.ids.is_empty() {
+        pairs.push(("ids".to_string(), query.ids.join(",")));
+    }
     if let Some(parent_id) = &query.parent_id {
         pairs.push(("parentId".to_string(), parent_id.clone()));
     }
@@ -1151,6 +1154,9 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
     if let Some(watched) = query.watched {
         let filter = if watched { "IsPlayed" } else { "IsUnplayed" };
         pairs.push(("filters".to_string(), filter.to_string()));
+    }
+    if query.resumable {
+        pairs.push(("filters".to_string(), "IsResumable".to_string()));
     }
     if let Some(genre) = &query.genre {
         pairs.push(("genres".to_string(), genre.clone()));
@@ -1185,15 +1191,20 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
         QueryDetail::Browse => (LIST_FIELDS, true),
         QueryDetail::Library | QueryDetail::LibraryNoPeople => (LIBRARY_FIELDS, true),
         QueryDetail::IdsOnly => ("", false),
+        // Emby leaves the date out unless asked.
+        QueryDetail::UserData => match backend {
+            Backend::Jellyfin => ("", false),
+            Backend::Emby => ("UserDataLastPlayedDate,UserDataPlayCount", false),
+        },
     };
     let fields = match query.detail {
         QueryDetail::LibraryNoPeople => fields.replace("People,", ""),
         _ => fields.to_string(),
     };
     pairs.push(("fields".to_string(), fields));
-    pairs.push(("enableUserData".to_string(), extras.to_string()));
+    let user_data = extras || query.detail == QueryDetail::UserData;
+    pairs.push(("enableUserData".to_string(), user_data.to_string()));
     pairs.push(("enableImages".to_string(), extras.to_string()));
-    let _ = backend;
     pairs
 }
 
@@ -1966,14 +1977,82 @@ impl MediaServer for ServerClient {
         .await
     }
 
-    async fn set_played(&self, item_id: &str, played: bool) -> Result<(), MediaServerError> {
+    async fn set_played(
+        &self,
+        item_id: &str,
+        played: bool,
+        played_at_epoch_sec: Option<i64>,
+    ) -> Result<(), MediaServerError> {
         let session = self.require_session()?;
-        let (path, query) = self
-            .backend
-            .played_request(&session.user_id, item_id, played)?;
+        let (path, mut query) = self.backend.played_request(&session.user_id, item_id)?;
+        if let Some(at) = played_at_epoch_sec.filter(|_| played) {
+            let iso = date_time(at);
+            query.push(match self.backend {
+                Backend::Jellyfin => ("datePlayed".to_string(), iso),
+                // Emby takes the digits of the UTC time alone.
+                Backend::Emby => (
+                    "DatePlayed".to_string(),
+                    iso.chars().filter(char::is_ascii_digit).collect(),
+                ),
+            });
+        }
         let method = if played { Method::POST } else { Method::DELETE };
         self.request_empty(method, &path, query, None, AuthMode::WithSession)
             .await
+    }
+
+    async fn set_user_data(
+        &self,
+        item_id: &str,
+        position_ms: u64,
+        played: bool,
+        last_played_at_epoch_sec: Option<i64>,
+    ) -> Result<(), MediaServerError> {
+        let session = self.require_session()?;
+        let mut body = serde_json::Map::new();
+        let (path, query) = match self.backend {
+            // Jellyfin changes the fields it is sent and keeps the others.
+            Backend::Jellyfin => (
+                format!("/UserItems/{}/UserData", encode_path_segment(item_id)?),
+                vec![("userId".to_string(), session.user_id.clone())],
+            ),
+            // Emby does not say it does, so the whole record is sent back.
+            Backend::Emby => {
+                let (path, query) = self
+                    .backend
+                    .item_detail_request(&session.user_id, item_id)?;
+                let item = self
+                    .request_json(Method::GET, &path, query, None, AuthMode::WithSession)
+                    .await?;
+                if let Some(data) = item.get("UserData").and_then(Value::as_object) {
+                    body.clone_from(data);
+                }
+                (
+                    format!(
+                        "/Users/{}/Items/{}/UserData",
+                        encode_path_segment(&session.user_id)?,
+                        encode_path_segment(item_id)?
+                    ),
+                    Vec::new(),
+                )
+            }
+        };
+        body.insert(
+            "PlaybackPositionTicks".to_string(),
+            json!(ms_to_ticks(position_ms)),
+        );
+        body.insert("Played".to_string(), json!(played));
+        if let Some(at) = last_played_at_epoch_sec {
+            body.insert("LastPlayedDate".to_string(), json!(date_time(at)));
+        }
+        self.request_empty(
+            Method::POST,
+            &path,
+            query,
+            Some(&Value::Object(body)),
+            AuthMode::WithSession,
+        )
+        .await
     }
 
     async fn stop_transcode_session(&self, play_session_id: &str) -> Result<(), MediaServerError> {

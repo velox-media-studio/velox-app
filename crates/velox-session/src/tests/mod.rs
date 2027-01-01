@@ -43,3 +43,4 @@ pub(crate) mod shell_tests;
 pub(crate) mod sleep_tests;
 pub(crate) mod subtitle_tests;
 pub(crate) mod support;
+mod watch_tests;

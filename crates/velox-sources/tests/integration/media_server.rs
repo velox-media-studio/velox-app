@@ -1,13 +1,14 @@
 //! Jellyfin and Emby sources against a fake server.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use velox_model::library::{FolderKind, SourceKind};
 use velox_protocol::{EntryKind, ReadAheadBuffer, ReadAheadConfig};
 use velox_sources::{
-    ConnectionUpdate, Draft, FolderQuery, FolderSelection, MemorySecretStore, PathLocalRoots,
-    SecretStore, ServerProblem, SourceError, SourceManager, SourceManagerConfig,
+    ConnectionUpdate, Draft, FakeClock, FolderQuery, FolderSelection, MemorySecretStore,
+    PathLocalRoots, SecretStore, ServerProblem, SourceError, SourceManager, SourceManagerConfig,
 };
 use velox_storage::VeloxDatabase;
 
@@ -584,6 +585,45 @@ async fn a_changed_password_stops_at_wrong_password() {
     }
     let error = app.manager.folder_entries(id, "films", None).await;
     assert_eq!(error.unwrap_err(), SourceError::WrongPassword);
+}
+
+/// A server locks an account after a few wrong passwords: unlike a share, it
+/// is not tried again by itself after ten minutes and an hour.
+#[tokio::test]
+async fn a_changed_password_is_not_tried_again_by_itself() {
+    let state = behaviour("Jellyfin Server", "10.10.0");
+    let server = serve(&state).await;
+    let clock = FakeClock::new(1_700_000_000);
+    let app = app();
+    let manager = SourceManager::new(
+        Arc::clone(&app.db),
+        app.secrets.clone(),
+        Arc::new(PathLocalRoots),
+        SourceManagerConfig::default(),
+        Arc::new(clock.clone()),
+    );
+    let connection = manager.connect(draft(&server.base_url())).await.unwrap();
+    let all = [FolderSelection {
+        path: String::new(),
+        kind: FolderKind::Auto,
+    }];
+    let id = connection.save("Home", false, &all).await.unwrap().id;
+    manager.folder_entries(id, "", None).await.unwrap();
+    {
+        let mut state = state.lock().unwrap();
+        state.password = "changed".into();
+        state.token += 1;
+    }
+    let error = manager.folder_entries(id, "films", None).await;
+    assert_eq!(error.unwrap_err(), SourceError::WrongPassword);
+    let tried = logins(&server);
+    for seconds in [601, 3600, 7200] {
+        // A refusal is remembered for two seconds of real time.
+        tokio::time::sleep(Duration::from_millis(2100)).await;
+        clock.advance(Duration::from_secs(seconds));
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    assert_eq!(logins(&server), tried);
 }
 
 #[tokio::test]

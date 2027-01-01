@@ -5,6 +5,7 @@ use super::{CoreState, Handle, Inner};
 use crate::core::types::{Command, MediaId, OpenSpec, OpenTarget};
 use crate::core::OpenOutcome;
 use crate::queue::{QueueItem, QueueStart};
+use crate::session::PlaybackWatch;
 use crate::session::{
     MediaHold, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError, StartAt,
 };
@@ -29,6 +30,7 @@ impl PendingOpen {
 pub(super) struct Current {
     media: Option<(MediaId, Arc<ResolvedMedia>)>,
     mark: Option<MediaHold>,
+    watch: Option<Box<dyn PlaybackWatch>>,
 }
 
 /// Holds that were given up. Drop them without any lock held: they call back
@@ -38,6 +40,7 @@ pub(super) struct Current {
 pub(super) struct Released {
     _hold: Option<MediaHold>,
     _mark: Option<MediaHold>,
+    _watch: Option<Box<dyn PlaybackWatch>>,
     _media: Option<Arc<ResolvedMedia>>,
 }
 
@@ -47,6 +50,7 @@ impl Current {
         Released {
             _hold: media.as_ref().and_then(|media| media.take_hold()),
             _mark: self.mark.take(),
+            _watch: self.watch.take(),
             _media: media,
         }
     }
@@ -90,6 +94,22 @@ impl Inner {
             }
         } else if let Some(mark) = current.mark.take() {
             released._mark = Some(mark);
+        }
+        if now.is_some_and(|(_, can_play)| can_play) {
+            let current = &mut *current;
+            if current.watch.is_none() {
+                current.watch = current
+                    .media
+                    .as_ref()
+                    .and_then(|(_, media)| media.make_watch());
+            }
+            if let (Some(watch), Some((position_ms, paused))) =
+                (current.watch.as_mut(), state.core.watch_point())
+            {
+                watch.at(position_ms, paused);
+            }
+        } else if let Some(watch) = current.watch.take() {
+            released._watch = Some(watch);
         }
         released
     }

@@ -11,9 +11,9 @@ pub use core::types::{Recalled, TrackWrite};
 pub use progress::{InMemoryProgressStore, ProgressSample, ProgressStore};
 pub use queue::{PlaysOnItsOwn, QueueContents, QueueEntry, QueueItem, QueueStart};
 pub use session::{
-    Clock, ManualClock, MediaHold, MediaLocation, MediaResolver, OpenRequest, PendingOpen,
-    PlayerSession, PlayingMark, ResolvedMedia, SessionError, SessionOptions, StartAt,
-    SubtitleLocation, SubtitleOffer, SystemClock, TrackMemory,
+    Clock, MakePlaybackWatch, ManualClock, MediaHold, MediaLocation, MediaResolver, OpenRequest,
+    PendingOpen, PlaybackWatch, PlayerSession, PlayingMark, ResolvedMedia, SessionError,
+    SessionOptions, StartAt, SubtitleLocation, SubtitleOffer, SystemClock, TrackMemory,
 };
 pub use shell::preview::{PreviewPolicy, PreviewSetup};
 pub use subtitles::{

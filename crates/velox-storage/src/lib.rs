@@ -25,6 +25,7 @@ mod search_index;
 mod search_terms;
 mod sections;
 mod selection;
+mod server_signal;
 mod set_aside;
 mod sort;
 mod sources;
@@ -37,7 +38,10 @@ mod wal;
 mod wall_filter;
 mod watched_paths;
 
-pub use media::{ServerEntry, ServerFile, ServerImageRef, ServerPageReport, ServerPlayed};
+pub use media::{
+    LocalPlayed, ServerEntry, ServerFile, ServerImageRef, ServerPageReport, ServerPlayed,
+    ServerProgressRow, ServerStateWrite,
+};
 
 pub use group_apply::{GroupApply, GroupLinkWrite, ShowByName};
 pub use image_cache::{CacheTarget, CachedFile};
@@ -152,6 +156,7 @@ impl Drop for WriteConn<'_> {
     fn drop(&mut self) {
         const SLOW_DROP_MS: u128 = 100;
         let started = std::time::Instant::now();
+        let mut server = None;
         let (revision, sync) = {
             let guard = self.guard.take();
             match guard.as_ref() {
@@ -168,6 +173,7 @@ impl Drop for WriteConn<'_> {
                     }
                     let revision = current_revision(connection).ok();
                     let sync = self.db.sync_signal.after_write(connection);
+                    server = self.db.server_signal.after_write();
                     let wal_started = std::time::Instant::now();
                     self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
                     let wal_ms = wal_started.elapsed().as_millis();
@@ -187,6 +193,9 @@ impl Drop for WriteConn<'_> {
         };
         if let Some(revision) = revision {
             self.db.report_revision(revision);
+        }
+        if let Some(hook) = server {
+            hook();
         }
         if let Some((hook, change)) = sync {
             hook(change);
@@ -218,6 +227,7 @@ pub struct VeloxDatabase {
     wal_limit: wal::WalLimit,
     single_connection: bool,
     pub(crate) sync_signal: sync::SyncSignal,
+    pub(crate) server_signal: Arc<server_signal::ServerSignal>,
 }
 
 static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -277,6 +287,8 @@ impl VeloxDatabase {
         write.execute_batch(&format!("PRAGMA journal_size_limit = {}", wal::LIMIT_BYTES))?;
         schema::migrate(&mut write)?;
         write.execute_batch("PRAGMA foreign_keys = ON;")?;
+        let server_signal = Arc::new(server_signal::ServerSignal::default());
+        server_signal.watch(&mut write)?;
 
         let open_read = || -> Result<Connection, StorageError> {
             let read = if let Some(uri) = &memory_uri {
@@ -322,6 +334,7 @@ impl VeloxDatabase {
             wal_limit: wal::WalLimit::default(),
             single_connection: memory,
             sync_signal: sync::SyncSignal::default(),
+            server_signal,
         })
     }
 

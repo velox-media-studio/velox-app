@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
+use velox_library::Pull;
 use velox_library::{LibraryError, LibraryProgress, LibraryStage, TmdbStatus};
 use velox_model::library::SourceKind;
 use velox_model::library::{LibraryFilter, LibraryQuery, MediaType};
@@ -468,6 +469,10 @@ async fn run(
     use velox_scan::{ScanFailureKind, ScanOutcome};
     let fallback = match report.scan.outcome {
         ScanOutcome::Completed => {
+            if server {
+                // A full import is also what the user asks for by hand.
+                core.sync_server(source_id, if full { Pull::Now } else { Pull::IfDue });
+            }
             let Some(after) = items(core, source_id).await else {
                 return failed(ScanFailure::Storage);
             };
