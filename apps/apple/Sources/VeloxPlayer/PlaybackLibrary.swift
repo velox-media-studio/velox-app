@@ -24,8 +24,10 @@ public nonisolated final class PlaybackLibrary: @unchecked Sendable {
     }
 
     /// Loads once; later and simultaneous calls get the same answer.
-    /// `RTLD_LAZY`: the library names some functions it never calls and that
-    /// nothing provides, so binding everything at once (`RTLD_NOW`) fails.
+    /// `RTLD_LAZY`: the macOS library calls `cfstr_from_cstr` and
+    /// `cfstr_get_cstr`, which nothing provides, so binding everything at once
+    /// (`RTLD_NOW`) fails. Our settings never reach them. Verbose mpv logging,
+    /// or choosing or listing the Mac's audio output devices, would crash.
     public func load() throws {
         try lock.withLock {
             if let result { return result }
