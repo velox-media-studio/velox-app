@@ -127,6 +127,13 @@ impl Drop for Outbox {
 }
 
 impl Sender {
+    /// A sender whose events go nowhere, for an engine nobody listens to.
+    pub fn nowhere() -> Self {
+        let shared = Arc::new(Shared::default());
+        lock(&shared.queue).stop = true;
+        Self { shared, epoch: 0 }
+    }
+
     /// Queues an event. A picture still waiting is replaced by a newer one.
     pub fn send(&self, event: PreviewEvent) {
         let mut queue = lock(&self.shared.queue);

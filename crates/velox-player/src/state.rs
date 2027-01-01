@@ -178,6 +178,27 @@ pub struct VideoInfo {
     pub rotation: i32,
     pub fps: Option<f64>,
     pub hdr: HdrType,
+    /// The size the picture is shown at: pixel shape and any cut bars taken
+    /// into account, not turned. Zero until a frame is out.
+    pub display_width: u32,
+    pub display_height: u32,
+}
+
+/// The black bars that are part of the video's picture.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub enum BarsState {
+    /// Not being looked for.
+    #[default]
+    Unknown,
+    Finding,
+    NotFound,
+    /// Each side as a part, 0 to 1, of the upright picture.
+    Found {
+        top: f64,
+        bottom: f64,
+        left: f64,
+        right: f64,
+    },
 }
 
 impl Default for VideoInfo {
@@ -188,6 +209,8 @@ impl Default for VideoInfo {
             rotation: 0,
             fps: None,
             hdr: HdrType::Sdr,
+            display_width: 0,
+            display_height: 0,
         }
     }
 }
@@ -250,6 +273,7 @@ pub struct PlayerErrorInfo {
 /// Public player state rendered by the native UI.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct PlayerState {
+    pub bars: BarsState,
     /// Which explicit open this state belongs to. Retries, reloads, and
     /// moving through a queue keep it. Zero before the first open.
     pub open_id: u64,
@@ -297,6 +321,7 @@ pub struct PlayerState {
 impl Default for PlayerState {
     fn default() -> Self {
         Self {
+            bars: BarsState::Unknown,
             open_id: 0,
             status: PlaybackStatus::Idle,
             current_url: None,
@@ -440,6 +465,8 @@ pub fn derive_video_info(
         .and_then(|t| t.fps);
 
     VideoInfo {
+        display_width: 0,
+        display_height: 0,
         width: video_params.width,
         height: video_params.height,
         rotation: video_params.rotation,
@@ -570,6 +597,18 @@ pub fn parse_chapter_list(text: &str) -> Option<Vec<Chapter>> {
         });
     }
     Some(chapters)
+}
+
+/// The `dw` and `dh` of `video-out-params`.
+pub fn parse_display_size(json: &str) -> Option<Option<(u32, u32)>> {
+    let value: serde_json::Value = serde_json::from_str(json).ok()?;
+    let side = |name: &str| {
+        value
+            .get(name)?
+            .as_u64()
+            .and_then(|side| u32::try_from(side).ok())
+    };
+    Some(side("dw").zip(side("dh")))
 }
 
 /// Parses mpv's JSON `video-params` value.

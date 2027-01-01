@@ -63,7 +63,8 @@ impl<R: Clone> SessionCore<R> {
             Command::SetAudioDelay(_)
             | Command::SetSubtitleDelay(_)
             | Command::ForgetTrackChoices
-            | Command::AddSubtitle { .. } => match &self.attempt {
+            | Command::AddSubtitle { .. }
+            | Command::AddAudio { .. } => match &self.attempt {
                 Some(a) if !matches!(a.phase, Phase::OpenFailed(_)) => Ok(()),
                 _ => Err(NOT_LOADED),
             },
@@ -238,6 +239,12 @@ impl<R: Clone> SessionCore<R> {
                         self.send(PlayerCommand::SetAudio(id), Sent::Audio(previous));
                     }
                     self.remember_choice(TrackSlot::Audio, Some(id));
+                    // An added file is added again, so its number is not kept.
+                    if self.choose_audio_file(id) {
+                        if let Some(attempt) = self.attempt.as_mut() {
+                            attempt.content.audio = None;
+                        }
+                    }
                 }
             }
             Command::SelectSubtitle(id) => {
@@ -257,6 +264,13 @@ impl<R: Clone> SessionCore<R> {
                 lang,
                 select,
             } => self.add_user_subtitle(request, source, name, title, lang, select),
+            Command::AddAudio {
+                request,
+                source,
+                url,
+                title,
+                lang,
+            } => self.add_audio(request, source, url, title, lang),
             Command::DownloadCompanion { request, path } => {
                 self.download_companion(request, &path);
             }

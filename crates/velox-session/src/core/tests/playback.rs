@@ -129,6 +129,7 @@ impl Rig {
                 url: self.url.into(),
                 route: Route::Direct,
                 resume: None,
+                bars: None,
                 recalled: None,
             }),
             Work::MeasureFile { .. } => JobResult::Measured(self.bytes_now),

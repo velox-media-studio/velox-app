@@ -287,7 +287,7 @@ struct PlayerScreenView: View {
 
             chrome(
                 kind, tall: tall != nil, safe: safe, taken: side ? place.width + place.trailing : 0,
-                stalled: stalled, words: words)
+                stalled: stalled, words: words, shade: shade(kind, tall: tall, size: size, safe: safe))
 
             PlayerScrubPreview(
                 model: model, scrub: page.scrub, kind: kind, size: size, pictureRect: pictureRect, locale: locale)
@@ -348,9 +348,10 @@ struct PlayerScreenView: View {
             let duration = reduceMotion || old.size != new.size || old == new ? 0 : 0.5
             model.layerHost.setStage(new.stage, picture: new.picture, container: new.size, duration: duration)
         }
-        .onChange(of: subtitlePlacement(kind, tall: tall), initial: true) { _, place in
+        .onChange(of: subtitlePlacement(kind, tall: tall, size: size, safe: safe), initial: true) { _, place in
             model.placeSubtitles(
-                belowPicture: place.below, pictureOnTop: place.onTop, scalePercent: place.scale)
+                belowPicture: place.below, pictureOnTop: place.onTop, scalePercent: place.scale,
+                minLift: place.minLift)
         }
     }
 
@@ -371,14 +372,70 @@ struct PlayerScreenView: View {
         var below = false
         var onTop = false
         var scale: UInt32 = 100
+        var minLift = 0.0
     }
 
-    /// Only the upright phone moves subtitles or changes their size.
-    private func subtitlePlacement(_ kind: PlayerLayoutKind, tall: UprightLayout?) -> SubtitlePlace {
-        guard kind == .phoneUpright, let tall else { return SubtitlePlace() }
-        return SubtitlePlace(
-            below: tall.subtitlesBelow, onTop: tall.pictureOnTop,
-            scale: UprightLayout.subtitleScale(pictureHeight: tall.picture.height, panelOpen: page.panel != nil))
+    /// Only the upright phone puts subtitles under the picture or changes their
+    /// size. Every layout lifts them clear of the controls.
+    private func subtitlePlacement(
+        _ kind: PlayerLayoutKind, tall: UprightLayout?, size: CGSize, safe: EdgeInsets
+    ) -> SubtitlePlace {
+        var place = SubtitlePlace()
+        if kind == .phoneUpright, let tall {
+            place = SubtitlePlace(
+                below: tall.subtitlesBelow, onTop: tall.pictureOnTop,
+                scale: UprightLayout.subtitleScale(pictureHeight: tall.picture.height, panelOpen: page.panel != nil))
+        }
+        // Under the picture they are clear of the controls already.
+        guard !place.below, chromeShown(upright: tall != nil), hasTransport(stalled: isStalled) else { return place }
+        let picture: CGRect
+        if let tall {
+            picture = tall.picture
+        } else {
+            let shown = stageKey(kind, size: size, safe: safe)
+            picture = SubtitleLift.seen(
+                window: size, fitted: shown.picture, fit: model.picture.general.fit, stage: shown.stage)
+        }
+        let controls = controlsHeight(kind, safe: safe)
+        let codec = model.tracks.first { $0.type == .subtitle && $0.id == model.activeSubtitleTrackId }?.codec
+        place.minLift = SubtitleLift.percent(
+            window: size, picture: picture, controls: controls,
+            scale: Double(model.subtitleStyle.size) * Double(place.scale) / 10_000,
+            styled: SubtitleRules.keepsOwnStyle(codec: codec))
+        return place
+    }
+
+    /// How far up from the bottom edge subtitles have to stay.
+    private func controlsHeight(_ kind: PlayerLayoutKind, safe: EdgeInsets) -> Double {
+        switch kind {
+        case .phoneSideways: SubtitleLift.phoneSideways
+        case .phoneUpright:
+            UprightLayout.bottomInset(safe: safe.bottom) + lowerHeight + SubtitleLift.uprightGap
+        case .pad: SubtitleLift.pad
+        case .mac: SubtitleLift.mac
+        }
+    }
+
+    private func shade(
+        _ kind: PlayerLayoutKind, tall: UprightLayout?, size: CGSize, safe: EdgeInsets
+    ) -> [Gradient.Stop] {
+        var foot: Double?
+        if model.activeSubtitleTrackId != nil {
+            foot = controlsHeight(kind, safe: safe)
+            // In the strip under the picture they end where the layer does.
+            if kind == .phoneUpright, let tall, tall.subtitlesBelow {
+                foot = min(size.height - tall.layer.maxY, controlsHeight(kind, safe: safe))
+            }
+        }
+        let layout: SubtitleShade.Layout = switch kind {
+        case .phoneSideways: .sideways
+        case .phoneUpright: .upright
+        case .pad: .pad
+        case .mac: .mac
+        }
+        return SubtitleShade.stops(height: size.height, foot: foot, layout: layout).map {
+            Gradient.Stop(color: .black.opacity($0.opacity), location: $0.location)
+        }
     }
 
     private func covered(place: PanelPlace, upright: Bool) -> EdgeInsets {
@@ -708,23 +765,17 @@ struct PlayerScreenView: View {
     }
 
     @ViewBuilder private func chrome(
-        _ kind: PlayerLayoutKind, tall: Bool, safe: EdgeInsets, taken: Double, stalled: Bool, words: UprightWords
+        _ kind: PlayerLayoutKind, tall: Bool, safe: EdgeInsets, taken: Double, stalled: Bool, words: UprightWords,
+        shade: [Gradient.Stop]
     ) -> some View {
         let shown = chromeShown(upright: tall)
         let transport = hasTransport(stalled: stalled)
         ZStack {
             if shown, kind == .phoneUpright {
                 // It would dim the words of a lost link, which has no controls below.
-                if !stalled { PlayerUprightShade().allowsHitTesting(false) }
+                if !stalled { PlayerUprightShade(stops: shade).allowsHitTesting(false) }
             } else if shown, taken == 0 {
-                LinearGradient(
-                    stops: [
-                        .init(color: .black.opacity(0.66), location: 0),
-                        .init(color: .black.opacity(0), location: 0.3),
-                        .init(color: .black.opacity(0), location: 0.48),
-                        .init(color: .black.opacity(0.82), location: 1),
-                    ],
-                    startPoint: .top, endPoint: .bottom)
+                LinearGradient(stops: shade, startPoint: .top, endPoint: .bottom)
                     .allowsHitTesting(false)
             }
             if shown {

@@ -37,6 +37,21 @@ CREATE TABLE IF NOT EXISTS file_delays (
     subtitle_delay_ms INTEGER NOT NULL DEFAULT 0
 );
 
+-- The black bars in one file's picture: each side as a part, 0 to 1, of the
+-- upright picture, and the source rectangle left after cutting them, all zero
+-- when nothing is cut.
+CREATE TABLE IF NOT EXISTS file_bars (
+    file_id INTEGER PRIMARY KEY REFERENCES files(id) ON DELETE CASCADE,
+    bar_top REAL NOT NULL,
+    bar_bottom REAL NOT NULL,
+    bar_left REAL NOT NULL,
+    bar_right REAL NOT NULL,
+    crop_x INTEGER NOT NULL,
+    crop_y INTEGER NOT NULL,
+    crop_width INTEGER NOT NULL,
+    crop_height INTEGER NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS settings (
     key TEXT PRIMARY KEY,
     value TEXT NOT NULL,

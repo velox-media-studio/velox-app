@@ -1,6 +1,7 @@
 //! The pictures of one file: a thread that opens the decoder, runs the
 //! planner's jobs on it, and keeps what comes back.
 
+use crate::bars::{BarSurvey, BarsReport};
 use crate::cache::{Film, PreviewCache, PreviewIdentity};
 use crate::encode;
 use crate::grabber::{FrameGrabber, GrabError, GrabOptions, GrabbedFrame, GrabberFactory};
@@ -22,6 +23,20 @@ use velox_protocol::MediaSource;
 /// Failures without a single picture before the file is given up on.
 const HOPELESS: u32 = 5;
 const OPEN_TRIES: u32 = 3;
+/// How long a search for black bars waits to try a failed open again.
+const REOPEN_MS: u64 = 2_000;
+
+/// Looking for the black bars in the file's picture. Every frame fetched for
+/// whatever reason is looked at, and the survey asks for its own.
+#[derive(Clone)]
+pub struct BarsJob {
+    /// Kept by the caller, so another engine carries on where this one left.
+    pub survey: Arc<Mutex<BarSurvey>>,
+    /// Told of each new result, on the engine's thread with no lock held.
+    pub report: Arc<dyn Fn(BarsReport) + Send + Sync>,
+    /// Someone is waiting: do not hold back for the buffer.
+    pub urgent: bool,
+}
 
 /// The file, opened for the pictures.
 pub struct Opened {
@@ -49,6 +64,7 @@ pub struct EngineConfig {
     pub options: GrabOptions,
     pub cache: Option<Arc<PreviewCache>>,
     pub fetch_ahead: bool,
+    pub bars: Option<BarsJob>,
 }
 
 struct Picture {
@@ -66,6 +82,38 @@ struct State {
     dead: Option<UnavailableReason>,
     /// Counts the drags, so a failed open is tried again on the next one.
     drags: u64,
+    bars: Option<BarsJob>,
+}
+
+/// A survey's result and who to tell, once no lock is held.
+type News = (Arc<dyn Fn(BarsReport) + Send + Sync>, BarsReport);
+
+fn tell(news: Option<News>) {
+    if let Some((report, result)) = news {
+        let _ = catch_unwind(AssertUnwindSafe(|| report(result)));
+    }
+}
+
+impl State {
+    /// Passes what the survey wants next to the planner.
+    fn plan_survey(&mut self) -> Option<News> {
+        let Some(bars) = &self.bars else {
+            self.planner.set_survey(None);
+            return None;
+        };
+        let mut survey = lock(&bars.survey);
+        let request = survey.next_request(self.planner.keyframes());
+        self.planner.set_survey(request);
+        survey.news().map(|news| (Arc::clone(&bars.report), news))
+    }
+
+    /// There are no more frames: the survey settles for what it has.
+    fn give_up_survey(&mut self) -> Option<News> {
+        let bars = self.bars.as_ref()?;
+        let mut survey = lock(&bars.survey);
+        survey.give_up();
+        survey.news().map(|news| (Arc::clone(&bars.report), news))
+    }
 }
 
 struct Shared {
@@ -133,12 +181,13 @@ impl PreviewEngine {
         runtime: Handle,
         events: Sender,
     ) -> Self {
-        let planner = Planner::new(PlannerConfig {
+        let mut planner = Planner::new(PlannerConfig {
             duration_ms: config.duration_ms,
             local: config.local,
             content_bytes: 0,
             fetch_ahead: config.fetch_ahead,
         });
+        planner.set_survey_urgent(config.bars.as_ref().is_some_and(|bars| bars.urgent));
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 planner,
@@ -147,6 +196,7 @@ impl PreviewEngine {
                 stopped: false,
                 dead: None,
                 drags: 0,
+                bars: config.bars,
             }),
             changed: Condvar::new(),
             cancel: CancellationToken::new(),
@@ -198,6 +248,16 @@ impl PreviewEngine {
 
     pub fn set_playback(&self, playback: Playback) {
         lock(&self.shared.state).planner.set_playback(playback);
+        self.shared.changed.notify_all();
+    }
+
+    /// Starts, or with `None` stops, looking for black bars.
+    pub fn set_bars(&self, bars: Option<BarsJob>) {
+        let mut state = lock(&self.shared.state);
+        state
+            .planner
+            .set_survey_urgent(bars.as_ref().is_some_and(|bars| bars.urgent));
+        state.bars = bars;
         self.shared.changed.notify_all();
     }
 
@@ -305,9 +365,14 @@ impl Worker {
                         state.dead = Some(reason);
                         return self.only_kept(state);
                     }
-                    // Again on the next drag.
+                    // Again on the next drag, or in a moment for a survey.
+                    let again = self.shared.now() + REOPEN_MS;
                     while !state.stop && state.drags == drags {
-                        state = self.shared.wait(state, None);
+                        let timed = state.bars.is_some().then_some(again);
+                        if timed.is_some_and(|at| self.shared.now() >= at) {
+                            break;
+                        }
+                        state = self.shared.wait(state, timed);
                     }
                     if state.stop {
                         return;
@@ -318,8 +383,14 @@ impl Worker {
     }
 
     /// Waits for the end; the finger is served from what is kept.
-    fn only_kept(&self, mut state: MutexGuard<'_, State>) {
+    fn only_kept<'a>(&'a self, mut state: MutexGuard<'a, State>) {
         while !state.stop {
+            if let Some(news) = state.give_up_survey() {
+                drop(state);
+                tell(Some(news));
+                state = lock(&self.shared.state);
+                continue;
+            }
             state = self.shared.wait(state, None);
         }
     }
@@ -387,21 +458,33 @@ impl Worker {
         let mut got_any = false;
         let mut failures = 0;
         loop {
-            let job = {
+            let (job, news) = {
                 let mut state = lock(&self.shared.state);
                 loop {
                     if state.stop {
                         return;
                     }
+                    let news = state.plan_survey();
+                    if news.is_some() {
+                        break (None, news);
+                    }
                     let now = self.shared.now();
                     if let Some(job) = state.planner.next_job(now) {
-                        break job;
+                        break (Some(job), None);
                     }
                     let wake = state.planner.wake_at(now);
                     state = self.shared.wait(state, wake);
                 }
             };
-            match self.grab(decoder, job) {
+            tell(news);
+            let Some(job) = job else { continue };
+            let grabbed = self.grab(decoder, job);
+            if !matches!(grabbed, Err(GrabError::Cancelled)) && job.kind == JobKind::Survey {
+                if let Some(bars) = &lock(&self.shared.state).bars {
+                    lock(&bars.survey).looked(job.request.ms());
+                }
+            }
+            match grabbed {
                 Ok((frame, jpeg, bytes)) => {
                     got_any = true;
                     self.keep(decoder, &mut film, frame, jpeg, bytes);
@@ -445,6 +528,13 @@ impl Worker {
         jpeg: Vec<u8>,
         bytes: u64,
     ) {
+        let survey = lock(&self.shared.state)
+            .bars
+            .as_ref()
+            .map(|bars| Arc::clone(&bars.survey));
+        if let Some(survey) = survey {
+            lock(&survey).add(frame.time_ms, frame.width, frame.height, &frame.bgra);
+        }
         let jpeg = Arc::new(jpeg);
         let line_speed = decoder.input.line_speed();
         let until = {

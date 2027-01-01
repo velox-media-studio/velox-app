@@ -123,6 +123,10 @@ pub(crate) struct Resources {
     pub registrations: Mutex<HashMap<RegistrationId, Registration>>,
     pub descriptors: Mutex<Descriptors>,
     subtitles: Mutex<SubtitleCache>,
+    /// Descriptors of added audio files.
+    #[cfg(unix)]
+    audio_files:
+        std::sync::Mutex<std::collections::HashMap<SubtitleSourceId, std::os::fd::OwnedFd>>,
     pub subtitle_sources: Mutex<HashMap<SubtitleSourceId, StoredSubtitleSource>>,
     pub pending_health: Mutex<
         HashMap<
@@ -147,6 +151,8 @@ impl Resources {
             registrations: Mutex::new(HashMap::new()),
             descriptors: Mutex::new(Descriptors::default()),
             subtitles: Mutex::new(SubtitleCache::new()),
+            #[cfg(unix)]
+            audio_files: Default::default(),
             subtitle_sources: Mutex::new(HashMap::new()),
             pending_health: Mutex::new(HashMap::new()),
             proxy: Mutex::new(None),
@@ -163,6 +169,15 @@ impl Resources {
 
     pub fn next_registration_id(&self) -> RegistrationId {
         RegistrationId(self.next_registration.fetch_add(1, Ordering::Relaxed) + 1)
+    }
+
+    /// Holds the descriptor an added audio file is read from.
+    #[cfg(unix)]
+    pub fn keep_audio_file(&self, id: SubtitleSourceId, file: std::os::fd::OwnedFd) {
+        self.audio_files
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .insert(id, file);
     }
 
     pub fn next_subtitle_source_id(&self) -> SubtitleSourceId {
@@ -453,6 +468,15 @@ impl Resources {
                 self.release_descriptor(id);
             }
             Resource::Subtitle(id) => self.release_subtitle(id),
+            Resource::Audio(id) => {
+                #[cfg(unix)]
+                self.audio_files
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&id);
+                #[cfg(not(unix))]
+                let _ = id;
+            }
         }
     }
 }

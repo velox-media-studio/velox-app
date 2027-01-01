@@ -1,12 +1,14 @@
 //! What the user sees: the public state and when to publish it.
 
 use super::attempt::{Attempt, Phase};
+use super::props::Mirror;
 use super::*;
 use velox_player::{
     derive_video_info, same_non_progress_state, selected_audio, selected_secondary_subtitle,
-    selected_subtitle, ConnectionState, PlaybackStatus, PlayerErrorInfo, PlayerErrorKind,
-    TrackType,
+    selected_subtitle, BarsState, ConnectionState, PlaybackStatus, PlayerErrorInfo,
+    PlayerErrorKind, TrackType,
 };
+use velox_preview::bars::{Bars, FoundBars};
 
 const POSITION_INTERVAL_MS: u64 = 250;
 
@@ -21,6 +23,10 @@ pub(crate) struct PreviewFacts {
     pub position_ms: u64,
     /// Where the buffer ends.
     pub buffered_ms: Option<u64>,
+    /// Black bars are to be cut.
+    pub crop_bars: bool,
+    /// The bars already known for this media.
+    pub bars: Option<Bars>,
 }
 
 impl<R: Clone> SessionCore<R> {
@@ -70,14 +76,13 @@ impl<R: Clone> SessionCore<R> {
             media: attempt.content.media?,
             // The first frame is out.
             ready: attempt.restarted && matches!(attempt.phase, Phase::Loaded | Phase::Ended),
-            has_video: mirror
-                .tracks
-                .iter()
-                .any(|track| track.track_type == TrackType::Video && !track.is_album_art),
+            has_video: has_video(mirror),
             seekable: mirror.seekable,
             duration_ms: mirror.duration_ms.filter(|&ms| ms > 0),
             position_ms,
             buffered_ms,
+            crop_bars: self.adjust.picture.crop_bars,
+            bars: attempt.content.bars.map(|found| found.bars),
         })
     }
 
@@ -105,6 +110,32 @@ impl<R: Clone> SessionCore<R> {
         match self.attempt {
             Some(_) => self.open_id,
             None => 0,
+        }
+    }
+
+    fn bars_state(&self, attempt: &Attempt<R>) -> BarsState {
+        if !self.adjust.picture.crop_bars {
+            return BarsState::Unknown;
+        }
+        if let Some(FoundBars { bars, .. }) = attempt.content.bars {
+            return match bars.is_none() {
+                true => BarsState::NotFound,
+                false => BarsState::Found {
+                    top: bars.top,
+                    bottom: bars.bottom,
+                    left: bars.left,
+                    right: bars.right,
+                },
+            };
+        }
+        // Nothing to look at: no picture, or no way to move about in it.
+        let started = attempt.restarted && matches!(attempt.phase, Phase::Loaded | Phase::Ended);
+        let mirror = &attempt.mirror;
+        let searchable =
+            has_video(mirror) && mirror.seekable && mirror.duration_ms.is_some_and(|ms| ms > 0);
+        match started && !searchable {
+            true => BarsState::NotFound,
+            false => BarsState::Finding,
         }
     }
 
@@ -145,6 +176,7 @@ impl<R: Clone> SessionCore<R> {
                 state.current_url = attempt.url.clone();
                 state.connection = attempt.connection.clone();
                 apply_mirror(&mut state, attempt);
+                state.bars = self.bars_state(attempt);
             }
             Phase::Resolving(_) | Phase::Preparing(_) | Phase::Loading(_) => {
                 state.title = shown_title(&attempt.origin.display_title);
@@ -170,6 +202,7 @@ impl<R: Clone> SessionCore<R> {
                 state.title = shown_title(&attempt.mirror.title)
                     .or_else(|| shown_title(&attempt.origin.display_title));
                 apply_mirror(&mut state, attempt);
+                state.bars = self.bars_state(attempt);
                 state.connection = attempt.connection.clone();
             }
         }
@@ -303,6 +336,10 @@ fn apply_mirror<R>(state: &mut PlayerState, attempt: &Attempt<R>) {
     state.chapters = mirror.chapters.clone();
     state.current_chapter = mirror.chapter;
     state.video = derive_video_info(&mirror.tracks, &mirror.video_params, mirror.container_fps);
+    if let Some((width, height)) = mirror.display_size {
+        state.video.display_width = width;
+        state.video.display_height = height;
+    }
     state.audio_delay_ms = attempt.content.audio_delay_ms;
     state.subtitle_delay_ms = attempt.content.subtitle_delay_ms;
     state.hwdec_active = mirror.hwdec.clone();
@@ -310,6 +347,13 @@ fn apply_mirror<R>(state: &mut PlayerState, attempt: &Attempt<R>) {
     state.active_subtitle_track_id = selected_subtitle(&mirror.tracks);
     state.secondary_subtitle_track_id = selected_secondary_subtitle(&mirror.tracks);
     state.tracks = mirror.tracks.clone();
+}
+
+fn has_video(mirror: &Mirror) -> bool {
+    mirror
+        .tracks
+        .iter()
+        .any(|track| track.track_type == TrackType::Video && !track.is_album_art)
 }
 
 fn shown_title(title: &Option<String>) -> Option<String> {

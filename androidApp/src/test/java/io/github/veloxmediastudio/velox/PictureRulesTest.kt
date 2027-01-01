@@ -80,4 +80,23 @@ class PictureRulesTest {
         assertEquals("show:42", PictureRules.shapeKey(ep))
         assertEquals("movie:7", PictureRules.shapeKey(movie))
     }
+
+    @Test fun cropBarsAndBlackBarsStatusRoundTrip() {
+        val defaultPic = io.github.veloxmediastudio.velox.player.PictureSettings()
+        assertFalse(defaultPic.general.cropBars)
+        assertFalse(defaultPic.toFfi().cropBars)
+
+        val cropped = defaultPic.copy(general = defaultPic.general.copy(cropBars = true))
+        val roundTripped = io.github.veloxmediastudio.velox.player.PictureSettings.fromFfi(cropped.toFfi())
+        assertTrue(roundTripped.general.cropBars)
+
+        assertEquals(
+            io.github.veloxmediastudio.velox.player.BlackBarsStatus.Finding,
+            io.github.veloxmediastudio.velox.player.BlackBarsStatus.fromFfi(uniffi.velox_ffi.FfiBarsState.Finding),
+        )
+        assertEquals(
+            io.github.veloxmediastudio.velox.player.BlackBarsStatus.NotFound,
+            io.github.veloxmediastudio.velox.player.BlackBarsStatus.fromFfi(uniffi.velox_ffi.FfiBarsState.NotFound),
+        )
+    }
 }

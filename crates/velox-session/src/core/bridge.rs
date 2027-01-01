@@ -89,6 +89,15 @@ impl PlayerCommand {
                 let flag = if *select { "select" } else { "auto" };
                 command(&["sub-add", path, flag, title, lang])
             }
+            Self::AddAudio {
+                url,
+                title,
+                lang,
+                select,
+            } => {
+                let flag = if *select { "select" } else { "auto" };
+                command(&["audio-add", url, flag, title, lang])
+            }
             Self::ReloadAudio => command(&["ao-reload"]),
             Self::SetOption { name, value } => set(name, value),
             Self::Query(kind) => BridgeCall::Read(kind.properties()),
@@ -135,6 +144,8 @@ fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
             options.push(format!("{name}={}", seconds(delay as f64)));
         }
     }
+    // Always written, so that the file before cannot leave its crop behind.
+    options.push(format!("video-crop={}", params.video_crop));
     if !params.video {
         options.push("vid=no".into());
     }

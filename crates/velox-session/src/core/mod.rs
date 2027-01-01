@@ -6,6 +6,7 @@
 
 mod adjust;
 mod attempt;
+mod audio_files;
 pub mod bridge;
 mod commands;
 mod end;
@@ -229,6 +230,7 @@ impl<R: Clone> SessionCore<R> {
                 health,
             } => self.on_source_health(registration, health),
             Input::ProxyRebound => self.on_proxy_rebound(),
+            Input::Bars { media, report } => self.on_bars(media, report),
             Input::Timer => {}
         }
         self.settle();
@@ -249,6 +251,7 @@ impl<R: Clone> SessionCore<R> {
         self.pace_subtitles();
         self.pump_prefetch();
         self.sync_player();
+        self.complete_bars();
         self.sync_adjust();
         self.answer_flushes();
         self.publish();

@@ -116,20 +116,33 @@ class CoreAdaptersTest {
         assertEquals(asset, ImageRef.fromKey(asset.toKey()))
     }
 
-    @Test fun stringResourcesHaveEnAndZhParity() {
-        fun keysOf(path: String): Set<String> {
+    @Test fun stringResourcesHaveAllLocalesParity() {
+        val specRegex = Regex("""%(?:\d+\$)?[0-9]*[ds]""")
+        fun loadStrings(file: java.io.File): Map<String, String> {
             val doc = javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                .parse(java.io.File(path))
+                .parse(file)
             val nodes = doc.getElementsByTagName("string")
-            return buildSet {
+            return buildMap {
                 for (i in 0 until nodes.length) {
                     val el = nodes.item(i) as org.w3c.dom.Element
-                    add(el.getAttribute("name"))
+                    put(el.getAttribute("name"), el.textContent ?: "")
                 }
             }
         }
-        val en = keysOf("src/main/res/values/strings.xml")
-        val zh = keysOf("src/main/res/values-zh-rCN/strings.xml")
-        assertEquals(en, zh)
+        val resDir = java.io.File("src/main/res")
+        val en = loadStrings(java.io.File(resDir, "values/strings.xml"))
+        val localeDirs = resDir.listFiles { f ->
+            f.isDirectory && f.name.startsWith("values-") && java.io.File(f, "strings.xml").isFile
+        }?.sortedBy { it.name }.orEmpty()
+        assertTrue("Expected at least values-zh-rCN", localeDirs.any { it.name == "values-zh-rCN" })
+        for (dir in localeDirs) {
+            val localized = loadStrings(java.io.File(dir, "strings.xml"))
+            assertEquals("Key mismatch in ${dir.name}", en.keys, localized.keys)
+            for ((key, enVal) in en) {
+                val enSpecs = specRegex.findAll(enVal).map { it.value }.toSet()
+                val locSpecs = specRegex.findAll(localized.getValue(key)).map { it.value }.toSet()
+                assertEquals("Format specifier mismatch in ${dir.name} for $key", enSpecs, locSpecs)
+            }
+        }
     }
 }

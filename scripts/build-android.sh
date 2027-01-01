@@ -51,7 +51,7 @@ cargo ndk \
     build --release -p velox-ffi
 
 echo "==> Generating Kotlin UniFFI bindings..."
-cargo run -p velox-ffi --bin uniffi-bindgen -- generate \
+cargo run -p uniffi-bindgen -- generate \
     --library "${JNI_OUT}/arm64-v8a/libvelox_ffi.so" \
     --language kotlin \
     --out-dir "${KT_OUT}"

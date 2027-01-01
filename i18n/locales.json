@@ -1,0 +1,105 @@
+{
+  "version": 1,
+  "sourceLocale": "en",
+  "locales": [
+    {
+      "id": "en",
+      "name": "English",
+      "nativeName": "English",
+      "apple": "en",
+      "androidDir": "values",
+      "androidConfig": "en",
+      "androidLocaleTag": "en"
+    },
+    {
+      "id": "zh-Hans",
+      "name": "Chinese (Simplified)",
+      "nativeName": "简体中文",
+      "apple": "zh-Hans",
+      "androidDir": "values-zh-rCN",
+      "androidConfig": "zh-rCN",
+      "androidLocaleTag": "zh-Hans"
+    },
+    {
+      "id": "zh-Hant",
+      "name": "Chinese (Traditional)",
+      "nativeName": "繁體中文",
+      "apple": "zh-Hant",
+      "androidDir": "values-b+zh+Hant",
+      "androidConfig": "b+zh+Hant",
+      "androidLocaleTag": "zh-Hant"
+    },
+    {
+      "id": "ja",
+      "name": "Japanese",
+      "nativeName": "日本語",
+      "apple": "ja",
+      "androidDir": "values-ja",
+      "androidConfig": "ja",
+      "androidLocaleTag": "ja"
+    },
+    {
+      "id": "ko",
+      "name": "Korean",
+      "nativeName": "한국어",
+      "apple": "ko",
+      "androidDir": "values-ko",
+      "androidConfig": "ko",
+      "androidLocaleTag": "ko"
+    },
+    {
+      "id": "es",
+      "name": "Spanish",
+      "nativeName": "Español",
+      "apple": "es",
+      "androidDir": "values-es",
+      "androidConfig": "es",
+      "androidLocaleTag": "es"
+    },
+    {
+      "id": "fr",
+      "name": "French",
+      "nativeName": "Français",
+      "apple": "fr",
+      "androidDir": "values-fr",
+      "androidConfig": "fr",
+      "androidLocaleTag": "fr"
+    },
+    {
+      "id": "de",
+      "name": "German",
+      "nativeName": "Deutsch",
+      "apple": "de",
+      "androidDir": "values-de",
+      "androidConfig": "de",
+      "androidLocaleTag": "de"
+    },
+    {
+      "id": "pt-BR",
+      "name": "Portuguese (Brazil)",
+      "nativeName": "Português (Brasil)",
+      "apple": "pt-BR",
+      "androidDir": "values-pt-rBR",
+      "androidConfig": "pt-rBR",
+      "androidLocaleTag": "pt-BR"
+    },
+    {
+      "id": "it",
+      "name": "Italian",
+      "nativeName": "Italiano",
+      "apple": "it",
+      "androidDir": "values-it",
+      "androidConfig": "it",
+      "androidLocaleTag": "it"
+    },
+    {
+      "id": "ru",
+      "name": "Russian",
+      "nativeName": "Русский",
+      "apple": "ru",
+      "androidDir": "values-ru",
+      "androidConfig": "ru",
+      "androidLocaleTag": "ru"
+    }
+  ]
+}

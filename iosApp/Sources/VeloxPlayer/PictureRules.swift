@@ -54,12 +54,32 @@ public struct PictureGeneral: Codable, Equatable, Sendable {
 
     public init() {}
 
+    /// A setting that was not stored keeps its default.
+    public init(from decoder: any Decoder) throws {
+        let stored = try decoder.container(keyedBy: CodingKeys.self)
+        fit = try stored.value(.fit, or: fit)
+        brightness = try stored.value(.brightness, or: brightness)
+        contrast = try stored.value(.contrast, or: contrast)
+        saturation = try stored.value(.saturation, or: saturation)
+        gamma = try stored.value(.gamma, or: gamma)
+        hue = try stored.value(.hue, or: hue)
+        hdrPassthrough = try stored.value(.hdrPassthrough, or: hdrPassthrough)
+        deinterlace = try stored.value(.deinterlace, or: deinterlace)
+        hardwareDecoding = try stored.value(.hardwareDecoding, or: hardwareDecoding)
+    }
+
     public var hasColourChanges: Bool {
         brightness != 0 || contrast != 0 || saturation != 0 || gamma != 0 || hue != 0
     }
 
     public mutating func resetColour() {
         (brightness, contrast, saturation, gamma, hue) = (0, 0, 0, 0, 0)
+    }
+}
+
+extension KeyedDecodingContainer {
+    func value<Value: Decodable>(_ key: Key, or fallback: Value) throws -> Value {
+        try decodeIfPresent(Value.self, forKey: key) ?? fallback
     }
 }
 

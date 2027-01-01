@@ -1,4 +1,5 @@
 use super::*;
+use crate::FileBars;
 
 /// Two files of a movie, one episode, and a loose file, all in one source.
 struct Library {
@@ -177,4 +178,36 @@ fn removing_a_source_keeps_choices_until_it_is_purged() {
         assert_eq!(chosen_audio(db, scope), None);
     }
     assert_eq!(db.file_delays(library.files[3]).expect("delays"), (0, 0));
+}
+
+#[test]
+fn black_bars_are_kept_with_the_file_and_go_when_it_changes() {
+    let _serial = serial_test_guard();
+    let library = library();
+    let db = library.db.inner();
+    let file = library.files[0];
+    assert_eq!(db.file_bars(file).expect("none"), None);
+    let bars = FileBars {
+        top: 0.13,
+        bottom: 0.13,
+        left: 0.0,
+        right: 0.0,
+        crop: [0, 142, 1920, 796],
+    };
+    db.set_file_bars(file, &bars).expect("kept");
+    assert_eq!(db.file_bars(file).expect("bars"), Some(bars));
+    // Nothing is kept for a file that does not exist.
+    db.set_file_bars(file + 1_000, &bars).expect("ignored");
+    assert_eq!(db.file_bars(file + 1_000).expect("none"), None);
+    let scan = |size| {
+        scan_files(
+            db,
+            library.source_id,
+            &[scanned("film/part1.mkv", file_meta(size))],
+        )
+    };
+    scan(100);
+    assert_eq!(db.file_bars(file).expect("unchanged"), Some(bars));
+    scan(101);
+    assert_eq!(db.file_bars(file).expect("changed"), None);
 }

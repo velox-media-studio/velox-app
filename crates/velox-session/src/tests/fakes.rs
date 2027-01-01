@@ -7,6 +7,7 @@ pub(super) struct TestResolver {
     pub(super) calls: Arc<AtomicUsize>,
     pub(super) fail: Arc<AtomicBool>,
     pub(super) provider: Option<Arc<dyn CompanionProvider>>,
+    pub(super) memory: Option<Arc<dyn crate::TrackMemory>>,
 }
 
 impl TestResolver {
@@ -17,6 +18,7 @@ impl TestResolver {
             calls: Arc::new(AtomicUsize::new(0)),
             fail: Arc::new(AtomicBool::new(false)),
             provider: None,
+            memory: None,
         }
     }
     pub(super) fn calls(&self) -> usize {
@@ -34,6 +36,7 @@ impl MediaResolver for TestResolver {
         let path = self.path.clone();
         let filename = self.filename.clone();
         let provider = self.provider.clone();
+        let memory = self.memory.clone();
         Box::pin(async move {
             calls.fetch_add(1, Ordering::SeqCst);
             if cancel.is_cancelled() {
@@ -44,6 +47,9 @@ impl MediaResolver for TestResolver {
             }
             let mut resolved = ResolvedMedia::new(MediaLocation::LocalPath(path), filename);
             resolved.subtitle_provider = provider;
+            if let Some(memory) = memory {
+                resolved = resolved.with_track_memory(memory);
+            }
             Ok(resolved)
         })
     }
@@ -439,6 +445,7 @@ pub(super) fn provider_resolver(
         calls: Arc::new(AtomicUsize::new(0)),
         fail: Arc::new(AtomicBool::new(false)),
         provider: Some(provider),
+        memory: None,
     })
 }
 

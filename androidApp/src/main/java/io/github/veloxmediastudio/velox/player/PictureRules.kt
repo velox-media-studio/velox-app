@@ -96,6 +96,7 @@ data class PictureGeneral(
     val hdrPassthrough: Boolean = true,
     val deinterlace: PictureDeinterlace = PictureDeinterlace.Auto,
     val hardwareDecoding: Boolean = true,
+    val cropBars: Boolean = false,
 ) {
     val hasColourChanges: Boolean
         get() = brightness != 0 || contrast != 0 || saturation != 0 || gamma != 0 || hue != 0
@@ -107,6 +108,23 @@ data class PictureGeneral(
         gamma = 0,
         hue = 0,
     )
+}
+
+enum class BlackBarsStatus {
+    Unknown,
+    Finding,
+    NotFound,
+    Found,
+    ;
+
+    companion object {
+        fun fromFfi(ffi: uniffi.velox_ffi.FfiBarsState): BlackBarsStatus = when (ffi) {
+            is uniffi.velox_ffi.FfiBarsState.Unknown -> Unknown
+            is uniffi.velox_ffi.FfiBarsState.Finding -> Finding
+            is uniffi.velox_ffi.FfiBarsState.NotFound -> NotFound
+            is uniffi.velox_ffi.FfiBarsState.Found -> Found
+        }
+    }
 }
 
 @Immutable
@@ -137,6 +155,7 @@ data class PictureSettings(
         hdrPassthrough = general.hdrPassthrough,
         deinterlace = general.deinterlace.toFfi(),
         hardwareDecoding = general.hardwareDecoding,
+        cropBars = general.cropBars,
     )
 
     companion object {
@@ -151,6 +170,7 @@ data class PictureSettings(
                 hdrPassthrough = ffi.hdrPassthrough,
                 deinterlace = PictureDeinterlace.fromFfi(ffi.deinterlace),
                 hardwareDecoding = ffi.hardwareDecoding,
+                cropBars = ffi.cropBars,
             ),
             shape = PictureShape(
                 aspect = PictureAspect.fromRatio(ffi.aspect),
@@ -216,6 +236,7 @@ class PictureStore(private val prefs: SharedPreferences) {
         hdrPassthrough = prefs.getBoolean(KEY_HDR_PASSTHROUGH, true),
         deinterlace = PictureDeinterlace.fromStored(prefs.getString(KEY_DEINTERLACE, null)),
         hardwareDecoding = prefs.getBoolean(KEY_HARDWARE_DECODING, true),
+        cropBars = prefs.getBoolean(KEY_CROP_BARS, false),
     )
 
     fun saveGeneral(general: PictureGeneral) {
@@ -229,6 +250,7 @@ class PictureStore(private val prefs: SharedPreferences) {
             .putBoolean(KEY_HDR_PASSTHROUGH, general.hdrPassthrough)
             .putString(KEY_DEINTERLACE, general.deinterlace.storedValue)
             .putBoolean(KEY_HARDWARE_DECODING, general.hardwareDecoding)
+            .putBoolean(KEY_CROP_BARS, general.cropBars)
             .apply()
     }
 
@@ -269,6 +291,7 @@ class PictureStore(private val prefs: SharedPreferences) {
         private const val KEY_HDR_PASSTHROUGH = "picture.general.hdrPassthrough"
         private const val KEY_DEINTERLACE = "picture.general.deinterlace"
         private const val KEY_HARDWARE_DECODING = "picture.general.hardwareDecoding"
+        private const val KEY_CROP_BARS = "picture.general.cropBars"
         private const val KEY_SHAPES = "picture.shapes"
     }
 }

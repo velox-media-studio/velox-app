@@ -1,0 +1,240 @@
+"""Tests store.py against a fake App Store Connect on this computer."""
+
+import base64
+import contextlib
+import io
+import json
+import os
+import shutil
+import struct
+import subprocess
+import tempfile
+import threading
+import unittest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from unittest import mock
+
+import store
+
+
+class Fake(BaseHTTPRequestHandler):
+    items = {}      # id -> resource
+    writes = []     # (method, path, body)
+    uploads = []    # (path, bytes, authorization)
+    tokens = []
+
+    def log_message(self, *args):
+        pass
+
+    def reply(self, body, code=200):
+        raw = json.dumps(body).encode()
+        self.send_response(code)
+        self.send_header("Content-Length", str(len(raw)))
+        self.end_headers()
+        self.wfile.write(raw)
+
+    def children(self, kind, parent):
+        return [i for i in self.items.values()
+                if i["type"] == kind and i.get("parent") == parent]
+
+    def do_GET(self):
+        self.tokens.append(self.headers["Authorization"])
+        parts = self.path.split("?")[0].strip("/").split("/")[1:]
+        if len(parts) == 1:
+            data = [i for i in self.items.values() if i["type"] == parts[0]]
+        elif parts[2] in ("primaryCategory", "secondaryCategory"):
+            chosen = self.items[parts[1]].get(parts[2])
+            data = {"type": "appCategories", "id": chosen} if chosen else None
+        elif parts[2] in ("ageRatingDeclaration", "appStoreReviewDetail"):
+            found = self.children(parts[2] + "s", parts[1])
+            data = found[0] if found else None
+        else:
+            data = self.children(parts[2], parts[1])
+        self.reply({"data": data})
+
+    def body(self):
+        return self.rfile.read(int(self.headers.get("Content-Length", 0)))
+
+    def do_POST(self):
+        data = json.loads(self.body())["data"]
+        self.writes.append(("POST", self.path, data))
+        data["id"] = f"new{len(self.writes)}"
+        related = list(data.get("relationships", {}).values())
+        data["parent"] = related[0]["data"]["id"] if related else None
+        data.setdefault("attributes", {})
+        if data["type"] == "appScreenshots":
+            size = data["attributes"]["fileSize"]
+            host = f"http://127.0.0.1:{self.server.server_port}"
+            data["attributes"]["uploadOperations"] = [
+                {"method": "PUT", "url": f"{host}/upload/{n}", "offset": off,
+                 "length": min(20, size - off), "requestHeaders": []}
+                for n, off in enumerate(range(0, size, 20))]
+        if data["type"] == "appStoreVersions":
+            data["attributes"]["appStoreState"] = "PREPARE_FOR_SUBMISSION"
+        self.items[data["id"]] = data
+        self.reply({"data": data}, 201)
+
+    def do_PATCH(self):
+        data = json.loads(self.body())["data"]
+        self.writes.append(("PATCH", self.path, data))
+        item = self.items[data["id"]]
+        item["attributes"].update(data.get("attributes", {}))
+        for name, value in data.get("relationships", {}).items():
+            item[name] = value["data"]["id"]
+        self.reply({"data": item})
+
+    def do_PUT(self):
+        self.uploads.append((self.path, self.body(), self.headers["Authorization"]))
+        self.reply({})
+
+
+class StoreTest(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.dir = Path(temp.name)
+        self.key = self.dir / "AuthKey_TESTKEY.p8"
+        subprocess.run(["openssl", "ecparam", "-name", "prime256v1", "-genkey",
+                        "-noout", "-out", str(self.key)], check=True, timeout=30)
+        (self.dir / "asc.conf").write_text("KEY_ID=TESTKEY\nISSUER_ID=secret-issuer\n")
+        (self.dir / "contact.conf").write_text(
+            "FIRST_NAME=A\nLAST_NAME=B\nPHONE=+10000000000\n"
+            "EMAIL=a@example.com\nCOPYRIGHT=2027 Example\n")
+        Fake.items = {
+            "app": {"type": "apps", "id": "app",
+                    "attributes": {"bundleId": store.BUNDLE_ID}},
+            "info": {"type": "appInfos", "id": "info", "parent": "app",
+                     "attributes": {"state": "PREPARE_FOR_SUBMISSION"}},
+            "age": {"type": "ageRatingDeclarations", "id": "age", "parent": "info",
+                    "attributes": {}},
+        }
+        Fake.writes, Fake.uploads, Fake.tokens = [], [], []
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        os.environ["VELOX_ASC_API"] = f"http://127.0.0.1:{server.server_port}"
+        self.addCleanup(os.environ.pop, "VELOX_ASC_API")
+
+    def run_store(self, *args, contact=True):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
+            extra = ["--contact", str(self.dir / "contact.conf")] if contact else []
+            code = store.main([*args, *extra, "--conf", str(self.dir / "asc.conf"),
+                               "--key-dir", str(self.dir)])
+        self.assertNotIn("secret-issuer", out.getvalue())
+        self.assertNotIn("eyJ", out.getvalue())
+        return code, out.getvalue()
+
+    def test_token_is_signed_es256(self):
+        token = store.make_token("TESTKEY", "issuer", self.key)
+        header, claims, signature = token.split(".")
+        pad = lambda s: base64.urlsafe_b64decode(s + "=" * (-len(s) % 4))
+        self.assertEqual(json.loads(pad(header))["alg"], "ES256")
+        body = json.loads(pad(claims))
+        self.assertLessEqual(body["exp"] - body["iat"], 1200)
+        raw = pad(signature)
+        self.assertEqual(len(raw), 64)
+        numbers = b""
+        for part in (raw[:32], raw[32:]):
+            part = part.lstrip(b"\0")
+            part = b"\0" + part if part[0] & 0x80 else part
+            numbers += bytes([2, len(part)]) + part
+        (self.dir / "sig").write_bytes(bytes([0x30, len(numbers)]) + numbers)
+        subprocess.run(["openssl", "ec", "-in", str(self.key), "-pubout", "-out",
+                        str(self.dir / "pub")], check=True, timeout=30,
+                       capture_output=True)
+        subprocess.run(["openssl", "dgst", "-sha256", "-verify", str(self.dir / "pub"),
+                        "-signature", str(self.dir / "sig")], check=True, timeout=30,
+                       input=f"{header}.{claims}".encode(), capture_output=True)
+
+    def test_plan_writes_nothing_and_push_is_repeatable(self):
+        code, out = self.run_store("plan")
+        self.assertEqual((code, Fake.writes), (0, []), out)
+        code, out = self.run_store("push", "--yes")
+        self.assertEqual(code, 0, out)
+        kinds = {body["type"] for _, _, body in Fake.writes}
+        self.assertEqual(kinds, {"appInfos", "appInfoLocalizations",
+                                 "ageRatingDeclarations", "appStoreVersions",
+                                 "appStoreVersionLocalizations",
+                                 "appStoreReviewDetails"})
+        self.assertFalse(any("whatsNew" in b["attributes"]
+                             for _, _, b in Fake.writes if "attributes" in b))
+        Fake.writes.clear()
+        code, out = self.run_store("push", "--yes")
+        self.assertEqual((code, Fake.writes), (0, []), out)
+
+    def notes(self, text):
+        """Points the tool at a copy of the store files with these review notes."""
+        copy = self.dir / "store"
+        shutil.copytree(store.STORE, copy)
+        (copy / "review_notes.txt").write_text(text, encoding="utf-8")
+        self.addCleanup(setattr, store, "STORE", store.STORE)
+        store.STORE = copy
+
+    def sent(self, kind):
+        return [b.get("attributes", {}) for _, _, b in Fake.writes if b["type"] == kind]
+
+    def test_push_without_contact_skips_only_contact_and_copyright(self):
+        self.notes("Ready to send.")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VELOX_CONTACT_CONF", None)
+            code, out = self.run_store("push", "--yes", contact=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped: contact details", out)
+        self.assertNotIn("copyright", self.sent("appStoreVersions")[0])
+        detail = self.sent("appStoreReviewDetails")[0]
+        self.assertEqual(detail["notes"], "Ready to send.")
+        self.assertFalse([k for k in detail if k.startswith("contact")])
+        for kind in ("appStoreVersionLocalizations", "appInfos",
+                     "ageRatingDeclarations"):
+            self.assertTrue(self.sent(kind), kind)
+
+    def test_notes_with_a_placeholder_are_held_back(self):
+        self.notes("Video: [TO BE FILLED IN]")
+        code, out = self.run_store("push", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped: review notes", out)
+        self.assertNotIn("notes", self.sent("appStoreReviewDetails")[0])
+        self.assertEqual(store.problems(False), [])
+        code, out = self.run_store("check", "--offline")
+        self.assertEqual(code, 0, out)
+        self.assertIn("before submitting", out)
+
+    def test_writes_need_yes(self):
+        for command in ("push", "register-bundle-id", "screenshots"):
+            self.assertEqual(self.run_store(command)[0], 1)
+        self.assertEqual(Fake.writes, [])
+
+    def test_bundle_id_is_registered_once(self):
+        for _ in range(2):
+            self.assertEqual(self.run_store("register-bundle-id", "--yes")[0], 0)
+        self.assertEqual(len(Fake.writes), 1)
+
+    def test_screenshot_is_uploaded_in_parts_without_the_token(self):
+        self.run_store("push", "--yes")
+        folder = self.dir / "shots" / "en-US"
+        folder.mkdir(parents=True)
+        png = (b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+               + struct.pack(">II", 1320, 2868) + b"x" * 30)
+        (folder / "1.png").write_bytes(png)
+        Fake.writes.clear()
+        code, out = self.run_store("screenshots", "--yes", str(folder.parent))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(b"".join(u[1] for u in Fake.uploads), png)
+        self.assertEqual([u[2] for u in Fake.uploads], [None] * 3)
+        self.assertTrue(Fake.writes[-1][2]["attributes"]["uploaded"])
+
+    def test_token_only_goes_to_apple_or_this_computer(self):
+        os.environ["VELOX_ASC_API"] = "https://example.com"
+        self.assertEqual(self.run_store("plan")[0], 1)
+
+    def test_check_finds_long_and_banned_text(self):
+        self.assertEqual(store.problems(False), [])
+        self.assertEqual(store.problems(True), [])
+        self.assertTrue(store.problems(False, ["SMB"]))
+
+
+if __name__ == "__main__":
+    unittest.main()
