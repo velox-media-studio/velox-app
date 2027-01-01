@@ -357,6 +357,8 @@ final class LiveServerUITests: XCTestCase {
         let server = try TestServerAPI(environment)
         let before = try server.refusedLogins()
         try server.changePassword(to: "velox-test-changed")
+        // The server has ended every earlier sign-in of this user, this one's too.
+        let signedIn = try TestServerAPI(environment)
         var app = launch()
         XCTAssertTrue(wait(30) { (try? server.refusedLogins()) == before + 1 }, "one sign-in was refused")
         openSourceSettings(app)
@@ -409,7 +411,13 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(scrollTo(app, mark))
         let watched = mark.label == "标为看过"
         mark.tap()
-        XCTAssertTrue(wait(15) { (try? server.state("Long Still").played) == watched }, "syncs again")
+        XCTAssertTrue(wait(15) {
+            do { return try signedIn.state("Long Still").played == watched }
+            catch {
+                print("velox-server state not read: \(error)")
+                return false
+            }
+        }, "syncs again")
         print("velox-server synced after signing in again: watched=\(watched)")
     }
 
