@@ -6,7 +6,7 @@ use std::time::Instant;
 use serde_json::Value;
 use tokio_util::sync::CancellationToken;
 use velox_library::LibraryPipeline;
-use velox_model::library::{FolderKind, SourceKind};
+use velox_model::library::{FolderKind, LibraryQuery, SourceKind};
 use velox_sources::{
     Draft, FolderSelection, MemorySecretStore, PathLocalRoots, SourceManager, SourceManagerConfig,
 };
@@ -115,5 +115,11 @@ async fn demo_server() {
     let started = Instant::now();
     manager.remove_source(source).await.unwrap();
     println!("removed in {} ms", started.elapsed().as_millis());
-    assert!(db.list_library_files_for_source(source).unwrap().is_empty());
+    let page = db.get_library_page(&LibraryQuery {
+        limit: 100,
+        ..Default::default()
+    });
+    let left: Vec<String> = page.unwrap().items.into_iter().map(|i| i.title).collect();
+    println!("left on the walls: {left:?}");
+    assert!(left.is_empty());
 }
