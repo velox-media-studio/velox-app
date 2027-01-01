@@ -1240,6 +1240,10 @@ impl MediaSource for HttpMediaSource {
         None
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<crate::LinkState>> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.size
     }

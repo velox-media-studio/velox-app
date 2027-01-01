@@ -28,9 +28,9 @@ LOCALES_PATH = I18N_ROOT / "locales.json"
 TARGETS_PATH = I18N_ROOT / "targets.json"
 STRINGS_ROOT = I18N_ROOT / "strings"
 
-ANDROID_RES_ROOT = REPO_ROOT / "androidApp" / "src" / "main" / "res"
+ANDROID_RES_ROOT = REPO_ROOT / "apps" / "android" / "src" / "main" / "res"
 ANDROID_LOCALES_CONFIG = ANDROID_RES_ROOT / "xml" / "locales_config.xml"
-APPLE_VELOX_ROOT = REPO_ROOT / "iosApp" / "Velox"
+APPLE_VELOX_ROOT = REPO_ROOT / "apps" / "apple" / "Velox"
 
 PLACEHOLDER_RE = re.compile(r"\{(\d+)(?::([0-9]+))?\}")
 VALID_ARG_TYPES = frozenset({"s", "d", "lld"})

@@ -9,7 +9,7 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 
 ## 现在到哪一步
 
-**还在早期开发，没有正式发布包。** Apple 端（`iosApp/`）与 Android 端（`androidApp/`，无 Gradle，用 `androidApp/build.py` 直接构建）均已通过 `velox-ffi` 接入 Rust 核心（`velox-core`），涵盖媒体库浏览、来源管理（本地文件夹 / WebDAV / SMB、系统钥匙串/Keystore 凭证、证书指纹固定）、文件夹浏览、搜索、设置以及 `libmpv` 视频播放；调试构建在未打包原生库时保留示例数据回退。后台播放、锁屏控制、画中画以及真实 iPhone / NAS / HDR 实机验证仍在推进中。
+**还在早期开发，没有正式发布包。** Apple 端（`apps/apple/`）与 Android 端（`apps/android/`，无 Gradle，用 `apps/android/build.py` 直接构建）均已通过 `velox-ffi` 接入 Rust 核心（`velox-core`），涵盖媒体库浏览、来源管理（本地文件夹 / WebDAV / SMB、系统钥匙串/Keystore 凭证、证书指纹固定）、文件夹浏览、搜索、设置以及 `libmpv` 视频播放；调试构建在未打包原生库时保留示例数据回退。后台播放、锁屏控制、画中画以及真实 iPhone / NAS / HDR 实机验证仍在推进中。
 
 **核心库里已经有，并且有测试：**
 
@@ -48,8 +48,11 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | `crates/velox-core` | 纯 Rust 应用编排层（运行时、扫描调度、图片/探测队列、播放与列表解析） |
 | `crates/velox-ffi` | 基于 `velox-core` 给 Swift 和 Kotlin 用的薄 UniFFI 绑定 |
 | `crates/velox-test-support` | 测试用的假文件系统、假 HTTP 和 TMDB 服务 |
-| [`androidApp/`](androidApp/README.md) | Android 手机和平板的 Jetpack Compose App（无 Gradle） |
-| [`iosApp/`](iosApp/README.md) | iPhone、iPad、Mac 的 SwiftUI App |
+| [`apps/apple/`](apps/apple/README.md) | iPhone、iPad、Mac 的 SwiftUI App，含 Apple TV 壳（[`apps/apple/TV/`](apps/apple/TV/README.md)） |
+| [`apps/android/`](apps/android/README.md) | Android 手机和平板的 Jetpack Compose App（无 Gradle），含 Android TV 壳（[`apps/android/tv/`](apps/android/tv/README.md)） |
+| [`apps/windows/`](apps/windows/README.md) | Windows 原生壳（WinUI 3 + D3D11 `SwapChainPanel` HDR 合成） |
+| [`apps/linux/`](apps/linux/README.md) | Linux 原生壳（GTK4 + Libadwaita / `gtk4-rs` + Wayland HDR subsurface） |
+| [`apps/harmonyos/`](apps/harmonyos/README.md) | 鸿蒙 HarmonyOS NEXT 原生壳（ArkUI / ArkTS + `XComponent` `OHNativeWindow` HDR） |
 
 数据按这样送到播放器：
 
@@ -82,9 +85,9 @@ cargo deny check licenses      # 需要 cargo-deny
 `android-37.0`、Build-Tools 37.0.0 和 Python 3。
 
 ```bash
-python3 androidApp/build.py test
-python3 androidApp/build.py debug
-python3 androidApp/build.py release
+python3 apps/android/build.py test
+python3 apps/android/build.py debug
+python3 apps/android/build.py release
 ```
 
 第一次构建会从 Google 和 Maven Central 的仓库下载固定版本的库，并核对

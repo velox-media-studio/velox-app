@@ -501,6 +501,8 @@ pub struct LoadParams {
     pub subtitle_delay_ms: i64,
     /// The `video-crop` to start with; empty cuts nothing.
     pub video_crop: String,
+    /// Whether starting and seeking gather data first, as running out does.
+    pub gather_first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -527,6 +529,9 @@ pub enum PlayerCommand {
     SetSpeed(f64),
     SetVolume(f64),
     SetMuted(bool),
+    /// How much to buffer before playing on after running out, in
+    /// milliseconds.
+    SetCacheWait(u64),
     SetVideo(VideoTrack),
     SetAudio(i64),
     SetSubtitle(Option<i64>),

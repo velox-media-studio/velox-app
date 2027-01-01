@@ -18,7 +18,7 @@ async fn assert_reads(app: &App, core: &FfiCore, clips: &Clips, source: u64, exp
                          created_at_epoch_sec, source_id, source_path, source_size_bytes)
                      SELECT 'movie', 1000 + count(*), 'poster', 0, 0, ?1,
                          'Clips/' || count(*) || '.png', ?2 FROM images",
-                    rusqlite::params![source, 100_000],
+                    rusqlite::params![source as i64, 100_000],
                 )
                 .unwrap();
                 db.last_insert_rowid() as u64

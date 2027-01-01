@@ -28,7 +28,7 @@ make_xcframework_zip() {
 
 make_root() {
     local dir="$1" lock="$2"
-    mkdir -p "${dir}/scripts" "${dir}/iosApp"
+    mkdir -p "${dir}/scripts" "${dir}/apps/apple"
     cp "${ROOT_DIR}/scripts/fetch-mpv.sh" "${dir}/scripts/fetch-mpv.sh"
     cp "${lock}" "${dir}/mpv.lock"
 }
@@ -120,7 +120,7 @@ if VELOX_CACHE_DIR="${TMP_ROOT}/cache-bad" "${TMP_ROOT}/root-bad/scripts/fetch-m
     fail "wrong hash unexpectedly succeeded"
 fi
 grep -q "SHA256 mismatch" "${TMP_ROOT}/bad.log" || { cat "${TMP_ROOT}/bad.log"; fail "missing mismatch message"; }
-[[ ! -e "${TMP_ROOT}/root-bad/iosApp/Frameworks/Libmpv.xcframework" ]] || fail "installed corrupt framework"
+[[ ! -e "${TMP_ROOT}/root-bad/apps/apple/Frameworks/Libmpv.xcframework" ]] || fail "installed corrupt framework"
 [[ -z "$(find "${TMP_ROOT}/cache-bad" -name '*.part' -print -quit)" ]] || fail "left corrupt download behind"
 pass "wrong hash rejected and bad file removed"
 
@@ -135,8 +135,8 @@ PORT2="$(head -n1 "${PORT_FILE2}")"
 sed "s|PORT|${PORT2}|g" "${TMP_ROOT}/good.lock" > "${TMP_ROOT}/good-url2.lock"
 make_root "${TMP_ROOT}/root-resume" "${TMP_ROOT}/good-url2.lock"
 VELOX_CACHE_DIR="${TMP_ROOT}/cache-resume" "${TMP_ROOT}/root-resume/scripts/fetch-mpv.sh" apple >"${TMP_ROOT}/resume.log" 2>&1 || { cat "${TMP_ROOT}/resume.log"; exit 1; }
-[[ -f "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" ]] || fail "Libmpv not installed"
-[[ -f "${TMP_ROOT}/root-resume/iosApp/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" ]] || fail "MoltenVK not installed"
+[[ -f "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" ]] || fail "Libmpv not installed"
+[[ -f "${TMP_ROOT}/root-resume/apps/apple/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" ]] || fail "MoltenVK not installed"
 grep -q "info.txt" "${TMP_ROOT}/resume.log" && true
 pass "interrupted download retried and installed"
 
@@ -144,11 +144,11 @@ pass "interrupted download retried and installed"
 kill "${SERVER_PID}" 2>/dev/null || true
 wait "${SERVER_PID}" 2>/dev/null || true
 SERVER_PID=""
-before="$(stat -f '%m %N' "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework" 2>/dev/null || stat -c '%Y %n' "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework")"
+before="$(stat -f '%m %N' "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework" 2>/dev/null || stat -c '%Y %n' "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework")"
 sleep 1
 start=$SECONDS
 if ! VELOX_CACHE_DIR="${TMP_ROOT}/cache-resume" "${TMP_ROOT}/root-resume/scripts/fetch-mpv.sh" apple >"${TMP_ROOT}/repeat.log" 2>&1; then cat "${TMP_ROOT}/repeat.log"; exit 1; fi
-after="$(stat -f '%m %N' "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework" 2>/dev/null || stat -c '%Y %n' "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework")"
+after="$(stat -f '%m %N' "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework" 2>/dev/null || stat -c '%Y %n' "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework")"
 [[ "${before}" == "${after}" ]] || fail "repeat run changed framework directory timestamp"
 (( SECONDS - start <= 2 )) || fail "repeat run took too long"
 pass "repeat run is offline and does not touch outputs"
@@ -170,10 +170,10 @@ PID_B=$!
 wait "${PID_A}"
 wait "${PID_B}"
 for r in root-conc-a root-conc-b; do
-    cmp -s "${TMP_ROOT}/root-resume/iosApp/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" \
-           "${TMP_ROOT}/${r}/iosApp/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "concurrent output mismatch in ${r}"
-    cmp -s "${TMP_ROOT}/root-resume/iosApp/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" \
-           "${TMP_ROOT}/${r}/iosApp/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" || fail "concurrent output mismatch in ${r}"
+    cmp -s "${TMP_ROOT}/root-resume/apps/apple/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" \
+           "${TMP_ROOT}/${r}/apps/apple/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "concurrent output mismatch in ${r}"
+    cmp -s "${TMP_ROOT}/root-resume/apps/apple/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" \
+           "${TMP_ROOT}/${r}/apps/apple/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" || fail "concurrent output mismatch in ${r}"
 done
 pass "concurrent runs share cache safely"
 
@@ -183,19 +183,19 @@ mkdir -p "${TMP_ROOT}/local/Libmpv.xcframework/ios-arm64" "${TMP_ROOT}/local/Mol
 echo "local-lib" > "${TMP_ROOT}/local/Libmpv.xcframework/ios-arm64/info.txt"
 echo "local-vk" > "${TMP_ROOT}/local/MoltenVK.xcframework/ios-arm64/info.txt"
 VELOX_MPV_LOCAL="${TMP_ROOT}/local" "${TMP_ROOT}/root-local/scripts/fetch-mpv.sh" apple >/dev/null
-grep -q "local-lib" "${TMP_ROOT}/root-local/iosApp/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "local dir Libmpv not used"
-grep -q "local-vk" "${TMP_ROOT}/root-local/iosApp/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" || fail "local dir MoltenVK not used"
+grep -q "local-lib" "${TMP_ROOT}/root-local/apps/apple/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "local dir Libmpv not used"
+grep -q "local-vk" "${TMP_ROOT}/root-local/apps/apple/Frameworks/MoltenVK.xcframework/ios-arm64/info.txt" || fail "local dir MoltenVK not used"
 
 make_root "${TMP_ROOT}/root-localzip" "${TMP_ROOT}/good.lock"
 VELOX_MPV_LOCAL="${TMP_ROOT}" "${TMP_ROOT}/root-localzip/scripts/fetch-mpv.sh" apple >/dev/null
-grep -q "libmpv-v1" "${TMP_ROOT}/root-localzip/iosApp/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "local zip Libmpv not used"
+grep -q "libmpv-v1" "${TMP_ROOT}/root-localzip/apps/apple/Frameworks/Libmpv.xcframework/ios-arm64/info.txt" || fail "local zip Libmpv not used"
 pass "local directory and zip override work"
 
 # 6. Android downloads and verifies without extracting.
 make_root "${TMP_ROOT}/root-android" "${TMP_ROOT}/good-url3.lock"
 VELOX_CACHE_DIR="${TMP_ROOT}/cache-android" "${TMP_ROOT}/root-android/scripts/fetch-mpv.sh" android >/dev/null
 [[ -f "${TMP_ROOT}/cache-android/mpv/test-1/libmpv-android.zip" ]] || fail "android artifact not cached"
-[[ ! -d "${TMP_ROOT}/root-android/iosApp/Frameworks" ]] || fail "android target should not extract"
+[[ ! -d "${TMP_ROOT}/root-android/apps/apple/Frameworks" ]] || fail "android target should not extract"
 pass "android downloads and verifies only"
 
 echo "all fetch-mpv tests passed"

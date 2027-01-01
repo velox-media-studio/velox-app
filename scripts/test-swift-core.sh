@@ -37,8 +37,8 @@ LIB_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/debug"
     exit 1
 }
 
-# Kept apart from iosApp/Generated, which the Xcode project compiles.
-OUT="$ROOT/iosApp/.core-test"
+# Kept apart from apps/apple/Generated, which the Xcode project compiles.
+OUT="$ROOT/apps/apple/.core-test"
 rm -rf "$OUT/generated"
 mkdir -p "$OUT/swift" "$OUT/ffi"
 "$TIMEOUT" -k 30 1200 cargo run --locked -p uniffi-bindgen ${CARGO_JOBS[@]+"${CARGO_JOBS[@]}"} \
@@ -53,6 +53,6 @@ module velox_ffiFFI {
 }
 MAP
 
-"$TIMEOUT" -k 30 120 python3 iosApp/scripts/generate-strings.py
-VELOX_CORE_LIB_DIR="$LIB_DIR" "$TIMEOUT" -k 30 1800 swift test --package-path iosApp \
+"$TIMEOUT" -k 30 120 python3 apps/apple/scripts/generate-strings.py
+VELOX_CORE_LIB_DIR="$LIB_DIR" "$TIMEOUT" -k 30 1800 swift test --package-path apps/apple \
     --scratch-path "$OUT/build" ${SWIFT_JOBS[@]+"${SWIFT_JOBS[@]}"} "$@"

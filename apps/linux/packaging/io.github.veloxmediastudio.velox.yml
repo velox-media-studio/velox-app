@@ -1,0 +1,28 @@
+id: io.github.veloxmediastudio.velox
+runtime: org.gnome.Platform
+runtime-version: "48"
+sdk: org.gnome.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+command: velox-linux
+finish-args:
+  - --share=ipc
+  - --share=network
+  - --socket=fallback-x11
+  - --socket=wayland
+  - --socket=pulseaudio
+  - --device=dri
+  - --talk-name=org.freedesktop.ScreenSaver
+  - --own-name=org.mpris.MediaPlayer2.velox
+modules:
+  # Placeholder: bundle LGPL libmpv + libplacebo (with Wayland subsurface HDR patch)
+  # from velox-mpv-builds once Linux artifacts are published.
+  - name: velox-linux
+    buildsystem: simple
+    build-commands:
+      - cargo build --release --manifest-path apps/linux/Cargo.toml
+      - install -Dm755 apps/linux/target/release/velox-linux /app/bin/velox-linux
+      - install -Dm644 apps/linux/data/io.github.veloxmediastudio.velox.desktop /app/share/applications/io.github.veloxmediastudio.velox.desktop
+    sources:
+      - type: dir
+        path: ../..

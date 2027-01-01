@@ -7,6 +7,7 @@
 mod config;
 mod error;
 mod filesystem;
+mod lanes;
 mod path;
 mod pool;
 mod source;

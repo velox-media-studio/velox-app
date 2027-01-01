@@ -192,6 +192,10 @@ impl MediaSource for ManagedMediaSource {
         self.source.silence_limit()
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
+        self.source.parallel_link()
+    }
+
     fn content_length(&self) -> u64 {
         self.source.content_length()
     }

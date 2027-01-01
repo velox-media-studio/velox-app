@@ -3,8 +3,8 @@ set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="${VELOX_APPLE_BUILD_DIR:-${ROOT_DIR}/target/apple-xcframework}"
-SWIFT_OUT="${VELOX_APPLE_SWIFT_OUT:-${ROOT_DIR}/iosApp/Generated}"
-FRAMEWORKS_OUT="${VELOX_APPLE_FRAMEWORKS_OUT:-${ROOT_DIR}/iosApp/Frameworks}"
+SWIFT_OUT="${VELOX_APPLE_SWIFT_OUT:-${ROOT_DIR}/apps/apple/Generated}"
+FRAMEWORKS_OUT="${VELOX_APPLE_FRAMEWORKS_OUT:-${ROOT_DIR}/apps/apple/Frameworks}"
 XCFRAMEWORK_OUT="${FRAMEWORKS_OUT}/VeloxCore.xcframework"
 STAMP="${BUILD_DIR}/build.stamp"
 
