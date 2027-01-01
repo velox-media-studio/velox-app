@@ -501,6 +501,8 @@ pub struct LoadParams {
     pub subtitle_delay_ms: i64,
     /// The `video-crop` to start with; empty cuts nothing.
     pub video_crop: String,
+    /// Whether starting and seeking gather data first, as running out does.
+    pub gather_first: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

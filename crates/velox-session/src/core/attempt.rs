@@ -956,6 +956,13 @@ impl<R: Clone> SessionCore<R> {
             .and_then(|found| found.rect);
         let video_crop = crop.map(|rect| rect.to_string()).unwrap_or_default();
         self.adjust.sent.insert("video-crop", video_crop.clone());
+        // A file of this device starts at once; one from a network gathers
+        // some data first.
+        let local = match prepared.route {
+            Route::Descriptor(_) => true,
+            Route::Proxy(_) => false,
+            Route::Direct => prepared.url.starts_with("file:") || !prepared.url.contains("://"),
+        };
         let params = Box::new(LoadParams {
             attempt: attempt.id,
             url: prepared.url.clone(),
@@ -983,13 +990,10 @@ impl<R: Clone> SessionCore<R> {
             audio_delay_ms: content.audio_delay_ms,
             subtitle_delay_ms: content.subtitle_delay_ms,
             video_crop,
+            gather_first: !local,
         });
         content.in_player = true;
-        content.local = match prepared.route {
-            Route::Descriptor(_) => true,
-            Route::Proxy(_) => false,
-            Route::Direct => prepared.url.starts_with("file:") || !prepared.url.contains("://"),
-        };
+        content.local = local;
         attempt.url = Some(prepared.url);
         attempt.loaded_with = Some(params.clone());
         self.show_subtitles();

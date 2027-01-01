@@ -302,9 +302,6 @@ impl PlayerConfig {
         opts.insert("slang".into(), self.subtitle.preferred_languages.join(","));
 
         opts.insert("cache".into(), "auto".into());
-        // Starting and seeking wait as running out does, for `cache-pause-wait`,
-        // which the session sets as it goes.
-        opts.insert("cache-pause-initial".into(), "yes".into());
         opts.insert("cache-secs".into(), self.cache_secs.to_string());
         opts.insert(
             "demuxer-max-bytes".into(),

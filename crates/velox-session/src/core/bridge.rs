@@ -149,6 +149,9 @@ fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
     }
     // Always written, so that the file before cannot leave its crop behind.
     options.push(format!("video-crop={}", params.video_crop));
+    if params.gather_first {
+        options.push("cache-pause-initial=yes".into());
+    }
     if !params.video {
         options.push("vid=no".into());
     }
