@@ -177,7 +177,7 @@ struct RootView: View {
     private var wantsFirstRun: Bool? {
         let store = app.sources.store
         guard store.loaded else { return nil }
-        return FirstRun.wanted(sources: store.state.sources)
+        return FirstRun.wanted(sources: store.state.sources, skipped: app.sources.preferences.skippedFirstRun)
     }
 
     /// Changing the layout now would take away what the user is using.
@@ -211,14 +211,18 @@ struct RootView: View {
     private var firstRunContent: some View {
         #if os(macOS)
         FirstRunView()
+            .overlay(alignment: .topTrailing) { FirstRunSkipButton().padding(16) }
             .preferredColorScheme(app.preferredColorScheme)
         #else
         NavigationStack {
             FirstRunView()
                 .overlay(alignment: .topTrailing) {
-                    SettingsGearButton(label: settingsTitle) { firstRunSettings = true }
-                        .environment(\.colorScheme, .dark)
-                        .padding(.trailing, 16)
+                    HStack(spacing: 10) {
+                        FirstRunSkipButton()
+                        SettingsGearButton(label: settingsTitle) { firstRunSettings = true }
+                            .environment(\.colorScheme, .dark)
+                    }
+                    .padding(.trailing, 16)
                 }
                 .hiddenNavigationBar()
                 .navigationDestination(isPresented: $firstRunSettings) {

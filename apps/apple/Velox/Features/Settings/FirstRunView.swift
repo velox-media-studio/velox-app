@@ -167,3 +167,26 @@ struct FirstRunView: View {
         .accessibilityIdentifier(title)
     }
 }
+
+/// Leaves the first-run page for the usual one, for good. It sits on the
+/// picture, in the same glass as the settings button beside it.
+struct FirstRunSkipButton: View {
+    @Environment(AppModel.self) private var app
+
+    var body: some View {
+        Button {
+            app.sources.preferences.skipFirstRun()
+        } label: {
+            Text(verbatim: SettingsStrings(locale: app.locale)("first.skip"))
+                .sourceFont(15, .semibold)
+                .foregroundStyle(VeloxPalette.dark.text)
+                .padding(.horizontal, 16)
+                .frame(minWidth: 44, minHeight: 44)
+                .contentShape(Capsule())
+                .veloxGlass(cornerRadius: 22)
+        }
+        .buttonStyle(.plain)
+        .environment(\.colorScheme, .dark)
+        .accessibilityIdentifier("firstRunSkip")
+    }
+}

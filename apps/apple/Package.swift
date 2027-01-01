@@ -60,7 +60,7 @@ var package = Package(
             dependencies: coreLibrary == nil ? [] : ["VeloxCoreBindings"],
             path: ".",
             exclude: [
-                "Config", "DebugAssets", "README.md", "Sources", "Velox.xcodeproj",
+                "Config", "DebugAssets", "Frameworks", "README.md", "Sources", "Velox.xcodeproj",
                 "Velox/App", "Velox/AppIcon.icon", "Velox/Assets.xcassets", "Velox/Design", "Velox/Features",
                 ".core-test", "VeloxCoreTests", "VeloxTests", "VeloxUITests", "scripts",
             ] + catalogs + (coreLibrary == nil ? coreSources : []),

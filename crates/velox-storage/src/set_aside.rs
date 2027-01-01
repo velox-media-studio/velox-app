@@ -1,4 +1,4 @@
-//! Replaces a development database with an outdated schema.
+//! Replaces a database made by a build from before the first release.
 //!
 //! Its rows are carried into a new database. If that is not possible, a new
 //! empty one is created. Either way the old database is renamed and kept.
@@ -17,16 +17,16 @@ const MARK: &str = ".set-aside-";
 const KEPT: usize = 2;
 const SIDE_FILES: [&str; 3] = ["", "-wal", "-shm"];
 
-/// Replaces the database at `path` when it has the current version number but
-/// was built from other statements. Does nothing once the app is released, or
-/// for any other version.
-pub(crate) fn set_aside_if_stale(path: &Path, unreleased: bool) -> Result<(), StorageError> {
-    if !unreleased || !path.is_file() || !is_stale(&connect(path)?)? {
+/// Replaces the database at `path` when it is at version 1 but was not built
+/// from the released statements. A released database, and one at any later
+/// version, is left alone.
+pub(crate) fn set_aside_if_stale(path: &Path) -> Result<(), StorageError> {
+    if !path.is_file() || !is_stale(&connect(path)?)? {
         return Ok(());
     }
     let replaced = replace(path).map_err(|error| {
         StorageError::InvalidState(format!(
-            "cannot set aside the outdated development database: {error}"
+            "cannot set aside the pre-release database: {error}"
         ))
     })?;
     if let Some((kept, carried)) = replaced {
@@ -72,7 +72,7 @@ fn connect(path: &Path) -> Result<Connection, StorageError> {
 fn is_stale(connection: &Connection) -> Result<bool, StorageError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let built: i32 = connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
-    Ok(version == schema::CURRENT_SCHEMA_VERSION && built != schema::fingerprint())
+    Ok(version == 1 && built != schema::RELEASED_V1_FINGERPRINT)
 }
 
 /// Takes the database for this process alone, or returns `None` if it is no

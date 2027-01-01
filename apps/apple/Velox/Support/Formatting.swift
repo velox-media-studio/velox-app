@@ -27,7 +27,10 @@ nonisolated enum L10n {
         guard let lang = parts.first else { return "en" }
         switch lang {
         case "zh":
-            let traditional = parts.dropFirst().contains { ["hant", "tw", "hk", "mo"].contains($0) }
+            // A script that is written out wins; the region only stands in for one.
+            let rest = parts.dropFirst()
+            let traditional = !rest.contains("hans")
+                && rest.contains { ["hant", "tw", "hk", "mo"].contains($0) }
             return traditional ? "zh-Hant" : "zh-Hans"
         case "pt":
             return "pt-BR"
@@ -152,7 +155,11 @@ enum VeloxFormat {
         return String(format: template, locale: locale, Int64(count))
     }
 
+    /// `3. Title`, or `Episode 3` for an episode that has no title.
     static func episodeTitle(number: UInt32, title: String, locale: Locale) -> String {
+        if title.trimmingCharacters(in: .whitespaces).isEmpty {
+            return episodeNumber(number, locale: locale)
+        }
         let template = L10n.template("format.episodeTitle", locale: locale)
         return String(format: template, locale: locale, Int64(number), title)
     }

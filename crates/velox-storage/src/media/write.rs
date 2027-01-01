@@ -93,6 +93,7 @@ pub(crate) fn write_show_match_in_tx(
     files: &[ShowFile],
     scrape: &ShowScrape,
     origin: MatchOrigin,
+    by_name: Option<crate::ShowByName>,
     now: i64,
 ) -> Result<(MatchOutcome<Show>, bool), StorageError> {
     let mut entries: Vec<&ShowFile> = Vec::new();
@@ -186,7 +187,11 @@ pub(crate) fn write_show_match_in_tx(
         .collect();
     let has_show_files = !identity_files.is_empty();
     let show_id = if has_show_files {
-        match find_show_identity(conn, scrape, &identity_files, origin)? {
+        let found = match by_name {
+            Some(by_name) => find_named_show(conn, scrape, by_name, &identity_files, origin)?,
+            None => find_show_identity(conn, scrape, &identity_files, origin)?,
+        };
+        match found {
             Some(id) => {
                 update_show_from_scrape_if_allowed(conn, id, scrape, origin, now)?;
                 Some(id)

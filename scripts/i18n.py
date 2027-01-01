@@ -28,7 +28,7 @@ LOCALES_PATH = I18N_ROOT / "locales.json"
 TARGETS_PATH = I18N_ROOT / "targets.json"
 STRINGS_ROOT = I18N_ROOT / "strings"
 
-ANDROID_RES_ROOT = REPO_ROOT / "apps" / "android" / "src" / "main" / "res"
+ANDROID_RES_ROOT = REPO_ROOT / "apps" / "android" / "shared" / "res"
 ANDROID_LOCALES_CONFIG = ANDROID_RES_ROOT / "xml" / "locales_config.xml"
 APPLE_VELOX_ROOT = REPO_ROOT / "apps" / "apple" / "Velox"
 

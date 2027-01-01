@@ -3,14 +3,31 @@
 //! All queries and writes run on `spawn_blocking`; callers never block the UI
 //! thread. Revision notifications are coalesced on a dedicated thread.
 
-mod browse;
+pub mod browse;
 mod notify;
-pub(crate) mod progress;
-mod types;
-mod watched;
+pub mod progress;
+pub mod types;
+pub mod watched;
 
-pub use browse::*;
-pub use types::*;
+pub use browse::{
+    FfiGenreCount, FfiLibraryCategory, FfiLibraryOverview, FfiLibrarySection, FfiLibrarySections,
+    FfiOfflineSource, FfiSectionLabel, FfiUnrecognizedSummary, FfiYearCount,
+};
+pub use types::{
+    FfiAdjacentEpisodes, FfiArtRef, FfiContinueWatchingItem, FfiCredit, FfiEpisode,
+    FfiEpisodeWithProgress, FfiFacetCount, FfiFileDetail, FfiFileMatchState, FfiFileMetadata,
+    FfiFileTrack, FfiFolderFile, FfiFolderKind, FfiHdrFormat, FfiImageKind, FfiImageRecord,
+    FfiItemProgress, FfiLibraryFacets, FfiLibraryFile, FfiLibraryFilter, FfiLibraryFolderRule,
+    FfiLibraryItem, FfiLibraryPage, FfiLibraryQuery, FfiLibrarySort, FfiMatchStatus, FfiMediaRef,
+    FfiMediaType, FfiMovie, FfiMovieDetail, FfiMovieVersion, FfiNextUp, FfiPerson, FfiPinnedFolder,
+    FfiPlayAction, FfiPlayActionKind, FfiPlayState, FfiPlayedOn, FfiRemovedSource,
+    FfiResolutionBucket, FfiScanStatus, FfiSearchEpisode, FfiSearchEpisodeGroup, FfiSearchFile,
+    FfiSearchFileGroup, FfiSearchFileOwner, FfiSearchMedia, FfiSearchMediaGroup, FfiSearchPerson,
+    FfiSearchPersonGroup, FfiSearchProgress, FfiSearchResults, FfiSearchScope, FfiSearchTicket,
+    FfiSeason, FfiSeasonDetail, FfiShow, FfiShowDetail, FfiSortDirection, FfiSource,
+    FfiSourceFacet, FfiSourceInput, FfiSourceKind, FfiTrackKind, FfiUnmatchedItems,
+    FfiWatchedChange, FfiWatchedFileState,
+};
 
 use std::path::Path;
 use std::sync::Arc;

@@ -341,6 +341,7 @@ pub(super) async fn handle_show_accept(
             needs_completion,
             season_writes,
             episode_scrapes,
+            by_name: None,
         }),
         review,
         disconnect_auto_files,

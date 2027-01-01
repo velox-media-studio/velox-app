@@ -1,7 +1,7 @@
 import Foundation
 
 /// How the dynamic range badge under the title is drawn.
-public enum PlayerHdrTag: Equatable, Sendable {
+public nonisolated enum PlayerHdrTag: Equatable, Sendable {
     /// What the screen gets is not known yet.
     case pending
     /// Shown as HDR.

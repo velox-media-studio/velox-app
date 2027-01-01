@@ -123,7 +123,9 @@ extension CoreSuite {
             let sandbox = try Sandbox()
             defer { sandbox.remove() }
             let films = try sandbox.folder("films")
-            try writeVideo(Data(), to: films.appendingPathComponent("loose.mkv"))
+            let camera = films.appendingPathComponent("Camera", isDirectory: true)
+            try FileManager.default.createDirectory(at: camera, withIntermediateDirectories: true)
+            try writeVideo(Data(), to: camera.appendingPathComponent("loose.mkv"))
             let server = try SilentServer()
             let (host, services) = try await openHost(sandbox)
             defer { host.shutdown() }

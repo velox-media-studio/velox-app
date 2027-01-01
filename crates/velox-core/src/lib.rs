@@ -17,6 +17,7 @@ pub mod sources;
 
 mod companions;
 mod media_info;
+pub mod names;
 mod track_memory;
 
 pub use cursor::{cancellable, CoreFolderCursor, CoreSummaryCursor};
@@ -30,6 +31,7 @@ pub use queue::{
 };
 pub use scan::{library_items, MetadataStatus, ScanFailure, ScanPhase, ScanState};
 pub use sources::{CoreConnectAttempt, CoreDraftConnection, CoreSources, DraftInfo, SourceInfo};
+pub use velox_sources::{is_disc_path, ServerProblem};
 
 use std::future::Future;
 use std::path::PathBuf;
@@ -66,6 +68,8 @@ pub struct CoreConfig {
     pub cache_dir: String,
     /// Preferred metadata language, for example `zh-CN` or `en-US`.
     pub language: String,
+    /// Without a metadata key, build the library from file and folder names.
+    pub library_from_names: bool,
 }
 
 /// The single application core object shared across all features.
@@ -160,7 +164,13 @@ impl VeloxCore {
                 Ok::<_, CoreError>(Arc::new(VeloxCore {
                     images,
                     media_info,
-                    pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
+                    pipeline: LibraryPipeline::new(
+                        Arc::clone(&db),
+                        LibraryOptions {
+                            library_from_names: config.library_from_names,
+                            ..Default::default()
+                        },
+                    ),
                     db,
                     manager,
                     handle: build_handle,

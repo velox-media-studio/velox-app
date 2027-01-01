@@ -16,7 +16,7 @@ Running `python3 design/scripts/theme.py sync` regenerates all platform artifact
 |---|---|
 | Prototype | `design/ui.html` (CSS custom property blocks + swatch legend between marker comments) |
 | Apple | `apps/apple/Velox/Design/ThemeTokens.generated.swift`, `apps/apple/Velox/Assets.xcassets/AccentColor.colorset/Contents.json` |
-| Android | `apps/android/src/main/java/io/github/veloxmediastudio/velox/ui/theme/ThemeTokens.generated.kt`, `apps/android/src/main/res/values/colors.xml`, `apps/android/src/main/res/values-night/colors.xml` |
+| Android | `apps/android/shared/kotlin/ui/theme/ThemeTokens.generated.kt`, `apps/android/shared/res/values/colors.xml`, `apps/android/shared/res/values-night/colors.xml` |
 | Windows | `apps/windows/Themes/VeloxTheme.generated.xaml` |
 | Linux | `apps/linux/data/style/velox-theme.generated.css` |
 | HarmonyOS | `apps/harmonyos/entry/src/main/resources/base/element/color.json`, `apps/harmonyos/entry/src/main/resources/dark/element/color.json`, `apps/harmonyos/entry/src/main/resources/base/element/float.json`, `apps/harmonyos/entry/src/main/ets/theme/VeloxTheme.generated.ets` |
