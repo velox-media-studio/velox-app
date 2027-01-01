@@ -1350,9 +1350,11 @@ mod completion;
 mod detail;
 mod same_file;
 mod server;
+mod server_progress;
 pub(crate) use same_file::episodes as same_file_episodes;
 pub(crate) use server::revert_server_metadata;
 pub use server::{ServerEntry, ServerFile, ServerImageRef, ServerPageReport, ServerPlayed};
+pub use server_progress::{LocalPlayed, ServerProgressRow, ServerStateWrite};
 mod write;
 
 pub(crate) use write::{

@@ -45,6 +45,10 @@ const WRITERS: &[(&str, &str)] = &[
         "media/server.rs: write_played",
         "playback as a media server has it: its files are never sent",
     ),
+    (
+        "media/server_progress.rs: write_server_states",
+        "a media server's own files, which never sync",
+    ),
     ("progress.rs: mark_files", "watched marks"),
     ("progress.rs: save_play_state_sql", "playback"),
     (
@@ -336,6 +340,28 @@ fn what_belongs_to_a_media_server_never_leaves_the_device() {
         .save_play_state(remote, 1_000, 600_000, false, 1)
         .expect("progress");
     device.send(&mut store, START_MS, &mut || false);
+    let text = sent(&store);
+    clean(&text);
+    assert!(!text.contains("position_ms"), "{text}");
+
+    // What the progress sync writes of the server's state stays here as well.
+    device
+        .db
+        .write_server_states(
+            &[crate::ServerStateWrite {
+                files: vec![(remote, u64::MAX)],
+                server: crate::ServerPlayed {
+                    position_ms: 2_000,
+                    watched: false,
+                    last_played_at_epoch_sec: Some(2),
+                },
+                apply_to: Some(remote),
+            }],
+            2,
+        )
+        .expect("followed");
+    device.db.mark_file_watched(remote, true).expect("by file");
+    device.send(&mut store, START_MS + 500, &mut || false);
     let text = sent(&store);
     clean(&text);
     assert!(!text.contains("position_ms"), "{text}");

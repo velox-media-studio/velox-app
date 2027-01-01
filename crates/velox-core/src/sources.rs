@@ -1,9 +1,11 @@
 //! Saved sources and source connection orchestration.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
+use velox_library::Pull;
 use velox_model::library::{LibraryFilter, LibraryQuery, ScanStatus, Source, SourceKind};
 use velox_sources::ServerProblem;
 use velox_sources::{
@@ -354,6 +356,11 @@ impl CoreSources {
         let core = Arc::clone(&self.core);
         self.core
             .run(async move {
+                // What is unsent goes with the source, so try to send it first.
+                let flush = core
+                    .server_progress
+                    .sync_source(&core.manager, source_id, Pull::Never);
+                let _ = tokio::time::timeout(Duration::from_secs(3), flush).await;
                 core.manager.remove_source(source_id).await?;
                 scan::forget(&core, source_id);
                 // The source is gone either way; a leftover file is cleaned

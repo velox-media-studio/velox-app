@@ -198,6 +198,15 @@ pub trait MediaServer: Send + Sync {
     /// Marks an item watched or unwatched.
     async fn set_played(&self, item_id: &str, played: bool) -> Result<(), MediaServerError>;
 
+    /// Writes the user's position and played flag of an item.
+    async fn set_user_data(
+        &self,
+        item_id: &str,
+        position_ms: u64,
+        played: bool,
+        last_played_at_epoch_sec: Option<i64>,
+    ) -> Result<(), MediaServerError>;
+
     /// Stops an active transcoding session.
     async fn stop_transcode_session(&self, play_session_id: &str) -> Result<(), MediaServerError>;
 }

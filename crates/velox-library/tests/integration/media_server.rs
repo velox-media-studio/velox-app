@@ -34,6 +34,7 @@ pub(crate) struct State {
     pub(crate) add_mid_list: Option<Value>,
     /// Pages larger than this answer after the client has given up.
     pub(crate) slow_over: Option<usize>,
+    pub(crate) progress: crate::server_progress::Fake,
 }
 
 pub(crate) fn movie(id: &str, name: &str, year: u32, tmdb: Option<u64>) -> Value {
@@ -75,6 +76,9 @@ pub(crate) fn show_items() -> Vec<Value> {
 fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
     let path = request.path.trim_start_matches("/emby");
     let ok = |value| FakeReply::Response(FakeResponse::json(200, value));
+    if let Some(reply) = crate::server_progress::answer(state, request, path) {
+        return reply;
+    }
     match path {
         "/System/Info/Public" => ok(json!({"ProductName": state.product,
             "Version": state.version, "Id": "server-1", "ServerName": "Home"})),
@@ -105,6 +109,7 @@ fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
                 .filter(|item| item["Parent"] == parent.as_str())
                 .filter(|item| kinds.contains(item["Type"].as_str().unwrap()))
                 .filter(|item| !since || state.changed.iter().any(|id| item["Id"] == id.as_str()))
+                .filter(|item| crate::server_progress::matches(item, param("filters")))
                 .collect();
             let start: usize = param("startIndex").map_or(0, |v| v.parse().unwrap());
             let limit: usize = param("limit").map_or(usize::MAX, |v| v.parse().unwrap());
@@ -133,7 +138,7 @@ fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
 
 pub(crate) struct App {
     pub(crate) db: Arc<VeloxDatabase>,
-    manager: Arc<SourceManager>,
+    pub(crate) manager: Arc<SourceManager>,
     pub(crate) pipeline: Arc<LibraryPipeline>,
     pub(crate) state: Arc<Mutex<State>>,
     pub(crate) server: TestServer,

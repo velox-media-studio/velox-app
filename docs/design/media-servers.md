@@ -4,8 +4,8 @@ A server is a source. The core shows it as a read-only filesystem, so browsing,
 the folder cache, source status, playback and scrub previews work as they do for
 other sources.
 
-This document covers signing in, browsing, direct play and putting server items
-into the library. Syncing progress both ways comes later.
+This document covers signing in, browsing, direct play, putting server items
+into the library and keeping playback state in step.
 
 Server-side transcoding is not supported.
 
@@ -165,6 +165,9 @@ Existing calls, unchanged: `start_connect`, `open_folder`, `suggest_folders`,
 `save`, `summarize`, `update_connection`, `reconnect`, `remove`,
 `open_source_file`.
 
+Progress sync needs no new call. It uses `set_foreground`, which apps already
+call when they enter or leave the foreground.
+
 New:
 
 - `FfiConnectAttempt.server_failure()`
@@ -297,15 +300,77 @@ result has the path to open in `open_path` and no folder. The app opens
 
 The first time a file is imported, the server's watched flag and position are
 copied to local progress. If both sides have them, the newer one wins; a local
-state without a time loses. Nothing is written to the server. Progress of server
+state without a time loses. A later import changes neither side: that is the
+progress sync's work.
+
+## Progress sync
+
+Three copies are compared: the local state, the state last seen on the server
+(`server_play_states`) and the state the server has now. Progress of server
 files never goes to iCloud.
 
-## For the progress work
+### Marking local changes
 
-- `server_play_states` has the last state seen on the server and a flag for a
-  local change not yet sent. Import never sets or clears the flag.
-- A change of playback state does not change an item's save date, so the
-  incremental listing above does not see it.
-- `SourceManager::media_server(source_id)` gives the server of a source. Make
-  every API call through `MediaServerFileSystem::request`, which signs in again
-  when the token is rejected.
+Triggers on `play_states` count every change to a server file (playing,
+marking, undoing, marking in bulk) in `server_play_states.dirty`, in the same
+transaction, so no way of writing can be missed. What the import or the sync
+writes takes its own mark back. The count stays until the server has the
+change, also across restarts.
+
+### Reporting playback
+
+While a server file plays, it is reported as direct play with the media source
+id: at the start, on pause, resume and seek, every 10 seconds while playing, and
+at the stop.
+The server's dashboard and plugins see it as usual. The same film played from a
+folder or a share is not reported. A failed report never disturbs playback.
+
+After a successful stop report the item is read again, saved as the last seen
+state and unmarked, unless it was changed here since the playback ended.
+
+### Sending and reading
+
+Both happen when a source comes online, the app opens or returns to the
+foreground and a scan finishes; sending also happens right after a change.
+Reading is at most once every 15 minutes, except after a full scan, which is
+what a scan the user starts is. An item that is playing is left alone.
+
+Sending, per marked item: read the item; set the watched flag with the played
+calls if it differs; write the position with the user data call
+(`POST /UserItems/{id}/UserData` on Jellyfin,
+`POST /Users/{uid}/Items/{id}/UserData` on Emby) if it differs; read the item
+again and keep that as the last seen state. Nothing is sent that the server
+already has.
+
+Reading lists the watched and the resumable movies and episodes of each imported
+library, 1000 a page. An item in neither list that had a state has been cleared
+on the server. That is only concluded for a library whose lists were read whole.
+
+| Server since last seen | Changed here | Result |
+|---|---|---|
+| same (positions within 1 s) | no | nothing |
+| same | yes | send |
+| changed | no | follow the server |
+| changed | yes | the later one; this device when the server gives no time |
+
+The server may keep something else than it was sent (it drops a position near
+the start, and counts one near the end as watched). The value read back is what
+it has, not a change, so nothing goes back and forth.
+
+### Versions and episodes
+
+The server keeps one state per item. Of an item with several versions, the one
+played last here is sent, and what is read goes to that one, or to the first
+version when none was played. An item cleared on the server is cleared on every
+version. A file holding several episodes is one item, and its state is theirs.
+
+### Removing a source
+
+What is unsent is sent first, for at most 3 seconds.
+
+### Testing against a server
+
+`a_real_server_and_the_library_agree` in `velox-library` runs only with
+`VELOX_JELLYFIN_URL`, `VELOX_JELLYFIN_USER` and `VELOX_JELLYFIN_PASSWORD` set.
+It changes the watch state of the longest film: use a server that can be
+restored.

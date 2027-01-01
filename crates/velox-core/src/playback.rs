@@ -7,11 +7,11 @@ use std::sync::{Arc, Mutex, Weak};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use tokio_util::sync::CancellationToken;
-use velox_library::PlayingSource;
+use velox_library::{PlaybackReporter, PlayingSource};
 use velox_protocol::{path_segments, MediaSource, ProtocolError};
 use velox_session::{
-    BoxFuture, MediaHold, MediaLocation, MediaResolver, OpenRequest, PlayerSession, PlayingMark,
-    PreviewIdentity, ResolvedMedia, SessionError, StartAt,
+    BoxFuture, MediaHold, MediaLocation, MediaResolver, OpenRequest, PlaybackWatch, PlayerSession,
+    PlayingMark, PreviewIdentity, ResolvedMedia, SessionError, StartAt,
 };
 use velox_sources::{AddressErrorCode, LocalFile};
 use velox_storage::VeloxDatabase;
@@ -268,6 +268,7 @@ impl Media {
                     SourceCompanions::new(core, source_id, folder, filename.clone(), segment);
                 let images = core.images.clone();
                 let core = Arc::downgrade(core);
+                let reporting = core.clone();
                 let mark: PlayingMark = Box::new(move || {
                     Box::new(ReadAfterPlaying {
                         core: core.clone(),
@@ -279,12 +280,46 @@ impl Media {
                     source,
                     filename: filename.clone(),
                 };
-                ResolvedMedia::new(location, filename)
+                let media = match file_id {
+                    Some(file_id) => {
+                        let core = reporting.clone();
+                        ResolvedMedia::new(location, filename.clone()).with_watch(Box::new(
+                            move || -> Box<dyn PlaybackWatch> {
+                                match core.upgrade() {
+                                    Some(core) => Box::new(Reported(core.server_progress.report(
+                                        &core.handle,
+                                        Arc::clone(&core.manager),
+                                        source_id,
+                                        file_id,
+                                    ))),
+                                    None => Box::new(Unreported),
+                                }
+                            },
+                        ))
+                    }
+                    None => ResolvedMedia::new(location, filename),
+                };
+                media
                     .with_playing_mark(mark)
                     .with_subtitle_provider(Arc::new(companions))
             }
         }
     }
+}
+
+/// A playback told to its media server, if the source is one.
+struct Reported(PlaybackReporter);
+
+impl PlaybackWatch for Reported {
+    fn at(&mut self, position_ms: u64, paused: bool) {
+        self.0.at(position_ms, paused);
+    }
+}
+
+struct Unreported;
+
+impl PlaybackWatch for Unreported {
+    fn at(&mut self, _: u64, _: bool) {}
 }
 
 /// Held while a server's file is playing; asks for its header when let go.

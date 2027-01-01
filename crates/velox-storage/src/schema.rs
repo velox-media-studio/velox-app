@@ -17,7 +17,7 @@ pub(crate) const RELEASED_V1_FINGERPRINT: i32 = 1120885151;
 
 /// The fingerprint of version 2, which is not released: while it may change, a
 /// database built from other statements is carried into a new one.
-pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = 1950610640;
+pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = 1921921347;
 
 const MIGRATION_V2: &str = r#"
 -- `Title (Year).mkv` for a media server file, whose path is made of ids.
@@ -47,9 +47,50 @@ CREATE TABLE server_play_states (
     position_ms INTEGER NOT NULL DEFAULT 0,
     watched INTEGER NOT NULL DEFAULT 0,
     last_played_at_epoch_sec INTEGER,
-    -- A change made here that the server has not been told about.
-    dirty INTEGER NOT NULL DEFAULT 0
+    -- Changes made here that the server has not been told about, counted so
+    -- that one made while sending is kept.
+    dirty INTEGER NOT NULL DEFAULT 0,
+    -- When the last of them was made.
+    changed_at_epoch_sec INTEGER NOT NULL DEFAULT 0,
+    -- Whether the columns above came from the server.
+    seen INTEGER NOT NULL DEFAULT 0
 );
+
+-- Every way of changing the playback state of a server file marks it. Writes
+-- that come from the server take the mark back in the same transaction.
+CREATE TRIGGER trg_play_states_server_insert
+AFTER INSERT ON play_states
+WHEN EXISTS (SELECT 1 FROM files f JOIN sources s ON s.id = f.source_id
+             WHERE f.id = NEW.file_id AND s.kind IN ('jellyfin', 'emby'))
+BEGIN
+    INSERT INTO server_play_states (file_id, dirty, changed_at_epoch_sec)
+    VALUES (NEW.file_id, 1, NEW.updated_at_epoch_sec)
+    ON CONFLICT (file_id) DO UPDATE SET
+        dirty = dirty + 1, changed_at_epoch_sec = excluded.changed_at_epoch_sec;
+END;
+
+CREATE TRIGGER trg_play_states_server_update
+AFTER UPDATE OF position_ms, watched, last_played_at_epoch_sec ON play_states
+WHEN EXISTS (SELECT 1 FROM files f JOIN sources s ON s.id = f.source_id
+             WHERE f.id = NEW.file_id AND s.kind IN ('jellyfin', 'emby'))
+BEGIN
+    INSERT INTO server_play_states (file_id, dirty, changed_at_epoch_sec)
+    VALUES (NEW.file_id, 1, NEW.updated_at_epoch_sec)
+    ON CONFLICT (file_id) DO UPDATE SET
+        dirty = dirty + 1, changed_at_epoch_sec = excluded.changed_at_epoch_sec;
+END;
+
+-- A file being removed is gone from `files` by now, so nothing is marked.
+CREATE TRIGGER trg_play_states_server_delete
+AFTER DELETE ON play_states
+WHEN EXISTS (SELECT 1 FROM files f JOIN sources s ON s.id = f.source_id
+             WHERE f.id = OLD.file_id AND s.kind IN ('jellyfin', 'emby'))
+BEGIN
+    INSERT INTO server_play_states (file_id, dirty, changed_at_epoch_sec)
+    VALUES (OLD.file_id, 1, CAST(strftime('%s', 'now') AS INTEGER))
+    ON CONFLICT (file_id) DO UPDATE SET
+        dirty = dirty + 1, changed_at_epoch_sec = excluded.changed_at_epoch_sec;
+END;
 
 CREATE TRIGGER trg_movies_server_cleanup
 AFTER DELETE ON movies

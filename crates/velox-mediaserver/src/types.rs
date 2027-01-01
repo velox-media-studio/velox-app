@@ -635,6 +635,8 @@ pub enum QueryDetail {
     LibraryNoPeople,
     /// Little more than the id, to find what was removed.
     IdsOnly,
+    /// Little more than the id and the user's playback state.
+    UserData,
 }
 
 /// HDR kind of a video stream.
@@ -675,6 +677,8 @@ pub struct ItemQuery {
     pub kinds: Vec<MediaKind>,
     /// `Some(true)` for watched, `Some(false)` for unwatched, `None` for either.
     pub watched: Option<bool>,
+    /// Only items with a saved position.
+    pub resumable: bool,
     /// Genre/category filter.
     pub genre: Option<String>,
     /// Production year filter.
@@ -701,6 +705,7 @@ impl Default for ItemQuery {
             limit: None,
             kinds: Vec::new(),
             watched: None,
+            resumable: false,
             genre: None,
             year: None,
             search_term: None,

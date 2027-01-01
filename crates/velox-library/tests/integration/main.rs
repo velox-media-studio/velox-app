@@ -26,4 +26,5 @@ mod progress_and_cancel;
 mod rematch;
 mod scenarios;
 mod second_run;
+mod server_progress;
 mod smoke;

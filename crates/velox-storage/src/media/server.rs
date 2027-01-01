@@ -716,7 +716,9 @@ fn write_files(
     Ok(written)
 }
 
-/// Takes over the server's state once, and records what it said every time.
+/// Takes over the server's state the first time a file is listed. What the
+/// server says later is compared with this by the progress sync, so a second
+/// listing must not replace it.
 fn write_played(
     tx: &Transaction<'_>,
     file_id: u64,
@@ -726,12 +728,18 @@ fn write_played(
     let Some(played) = file.played else {
         return Ok(());
     };
-    let seen: bool = tx.query_row(
-        "SELECT EXISTS (SELECT 1 FROM server_play_states WHERE file_id = ?1)",
-        params![file_id as i64],
-        |row| row.get(0),
-    )?;
-    if !seen && (played.watched || played.position_ms > 0) {
+    let (seen, dirty): (bool, i64) = tx
+        .query_row(
+            "SELECT seen, dirty FROM server_play_states WHERE file_id = ?1",
+            params![file_id as i64],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((false, 0));
+    if seen {
+        return Ok(());
+    }
+    if played.watched || played.position_ms > 0 {
         let local: Option<Option<i64>> = tx
             .query_row(
                 "SELECT last_played_at_epoch_sec FROM play_states WHERE file_id = ?1",
@@ -768,16 +776,19 @@ fn write_played(
         }
     }
     tx.execute(
-        "INSERT INTO server_play_states (file_id, position_ms, watched, last_played_at_epoch_sec)
-         VALUES (?1, ?2, ?3, ?4)
+        "INSERT INTO server_play_states
+            (file_id, position_ms, watched, last_played_at_epoch_sec, dirty, seen)
+         VALUES (?1, ?2, ?3, ?4, ?5, 1)
          ON CONFLICT (file_id) DO UPDATE SET
             position_ms = excluded.position_ms, watched = excluded.watched,
-            last_played_at_epoch_sec = excluded.last_played_at_epoch_sec",
+            last_played_at_epoch_sec = excluded.last_played_at_epoch_sec,
+            dirty = excluded.dirty, seen = 1",
         params![
             file_id as i64,
             played.position_ms as i64,
             played.watched,
             played.last_played_at_epoch_sec,
+            dirty,
         ],
     )?;
     Ok(())
