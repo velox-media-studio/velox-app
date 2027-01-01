@@ -25,6 +25,7 @@ mod flow;
 mod images;
 #[cfg(unix)]
 mod journey;
+mod matching;
 mod media_info;
 mod playback;
 mod playing;

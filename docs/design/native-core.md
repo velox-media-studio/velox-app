@@ -395,3 +395,42 @@ framework it links; an archive member nobody references is not linked in.
 The apps get `set_preview_listener`, `preview_at`, `preview_end` and
 `set_preview_policy` on the player, and `preview_cache_size(cache_dir)` and
 `clear_preview_cache(cache_dir)` without one, so a settings page can use them.
+
+## Fixing matches
+
+`core.matching()` returns `FfiMatching`: the list of files that were not
+recognized, searching, and every manual change to what a title was matched as.
+
+| Call | What it does |
+|---|---|
+| `review_list()` | Groups of unrecognized files with their candidates, muted ones included and flagged |
+| `search(text, year, kind)` | A title, a TMDB id (`#123` or five or more digits) or a `themoviedb.org` link |
+| `poster_request(path, width)` | A candidate's poster, through the image cache |
+| `current_match(target)` | What a movie or show is matched as, and its files |
+| `episode_table(files, show)` and `edit_episodes(table, edit)` | Which episode each file is |
+| `apply_movie`, `apply_show`, `apply_custom`, `split`, `restore_auto`, `set_muted` | The changes; each returns an undo token |
+| `undo(token)` | Takes back the latest change |
+| `check_metadata_key(key)` | Valid, rejected or unreachable; the key in use is left alone |
+| `retry_unrecognized()` | Looks the unmuted unrecognized files up again |
+
+**Rules**
+
+- Every change is one transaction. Metadata is fetched first; if that fails
+  nothing is written.
+- Changed files are marked `manual`, so later scans leave them alone. Watched
+  state belongs to files and is never touched. User files are never touched.
+- Only the latest change can be undone, and only until the app is restarted. It
+  expires when the same files, or the titles they moved between, were changed
+  again.
+- Episode numbers are computed in the core. The table is a plain value: the app
+  keeps the previous one to go back.
+- Files on media servers cannot be changed.
+- A title filled in by hand is a movie without a TMDB id. Its cover is stored in
+  the image cache and is never evicted.
+- For a later sync, `VeloxDatabase::list_manual_matches` gives each manual
+  decision with its source, path, target and time
+  (`files.match_changed_at_ms`, kept by a trigger).
+
+**How undo works.** The change is first run inside a savepoint to learn which
+movies and shows it touches, then rolled back. Their rows are copied, and the
+change is run again for real.
