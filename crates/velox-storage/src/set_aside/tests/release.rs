@@ -19,9 +19,17 @@ const ROWS: &str = "
         VALUES (1, 500, 1000, 5, 5);
     INSERT INTO track_choices (scope_id, slot, choice, source_id)
         VALUES ('file:1', 'audio', '{\"language\":\"eng\"}', 1);
+    INSERT INTO files (source_id, locator, duration_ms, first_seen_at_epoch_sec,
+                       probed, in_library)
+        VALUES (1, 'Films/b.mkv', 2000, 1, 1, 1);
+    INSERT INTO play_states (file_id, position_ms, duration_ms, watched, updated_at_epoch_sec)
+        VALUES (2, 0, 2000, 1, 6);
+    INSERT INTO pinned_folders (source_id, path) VALUES (1, 'Films');
+    INSERT INTO settings (key, value, updated_at_epoch_sec) VALUES ('playback.speed', '1.5', 1);
+    UPDATE movies SET match_status = 'manual';
 ";
 
-fn pre_release(path: &Path) {
+pub(super) fn pre_release(path: &Path) {
     let connection = Connection::open(path).unwrap();
     connection.execute_batch(PRE_RELEASE).unwrap();
     connection.execute_batch(ROWS).unwrap();
@@ -46,10 +54,13 @@ fn library(path: &Path) -> String {
         path,
         "SELECT concat_ws('|',
             (SELECT group_concat(name || '@' || address, ',') FROM sources),
-            (SELECT locator || ':' || duration_ms FROM files),
-            (SELECT title FROM movies),
+            (SELECT group_concat(locator || ':' || duration_ms, ',') FROM files),
+            (SELECT title || ' ' || match_status FROM movies),
             (SELECT file_id || '>' || movie_id FROM movie_files),
-            (SELECT position_ms || '/' || duration_ms FROM play_states),
+            (SELECT group_concat(position_ms || '/' || duration_ms || ' ' || watched, ',')
+                FROM play_states),
+            (SELECT source_id || ':' || path FROM pinned_folders),
+            (SELECT value FROM settings WHERE key = 'playback.speed'),
             (SELECT scope_id || ' ' || slot || ' ' || choice FROM track_choices))",
     )
 }
@@ -62,24 +73,32 @@ fn number(path: &Path, sql: &str) -> i64 {
 }
 
 #[test]
-fn a_released_database_is_opened_as_it_is() {
+fn a_released_database_is_upgraded_where_it_is() {
     let folder = Folder::new();
     let path = folder.database();
-    drop(VeloxDatabase::open(&path).unwrap());
-    Connection::open(&path)
-        .unwrap()
-        .execute_batch(ROWS)
-        .unwrap();
+    let mut connection = Connection::open(&path).unwrap();
+    schema::migrate_to_v1(&mut connection).unwrap();
+    connection.execute_batch(ROWS).unwrap();
+    drop(connection);
+    let before = folder.0.join("before.sqlite");
+    fs::copy(&path, &before).unwrap();
+
+    set_aside_if_stale(&path).unwrap();
+    assert_eq!(fs::read(&path).unwrap(), fs::read(&before).unwrap());
+
+    let mut connection = Connection::open(&path).unwrap();
+    schema::migrate(&mut connection).unwrap();
+    drop(connection);
+    // Every row of every table, in the columns version 1 has.
     assert_eq!(
-        number(&path, "PRAGMA application_id"),
-        i64::from(schema::RELEASED_V1_FINGERPRINT)
+        super::carry::rows(&path, &before),
+        super::carry::rows(&before, &before)
     );
-    let before = library(&path);
 
     drop(VeloxDatabase::open(&path).unwrap());
-
     assert!(folder.set_aside().is_empty());
-    assert_eq!(library(&path), before);
+    assert_eq!(library(&path), library(&before));
+    assert_eq!(number(&path, "PRAGMA user_version"), 2);
 }
 
 #[test]
@@ -100,7 +119,7 @@ fn a_pre_release_library_is_carried_over() {
     assert_eq!(folder.set_aside().len(), 1);
     assert_eq!(
         number(&path, "PRAGMA application_id"),
-        i64::from(schema::RELEASED_V1_FINGERPRINT)
+        i64::from(schema::UNRELEASED_V2_FINGERPRINT)
     );
     // What the release added starts out filled.
     assert_eq!(number(&path, "SELECT count(DISTINCT uuid) FROM sources"), 2);
@@ -109,10 +128,6 @@ fn a_pre_release_library_is_carried_over() {
 
 #[test]
 fn a_pre_release_library_is_carried_before_it_is_upgraded() {
-    fn apply_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
-        tx.execute_batch("ALTER TABLE sources ADD COLUMN probe TEXT NOT NULL DEFAULT 'v2'")?;
-        Ok(())
-    }
     let folder = Folder::new();
     let path = folder.database();
     pre_release(&path);
@@ -123,15 +138,11 @@ fn a_pre_release_library_is_carried_before_it_is_upgraded() {
 
     // Version 1 is there already, so only the later step runs.
     let mut connection = Connection::open(&path).unwrap();
-    let steps = [schema::MigrationStep {
-        version: 2,
-        apply: apply_v2,
-    }];
-    schema::apply_migrations(&mut connection, &steps, 2).unwrap();
+    schema::migrate(&mut connection).unwrap();
     drop(connection);
 
     assert_eq!(library(&path), before);
-    assert_eq!(text(&path, "SELECT min(probe) FROM sources"), "v2");
+    assert_eq!(text(&path, "SELECT max(display_name) FROM files"), "");
     // An upgraded database is past replacing, whatever it was carried from.
     set_aside_if_stale(&path).unwrap();
     assert_eq!(folder.set_aside().len(), 1);
