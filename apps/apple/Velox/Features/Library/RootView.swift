@@ -107,6 +107,12 @@ struct RootView: View {
         .onChange(of: coreIsReady) {
             if coreIsReady { Task { await app.sources.store.refresh() } }
         }
+        // Load the playback library once the first page is up and has settled,
+        // so that the first play does not wait for it.
+        .task(id: app.sources.store.loaded) {
+            guard app.sources.store.loaded, (try? await Task.sleep(for: .seconds(1))) != nil else { return }
+            PlaybackLibrary.shared.preload()
+        }
         .task {
             connectSources()
             #if !os(macOS)

@@ -110,7 +110,7 @@ final class PlayerEngine: @unchecked Sendable {
                 NSLocalizedDescriptionKey: "Player session has been shut down."
             ])
         }
-        MpvSwiftBridge.ensureLinked()
+        try PlaybackLibrary.shared.load()
         let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
         var config = defaultPlayerConfig(platform: Self.platform)
         config.preferMetal = prefersMetal
