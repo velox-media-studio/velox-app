@@ -43,6 +43,7 @@
   "settings.t.date.today": "Hoje {1}",
   "settings.t.date.yesterday": "Ontem {1}",
   "settings.t.first.file": "Apenas abrir um arquivo",
+  "settings.t.first.skip": "Pular",
   "settings.t.first.local": "Em {1}",
   "settings.t.first.local.text": "Escolha uma pasta de {1}",
   "settings.t.first.share": "Compartilhamento de rede",

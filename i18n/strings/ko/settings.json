@@ -43,6 +43,7 @@
   "settings.t.date.today": "오늘 {1}",
   "settings.t.date.yesterday": "어제 {1}",
   "settings.t.first.file": "파일 하나만 열기",
+  "settings.t.first.skip": "건너뛰기",
   "settings.t.first.local": "{1}",
   "settings.t.first.local.text": "{1}에서 폴더 선택",
   "settings.t.first.share": "네트워크 공유",

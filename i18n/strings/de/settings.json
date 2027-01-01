@@ -43,6 +43,7 @@
   "settings.t.date.today": "Heute {1}",
   "settings.t.date.yesterday": "Gestern {1}",
   "settings.t.first.file": "Einfach eine Datei öffnen",
+  "settings.t.first.skip": "Überspringen",
   "settings.t.first.local": "Auf {1}",
   "settings.t.first.local.text": "Ordner von {1} auswählen",
   "settings.t.first.share": "Netzwerkfreigabe",
