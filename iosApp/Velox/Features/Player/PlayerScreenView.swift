@@ -270,6 +270,7 @@ struct PlayerScreenView: View {
         let stage = stageKey(kind, size: size, safe: safe)
         let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil)
         let side = page.panel != nil && tall == nil
+        let sideWidth: Double = if side, case .side(let width) = place.taken { width } else { 0 }
         let stalled = isStalled
         let words = UprightWords.of(model.currentItem, title: model.title, marked: model.hasMovingPicture, locale: locale)
         let frame = tall?.layer ?? CGRect(origin: .zero, size: size)
@@ -337,7 +338,8 @@ struct PlayerScreenView: View {
             }
             PlayerHUDLayer(
                 page: page, top: belowHeader ?? (kind == .phoneSideways ? 18 : max(54, safe.top + 8)),
-                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader)
+                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader,
+                toastTrailing: sideWidth)
             #if os(iOS)
             PlayerVolumeHost(levels: levels)
                 .frame(width: 1, height: 1)

@@ -196,7 +196,12 @@ final class PlayerPageState {
     func say(_ text: String) {
         toast = text
         toastTask?.cancel()
-        toastTask = expire(after: 1.9) { $0.toast = nil }
+        var stays = 1.9
+        #if DEBUG
+        // UI tests find a toast only once the app is idle, which playback delays.
+        if ProcessInfo.processInfo.arguments.contains("-veloxLongToasts") { stays = 40 }
+        #endif
+        toastTask = expire(after: stays) { $0.toast = nil }
     }
 
     func splash(forward: Bool, text: String) {
