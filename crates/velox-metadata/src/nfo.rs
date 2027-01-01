@@ -462,6 +462,16 @@ fn sanitize_xml(input: &str) -> String {
     let mut i = 0;
     while i < chars.len() {
         let ch = chars[i];
+        if ch == '<' && chars[i..].starts_with(&['<', '!', '[', 'C', 'D', 'A', 'T', 'A', '[']) {
+            // CDATA content is literal: copy it through unchanged.
+            let end = (i + 9..chars.len().saturating_sub(2))
+                .find(|&j| chars[j] == ']' && chars[j + 1] == ']' && chars[j + 2] == '>');
+            if let Some(end) = end {
+                out.extend(&chars[i..end + 3]);
+                i = end + 3;
+                continue;
+            }
+        }
         if ch == '&' {
             let rest: String = chars[i + 1..].iter().take(24).collect();
             let valid = if let Some(stripped) = rest.strip_prefix('#') {
@@ -536,14 +546,30 @@ fn local_name(raw: &[u8]) -> String {
     name.to_ascii_lowercase()
 }
 
-fn attribute_value(
-    reader: &Reader<&[u8]>,
-    element: &quick_xml::events::BytesStart<'_>,
-    key: &str,
-) -> Option<String> {
+/// Resolves one entity or character reference to the text it stands for.
+/// Unknown references are kept as literal text, like the rest of the parser.
+fn decode_general_ref(value: &quick_xml::events::BytesRef<'_>) -> String {
+    if let Ok(Some(ch)) = value.resolve_char_ref() {
+        return ch.to_string();
+    }
+    let name = value
+        .decode()
+        .map(|name| name.into_owned())
+        .unwrap_or_default();
+    match name.as_str() {
+        "amp" => "&".to_string(),
+        "lt" => "<".to_string(),
+        "gt" => ">".to_string(),
+        "quot" => "\"".to_string(),
+        "apos" => "'".to_string(),
+        _ => format!("&{name};"),
+    }
+}
+
+fn attribute_value(element: &quick_xml::events::BytesStart<'_>, key: &str) -> Option<String> {
     for attr in element.attributes().flatten() {
         if local_name(attr.key.as_ref()) == key {
-            if let Ok(value) = attr.decode_and_unescape_value(reader.decoder()) {
+            if let Ok(value) = attr.normalized_value(quick_xml::XmlVersion::Implicit1_0) {
                 return Some(value.trim().to_string());
             }
         }
@@ -587,7 +613,10 @@ fn is_scalar_field(name: &str) -> bool {
 
 fn parse_xml_documents(xml: &str) -> Result<Vec<NfoMetadata>, NfoError> {
     let mut reader = Reader::from_str(xml);
-    reader.config_mut().trim_text(true);
+    // Whitespace must survive event boundaries: a field's text can be split
+    // around CDATA sections and entity references. The whole value is trimmed
+    // once, when the element ends.
+    reader.config_mut().trim_text(false);
     reader.config_mut().check_end_names = false;
     reader.config_mut().allow_unmatched_ends = true;
     reader.config_mut().expand_empty_elements = false;
@@ -835,18 +864,17 @@ fn parse_xml_documents(xml: &str) -> Result<Vec<NfoMetadata>, NfoError> {
                     if name == "actor" && parent_is_root {
                         actor = Some(NfoActor::default());
                     } else if name == "uniqueid" && parent_is_root {
-                        uniqueid_type = attribute_value(&reader, &element, "type");
+                        uniqueid_type = attribute_value(&element, "type");
                     } else if name == "rating" {
-                        let max = attribute_value(&reader, &element, "max")
+                        let max = attribute_value(&element, "max")
                             .and_then(|value| value.parse::<f64>().ok())
                             .filter(|value| *value > 0.0)
                             .unwrap_or(10.0);
-                        let default =
-                            attribute_value(&reader, &element, "default").is_some_and(|value| {
-                                value.eq_ignore_ascii_case("true") || value == "1"
-                            });
+                        let default = attribute_value(&element, "default").is_some_and(|value| {
+                            value.eq_ignore_ascii_case("true") || value == "1"
+                        });
                         rating_attrs = Some(RatingAttrs {
-                            name: attribute_value(&reader, &element, "name"),
+                            name: attribute_value(&element, "name"),
                             max,
                             default,
                         });
@@ -867,12 +895,18 @@ fn parse_xml_documents(xml: &str) -> Result<Vec<NfoMetadata>, NfoError> {
                 }
             }
             Event::Text(value) => {
+                // Entity references arrive as separate `GeneralRef` events.
                 let decoded = value
-                    .unescape()
+                    .decode()
                     .map(|text| text.into_owned())
-                    .unwrap_or_else(|_| String::from_utf8_lossy(value.as_ref()).into_owned());
+                    .unwrap_or_default();
                 if current.is_some() {
                     text.push_str(&decoded);
+                }
+            }
+            Event::GeneralRef(value) => {
+                if current.is_some() {
+                    text.push_str(&decode_general_ref(&value));
                 }
             }
             Event::CData(value) => {

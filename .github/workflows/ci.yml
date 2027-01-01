@@ -102,8 +102,8 @@ jobs:
           echo "${sha256}  /tmp/${archive}" | sha256sum -c -
           tar -xzf "/tmp/${archive}" -C /tmp
           install -m 0755 "/tmp/cargo-deny-${version}-aarch64-unknown-linux-musl/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
-      - name: Check dependency licenses
-        run: cargo deny check licenses
+      - name: Check dependency licenses, bans and sources
+        run: cargo deny check licenses bans sources
 
       - name: Check the app's license list
         run: python3 iosApp/scripts/generate-licenses.py --check

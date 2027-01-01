@@ -536,6 +536,20 @@ fn explain_query_plans_use_indexes() {
         .iter()
         .any(|line| line.contains("idx_episode_files_show")));
 
+    // The state of the shows on a page: each play state is found by its file,
+    // not by reading those shows' files again for every play state.
+    let page_shows_sql = format!(
+        "WITH {} SELECT show_id FROM show_state",
+        crate::visibility::show_state_cte_for_ids(&[1, 2, 3])
+    );
+    let page_shows_plan = explain_plan(db, &page_shows_sql, &[]);
+    assert!(
+        page_shows_plan
+            .iter()
+            .any(|line| line.starts_with("SEARCH ps USING INTEGER PRIMARY KEY")),
+        "{page_shows_plan:?}"
+    );
+
     println!("recent: {recent_plan:?}");
     println!("long: {long_plan:?}");
     println!("continue_movies: {continue_movie_plan:?}");
