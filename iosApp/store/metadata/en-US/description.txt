@@ -1,4 +1,4 @@
-Velox plays your own video files. It comes with no movies or shows: you bring what you watch.
+Velox Player plays your own video files. It comes with no movies or shows: you bring what you watch.
 
 WHEREVER YOUR FILES ARE
 • Files on your iPhone or iPad
