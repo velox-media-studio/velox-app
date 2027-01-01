@@ -1,0 +1,1 @@
+lecteur,mkv,mp4,avi,mov,nas,smb,webdav,sous-titres,films,séries,réseau,hdr,4k,hevc

@@ -1,1 +1,1 @@
-video,mkv,mp4,avi,mov,nas,smb,webdav,subtitles,movies,tv,local,library,network
+video,mkv,mp4,avi,mov,nas,smb,webdav,subtitles,movies,tv,local,library,network,hdr,4k,srt,hevc,media

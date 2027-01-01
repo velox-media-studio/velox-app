@@ -1,0 +1,48 @@
+Velox Player riproduce i tuoi file video. Non contiene film né serie: quello che guardi lo porti tu.
+
+OVUNQUE SIANO I TUOI FILE
+• File e cartelle su iPhone o iPad
+• Cartelle condivise su un NAS o un computer (SMB)
+• Server WebDAV
+I dispositivi della rete locale compaiono da soli, oppure puoi scrivere un indirizzo. Velox legge soltanto i tuoi file: non li elimina, non li rinomina e non li sposta.
+
+LA TUA LIBRERIA
+• Scegli le cartelle e Velox le ordina in film e serie TV in base al nome dei file
+• Locandine e trame arrivano dalle immagini e dai file informativi accanto ai video
+• Filtra per anno, genere, non visti, 4K o HDR; ordina per nome, anno, voto o data di aggiunta
+• Cerca in tutta la libreria
+• Oppure lascia stare e sfoglia le cartelle
+
+RIPRENDI DA DOVE ERI
+• Ricorda il punto di ogni video
+• Ricorda la traccia audio e i sottotitoli scelti
+• Alla fine di un episodio passa al successivo
+
+IMMAGINE
+• MKV, MP4, MOV, AVI e altri formati comuni, fino al 4K
+• I video HDR sono mostrati in HDR sugli schermi compatibili, e un'etichetta te lo segnala
+• Rimuovi le bande nere, riempi o estendi, cambia le proporzioni, ruota
+• Luminosità, contrasto, colore, deinterlacciamento
+
+SOTTOTITOLI E AUDIO
+• Sottotitoli incorporati ed esterni, anche due insieme
+• Scegli dimensione, colore, bordo e posizione
+• Equalizzatore, volume potenziato e una modalità notte che smorza le esplosioni e fa risaltare i dialoghi
+• Aggiungi un file audio separato
+• Sposta sottotitoli o audio quando non sono sincronizzati
+
+A PORTATA DI DITO
+• Trascina la barra di avanzamento e guarda l'immagine in quel punto
+• Scorri per volume e luminosità, tocca due volte per saltare, tieni premuto per accelerare
+• Velocità di riproduzione, capitoli, loop A-B, fotogramma per fotogramma, timer di spegnimento
+• Playlist con riproduzione casuale e ripetizione
+• Guarda in orizzontale o in verticale
+• Ti avvisa quando la rete è lenta o assente, e riprende quando torna
+
+PRIVACY
+• Nessun account
+• Niente pubblicità, niente analisi
+• Le password del NAS restano nel portachiavi di sistema
+• Si collega solo agli archivi che aggiungi e non invia nulla altrove
+
+In 11 lingue, con tema chiaro e scuro. Velox è open source.

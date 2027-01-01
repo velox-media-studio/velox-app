@@ -1,0 +1,1 @@
+reproductor,mkv,mp4,avi,mov,nas,smb,webdav,subtítulos,películas,series,red,hdr,4k,hevc

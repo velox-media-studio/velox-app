@@ -1,36 +1,48 @@
 Velox Player plays your own video files. It comes with no movies or shows: you bring what you watch.
 
 WHEREVER YOUR FILES ARE
-• Files on your iPhone or iPad
+• Files and folders on your iPhone or iPad
 • Shared folders on a NAS or computer (SMB)
 • WebDAV servers
-Devices on your local network show up by themselves, or you can type an address.
+Devices on your local network show up by themselves, or you can type an address. Velox only reads your files: it never deletes, renames or moves them.
 
 A LIBRARY OF YOUR OWN
-• Pick folders and Velox sorts them into movies and shows
-• Posters and summaries are added for you
+• Pick folders and Velox sorts them into movies and shows by file name
+• Posters and summaries come from the pictures and info files next to your videos
+• Filter by year, genre, unwatched, 4K or HDR; sort by name, year, rating or date added
+• Search your whole library
 • Or skip all that and browse by folder
-• Search across your library
 
 PICK UP WHERE YOU LEFT OFF
 • Remembers your place in each video
 • Remembers the audio track and subtitles you chose
 • Plays the next episode when one ends
 
-PLAYBACK
-• MKV, MP4, MOV, AVI and other common formats
+PICTURE
+• MKV, MP4, MOV, AVI and other common formats, up to 4K
+• HDR video is shown as HDR on screens that support it, and a badge tells you when it is
+• Cut black bars, fill or stretch, change the aspect ratio, rotate
+• Brightness, contrast, color, deinterlacing
+
+SUBTITLES AND SOUND
 • Built-in and external subtitles, two at once if you like
+• Choose the size, color, outline and position
+• Equalizer, volume boost, and a night mode that tames explosions and lifts dialogue
+• Add a separate audio file
 • Nudge subtitles or sound when they are out of step
+
+AT YOUR FINGERTIPS
+• Drag the timeline and see the picture at that point
+• Swipe for volume and brightness, double-tap to skip, hold to speed up
 • Playback speed, chapters, A-B loop, frame by frame, sleep timer
-• Fit, fill or stretch, aspect ratio, rotation, picture adjustments, deinterlacing
-• Watch upright on iPhone
+• Playlists with shuffle and repeat
+• Watch sideways or upright
 • Tells you when the network is slow or gone, and resumes when it is back
 
 PRIVACY
 • No account
 • No ads, no analytics
 • NAS passwords are kept in the system keychain
+• Connects only to the storage you add, and sends nothing anywhere else
 
-Velox is open source.
-
-Movie and show information and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.
+In 11 languages, light and dark. Velox is open source.

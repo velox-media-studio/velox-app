@@ -1,0 +1,48 @@
+Velox Player spielt deine eigenen Videodateien ab. Filme oder Serien sind nicht dabei: Was du anschaust, bringst du selbst mit.
+
+EGAL, WO DEINE DATEIEN LIEGEN
+• Dateien und Ordner auf iPhone oder iPad
+• Freigegebene Ordner auf einem NAS oder Computer (SMB)
+• WebDAV-Server
+Geräte in deinem lokalen Netzwerk erscheinen von selbst, oder du gibst eine Adresse ein. Velox liest deine Dateien nur: Es löscht, benennt oder verschiebt nichts.
+
+DEINE EIGENE MEDIATHEK
+• Wähle Ordner aus, und Velox sortiert sie nach Dateinamen in Filme und Serien
+• Poster und Inhaltsangaben stammen aus den Bildern und Infodateien neben deinen Videos
+• Filtern nach Jahr, Genre, ungesehen, 4K oder HDR; sortieren nach Name, Jahr, Bewertung oder Hinzufügedatum
+• Die ganze Mediathek durchsuchen
+• Oder du lässt das weg und gehst durch die Ordner
+
+DORT WEITERSCHAUEN, WO DU WARST
+• Merkt sich die Stelle in jedem Video
+• Merkt sich die gewählte Audiospur und die Untertitel
+• Spielt nach einer Folge die nächste ab
+
+BILD
+• MKV, MP4, MOV, AVI und andere gängige Formate, bis 4K
+• HDR-Videos werden auf passenden Bildschirmen in HDR gezeigt, und ein Zeichen sagt dir, wann das so ist
+• Schwarze Balken entfernen, ausfüllen oder strecken, Seitenverhältnis ändern, drehen
+• Helligkeit, Kontrast, Farbe, Deinterlacing
+
+UNTERTITEL UND TON
+• Eingebettete und externe Untertitel, auf Wunsch zwei gleichzeitig
+• Größe, Farbe, Umriss und Position wählbar
+• Equalizer, Lautstärkeverstärkung und ein Nachtmodus, der Explosionen dämpft und Dialoge anhebt
+• Eine separate Audiodatei hinzufügen
+• Untertitel oder Ton nachjustieren, wenn sie nicht passen
+
+ALLES ZUR HAND
+• Auf der Zeitleiste ziehen und das Bild an dieser Stelle sehen
+• Wischen für Lautstärke und Helligkeit, doppelt tippen zum Springen, gedrückt halten für schneller
+• Wiedergabegeschwindigkeit, Kapitel, A-B-Schleife, Einzelbild, Sleep-Timer
+• Wiedergabelisten mit Zufallswiedergabe und Wiederholen
+• Im Querformat oder Hochformat schauen
+• Meldet, wenn das Netzwerk langsam ist oder ausfällt, und macht weiter, wenn es zurück ist
+
+DATENSCHUTZ
+• Kein Konto
+• Keine Werbung, keine Analyse
+• NAS-Passwörter liegen im Schlüsselbund des Systems
+• Verbindet sich nur mit dem Speicher, den du hinzufügst, und sendet sonst nirgendwohin etwas
+
+In 11 Sprachen, hell und dunkel. Velox ist Open Source.
