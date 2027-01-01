@@ -3,6 +3,8 @@
 pub mod adjust;
 pub mod bridge;
 pub mod config;
+#[cfg(unix)]
+pub mod mpv_c;
 pub mod state;
 
 pub use adjust::{
@@ -18,6 +20,8 @@ pub use config::{
     default_platform, platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig,
     PlayerPlatform, SubtitleConfig,
 };
+#[cfg(unix)]
+pub use mpv_c::{MpvCBridge, MpvEventSink, RawScreenshot};
 pub use state::{
     derive_video_info, ended_far_from_duration, error_from_mpv, mpv_error_text, parse_chapter_list,
     parse_display_size, parse_track_list, parse_video_params, player_error_kind,

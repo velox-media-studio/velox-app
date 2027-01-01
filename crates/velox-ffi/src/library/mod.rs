@@ -5,7 +5,7 @@
 
 mod browse;
 mod notify;
-mod progress;
+pub(crate) mod progress;
 mod types;
 mod watched;
 
