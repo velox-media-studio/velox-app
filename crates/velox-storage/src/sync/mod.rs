@@ -452,6 +452,9 @@ impl VeloxDatabase {
     /// removal an earlier outcome asked for not have happened.
     pub fn sync_pending_removals(&self) -> Result<Vec<u64>, StorageError> {
         self.sync_write(|conn, config| {
+            // Edits made here go into their records first, or the records
+            // would be written over them.
+            settle(conn, config)?;
             let mut statement =
                 conn.prepare("SELECT name FROM sync_records WHERE kind = 'source'")?;
             let names: BTreeSet<String> = statement

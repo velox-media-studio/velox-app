@@ -618,3 +618,25 @@ fn the_summary_counts_sources_titles_and_devices() {
     assert_eq!(summary.devices.len(), 2);
     assert_eq!(summary.devices.iter().filter(|d| d.this_device).count(), 1);
 }
+
+#[test]
+fn looking_for_missed_removals_keeps_an_edit_not_yet_sent() {
+    let (mut store, mut a, mut b) = pair();
+    a.add_source("share");
+    a.sync(&mut store, START_MS);
+    b.sync(&mut store, START_MS + MINUTE);
+    let copy = b.live_sources().remove(0);
+    b.at(START_MS + 2 * MINUTE);
+    b.db.update_source(
+        copy.id,
+        &SourceInput {
+            name: "Renamed here".into(),
+            ..smb("share")
+        },
+    )
+    .unwrap();
+
+    assert!(b.db.sync_pending_removals().unwrap().is_empty());
+
+    assert_eq!(b.live_sources()[0].name, "Renamed here");
+}
