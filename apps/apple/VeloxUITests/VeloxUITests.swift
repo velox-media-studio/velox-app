@@ -273,5 +273,32 @@ extension VeloxUITests {
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'episodeRow-'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 3), "Episode rows should remain responsive after fast scrolling")
     }
+
+    /// Skipping the first-run page is remembered, and adding a source stays a
+    /// tap away on the empty library.
+    @MainActor
+    func testSkippingTheFirstRunPageIsRemembered() {
+        let arguments = ["-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-uiLang", "zh-Hans",
+                         "-uiCase", "nosources", "-uiPrefs", "velox.uitest.firstrun"]
+        let app = XCUIApplication()
+        app.launchArguments = arguments
+        app.launch()
+        let skip = app.buttons["firstRunSkip"]
+        XCTAssertTrue(skip.waitForExistence(timeout: 20))
+        skip.tap()
+        let empty = app.staticTexts["libraryNoSource"]
+        XCTAssertTrue(empty.waitForExistence(timeout: 10))
+
+        app.terminate()
+        app.launchArguments = arguments + ["-uiKeepPrefs"]
+        app.launch()
+        XCTAssertTrue(empty.waitForExistence(timeout: 20))
+        XCTAssertFalse(app.staticTexts["firstRunTitle"].exists)
+        app.buttons["去添加"].firstMatch.tap()
+        let open = app.buttons["sourcesOpenFile"]
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        XCTAssertTrue(app.buttons["addShare"].firstMatch.waitForExistence(timeout: 10))
+    }
 }
 #endif

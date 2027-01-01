@@ -43,6 +43,7 @@
   "settings.t.date.today": "今日 {1}",
   "settings.t.date.yesterday": "昨日 {1}",
   "settings.t.first.file": "ファイルを1つ開く",
+  "settings.t.first.skip": "スキップ",
   "settings.t.first.local": "ローカル",
   "settings.t.first.local.text": "{1}からフォルダを選択",
   "settings.t.first.share": "ネットワーク共有",

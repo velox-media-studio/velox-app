@@ -43,6 +43,7 @@
   "settings.t.date.today": "今天 {1}",
   "settings.t.date.yesterday": "昨天 {1}",
   "settings.t.first.file": "只打开一个文件",
+  "settings.t.first.skip": "跳过",
   "settings.t.first.local": "本地",
   "settings.t.first.local.text": "从{1} 里选文件夹",
   "settings.t.first.share": "网络共享",
