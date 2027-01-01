@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 #[cfg(unix)]
 use velox_session::{
-    CFrameGrabberFactory, GrabOptions, PreviewEvent, PreviewListener, PreviewSetup,
+    CFrameGrabberFactory, FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame,
+    GrabberFactory, GrabberInfo, PreviewEvent, PreviewInput, PreviewListener, PreviewSetup,
 };
 use velox_session::{PreviewCache, PreviewPolicy, UnavailableReason};
 
@@ -108,6 +109,54 @@ pub struct FfiPreviewPolicy {
     pub fetch_ahead: bool,
 }
 
+/// The decoders for seek bar pictures and the black bar search, with a line in
+/// the device log when one opens or closes.
+#[cfg(unix)]
+pub(crate) fn grabber_factory() -> Arc<dyn GrabberFactory> {
+    Arc::new(LoggedFactory(CFrameGrabberFactory::new()))
+}
+
+#[cfg(unix)]
+struct LoggedFactory(CFrameGrabberFactory);
+
+#[cfg(unix)]
+impl GrabberFactory for LoggedFactory {
+    fn create(&self) -> Result<Arc<dyn FrameGrabber>, GrabError> {
+        Ok(Arc::new(LoggedGrabber(self.0.create()?)))
+    }
+}
+
+#[cfg(unix)]
+struct LoggedGrabber(Arc<dyn FrameGrabber>);
+
+#[cfg(unix)]
+impl FrameGrabber for LoggedGrabber {
+    fn open(
+        &self,
+        input: Arc<PreviewInput>,
+        options: GrabOptions,
+    ) -> Result<GrabberInfo, GrabError> {
+        let (hardware, side) = (options.hardware, options.longest_side);
+        let opened = self.0.open(input, options);
+        velox_player::mpv_log::info(|| {
+            format!(
+                "preview decoder open hardware={hardware} side={side} ok={}",
+                opened.is_ok()
+            )
+        });
+        opened
+    }
+
+    fn grab(&self, request: GrabRequest) -> Result<GrabbedFrame, GrabError> {
+        self.0.grab(request)
+    }
+
+    fn close(&self) {
+        self.0.close();
+        velox_player::mpv_log::info(|| "preview decoder closed".to_owned());
+    }
+}
+
 #[uniffi::export]
 impl FfiPlayerSession {
     /// Turns seek bar pictures on, or off with `None`. A playback library
@@ -118,7 +167,7 @@ impl FfiPlayerSession {
     ) -> Result<(), VeloxFfiError> {
         #[cfg(unix)]
         let setup = listener.map(|listener| PreviewSetup {
-            factory: Arc::new(CFrameGrabberFactory::new()),
+            factory: grabber_factory(),
             listener: Arc::new(Adapter(listener)),
             options: GrabOptions::default(),
         });

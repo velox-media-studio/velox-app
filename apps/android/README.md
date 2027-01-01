@@ -29,6 +29,7 @@ Then run the direct SDK builder:
 python3 apps/android/build.py debug            # debug APK (sample fallback + artwork)
 python3 apps/android/build.py debug --install -s emulator-5554
 python3 apps/android/build.py release          # R8 release APK
+python3 apps/android/build.py trial            # release build, arm64 only, debug-signed
 python3 apps/android/build.py test             # JVM unit tests
 python3 apps/android/build.py check-tv         # compile-check tv/ against shared/ only
 python3 apps/android/build.py lock             # re-resolve and rewrite dependencies.json
@@ -68,6 +69,11 @@ Useful environment variables:
   debug keystore is generated under `apps/android/build/keystore/`.
 
 ## Native libraries and bindings
+
+`release` and `trial` fail when a packaged ABI lacks `libmpv.so` or
+`libvelox_ffi.so`. `release --without-core-libraries` skips that check, to see
+that the release build compiles and shrinks where there are no native libraries.
+The APK it writes cannot play and must not be shipped.
 
 Run `./scripts/build-android.sh` to fetch `libmpv-android` (`libmpv.so` +
 `fonts.conf`), cross-compile `libvelox_ffi.so` for `arm64-v8a`, `armeabi-v7a`,
