@@ -49,3 +49,12 @@ i18n-sync:
 i18n-check:
     python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
     python3 scripts/i18n.py check
+
+# Regenerate platform theme files and sync design/ui.html from design/tokens.json
+theme-sync:
+    python3 design/scripts/theme.py sync
+
+# Validate design tokens, WCAG contrast, and confirm generated theme files are up to date
+theme-check:
+    python3 -m unittest discover -s design/scripts -p 'test_theme.py' -v
+    python3 design/scripts/theme.py check

@@ -53,6 +53,8 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | [`apps/windows/`](apps/windows/README.md) | Windows 原生壳（WinUI 3 + D3D11 `SwapChainPanel` HDR 合成） |
 | [`apps/linux/`](apps/linux/README.md) | Linux 原生壳（GTK4 + Libadwaita / `gtk4-rs` + Wayland HDR subsurface） |
 | [`apps/harmonyos/`](apps/harmonyos/README.md) | 鸿蒙 HarmonyOS NEXT 原生壳（ArkUI / ArkTS + `XComponent` `OHNativeWindow` HDR） |
+| [`design/`](design/README.md) | 跨平台设计 Token（`tokens.json`）、交互原型（`ui.html`）与主题同步脚本的单一数据源 |
+| [`i18n/`](i18n/README.md) | 跨平台多语言文案的单一数据源 |
 
 数据按这样送到播放器：
 

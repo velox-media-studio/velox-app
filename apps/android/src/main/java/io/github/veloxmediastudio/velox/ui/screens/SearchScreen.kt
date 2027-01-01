@@ -72,6 +72,7 @@ import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 
@@ -214,7 +215,7 @@ fun SearchScreen(
                                 .clickable { model.refresh() }
                                 .padding(horizontal = 20.dp, vertical = 10.dp),
                         ) {
-                            Text(stringResource(R.string.retry), color = colors.knob, style = VeloxType.button)
+                            Text(stringResource(R.string.retry), color = PlayInk, style = VeloxType.button)
                         }
                     }
                 }

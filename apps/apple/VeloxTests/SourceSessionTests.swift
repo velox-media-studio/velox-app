@@ -99,7 +99,7 @@ struct SourceMenuTests {
         session.togglePin(testFolder)
         await until { session.toast?.undo != nil }
         session.toast?.undo?()
-        await until { session.toast?.message == failed }
+        await until { session.toast?.text == failed }
     }
 
     @Test func aFailedFolderPickSaysSo() async {
@@ -107,7 +107,7 @@ struct SourceMenuTests {
         client.failsAdding = true
         let session = makeSession(client)
         session.addFolder(URL(fileURLWithPath: "/tmp/nothing"))
-        await until { session.toast?.message == failed }
+        await until { session.toast?.text == failed }
     }
 
     @Test func theCaptionSaysAListIsCutShort() {

@@ -748,7 +748,7 @@ private fun FilterPill(
     ) {
         Text(
             text = text,
-            color = if (selected) colors.knob else colors.tx,
+            color = if (selected) PlayInk else colors.tx,
             style = VeloxType.small.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
             maxLines = 1,
         )
@@ -966,7 +966,7 @@ private fun OfflineSourcesBanner(
                 ) {
                     Text(
                         text = if (retrying) stringResource(R.string.src_state_connecting) else stringResource(R.string.retry),
-                        color = colors.knob,
+                        color = PlayInk,
                         style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                     )
                 }
@@ -1025,7 +1025,7 @@ private fun LibraryEmptyBlock(
                     .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 24.dp, vertical = 12.dp),
             ) {
-                Text(actionLabel, color = colors.knob, style = VeloxType.button)
+                Text(actionLabel, color = PlayInk, style = VeloxType.button)
             }
         }
     }
@@ -1054,7 +1054,7 @@ private fun InlineEmptyCard(
                     .clickable(role = Role.Button, onClick = onAction)
                     .padding(horizontal = 20.dp, vertical = 10.dp),
             ) {
-                Text(actionLabel, color = colors.knob, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
+                Text(actionLabel, color = PlayInk, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
             }
         }
     }
@@ -1113,7 +1113,7 @@ fun ContinueAccessoryBar(
                     .background(colors.lp),
                 contentAlignment = Alignment.Center,
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play), tint = colors.knob, modifier = Modifier.size(20.dp))
+                Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.play), tint = PlayInk, modifier = Modifier.size(20.dp))
             }
         }
     }
