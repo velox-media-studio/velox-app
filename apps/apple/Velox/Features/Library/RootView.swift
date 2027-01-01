@@ -340,14 +340,15 @@ struct RootView: View {
                 Text(verbatim: app.sources.strings("sources"))
             }
             .tabPlacement(.sidebarOnly)
-            // Reached from the bottom of the sidebar, not from a row in it.
+            // A tab of the top bar. The sidebar has it at its foot instead of
+            // in a row, and the bar of a narrow window leaves it to the gear.
             if isPad {
                 Tab(value: AppTab.settings) {
                     SettingsScreen().modifier(pageTint)
                 } label: {
                     Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
                 }
-                .tabPlacement(.sidebarOnly)
+                .tabPlacement(sizeClass == .compact ? .sidebarOnly : .automatic)
                 .defaultVisibility(.hidden, for: .sidebar)
             }
         }

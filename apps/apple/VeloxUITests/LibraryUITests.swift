@@ -185,6 +185,15 @@ final class LibraryUITests: XCTestCase {
         XCTAssertFalse(settings.exists, "the sidebar covers an upright page")
         XCTAssertTrue(posters(app).firstMatch.isHittable)
 
+        // The top bar leads to the settings without the sidebar.
+        let settingsTab = app.buttons["设置"].firstMatch
+        XCTAssertTrue(settingsTab.waitForExistence(timeout: 8), "no settings in the top bar")
+        settingsTab.tap()
+        XCTAssertTrue(app.staticTexts["外观"].firstMatch.waitForExistence(timeout: 8))
+        keepScreenshot("ipad-upright-settings-tab")
+        app.buttons["媒体库"].firstMatch.tap()
+        XCTAssertTrue(posters(app).firstMatch.waitForExistence(timeout: 8))
+
         // Opened by hand, the sidebar stays until it is closed.
         let toggle = app.buttons["ToggleSideBar"].firstMatch
         XCTAssertTrue(toggle.waitForExistence(timeout: 8), app.debugDescription)
@@ -217,6 +226,7 @@ final class LibraryUITests: XCTestCase {
 
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(settings.waitForExistence(timeout: 8), "no sidebar after turning back")
+        XCTAssertFalse(app.cells.staticTexts["设置"].exists, "settings twice in the sidebar")
     }
 
     @MainActor
