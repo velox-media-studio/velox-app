@@ -81,14 +81,14 @@ public final class TVMetalLayerHost {
 public final class TVMetalHostView: UIView {
     private var host: TVMetalLayerHost?
 
-    override init(frame: CGRect) {
+    public override init(frame: CGRect) {
         super.init(frame: frame)
         backgroundColor = .black
         isOpaque = true
         isUserInteractionEnabled = false
     }
 
-    required init?(coder: NSCoder) { nil }
+    public required init?(coder: NSCoder) { nil }
 
     var surfaceScale: CGFloat {
         window?.screen.scale ?? (traitCollection.displayScale > 0 ? traitCollection.displayScale : 1)
@@ -101,13 +101,13 @@ public final class TVMetalHostView: UIView {
         }
     }
 
-    override func layoutSubviews() {
+    public override func layoutSubviews() {
         super.layoutSubviews()
         guard let host, window != nil else { return }
         host.update(bounds: bounds, scale: surfaceScale)
     }
 
-    override func didMoveToWindow() {
+    public override func didMoveToWindow() {
         super.didMoveToWindow()
         guard let host else { return }
         if window != nil {
