@@ -9,8 +9,8 @@ apps/apple/build/
 apps/apple/Frameworks/
 apps/apple/Generated/*
 !apps/apple/Generated/.gitkeep
-apps/android/src/main/jniLibs/
-apps/android/src/main/java/uniffi/
+apps/android/shared/jniLibs/
+apps/android/shared/kotlin/uniffi/
 apps/windows/bin/
 apps/windows/obj/
 apps/windows/Generated/
@@ -19,7 +19,7 @@ apps/harmonyos/build/
 apps/harmonyos/.hvigor/
 apps/harmonyos/oh_modules/
 apps/harmonyos/entry/build/
-apps/harmonyos/entry/.cxx/
+apps/harmonyos/entry/libs/
 apps/harmonyos/entry/oh_modules/
 
 __pycache__/

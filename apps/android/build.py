@@ -39,7 +39,9 @@ sys.dont_write_bytecode = True
 
 APP_ROOT = Path(__file__).resolve().parent
 REPO_ROOT = APP_ROOT.parent.parent
-SRC_ROOT = APP_ROOT / "src"
+SHARED_ROOT = APP_ROOT / "shared"
+MOBILE_ROOT = APP_ROOT / "mobile"
+TV_ROOT = APP_ROOT / "tv"
 BUILD_ROOT = APP_ROOT / "build"
 LOCK_PATH = APP_ROOT / "dependencies.json"
 PROGUARD_PATH = APP_ROOT / "proguard-rules.pro"
@@ -102,7 +104,6 @@ RUNTIME_DIRECT = [
     ("androidx.navigation3", "navigation3-runtime", "1.2.2"),
     ("androidx.navigation3", "navigation3-ui", "1.2.2"),
     ("dev.zacsweers.metro", "runtime", METRO_VERSION),
-    ("net.java.dev.jna", "jna", "5.15.0", "aar"),
     ("org.jetbrains.kotlin", "kotlin-stdlib", KOTLIN_VERSION),
 ]
 COMPILER_DIRECT = [
@@ -1344,7 +1345,7 @@ def create_jar_from_dir(source: Path, jar_path: Path) -> None:
 
 
 def _preprocess_main_manifest(variant: str, out_path: Path) -> None:
-    main = SRC_ROOT / "main" / "AndroidManifest.xml"
+    main = MOBILE_ROOT / "AndroidManifest.xml"
     require(main.is_file(), f"missing main manifest: {main}")
     tree = ET.parse(main)
     root = tree.getroot()
@@ -1395,26 +1396,45 @@ VARIANT_CONFIG = {
 }
 
 
-UNIFFI_BINDINGS_PATH = SRC_ROOT / "main" / "java" / "uniffi" / "velox_ffi" / "velox_ffi.kt"
+UNIFFI_BINDINGS_DIR = SHARED_ROOT / "kotlin" / "uniffi"
 
 
-def variant_sources(variant: str, *, include_uniffi: bool = False) -> list[Path]:
+def _package_roots(variant: str, scope: str = "mobile") -> list[Path]:
+    roots = [SHARED_ROOT, SHARED_ROOT / variant]
+    if scope == "mobile":
+        roots += [MOBILE_ROOT, MOBILE_ROOT / variant]
+    elif scope == "tv":
+        roots += [TV_ROOT, TV_ROOT / variant]
+    elif scope != "shared":
+        raise BuildError(f"unknown source scope: {scope}")
+    return roots
+
+
+def _is_within(path: Path, parent: Path) -> bool:
+    try:
+        path.relative_to(parent)
+        return True
+    except ValueError:
+        return False
+
+
+def variant_sources(variant: str, *, include_uniffi: bool = False, scope: str = "mobile") -> list[Path]:
     files: list[Path] = []
-    uniffi_resolved = UNIFFI_BINDINGS_PATH.resolve()
-    for sub in ("main", variant):
-        root = SRC_ROOT / sub / "java"
+    uniffi_resolved = UNIFFI_BINDINGS_DIR.resolve()
+    for base in _package_roots(variant, scope):
+        root = base / "kotlin"
         if root.is_dir():
             for path in sorted(root.rglob("*.kt")):
-                if not include_uniffi and path.resolve() == uniffi_resolved:
+                if not include_uniffi and _is_within(path.resolve(), uniffi_resolved):
                     continue
                 files.append(path)
     return files
 
 
-def variant_res_dirs(variant: str) -> list[Path]:
+def variant_res_dirs(variant: str, scope: str = "mobile") -> list[Path]:
     dirs = []
-    for sub in ("main", variant):
-        path = SRC_ROOT / sub / "res"
+    for base in _package_roots(variant, scope):
+        path = base / "res"
         if path.is_dir() and any(p.is_file() for p in path.rglob("*")):
             dirs.append(path)
     return dirs
@@ -1439,8 +1459,8 @@ def prepare_resources(cache: DiskCache, tools: AndroidTools, lock: dict, variant
     res_inputs = [(p, "lib") for p in libs["res_dirs"]]
     own_res = variant_res_dirs(variant)
     res_inputs += [(p, "own") for p in own_res]
-    main_manifest = SRC_ROOT / "main" / "AndroidManifest.xml"
-    variant_manifest = SRC_ROOT / variant / "AndroidManifest.xml"
+    main_manifest = MOBILE_ROOT / "AndroidManifest.xml"
+    variant_manifest = MOBILE_ROOT / variant / "AndroidManifest.xml"
     own_resource_files = sorted(
         (f for root in own_res for f in root.rglob("*") if f.is_file()),
         key=lambda f: str(f),
@@ -1596,25 +1616,25 @@ def kotlin_plugin_flags(plugins: list[Path]) -> list[str]:
 
 def compile_uniffi_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
                          artifact_paths: dict[str, Path], runtime: dict, jobs: int = 1) -> Path:
-    """Precompile generated UniFFI Kotlin bindings once without Compose/Metro/Serialization plugins."""
-    uniffi_kt = UNIFFI_BINDINGS_PATH
+    """Precompile generated UniFFI Kotlin JNI bindings once without Compose/Metro/Serialization plugins."""
+    uniffi_sources = sorted(UNIFFI_BINDINGS_DIR.rglob("*.kt")) if UNIFFI_BINDINGS_DIR.is_dir() else []
     require(
-        uniffi_kt.is_file(),
-        "UniFFI Kotlin bindings are missing (apps/android/src/main/java/uniffi/velox_ffi/velox_ffi.kt). "
+        bool(uniffi_sources),
+        "UniFFI Kotlin JNI bindings are missing (apps/android/shared/kotlin/uniffi/). "
         "Generate them with ./scripts/generate-bindings.sh or ./scripts/build-android.sh",
     )
     compiler_jars, _, _ = compiler_paths(artifact_paths, lock)
     uniffi_cp_jars = [
         path for coord, path in sorted(runtime["coord_jars"].items())
         if coord.startswith((
-            "net.java.dev.jna:jna:",
             "org.jetbrains.kotlin:kotlin-stdlib:",
             "org.jetbrains.kotlinx:kotlinx-coroutines-core",
             "org.jetbrains:annotations:",
         ))
     ]
     key = hash_parts(
-        "uniffi-v1", KOTLIN_VERSION, sha256_file(uniffi_kt),
+        "uniffi-v2", KOTLIN_VERSION,
+        [(str(p.relative_to(UNIFFI_BINDINGS_DIR)), sha256_file(p)) for p in uniffi_sources],
         [(p.name, p.stat().st_size) for p in uniffi_cp_jars],
     )
 
@@ -1630,7 +1650,7 @@ def compile_uniffi_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
             f"-Xbackend-threads={max(1, jobs)}",
             "-classpath", os.pathsep.join(classpath),
             "-d", str(classes),
-            str(uniffi_kt),
+            *[str(p) for p in uniffi_sources],
         ]
         run_cmd(cmd, env=tools.env, timeout=300)
         require(
@@ -1644,12 +1664,12 @@ def compile_uniffi_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
 
 def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
                          artifact_paths: dict[str, Path], runtime: dict, r_jar: Path,
-                         uniffi_jar: Path, jobs: int) -> Path:
-    sources = variant_sources(variant, include_uniffi=False)
-    require(bool(sources), f"no Kotlin sources found for {variant}")
+                         uniffi_jar: Path, jobs: int, scope: str = "mobile") -> Path:
+    sources = variant_sources(variant, include_uniffi=False, scope=scope)
+    require(bool(sources), f"no Kotlin sources found for {scope}/{variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     key = hash_parts(
-        "kotlin-v6", variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
+        "kotlin-v7", scope, variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
         lock_hash({k: lock[k] for k in ("runtime", "compiler")}),
         [sha256_file(p) for p in sources],
         r_jar, uniffi_jar,
@@ -1996,8 +2016,8 @@ def collect_jni(runtime: dict, variant: str) -> dict[str, Path]:
                 name = f"lib/{abi}/{so.name}"
                 require(name not in files, f"duplicate native library: {name}")
                 files[name] = so
-    for sub in ("main", variant):
-        jni_root = SRC_ROOT / sub / "jniLibs"
+    for base in _package_roots(variant):
+        jni_root = base / "jniLibs"
         for abi in ABIS:
             abi_dir = jni_root / abi
             if not abi_dir.is_dir():
@@ -2012,8 +2032,8 @@ def collect_assets(runtime: dict, variant: str) -> dict[str, Path]:
     for asset_root in runtime["asset_dirs"]:
         for path in sorted(p for p in asset_root.rglob("*") if p.is_file()):
             files["assets/" + path.relative_to(asset_root).as_posix()] = path
-    for sub in ("main", variant):
-        asset_root = SRC_ROOT / sub / "assets"
+    for base in _package_roots(variant):
+        asset_root = base / "assets"
         if asset_root.is_dir():
             for path in sorted(p for p in asset_root.rglob("*") if p.is_file()):
                 files["assets/" + path.relative_to(asset_root).as_posix()] = path
@@ -2064,9 +2084,9 @@ def _looks_like_resource(name: str) -> bool:
 def apk_source_hash(variant: str) -> str:
     """Hash app-owned native libraries and assets that are packaged into the APK."""
     roots = []
-    for sub in ("main", variant):
-        roots.append(SRC_ROOT / sub / "jniLibs")
-        roots.append(SRC_ROOT / sub / "assets")
+    for base in _package_roots(variant):
+        roots.append(base / "jniLibs")
+        roots.append(base / "assets")
     return hash_parts(*roots)
 
 
@@ -2278,7 +2298,7 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
     kotlin_dir = compile_kotlin_stage(cache, tools, lock, "debug", artifact_paths, runtime, r_jar, uniffi_jar, jobs)
     main_jar = kotlin_dir / "app-classes.jar"
 
-    test_sources = sorted((SRC_ROOT / "test" / "java").rglob("*.kt"))
+    test_sources = sorted((SHARED_ROOT / "test" / "kotlin").rglob("*.kt"))
     require(bool(test_sources), "no unit test sources found")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     combined_paths = dict(runtime["coord_jars"])
@@ -2332,8 +2352,8 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
 
 
 def check_tv(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -> None:
-    tv_sources = sorted((APP_ROOT / "tv").rglob("*.kt"))
-    require(bool(tv_sources), "no Android TV Kotlin sources found under apps/android/tv")
+    tv_sources = sorted((TV_ROOT / "kotlin").rglob("*.kt"))
+    require(bool(tv_sources), "no Android TV Kotlin sources found under apps/android/tv/kotlin")
     lock = load_dependency_lock()
     needed = ("runtime", "compiler", "manifest_merger")
     artifact_paths: dict[str, Path] = {}
@@ -2351,11 +2371,13 @@ def check_tv(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) ->
         uniffi_dir = uniffi_fut.result()
     r_jar = resources_dir / "R.jar"
     uniffi_jar = uniffi_dir / "uniffi-classes.jar"
-    kotlin_dir = compile_kotlin_stage(cache, tools, lock, "debug", artifact_paths, runtime, r_jar, uniffi_jar, jobs)
-    main_jar = kotlin_dir / "app-classes.jar"
+    shared_dir = compile_kotlin_stage(
+        cache, tools, lock, "debug", artifact_paths, runtime, r_jar, uniffi_jar, jobs, scope="shared",
+    )
+    shared_jar = shared_dir / "app-classes.jar"
 
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
-    classpath = [str(tools.android_jar), str(main_jar), str(uniffi_jar), str(r_jar)] + [
+    classpath = [str(tools.android_jar), str(shared_jar), str(uniffi_jar), str(r_jar)] + [
         str(p) for p in runtime["jars"]
     ]
     with tempfile.TemporaryDirectory(prefix="velox-tv-check-") as tmp_str:

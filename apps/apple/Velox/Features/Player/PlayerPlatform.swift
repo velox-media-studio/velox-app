@@ -169,8 +169,8 @@ final class PlayerTouchView: UIView {
             let command = UIKeyCommand(input: input, modifierFlags: [], action: #selector(pressed(_:)))
             command.wantsPriorityOverSystemBehavior = true
             // Holding L would go round the loop again and again.
-            // iOS 18 has no such setter and would throw, whatever the header says.
-            if input == "l", command.responds(to: #selector(setter: UIKeyCommand.repeatBehavior)) {
+            // UIKeyCommand.repeatBehavior is only present from iOS 26 onward.
+            if input == "l", #available(iOS 26, *) {
                 command.repeatBehavior = .nonRepeatable
             }
             return command
