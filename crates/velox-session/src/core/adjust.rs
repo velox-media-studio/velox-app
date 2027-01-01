@@ -11,8 +11,9 @@ use super::track_match::language_of;
 use super::*;
 use velox_player::{
     config::subtitle_font, config::SubtitleFont, needs_light_rendering, placed_properties,
-    selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitlePlacement,
-    SubtitleStyle, TrackType, VideoFit, LIGHT_RENDERING,
+    selected_secondary_subtitle, selected_subtitle, HwDecodeMode, MediaTrack, PictureSettings,
+    SeekMode, SoundSettings, SubtitlePlacement, SubtitleStyle, TrackType, VideoFit,
+    LIGHT_RENDERING,
 };
 use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
@@ -492,46 +493,26 @@ impl<R: Clone> SessionCore<R> {
                 .is_some_and(|a| a.phase == Phase::Loaded && !a.unloaded)
     }
 
-    /// Whether the shown subtitle is made of pictures rather than text.
-    fn shows_graphic_subtitle(&self) -> bool {
-        let Some(tracks) = self.attempt.as_ref().map(|a| &a.mirror.tracks) else {
-            return false;
-        };
-        let shown = selected_subtitle(tracks);
-        tracks.iter().any(|track| {
-            track.track_type == TrackType::Subtitle
-                && Some(track.id) == shown
-                && matches!(
-                    track.codec.as_deref(),
-                    Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub")
-                )
-        })
+    /// The subtitle track `selected` names among the player's.
+    fn subtitle_track(&self, selected: fn(&[MediaTrack]) -> Option<i64>) -> Option<&MediaTrack> {
+        let tracks = &self.attempt.as_ref()?.mirror.tracks;
+        let id = selected(tracks)?;
+        tracks
+            .iter()
+            .find(|track| track.track_type == TrackType::Subtitle && track.id == id)
     }
 
-    /// The font for the shown subtitle where the user chose none.
+    /// The font of text subtitles, both of them, where the user chose none: it
+    /// follows the language of the first.
     fn default_subtitle_font(&self) -> SubtitleFont {
-        let track = self.attempt.as_ref().and_then(|attempt| {
-            let tracks = &attempt.mirror.tracks;
-            let shown = selected_subtitle(tracks)?;
-            tracks
-                .iter()
-                .find(|track| track.track_type == TrackType::Subtitle && track.id == shown)
-        });
+        let track = self.subtitle_track(selected_subtitle);
         let language =
             track.and_then(|track| language_of(track.lang.as_deref(), track.title.as_deref()));
-        let mut font = subtitle_font(
+        subtitle_font(
             self.config.platform,
             &self.config.subtitle,
             language.as_deref(),
-        );
-        // Styled subtitles name their own fonts and sizes, which the factor of
-        // a font they do not use must not change.
-        let styled =
-            track.is_some_and(|track| matches!(track.codec.as_deref(), Some("ass" | "ssa")));
-        if styled && !self.config.subtitle.ass_override {
-            font.scale = 1.0;
-        }
-        font
+        )
     }
 
     /// The part of the picture to keep of the file in the player.
@@ -560,15 +541,15 @@ impl<R: Clone> SessionCore<R> {
             .unwrap_or_default()
     }
 
-    /// `sub-scale` for a cut picture, `None` where the usual value stands.
+    /// What text is multiplied by to make up for a picture cut shorter, `None`
+    /// where nothing is cut.
     ///
     /// The player sizes text by the picture's height, so text would shrink
     /// beside the people in a picture cut shorter, also when it is moved below
-    /// the picture. Filled text is sized by the window already, and subtitles
-    /// made of pictures are left as they are.
-    fn cut_text_scale(&self, graphic: bool, font: &SubtitleFont) -> Option<String> {
+    /// the picture. Filled text is sized by the window already.
+    fn cut_text_factor(&self) -> Option<f64> {
         let adjust = &self.adjust;
-        if graphic || adjust.picture.fit == VideoFit::Fill {
+        if adjust.picture.fit == VideoFit::Fill {
             return None;
         }
         let rect = self.crop_rect()?;
@@ -578,11 +559,30 @@ impl<R: Clone> SessionCore<R> {
             return None;
         }
         let turn = mirror.file_rotation + i64::from(adjust.picture.rotation);
-        let factor = cut_factor(rect, params.width, params.height, turn);
+        Some(cut_factor(rect, params.width, params.height, turn))
+    }
+
+    /// A subtitle property multiplied for text `factor` larger than usual.
+    fn text_scale(&self, font: &SubtitleFont, factor: f64) -> String {
+        let adjust = &self.adjust;
         let percent =
             f64::from(adjust.style.size_percent) * f64::from(adjust.placement.scale_percent);
-        let factor = factor * adjust.style.font_scale(font);
-        Some(format!("{:.2}", percent / 10_000.0 * factor))
+        format!(
+            "{:.2}",
+            percent / 10_000.0 * adjust.style.font_scale(font) * factor
+        )
+    }
+
+    /// `secondary-sub-scale`, `None` without a second subtitle. The player
+    /// draws the second one as plain text, whatever its format, so it is sized
+    /// like a first subtitle without styles of its own.
+    fn secondary_scale(&self, font: &SubtitleFont) -> Option<String> {
+        let track = self.subtitle_track(selected_secondary_subtitle)?;
+        Some(if is_graphic(track) {
+            format!("{:.2}", f64::from(self.adjust.style.size_percent) / 100.0)
+        } else {
+            self.text_scale(font, self.cut_text_factor().unwrap_or(1.0))
+        })
     }
 
     /// A search for black bars found, or changed, its answer.
@@ -640,9 +640,25 @@ impl<R: Clone> SessionCore<R> {
     }
 
     fn sync_settings(&mut self) {
-        let graphic = self.shows_graphic_subtitle();
-        let font = self.default_subtitle_font();
-        let text_scale = self.cut_text_scale(graphic, &font);
+        let shown = self.subtitle_track(selected_subtitle);
+        let graphic = shown.is_some_and(is_graphic);
+        // Styled subtitles name their own fonts and sizes.
+        let styled =
+            shown.is_some_and(|track| matches!(track.codec.as_deref(), Some("ass" | "ssa")));
+        let unstyled_font = self.default_subtitle_font();
+        let mut font = unstyled_font.clone();
+        // The factor of a font they do not use must not change them.
+        if styled && !self.config.subtitle.ass_override {
+            font.scale = 1.0;
+        }
+        // The playback library lays styled subtitles out over the whole
+        // picture when it is cut, overridden or not, and pictures keep their
+        // size, so only other text is made up for.
+        let cut_scale = self
+            .cut_text_factor()
+            .filter(|_| !graphic && !styled)
+            .map(|factor| self.text_scale(&font, factor));
+        let secondary = self.secondary_scale(&unstyled_font);
         let adjust = &self.adjust;
         let properties = placed_properties(
             &adjust.picture,
@@ -653,10 +669,11 @@ impl<R: Clone> SessionCore<R> {
         );
         let changed: Vec<_> = properties
             .into_iter()
-            .map(|(name, value)| match &text_scale {
+            .map(|(name, value)| match &cut_scale {
                 Some(scale) if name == "sub-scale" => (name, scale.clone()),
                 _ => (name, value),
             })
+            .chain(secondary.map(|scale| ("secondary-sub-scale", scale)))
             .chain([("video-crop", self.video_crop())])
             .filter(|(name, value)| adjust.sent.get(name) != Some(value))
             .collect();
@@ -746,4 +763,12 @@ mod cut_factor_tests {
         // The file's turn and the user's add up.
         assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 360), 1080.0 / 804.0);
     }
+}
+
+/// Whether a subtitle is made of pictures rather than text.
+fn is_graphic(track: &MediaTrack) -> bool {
+    matches!(
+        track.codec.as_deref(),
+        Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub")
+    )
 }

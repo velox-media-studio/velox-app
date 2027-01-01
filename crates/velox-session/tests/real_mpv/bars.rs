@@ -96,12 +96,16 @@ fn assert_cut(session: &PlayerSession, name: &str, [w, h, x, y]: [u32; 4]) {
 }
 
 fn assert_sub_scale(session: &PlayerSession, name: &str, wanted: f64) {
+    assert_scale(session, name, "sub-scale", wanted);
+}
+
+fn assert_scale(session: &PlayerSession, name: &str, property: &str, wanted: f64) {
     until(session, name, |s| {
-        read(s, "sub-scale")
+        read(s, property)
             .parse::<f64>()
             .is_ok_and(|scale| (scale - wanted).abs() < 0.006)
     });
-    println!("{name}: sub-scale {}", read(session, "sub-scale"));
+    println!("{name}: {property} {}", read(session, property));
 }
 
 #[test]
@@ -221,6 +225,64 @@ fn real_bars_are_cut_from_every_shape_and_restored() {
         (video.display_width, video.display_height) == (640, 360)
     });
     println!("plain: video-crop '{}'", read(session, "video-crop"));
+}
+
+#[test]
+fn real_cut_sizes_each_subtitle_by_its_own_format() {
+    let Some(lib) = require_libmpv() else { return };
+    let decoder = CFrameGrabberFactory::from_library(Path::new(&lib));
+    if decoder.create().is_err() {
+        eprintln!("skipped: the player library has no frame functions");
+        return;
+    }
+    let dir = TestDir::new("bars-subtitles");
+    let video = boxed(&dir, "lb.mp4", "640x268", "640:360:0:46", "", "yuv420p");
+    let text = "1\n00:00:00,000 --> 00:00:19,000\nHHHH\n";
+    let styled = "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n\
+        [V4+ Styles]\nFormat: Name, Fontname, Fontsize\nStyle: Default,Arial,20\n\n\
+        [Events]\nFormat: Layer, Start, End, Style, Text\n\
+        Dialogue: 0,0:00:00.00,0:00:19.00,Default,HHHH\n";
+    let store = Arc::new(InMemoryProgressStore::new());
+    let harness = RealSession::new(&lib, dir.path(), store, vec![]).expect("start mpv");
+    let session: &PlayerSession = harness.session.as_deref().expect("session");
+    session.set_bar_search(Arc::new(decoder));
+    set(session, true, false);
+    session
+        .open_local(&video, request(1, StartAt::Beginning, true))
+        .unwrap();
+    assert_cut(session, "cut", [640, 268, 0, 46]);
+    let add = |file: &str, content: &str| {
+        let path = dir.path().join(file);
+        std::fs::write(&path, content).expect("write subtitle");
+        session
+            .add_subtitle(SubtitleLocation::LocalPath(path), None, None, false)
+            .expect("add subtitle");
+        let title = file.split('.').next().unwrap();
+        let find = |s: &PlayerSession| {
+            let tracks = s.state().tracks;
+            let mut tracks = tracks.into_iter();
+            tracks.find(|track| track.title.as_deref() == Some(title))
+        };
+        until(session, file, |s| find(s).is_some());
+        find(session).unwrap().id
+    };
+    let plain = add("plain.srt", text);
+    let second = add("second.srt", text);
+    let styled = add("styled.ass", styled);
+    let [_, height, ..] = rect(&read(session, "video-crop")).unwrap();
+    let lost = 360.0 / f64::from(height);
+
+    session.select_subtitle_track(Some(plain)).unwrap();
+    session.select_secondary_subtitle(Some(second)).unwrap();
+    assert_sub_scale(session, "plain", lost);
+    assert_scale(session, "second", "secondary-sub-scale", lost);
+
+    session.select_subtitle_track(Some(styled)).unwrap();
+    assert_sub_scale(session, "styled", 1.0);
+    assert_scale(session, "second", "secondary-sub-scale", lost);
+
+    set(session, false, false);
+    assert_scale(session, "uncut", "secondary-sub-scale", 1.0);
 }
 
 #[test]
