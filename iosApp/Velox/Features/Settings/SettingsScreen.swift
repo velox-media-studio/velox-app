@@ -22,11 +22,12 @@ struct SettingsStart {
     var category = SettingsCategory.sources
     var showsSources = false
     var source: UInt64?
-    /// `connection`, `folders`, `certificate`, `remove` or `cache`.
+    /// `connection`, `folders`, `certificate`, `remove`, `cache`, `licenses` or
+    /// `license:name`.
     var action: String?
 
     #if DEBUG
-    /// `-uiSettings home|sources|playback|appearance|library|about|source[:id]` and, for
+    /// `-uiSettings home|sources|playback|appearance|library|about|licenses|license:name|source[:id]` and, for
     /// a source, `connection|folders|certificate|remove`.
     static func fromLaunch() -> SettingsStart {
         var start = SettingsStart()
@@ -37,6 +38,8 @@ struct SettingsStart {
         if let category = SettingsCategory(rawValue: parts[0]) { start.category = category }
         switch parts[0] {
         case "sources": start.showsSources = true
+        case "licenses": (start.category, start.action) = (.about, "licenses")
+        case "license": (start.category, start.action) = (.about, "license:" + (parts.count > 1 ? parts[1] : ""))
         case "cache": (start.category, start.action) = (.library, "cache")
         case "source", "connection", "folders", "certificate", "remove":
             start.showsSources = true
@@ -47,6 +50,13 @@ struct SettingsStart {
         return start
     }
     #endif
+
+    var showsLicenses: Bool { action?.hasPrefix("license") == true }
+
+    var license: LicenseList.Component? {
+        guard let action, action.hasPrefix("license:") else { return nil }
+        return LicenseList.bundled.components.first { "license:" + $0.name == action }
+    }
 
     static var initial: SettingsStart {
         #if DEBUG
@@ -92,6 +102,9 @@ private struct SettingsPhoneView: View {
     @State private var showsSources = SettingsStart.initial.showsSources
     @State private var source = SettingsStart.initial.source
 
+    @State private var showsLicenses = SettingsStart.initial.showsLicenses
+    @State private var license = SettingsStart.initial.license
+
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
 
     var body: some View {
@@ -112,8 +125,22 @@ private struct SettingsPhoneView: View {
             PlaybackSection()
             AppearanceSection()
             LibrarySection()
-            AboutSection()
+            AboutSection { showsLicenses = true }
         }
+        .navigationDestination(isPresented: $showsLicenses) {
+            SettingsPage(top: 7) {
+                LicenseListContent(back: { showsLicenses = false }) { license = $0 }
+            }
+            .hiddenNavigationBar()
+            .swipeBack()
+            .navigationDestination(item: $license) { component in
+                SettingsPage(top: 7) { LicenseTextContent(component: component) { license = nil } }
+                    .hiddenNavigationBar()
+                    .swipeBack()
+            }
+        }
+        // The about rows are at the end, for a launch that asks for them.
+        .defaultScrollAnchor(SettingsStart.initial.category == .about ? .bottom : .top)
         .task { app.sources.store.start() }
         .navigationDestination(isPresented: $showsSources) {
             SettingsPage(top: 7) {
@@ -173,6 +200,8 @@ private struct SettingsSplitView: View {
     @Environment(\.colorScheme) private var colorScheme
     @State private var category = SettingsStart.initial.category
     @State private var source = SettingsStart.initial.source
+    @State private var showsLicenses = SettingsStart.initial.showsLicenses
+    @State private var license = SettingsStart.initial.license
 
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
     private var palette: VeloxPalette { .palette(for: colorScheme) }
@@ -210,6 +239,8 @@ private struct SettingsSplitView: View {
                 Button {
                     category = item
                     source = nil
+                    showsLicenses = false
+                    license = nil
                 } label: {
                     SettingsRow(icon: item.icon, title: strings(item.rawValue))
                         .background(selected ? palette.hover : .clear)
@@ -233,6 +264,15 @@ private struct SettingsSplitView: View {
         if category == .sources, let source {
             SourceDetailView(id: source, top: top, leading: 28, trailing: 36) { self.source = nil }
                 .id(source)
+        } else if category == .about, let license {
+            SettingsPage(top: top, leading: 28, trailing: 36) {
+                LicenseTextContent(component: license) { self.license = nil }
+            }
+            .id(license.id)
+        } else if category == .about, showsLicenses {
+            SettingsPage(top: top, leading: 28, trailing: 36) {
+                LicenseListContent(back: { showsLicenses = false }) { license = $0 }
+            }
         } else {
             SettingsPage(top: top, leading: 28, trailing: 36) {
                 switch category {
@@ -246,7 +286,7 @@ private struct SettingsSplitView: View {
                 case .playback: PlaybackSection(top: 0)
                 case .appearance: AppearanceSection(top: 0)
                 case .library: LibrarySection(top: 0)
-                case .about: AboutSection(top: 0)
+                case .about: AboutSection(top: 0) { showsLicenses = true }
                 }
             }
         }
@@ -394,21 +434,44 @@ struct LibrarySection: View {
 
 struct AboutSection: View {
     var top: CGFloat = 26
+    let openLicenses: () -> Void
     @Environment(AppModel.self) private var app
+    @Environment(\.openURL) private var openURL
 
     private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
 
     private var version: String {
-        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+        func value(_ key: String) -> String { Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "" }
+        return strings("version.value", value("CFBundleShortVersionString"), value("CFBundleVersion"))
     }
 
     var body: some View {
         SettingsGroup(title: strings("about"), top: top) {
             SettingsRow(title: strings("version")) { SettingsValue(text: version, arrow: false) }
                 .accessibilityElement(children: .combine)
-            SettingsRow(title: strings("tmdb"), detail: strings("tmdb.notice"))
-                .accessibilityElement(children: .combine)
+                .accessibilityIdentifier("settingsVersion")
+            row("licenses", "settingsLicenses", action: openLicenses)
+            row("source", "settingsSourceCode") { openURL(AboutLinks.repository) }
+            row("privacy", "settingsPrivacy") { openURL(AboutLinks.privacy(app.locale)) }
+            row("help", "settingsHelp") { openURL(AboutLinks.help(app.locale)) }
+            // The logo stays smaller than the app's own mark, as TMDB asks.
+            SettingsRow(title: strings("tmdb"), detail: strings("tmdb.notice")) {
+                Image("TMDBLogo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(width: 70)
+                    .accessibilityLabel(Text(verbatim: "TMDB"))
+            }
+            .accessibilityElement(children: .combine)
         }
+    }
+
+    private func row(_ key: String, _ identifier: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            SettingsRow(title: strings(key)) { SettingsArrow() }
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
     }
 }
 
