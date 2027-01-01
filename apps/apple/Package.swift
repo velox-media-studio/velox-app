@@ -95,6 +95,7 @@ var package = Package(
                 "ArtworkPipelineTests.swift",
                 "FormattingTests.swift",
                 "GoldenVectorsTests.swift",
+                "LaunchCoverTests.swift",
                 "LibraryDataRuleTests.swift",
                 "LibraryPlaybackTests.swift",
                 "LoopRuleTests.swift",

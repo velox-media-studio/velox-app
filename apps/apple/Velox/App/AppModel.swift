@@ -18,6 +18,8 @@ final class AppModel {
     var playerPresented = false
     /// Sheets of adding or changing a source that are on screen.
     var openSourceSheets = 0
+    /// Kept here so that a window made later does not bring the cover back.
+    var launchCover: LaunchCover
     let sources: SourcesSession
     /// Whether the library knows the picture being opened to be taller than wide.
     private(set) var knownUpright: Bool?
@@ -47,6 +49,11 @@ final class AppModel {
         self.library = LibraryBrowseStore(client: browse)
         #endif
         self.configuration = configuration
+        #if DEBUG
+        launchCover = LaunchCover(arguments: ProcessInfo.processInfo.arguments)
+        #else
+        launchCover = LaunchCover()
+        #endif
         self.initialLibraryPath = initialLibraryPath
         self.core = core
         sources = .forLaunch(configuration, browse: browse, core: core)
