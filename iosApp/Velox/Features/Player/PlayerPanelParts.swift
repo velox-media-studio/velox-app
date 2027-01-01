@@ -294,7 +294,6 @@ struct PlayerValueRow: View {
     }
 }
 
-/// A switch with a line under its name.
 /// The last row of a list of tracks, which picks a file to add to it.
 struct PlayerAddRow: View {
     let title: String
@@ -317,6 +316,7 @@ struct PlayerAddRow: View {
     }
 }
 
+/// A switch with a line under its name.
 struct PlayerToggleRow: View {
     let title: String
     let note: String

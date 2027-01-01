@@ -56,7 +56,6 @@ public struct PlayerGestureMachine: Sendable {
         case volume(delta: Double)
         /// A tap while locked: only the unlock button comes up.
         case revealUnlock
-        /// Two fingers spread apart or drawn together.
     }
 
     public static let slop = 9.0
@@ -89,7 +88,6 @@ public struct PlayerGestureMachine: Sendable {
     }
 
     private var touch: Touch?
-    /// The distance between two fingers when the second came down.
     private var lastTap: (time: TimeInterval, zone: Zone)?
     private var chain: (time: TimeInterval, zone: Zone, total: Int)?
     private var hideAt: TimeInterval?
