@@ -1,0 +1,16 @@
+{
+  "string": [
+    {
+      "name": "module_desc",
+      "value": "Velox HarmonyOS NEXT entry module"
+    },
+    {
+      "name": "entry_ability_desc",
+      "value": "Main UIAbility for Velox"
+    },
+    {
+      "name": "entry_ability_label",
+      "value": "Velox"
+    }
+  ]
+}

@@ -50,7 +50,7 @@ pub fn build_main_window(
     let cache_dir = glib::user_cache_dir().join("velox");
     let _ = std::fs::create_dir_all(&cache_dir);
 
-    let hdr_label_for_state = hdr_label.clone();
+    let hdr_label_weak = glib::SendWeakRef::from(hdr_label.downgrade());
     let engine = LinuxPlayerEngine::start(backend, None, cache_dir, move |state| {
         let label_text = match state.video.hdr {
             HdrType::DolbyVision => "Dolby Vision",
@@ -59,9 +59,11 @@ pub fn build_main_window(
             HdrType::Hlg => "HLG",
             HdrType::Sdr => "SDR",
         };
-        let label = hdr_label_for_state.clone();
+        let label_weak = hdr_label_weak.clone();
         glib::idle_add_once(move || {
-            label.set_text(label_text);
+            if let Some(label) = label_weak.upgrade() {
+                label.set_text(label_text);
+            }
         });
     });
 

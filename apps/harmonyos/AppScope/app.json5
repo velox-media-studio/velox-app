@@ -2,8 +2,9 @@
   "app": {
     "bundleName": "io.github.veloxmediastudio.velox",
     "vendor": "velox-media-studio",
-    "versionCode": 1,
+    "versionCode": 1000000,
     "versionName": "0.1.0",
-    "label": "Velox"
+    "icon": "$media:app_icon",
+    "label": "$string:app_name"
   }
 }

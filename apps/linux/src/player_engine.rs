@@ -1,12 +1,12 @@
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use velox_player::{
-    linux_wayland_hdr_options, linux_x11_options, HdrType, MpvBridge, MpvCBridge, MpvEventSink,
+    linux_wayland_hdr_options, linux_x11_options, MpvBridge, MpvCBridge, MpvEventSink,
     PlayerConfig, PlayerEvent, PlayerListener, PlayerPlatform, PlayerState, PropertyValue,
     SeekMode,
 };
-use velox_session::{PlayerSession, SessionOptions, StartAt};
+use velox_session::{OpenRequest, PlayerSession, SessionOptions, StartAt};
 
 use crate::player_surface::LinuxVideoBackend;
 
@@ -50,7 +50,6 @@ pub struct LinuxPlayerEngine {
     mpv: Arc<MpvCBridge>,
     session: Arc<PlayerSession>,
     _sink: Arc<LinuxEventSink>,
-    last_hdr: Mutex<HdrType>,
 }
 
 impl LinuxPlayerEngine {
@@ -96,41 +95,38 @@ impl LinuxPlayerEngine {
             mpv,
             session,
             _sink: sink,
-            last_hdr: Mutex::new(HdrType::Sdr),
         })
     }
 
     pub fn open_local(&self, path: &str) -> Result<u64, String> {
+        let candidate = PathBuf::from(path);
+        let absolute = if candidate.is_absolute() {
+            candidate
+        } else {
+            std::fs::canonicalize(&candidate).unwrap_or(candidate)
+        };
+        let request = OpenRequest {
+            start_at: StartAt::Resume,
+            ..OpenRequest::default()
+        };
         self.session
-            .open_local(path, None, None, StartAt::Resume, false)
+            .open_local(absolute, request)
             .map_err(|e| e.to_string())
     }
 
     pub fn toggle_pause(&self) {
-        let state = self.session.state();
-        let _ = if state.paused {
-            self.session.play()
-        } else {
-            self.session.pause()
-        };
+        let _ = self.session.toggle_play_pause();
     }
 
     pub fn seek_relative_ms(&self, delta_ms: i64) {
-        let current = self.session.state().position_ms as i64;
-        let target = (current + delta_ms).max(0) as u64;
-        let _ = self.session.seek(target, SeekMode::Fast);
+        let _ = self.session.seek_relative(delta_ms, SeekMode::Fast);
     }
 
     /// Reads `(wl_display, wl_surface)` when running on the Wayland subsurface
     /// patched `libmpv` from `velox-mpv-builds`.
+    #[allow(dead_code)]
     pub fn wayland_handles(&self) -> Option<(i64, i64)> {
         self.mpv.wayland_handles().ok()
-    }
-
-    pub fn set_last_hdr(&self, hdr: HdrType) {
-        if let Ok(mut guard) = self.last_hdr.lock() {
-            *guard = hdr;
-        }
     }
 
     pub fn shutdown(&self) {

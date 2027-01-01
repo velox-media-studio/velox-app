@@ -14,7 +14,6 @@ namespace Velox.Windows.Player;
 /// </summary>
 public sealed class WindowsMpvEngine : IDisposable
 {
-    private const int MpvFormatString = 1;
     private const int MpvFormatInt64 = 4;
 
     private IntPtr _handle;
