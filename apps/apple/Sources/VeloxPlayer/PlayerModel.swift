@@ -333,7 +333,11 @@ public final class PlayerModel {
             isConnecting = false
             openGate.reset()
             status = .error
-            if case .failure(let error) = result { sourceFailure = error }
+            if let missing = PlaybackLibrary.shared.failure {
+                failOpen(missing.localizedDescription)
+            } else if case .failure(let error) = result {
+                sourceFailure = error
+            }
         case .reopen:
             dispatchSourceOpen(request, ticket: ticket, paused: paused)
         case .stop:
