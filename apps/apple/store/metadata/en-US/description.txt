@@ -7,8 +7,8 @@ WHEREVER YOUR FILES ARE
 Devices on your local network show up by themselves, or you can type an address.
 
 A LIBRARY OF YOUR OWN
-• Pick folders and Velox sorts them into movies and shows
-• Posters and summaries are added for you
+• Pick folders and Velox sorts them into movies and shows by file name
+• Posters and summaries come from the pictures and info files next to your videos
 • Or skip all that and browse by folder
 • Search across your library
 
@@ -30,7 +30,6 @@ PRIVACY
 • No account
 • No ads, no analytics
 • NAS passwords are kept in the system keychain
+• Connects only to the storage you add, and sends nothing anywhere else
 
 Velox is open source.
-
-Movie and show information and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.

@@ -10,5 +10,3 @@ How to try it with a local file:
 Network sources (SMB and WebDAV) connect to storage the user owns, such as a NAS at home, so they cannot be tried without one. A screen recording of adding a source, scanning it and playing a file is attached here: [SCREEN RECORDING LINK - TO BE FILLED IN]
 
 Local Network permission is used only to find and connect to those devices.
-
-Posters and summaries are looked up on TMDB (themoviedb.org) using the title and year taken from file names.

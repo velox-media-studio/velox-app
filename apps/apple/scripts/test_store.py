@@ -63,11 +63,17 @@ class Fake(BaseHTTPRequestHandler):
                               if i["type"] == "territories"])
         if len(parts) == 3 and parts[2] in lists:
             return self.page(self.children(lists[parts[2]], parts[1]))
-        if len(parts) == 1:
+        if parts[0] == "apps" and len(parts) == 2:
+            data = self.items[parts[1]]
+        elif len(parts) == 1:
             data = [i for i in self.items.values() if i["type"] == parts[0]]
         elif parts[2] in single:
             found = self.children(single[parts[2]], parts[1])
             data = found[0] if found else None
+        elif parts[2] == "build":
+            data = self.items.get(self.items[parts[1]].get("build"))
+        elif parts[2] == "items":
+            data = self.children("reviewSubmissionItems", parts[1])
         elif parts[2] in ("primaryCategory", "secondaryCategory"):
             chosen = self.items[parts[1]].get(parts[2])
             data = {"type": "appCategories", "id": chosen} if chosen else None
@@ -89,7 +95,9 @@ class Fake(BaseHTTPRequestHandler):
         related = list(data.get("relationships", {}).values())
         data["parent"] = related[0]["data"]["id"] if related else None
         data.setdefault("attributes", {})
-        if data["type"] == "appScreenshots":
+        if data["type"] == "reviewSubmissions":
+            data["attributes"]["state"] = "READY_FOR_REVIEW"
+        if data["type"] in ("appScreenshots", "appStoreReviewAttachments"):
             size = data["attributes"]["fileSize"]
             host = f"http://127.0.0.1:{self.server.server_port}"
             data["attributes"]["uploadOperations"] = [
@@ -107,6 +115,9 @@ class Fake(BaseHTTPRequestHandler):
     def do_PATCH(self):
         data = json.loads(self.body())["data"]
         self.writes.append(("PATCH", self.path, data))
+        if self.path.endswith("/relationships/build"):
+            self.items[self.path.split("/")[3]]["build"] = data["id"]
+            return self.reply({})
         item = self.items[data["id"]]
         item["attributes"].update(data.get("attributes", {}))
         for name, value in data.get("relationships", {}).items():
@@ -288,6 +299,137 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(b"".join(u[1] for u in Fake.uploads), png)
         self.assertEqual([u[2] for u in Fake.uploads], [None] * 3)
         self.assertTrue(Fake.writes[-1][2]["attributes"]["uploaded"])
+
+    def ready(self):
+        """Everything pushed and uploaded, with one processed build."""
+        self.notes("Ready to send.")
+        self.assertEqual(self.run_store("push", "--yes", "--content-rights")[0], 0)
+        folder = self.dir / "shots"
+        for locale in store.LOCALES:
+            (folder / locale).mkdir(parents=True)
+            for name, size in (("iphone", (1320, 2868)), ("ipad", (2064, 2752))):
+                (folder / locale / f"{name}.png").write_bytes(
+                    b"\x89PNG\r\n\x1a\n" + struct.pack(">I", 13) + b"IHDR"
+                    + struct.pack(">II", *size))
+        self.assertEqual(self.run_store("screenshots", "--yes", str(folder))[0], 0)
+        (self.dir / "review.mp4").write_bytes(b"v" * 50)
+        self.assertEqual(self.run_store(
+            "attach", "--yes", str(self.dir / "review.mp4"))[0], 0)
+        self.build("b1", "7", "VALID")
+        self.assertEqual(self.run_store("select-build", "--yes")[0], 0)
+
+    def build(self, ident, number, state):
+        Fake.items[ident] = {"type": "builds", "id": ident, "attributes": {
+            "version": number, "processingState": state, "expired": False,
+            "usesNonExemptEncryption": False, "uploadedDate": "2027-01-01T00:00:00Z"}}
+
+    def version(self):
+        return next(i for i in Fake.items.values() if i["type"] == "appStoreVersions")
+
+    def test_an_existing_version_is_changed_to_manual_release(self):
+        Fake.items["v"] = {"type": "appStoreVersions", "id": "v", "parent": "app",
+                           "attributes": {"appStoreState": "PREPARE_FOR_SUBMISSION",
+                                          "versionString": "1.0.0",
+                                          "releaseType": "AFTER_APPROVAL"}}
+        self.assertEqual(self.run_store("push", "--yes", contact=False)[0], 0)
+        self.assertEqual(Fake.items["v"]["attributes"]["releaseType"], "MANUAL")
+
+    def test_content_rights_only_with_the_switch_and_once(self):
+        self.run_store("push", "--yes")
+        self.assertFalse(self.sent("apps"))
+        code, out = self.run_store("plan", "--content-rights")
+        self.assertIn("content rights", out)
+        self.assertFalse(self.sent("apps"))
+        self.run_store("push", "--yes", "--content-rights")
+        self.run_store("push", "--yes", "--content-rights")
+        self.assertEqual(self.sent("apps"),
+                         [{"contentRightsDeclaration": "DOES_NOT_USE_THIRD_PARTY_CONTENT"}])
+
+    def test_attachment_is_uploaded_once_without_the_token(self):
+        self.run_store("push", "--yes")
+        video = self.dir / "review.mp4"
+        video.write_bytes(bytes(range(50)))
+        Fake.writes.clear()
+        self.assertEqual(self.run_store("attach", str(video))[0], 1)  # no --yes
+        self.assertEqual(Fake.writes, [])
+        code, out = self.run_store("attach", "--yes", str(video))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(b"".join(u[1] for u in Fake.uploads), video.read_bytes())
+        self.assertEqual([u[2] for u in Fake.uploads], [None] * 3)
+        self.assertTrue(Fake.writes[-1][2]["attributes"]["uploaded"])
+        Fake.writes.clear()
+        code, out = self.run_store("attach", "--yes", str(video))
+        self.assertEqual((code, Fake.writes), (0, []), out)
+        self.assertIn("kept", out)
+
+    def test_only_a_processed_build_is_chosen(self):
+        self.run_store("push", "--yes")
+        self.assertIn("no build", self.run_store("builds")[1])
+        self.build("b2", "8", "PROCESSING")
+        Fake.writes.clear()
+        code, out = self.run_store("select-build", "--yes")
+        self.assertEqual((code, Fake.writes), (1, []), out)
+        self.assertIn("PROCESSING", out)
+        self.build("b1", "7", "VALID")
+        self.assertEqual(self.run_store("select-build")[0], 1)  # no --yes
+        self.assertEqual(self.run_store("select-build", "--yes", "8")[0], 1)
+        self.assertEqual(self.run_store("select-build", "--yes")[0], 0)
+        self.assertEqual(self.version()["build"], "b1")
+        Fake.writes.clear()
+        self.assertIn("kept", self.run_store("select-build", "--yes")[1])
+        self.assertEqual(Fake.writes, [])
+
+    def test_status_lists_what_is_missing(self):
+        code, out = self.run_store("status")
+        self.assertEqual(code, 1, out)
+        self.assertIn("no editable version", out)
+        self.assertIn("content rights", out)
+        self.run_store("push", "--yes")
+        code, out = self.run_store("status")
+        for text in ("no build is chosen", "en-US: no iPhone screenshots",
+                     "zh-Hans: no iPad screenshots", "no attachment"):
+            self.assertIn(text, out)
+        self.assertEqual(self.sent("reviewSubmissions"), [])
+
+    def test_nothing_is_missing_after_every_step(self):
+        self.ready()
+        Fake.writes.clear()
+        code, out = self.run_store("status")
+        self.assertEqual((code, Fake.writes), (0, []), out)
+        self.assertIn("by hand", out)
+
+    def test_submit_needs_its_own_switch(self):
+        self.ready()
+        Fake.writes.clear()
+        for extra in ((), ("--yes",)):
+            code, out = self.run_store("submit", *extra)
+            self.assertEqual((code, Fake.writes), (0, []), out)
+            self.assertIn("would  submit it for review", out)
+        code, out = self.run_store("submit", "--yes-submit")
+        self.assertEqual(code, 0, out)
+        self.assertEqual([(m, b["type"]) for m, _, b in Fake.writes],
+                         [("POST", "reviewSubmissions"),
+                          ("POST", "reviewSubmissionItems"),
+                          ("PATCH", "reviewSubmissions")])
+        self.assertEqual(Fake.writes[-1][2]["attributes"], {"submitted": True})
+
+    def test_submit_goes_on_from_a_draft(self):
+        self.ready()
+        self.assertEqual(self.run_store("submit", "--yes-submit")[0], 0)
+        draft = next(i for i in Fake.items.values() if i["type"] == "reviewSubmissions")
+        Fake.writes.clear()
+        code, out = self.run_store("submit", "--yes-submit")
+        self.assertEqual((code, [m for m, _, _ in Fake.writes]), (0, ["PATCH"]), out)
+        draft["attributes"]["state"] = "IN_REVIEW"
+        Fake.writes.clear()
+        code, out = self.run_store("submit", "--yes-submit")
+        self.assertEqual((code, Fake.writes), (1, []), out)
+
+    def test_submit_refuses_while_something_is_missing(self):
+        self.run_store("push", "--yes")
+        Fake.writes.clear()
+        code, out = self.run_store("submit", "--yes-submit")
+        self.assertEqual((code, Fake.writes), (1, []), out)
 
     def test_token_only_goes_to_apple_or_this_computer(self):
         os.environ["VELOX_ASC_API"] = "https://example.com"

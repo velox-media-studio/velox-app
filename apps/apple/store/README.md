@@ -8,7 +8,8 @@ Texts and answers for App Store Connect, and `../scripts/store.py`, which sends 
 | `metadata/<locale>/icloud_paragraph.txt` | Added to the description only with `--with-icloud` |
 | `categories.json`, `age_rating.json` | Categories and the answer to every age rating question |
 | `availability.json` | Territories not sold in (by code), and whether new ones are added. The price is always free |
-| `review_notes.txt` | Notes for App Review; two links are still placeholders |
+| `review_notes.txt` | Notes for App Review |
+| `screenshots/` | How the screenshots and the review recording are made |
 
 ```sh
 python3 apps/apple/scripts/store.py check
@@ -16,6 +17,12 @@ python3 apps/apple/scripts/store.py plan --conf asc.conf --contact contact.conf
 python3 apps/apple/scripts/store.py push --yes --conf asc.conf --contact contact.conf
 python3 apps/apple/scripts/store.py register-bundle-id --yes --conf asc.conf
 python3 apps/apple/scripts/store.py screenshots --yes --conf asc.conf SHOTS_DIR
+python3 apps/apple/scripts/store.py attach --yes --conf asc.conf review.mp4
+python3 apps/apple/scripts/store.py builds --conf asc.conf
+python3 apps/apple/scripts/store.py select-build --yes --conf asc.conf [BUILD]
+python3 apps/apple/scripts/store.py status --conf asc.conf
+python3 apps/apple/scripts/store.py submit --conf asc.conf
+python3 apps/apple/scripts/store.py submit --yes-submit --conf asc.conf
 ```
 
 `asc.conf` holds `KEY_ID` and `ISSUER_ID`; `contact.conf` holds `FIRST_NAME`,
@@ -28,14 +35,36 @@ and copyright line alone. Review notes that still have a `TO BE FILLED IN`
 placeholder are not sent.
 
 Order for a new app: `register-bundle-id`, create the app on the website, `plan`,
-`push`, then `screenshots`.
+`push --content-rights`, `screenshots`, `attach`, upload a build,
+`select-build`, `status`, `submit`.
+
+`push` sets the version to be released by hand. `--content-rights` declares
+that the app has no third-party content. `submit` only says what it would do without
+`--yes-submit`, and refuses while `status` finds something missing. The App
+Privacy answers and the trader declaration are made on the website.
+
+## Screenshots and the review recording
+
+The films in them are made up: never use a real library, server name or address.
+Build once, then take everything on simulators of their own:
+
+```sh
+xcodebuild -project apps/apple/Velox.xcodeproj -scheme Velox -derivedDataPath DERIVED \
+  -destination 'generic/platform=iOS Simulator' build-for-testing
+SMBSERVER="python3 -I /path/to/smbserver.py" LIBRARY_EN=... LIBRARY_ZH=... \
+  apps/apple/store/screenshots/capture.sh DERIVED OUT iphone:en iphone:zh ipad:en ipad:zh record
+python3 apps/apple/store/screenshots/compose.py OUT/raw OUT/shots --sheet OUT/sheet.png
+```
+
+Each library needs films the test opens by name: `Fog Harbor` and `The Seventh
+Signal`, in Chinese `雾港` and `第七个信号`. The first has two subtitle tracks
+(English and Español; 简体中文 and English) and lasts over an hour.
 
 Tests: `cd apps/apple/scripts && python3 -m unittest test_store`
 
 ## Before submitting
 
-- The release build needs a TMDB key, or the description's posters and summaries are not true.
 - Not yet in the description, waiting for confirmation on a real device: HDR
   playback, sound effects and equalizer, subtitle style, black bar cropping,
   external audio files, preview pictures while dragging, quality badges.
-- Fill in the two placeholders in `review_notes.txt`.
+- `status` lists nothing as missing.
