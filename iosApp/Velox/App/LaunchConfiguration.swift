@@ -28,6 +28,8 @@ struct LaunchConfiguration: Sendable {
     #endif
 
     init(arguments: [String] = ProcessInfo.processInfo.arguments) {
+        // A release build takes nothing from launch arguments.
+        #if DEBUG
         func value(after flag: String) -> String? {
             guard let index = arguments.firstIndex(of: flag), arguments.indices.contains(index + 1) else { return nil }
             let next = arguments[index + 1]
@@ -50,7 +52,6 @@ struct LaunchConfiguration: Sendable {
         if let raw = value(after: "-uiSize") {
             self.dynamicTypeRaw = raw
         }
-        #if DEBUG
         if let raw = value(after: "-playFile") {
             self.playFile = raw
         }

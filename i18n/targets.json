@@ -8189,6 +8189,15 @@
         "key": "add_save"
       }
     },
+    "settings.t.help": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.help",
+        "positional": false
+      }
+    },
     "settings.t.inLibrary": {
       "domain": "settings",
       "args": [
@@ -8239,6 +8248,42 @@
       },
       "android": {
         "key": "settings_library"
+      }
+    },
+    "settings.t.licenses": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.licenses",
+        "positional": false
+      }
+    },
+    "settings.t.licenses.core": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.licenses.core",
+        "positional": false
+      }
+    },
+    "settings.t.licenses.lgpl": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.licenses.lgpl",
+        "positional": false
+      }
+    },
+    "settings.t.licenses.playback": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.licenses.playback",
+        "positional": false
       }
     },
     "settings.t.name": {
@@ -8365,6 +8410,15 @@
       },
       "android": {
         "key": "settings_preview_clear_title"
+      }
+    },
+    "settings.t.privacy": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.privacy",
+        "positional": false
       }
     },
     "settings.t.problem.certificateChanged": {
@@ -8621,6 +8675,15 @@
         "positional": false
       }
     },
+    "settings.t.source": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.source",
+        "positional": false
+      }
+    },
     "settings.t.sources": {
       "domain": "settings",
       "args": [],
@@ -8850,6 +8913,18 @@
       },
       "android": {
         "key": "settings_version"
+      }
+    },
+    "settings.t.version.value": {
+      "domain": "settings",
+      "args": [
+        "s",
+        "s"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.version.value",
+        "positional": true
       }
     },
     "sources.s.addSource": {

@@ -12,8 +12,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true
 unicode-normalization.workspace = true
-velox-metadata = { path = "../velox-metadata" }
 velox-model = { path = "../velox-model" }
+velox-naming = { path = "../velox-naming" }
 
 [dev-dependencies]
 velox-test-support = { path = "../velox-test-support" }

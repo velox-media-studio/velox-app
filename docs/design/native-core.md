@@ -395,3 +395,56 @@ framework it links; an archive member nobody references is not linked in.
 The apps get `set_preview_listener`, `preview_at`, `preview_end` and
 `set_preview_policy` on the player, and `preview_cache_size(cache_dir)` and
 `clear_preview_cache(cache_dir)` without one, so a settings page can use them.
+
+## Fixing matches
+
+`core.matching()` returns `FfiMatching`: the list of files that were not
+recognized, searching, and every manual change to what a title was matched as.
+
+| Call | What it does |
+|---|---|
+| `review_list()` | Groups of unrecognized files with their candidates, muted ones included and flagged |
+| `search(text, year, kind)` | A title, a TMDB id (`#123` or five or more digits) or a `themoviedb.org` link |
+| `poster_request(path, width)` | A candidate's poster, through the image cache |
+| `current_match(target)` | What a movie or show is matched as, and its files |
+| `episode_table(files, show)` and `edit_episodes(table, edit)` | Which episode each file is |
+| `apply_movie`, `apply_show`, `apply_custom`, `split`, `restore_auto`, `set_muted` | The changes; each returns an undo token |
+| `undo(token)` | Takes back the latest change |
+| `check_metadata_key(key)` | Valid, rejected or unreachable; the key in use is left alone |
+| `retry_unrecognized()` | Looks the unmuted unrecognized files up again |
+
+**Rules**
+
+- Every change is one transaction. Metadata is fetched first; if that fails
+  nothing is written.
+- Changed files are marked `manual`, so later scans leave them alone. Watched
+  state belongs to files and is never touched. User files are never touched.
+- Only the latest change can be undone, and only until the app is restarted. It
+  expires when the same files, or the titles they moved between, were changed
+  again.
+- Episode numbers are computed in the core. The table is a plain value: the app
+  keeps the previous one to go back.
+- Files on media servers cannot be changed.
+- A title filled in by hand is a movie without a TMDB id. Its cover is stored in
+  the image cache and is never evicted.
+- For a later sync, `VeloxDatabase::list_manual_matches` gives each manual
+  decision with its source, path, target and time
+  (`files.match_changed_at_ms`, kept by a trigger).
+
+**Specials.** A row keeps its regular `season` and `episode` while `special`
+is set, so unmarking it gives the row back. `special_number` is its number in
+season 0, and is known only when the name says so (`S00E03`, `SP2`), the file
+is already linked in season 0, or it was set with season 0. The app need not show
+it. A special without one is numbered after everything known: the metadata's
+season 0, the specials the library already has for other files, and the numbers
+given in the same change. A special the metadata does not describe is titled
+with the label in its name, else the tidied name, else the file name; an episode
+that has a title keeps it, and a refresh with no title does not clear it.
+
+**Waiting.** A show search looks up season counts together and waits two seconds
+at most for them. Applying a show fetches up to four seasons at once; one
+failure writes nothing.
+
+**How undo works.** The change is first run inside a savepoint to learn which
+movies and shows it touches, then rolled back. Their rows are copied, and the
+change is run again for real.

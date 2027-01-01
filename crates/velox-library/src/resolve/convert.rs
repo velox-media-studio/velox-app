@@ -32,7 +32,7 @@ pub(super) enum Converted {
 
 /// Regular seasons as `(season_number, episode_count)`, sorted, without
 /// specials or empty seasons.
-struct Layout<'a>(&'a [(u32, u32)]);
+pub(crate) struct Layout<'a>(pub(crate) &'a [(u32, u32)]);
 
 impl Layout<'_> {
     fn total(&self) -> u32 {
@@ -63,7 +63,7 @@ impl Layout<'_> {
     }
 
     /// The episode at a position counted across all regular seasons.
-    fn at(&self, position: u32) -> Option<(u32, u32)> {
+    pub(crate) fn at(&self, position: u32) -> Option<(u32, u32)> {
         if position == 0 {
             return None;
         }

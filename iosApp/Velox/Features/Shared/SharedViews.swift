@@ -600,18 +600,18 @@ struct DetailActionButton: View {
 }
 
 struct LibraryMoreMenu: View {
-    let supported: LibraryMoreActions
     let hasFileInfo: Bool
     let palette: VeloxPalette
     var fillWidth: Bool = false
     var minWidth: CGFloat? = nil
-    let onRematch: () -> Void
+    /// An item shows only when there is an action behind it.
+    var onRematch: (() -> Void)? = nil
     let onFileInfo: () -> Void
-    let onShowInSource: () -> Void
+    var onShowInSource: (() -> Void)? = nil
 
     var body: some View {
         Menu {
-            if supported.contains(.rematch) {
+            if let onRematch {
                 Button(action: onRematch) {
                     Label(LocalizedStringKey("detail.more.rematch"), systemImage: "arrow.triangle.2.circlepath")
                 }
@@ -621,7 +621,7 @@ struct LibraryMoreMenu: View {
                     Label(LocalizedStringKey("detail.more.fileInfo"), systemImage: "info.circle")
                 }
             }
-            if supported.contains(.showInSource) {
+            if let onShowInSource {
                 Button(action: onShowInSource) {
                     Label(LocalizedStringKey("detail.more.showInSource"), systemImage: "folder")
                 }

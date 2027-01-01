@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import threading
 import unittest
+import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest import mock
@@ -27,6 +28,18 @@ class Fake(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
+    def page(self, data):
+        """Two items of a list at a time, so the tool has to follow the links."""
+        path, _, query = self.path.partition("?")
+        start = int(dict(urllib.parse.parse_qsl(query)).get("cursor", 0))
+        body = {"data": data[start:start + 2], "links": {}}
+        if start + 2 < len(data):
+            body["links"]["next"] = (f"http://127.0.0.1:{self.server.server_port}"
+                                     f"{path}?cursor={start + 2}")
+        body["included"] = [i for i in self.items.values()
+                            if i["type"] == "appPricePoints"]
+        self.reply(body)
+
     def reply(self, body, code=200):
         raw = json.dumps(body).encode()
         self.send_response(code)
@@ -41,8 +54,20 @@ class Fake(BaseHTTPRequestHandler):
     def do_GET(self):
         self.tokens.append(self.headers["Authorization"])
         parts = self.path.split("?")[0].strip("/").split("/")[1:]
+        single = {"appAvailabilityV2": "appAvailabilities",
+                  "appPriceSchedule": "appPriceSchedules"}
+        lists = {"territoryAvailabilities": "territoryAvailabilities",
+                 "appPricePoints": "appPricePoints", "manualPrices": "appPrices"}
+        if parts == ["territories"]:
+            return self.page([i for i in self.items.values()
+                              if i["type"] == "territories"])
+        if len(parts) == 3 and parts[2] in lists:
+            return self.page(self.children(lists[parts[2]], parts[1]))
         if len(parts) == 1:
             data = [i for i in self.items.values() if i["type"] == parts[0]]
+        elif parts[2] in single:
+            found = self.children(single[parts[2]], parts[1])
+            data = found[0] if found else None
         elif parts[2] in ("primaryCategory", "secondaryCategory"):
             chosen = self.items[parts[1]].get(parts[2])
             data = {"type": "appCategories", "id": chosen} if chosen else None
@@ -57,7 +82,8 @@ class Fake(BaseHTTPRequestHandler):
         return self.rfile.read(int(self.headers.get("Content-Length", 0)))
 
     def do_POST(self):
-        data = json.loads(self.body())["data"]
+        document = json.loads(self.body())
+        data = document["data"]
         self.writes.append(("POST", self.path, data))
         data["id"] = f"new{len(self.writes)}"
         related = list(data.get("relationships", {}).values())
@@ -73,6 +99,9 @@ class Fake(BaseHTTPRequestHandler):
         if data["type"] == "appStoreVersions":
             data["attributes"]["appStoreState"] = "PREPARE_FOR_SUBMISSION"
         self.items[data["id"]] = data
+        for child in document.get("included", []):
+            child.update(id=data["id"] + child["id"], parent=data["id"])
+            self.items[child["id"]] = child
         self.reply({"data": data}, 201)
 
     def do_PATCH(self):
@@ -109,6 +138,12 @@ class StoreTest(unittest.TestCase):
             "age": {"type": "ageRatingDeclarations", "id": "age", "parent": "info",
                     "attributes": {}},
         }
+        for code in ("USA", "CHN", "FRA", "JPN", "SGP"):
+            Fake.items[code] = {"type": "territories", "id": code, "attributes": {}}
+        for number, amount in enumerate(("0.99", "1.99", "0.0")):
+            Fake.items[f"point{number}"] = {
+                "type": "appPricePoints", "id": f"point{number}", "parent": "app",
+                "attributes": {"customerPrice": amount}}
         Fake.writes, Fake.uploads, Fake.tokens = [], [], []
         server = ThreadingHTTPServer(("127.0.0.1", 0), Fake)
         threading.Thread(target=server.serve_forever, daemon=True).start()
@@ -158,7 +193,8 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(kinds, {"appInfos", "appInfoLocalizations",
                                  "ageRatingDeclarations", "appStoreVersions",
                                  "appStoreVersionLocalizations",
-                                 "appStoreReviewDetails"})
+                                 "appStoreReviewDetails", "appAvailabilities",
+                                 "appPriceSchedules"})
         self.assertFalse(any("whatsNew" in b["attributes"]
                              for _, _, b in Fake.writes if "attributes" in b))
         Fake.writes.clear()
@@ -201,6 +237,33 @@ class StoreTest(unittest.TestCase):
         code, out = self.run_store("check", "--offline")
         self.assertEqual(code, 0, out)
         self.assertIn("before submitting", out)
+
+    def territories(self):
+        return {i["relationships"]["territory"]["data"]["id"]: i
+                for i in Fake.items.values() if i["type"] == "territoryAvailabilities"}
+
+    def test_sold_everywhere_but_the_excluded_territories_and_free(self):
+        self.assertEqual(self.run_store("push", "--yes")[0], 0)
+        on = {c: i["attributes"]["available"] for c, i in self.territories().items()}
+        self.assertEqual(on, {"USA": True, "JPN": True, "SGP": True,
+                              "CHN": False, "FRA": False})
+        self.assertTrue(self.sent("appAvailabilities")[0]["availableInNewTerritories"])
+        schedule = next(b for _, _, b in Fake.writes if b["type"] == "appPriceSchedules")
+        price = next(i for i in Fake.items.values() if i["type"] == "appPrices")
+        self.assertEqual(price["relationships"]["appPricePoint"]["data"]["id"], "point2")
+        self.assertEqual(schedule["relationships"]["baseTerritory"]["data"]["id"], "USA")
+
+    def test_a_territory_that_differs_is_changed_back(self):
+        self.run_store("push", "--yes")
+        for code, item in self.territories().items():
+            item["attributes"]["available"] = code != "SGP"
+        Fake.writes.clear()
+        code, out = self.run_store("push", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertEqual(sorted(line.split("availability ")[1] for line in out.splitlines()
+                                if "availability " in line),
+                         ["CHN: off", "FRA: off", "SGP: on"])
+        self.assertEqual(len(Fake.writes), 3)
 
     def test_writes_need_yes(self):
         for command in ("push", "register-bundle-id", "screenshots"):
