@@ -608,7 +608,6 @@ struct RootView: View {
                 browse: app.browse,
                 initiallyShowQuality: app.configuration.page == .quality,
                 zoomNamespace: zoomNamespace,
-                moreActions: [],
                 onPlay: onPlay
             )
         case .show(let id):
@@ -618,7 +617,6 @@ struct RootView: View {
                 client: app.client,
                 browse: app.browse,
                 zoomNamespace: zoomNamespace,
-                moreActions: [],
                 onPlay: onPlay
             )
         case .player(let context):

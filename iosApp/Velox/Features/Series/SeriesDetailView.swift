@@ -24,7 +24,7 @@ struct SeriesDetailScreen: View {
         client: any LibraryClient,
         browse: any LibraryBrowseClient,
         zoomNamespace: Namespace.ID,
-        moreActions: LibraryMoreActions = [],
+        moreActions: LibraryMoreActions = LibraryMoreActions(),
         onPlay: @escaping (PlayerContext) -> Void
     ) {
         self.showId = showId
@@ -958,14 +958,13 @@ struct SeriesDetailLoadedView: View {
 
         if !allEpisodes.isEmpty {
             LibraryMoreMenu(
-                supported: moreActions,
                 hasFileInfo: allEpisodes.contains(where: { $0.file != nil }),
                 palette: palette,
                 fillWidth: isCompact,
                 minWidth: isCompact ? nil : 58,
-                onRematch: {},
+                onRematch: moreActions.rematch,
                 onFileInfo: onOpenFileInfo,
-                onShowInSource: {}
+                onShowInSource: moreActions.showInSource
             )
             .frame(maxWidth: isCompact ? .infinity : nil)
         }
