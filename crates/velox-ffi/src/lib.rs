@@ -195,9 +195,11 @@ pub fn parse_filename(file_name: String) -> FfiParsedFilename {
 pub enum FfiPlayerPlatform {
     Ios,
     Macos,
+    Tvos,
     Android,
     Windows,
     Linux,
+    HarmonyOs,
 }
 
 impl From<FfiPlayerPlatform> for PlayerPlatform {
@@ -205,9 +207,11 @@ impl From<FfiPlayerPlatform> for PlayerPlatform {
         match value {
             FfiPlayerPlatform::Ios => PlayerPlatform::Ios,
             FfiPlayerPlatform::Macos => PlayerPlatform::Macos,
+            FfiPlayerPlatform::Tvos => PlayerPlatform::Tvos,
             FfiPlayerPlatform::Android => PlayerPlatform::Android,
             FfiPlayerPlatform::Windows => PlayerPlatform::Windows,
             FfiPlayerPlatform::Linux => PlayerPlatform::Linux,
+            FfiPlayerPlatform::HarmonyOs => PlayerPlatform::HarmonyOs,
         }
     }
 }
@@ -217,9 +221,11 @@ impl From<PlayerPlatform> for FfiPlayerPlatform {
         match value {
             PlayerPlatform::Ios => FfiPlayerPlatform::Ios,
             PlayerPlatform::Macos => FfiPlayerPlatform::Macos,
+            PlayerPlatform::Tvos => FfiPlayerPlatform::Tvos,
             PlayerPlatform::Android => FfiPlayerPlatform::Android,
             PlayerPlatform::Windows => FfiPlayerPlatform::Windows,
             PlayerPlatform::Linux => FfiPlayerPlatform::Linux,
+            PlayerPlatform::HarmonyOs => FfiPlayerPlatform::HarmonyOs,
         }
     }
 }
@@ -302,6 +308,27 @@ pub struct SourceReadStats {
     pub slowest_ms: u64,
     pub reconnects: u64,
     pub reconnect_ms: u64,
+    /// Bytes per second while reads were outstanding; zero while unknown.
+    #[uniffi(default = 0)]
+    pub speed: u64,
+    /// Connections a file is being read over; zero for a source that only ever
+    /// uses one.
+    #[uniffi(default = 0)]
+    pub lanes: u32,
+    /// Bytes per second of each, the first connection first.
+    #[uniffi(default = [])]
+    pub lane_speeds: Vec<u64>,
+    /// Total speed before and after the last extra connection was tried.
+    #[uniffi(default = 0)]
+    pub trial_before: u64,
+    #[uniffi(default = 0)]
+    pub trial_after: u64,
+    /// Round trip to the server, measured while connecting.
+    #[uniffi(default = 0)]
+    pub rtt_ms: u64,
+    /// How long playback last waited for data, in milliseconds.
+    #[uniffi(default = 0)]
+    pub waited_ms: u64,
 }
 
 /// Subtitle rendering configuration.
@@ -352,6 +379,10 @@ pub struct FfiPlayerConfig {
     /// delays set for a file, and use them. Off keeps what is already stored.
     #[uniffi(default = true)]
     pub remember_tracks: bool,
+    /// Draw with Metal where `libmpv` has it. iOS and macOS only, and only a
+    /// session created with it reads it.
+    #[uniffi(default = false)]
+    pub prefer_metal: bool,
 }
 
 impl From<FfiPlayerConfig> for PlayerConfig {
@@ -367,6 +398,7 @@ impl From<FfiPlayerConfig> for PlayerConfig {
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
             remember_tracks: value.remember_tracks,
+            prefer_metal: value.prefer_metal,
         }
     }
 }
@@ -384,6 +416,7 @@ impl From<PlayerConfig> for FfiPlayerConfig {
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
             remember_tracks: value.remember_tracks,
+            prefer_metal: value.prefer_metal,
         }
     }
 }
@@ -933,6 +966,10 @@ pub struct FfiPlayerState {
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
+    /// While waiting for data, how much of the wait is still to go, from 1
+    /// down to 0.
+    #[uniffi(default = None)]
+    pub refill: Option<f64>,
     pub paused: bool,
     pub seeking: bool,
     pub seekable: bool,
@@ -966,6 +1003,9 @@ pub struct FfiPlayerState {
     /// The A-B loop. It runs once both ends are set.
     pub loop_start_ms: Option<u64>,
     pub loop_end_ms: Option<u64>,
+    /// What the picture is drawn through (`metal` or `moltenvk`).
+    #[uniffi(default = None)]
+    pub gpu_context: Option<String>,
 }
 
 impl Default for FfiPlayerState {
@@ -983,6 +1023,7 @@ impl From<PlayerState> for FfiPlayerState {
             position_ms: value.position_ms,
             duration_ms: value.duration_ms,
             buffered_ms: value.buffered_ms,
+            refill: value.refill,
             paused: value.paused,
             seeking: value.seeking,
             seekable: value.seekable,
@@ -998,6 +1039,7 @@ impl From<PlayerState> for FfiPlayerState {
             subtitle_delay_ms: value.subtitle_delay_ms,
             secondary_subtitle_track_id: value.secondary_subtitle_track_id,
             hwdec_active: value.hwdec_active,
+            gpu_context: value.gpu_context,
             tracks: value.tracks.into_iter().map(Into::into).collect(),
             active_audio_track_id: value.active_audio_track_id,
             active_subtitle_track_id: value.active_subtitle_track_id,
@@ -1238,10 +1280,8 @@ pub struct FfiRawScreenshot {
     pub data: Vec<u8>,
 }
 
-#[cfg(unix)]
 struct SessionEventSink(Weak<PlayerSession>);
 
-#[cfg(unix)]
 impl velox_player::MpvEventSink for SessionEventSink {
     fn on_event(&self, event: PlayerEvent) {
         if let Some(session) = self.0.upgrade() {
@@ -1256,24 +1296,21 @@ impl velox_player::MpvEventSink for SessionEventSink {
     }
 }
 
-/// Complete playback session exposed to Swift and Kotlin.
+/// Complete playback session exposed to Swift, Kotlin, and C#.
 #[derive(uniffi::Object)]
 pub struct FfiPlayerSession {
     inner: Arc<PlayerSession>,
     /// Set for a session that saves into the library.
     library: Option<Arc<velox_storage::VeloxDatabase>>,
     /// Present when this session owns a direct Rust `libmpv` C-ABI bridge.
-    #[cfg(unix)]
     native_mpv: Option<Arc<velox_player::MpvCBridge>>,
     /// Keeps the weak-forwarding event sink alive for the lifetime of the session.
-    #[cfg(unix)]
     _event_sink: Option<Arc<SessionEventSink>>,
 }
 
 impl Drop for FfiPlayerSession {
     fn drop(&mut self) {
         let _ = self.inner.close();
-        #[cfg(unix)]
         if let Some(mpv) = &self.native_mpv {
             mpv.terminate();
         }
@@ -1308,9 +1345,7 @@ impl FfiPlayerSession {
         Ok(Arc::new(Self {
             inner,
             library: None,
-            #[cfg(unix)]
             native_mpv: None,
-            #[cfg(unix)]
             _event_sink: None,
         }))
     }
@@ -1318,10 +1353,11 @@ impl FfiPlayerSession {
     /// Creates a session backed directly by Rust's `libmpv` C-ABI bridge.
     ///
     /// Resolves `libmpv` symbols dynamically at runtime (`RTLD_DEFAULT` on
-    /// Apple platforms, `libmpv.so` on Android/Linux), creates the mpv handle,
-    /// sets optional `initial_wid`, initializes `PlayerSession`, and starts the
-    /// Rust-owned `mpv_wait_event` thread. When `library` is `Some`, resume
-    /// positions and playback progress are persisted into that library database.
+    /// Apple platforms, `libmpv.so` on Android/Linux/HarmonyOS, `libmpv-2.dll`
+    /// on Windows), creates the mpv handle, sets optional `initial_wid`,
+    /// initializes `PlayerSession`, and starts the Rust-owned `mpv_wait_event`
+    /// thread. When `library` is `Some`, resume positions and playback progress
+    /// are persisted into that library database.
     #[uniffi::constructor]
     #[allow(clippy::too_many_arguments)]
     pub fn new_native(
@@ -1332,58 +1368,49 @@ impl FfiPlayerSession {
         debug_logs: bool,
         library: Option<Arc<library::FfiLibrary>>,
     ) -> Result<Arc<Self>, VeloxFfiError> {
-        #[cfg(not(unix))]
-        {
-            let _ = (
-                config,
-                listener,
-                cache_dir,
-                initial_wid,
-                debug_logs,
-                library,
-            );
-            Err(VeloxFfiError::Unsupported {
-                feature: "native libmpv C bridge".into(),
-            })
-        }
-        #[cfg(unix)]
-        {
-            let mpv = velox_player::MpvCBridge::open_default(initial_wid, debug_logs).map_err(
-                |detail| VeloxFfiError::Playback {
+        let mpv =
+            velox_player::MpvCBridge::open_default(initial_wid, debug_logs).map_err(|detail| {
+                VeloxFfiError::Playback {
                     kind: FfiPlayerErrorKind::Other,
                     code: 0,
                     detail,
-                },
-            )?;
-            let mut options = SessionOptions::new(config.into(), PathBuf::from(cache_dir));
-            let db = library.map(|lib| Arc::clone(&lib.db));
-            if let Some(ref db) = db {
-                options.progress_store = Arc::new(library::progress::DatabaseProgressStore::new(
-                    Arc::clone(db),
-                ));
-            }
-            let bridge: Arc<dyn MpvBridge> = Arc::clone(&mpv) as Arc<dyn MpvBridge>;
-            let inner = match PlayerSession::with_options(
-                bridge,
-                Arc::new(ListenerAdapter::new(listener)),
-                options,
-            ) {
-                Ok(session) => session,
-                Err(error) => {
-                    mpv.terminate();
-                    return Err(session_error(error));
                 }
-            };
-            inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
-            let event_sink = Arc::new(SessionEventSink(Arc::downgrade(&inner)));
-            mpv.start_event_loop(Arc::downgrade(&event_sink));
-            Ok(Arc::new(Self {
-                inner,
-                library: db,
-                native_mpv: Some(mpv),
-                _event_sink: Some(event_sink),
-            }))
+            })?;
+        let player_config: PlayerConfig = config.into();
+        if player_config.enable_hdr_passthrough {
+            // mpv 0.40+ option: keep display target colorspace aligned with HDR
+            // output; ignored safely on older libmpv builds.
+            let _ = mpv.try_set_option("target-colorspace-hint-mode", "target");
         }
+        let mut options = SessionOptions::new(player_config, PathBuf::from(cache_dir));
+        let db = library.map(|lib| Arc::clone(&lib.db));
+        if let Some(ref db) = db {
+            options.progress_store = Arc::new(library::progress::DatabaseProgressStore::new(
+                Arc::clone(db),
+            ));
+        }
+        let bridge: Arc<dyn MpvBridge> = Arc::clone(&mpv) as Arc<dyn MpvBridge>;
+        let inner = match PlayerSession::with_options(
+            bridge,
+            Arc::new(ListenerAdapter::new(listener)),
+            options,
+        ) {
+            Ok(session) => session,
+            Err(error) => {
+                mpv.terminate();
+                return Err(session_error(error));
+            }
+        };
+        #[cfg(unix)]
+        inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
+        let event_sink = Arc::new(SessionEventSink(Arc::downgrade(&inner)));
+        mpv.start_event_loop(Arc::downgrade(&event_sink));
+        Ok(Arc::new(Self {
+            inner,
+            library: db,
+            native_mpv: Some(mpv),
+            _event_sink: Some(event_sink),
+        }))
     }
 
     /// Opens an absolute local path directly in mpv, bypassing the proxy.
@@ -1715,6 +1742,13 @@ impl FfiPlayerSession {
             slowest_ms: stats.slowest_ms,
             reconnects: stats.reconnects,
             reconnect_ms: stats.reconnect_ms,
+            speed: stats.speed,
+            lanes: stats.link.lanes,
+            lane_speeds: stats.link.lane_speeds[..stats.link.lanes as usize].to_vec(),
+            trial_before: stats.link.trial_before,
+            trial_after: stats.link.trial_after,
+            rtt_ms: stats.link.rtt_ms,
+            waited_ms: self.inner.last_wait_ms(),
         }
     }
 
@@ -1745,7 +1779,6 @@ impl FfiPlayerSession {
     /// (it releases the handle and runs the same shutdown via `Drop`).
     pub fn shutdown(&self) -> Result<(), VeloxFfiError> {
         let result = self.inner.close().map_err(session_error);
-        #[cfg(unix)]
         if let Some(mpv) = &self.native_mpv {
             mpv.terminate();
         }
@@ -1760,7 +1793,6 @@ impl FfiPlayerSession {
         vo: Option<String>,
         force_window: bool,
     ) -> Result<(), VeloxFfiError> {
-        #[cfg(unix)]
         if let Some(mpv) = &self.native_mpv {
             return mpv
                 .attach_window(wid, vo.as_deref(), force_window)
@@ -1770,8 +1802,6 @@ impl FfiPlayerSession {
                     detail,
                 });
         }
-        #[cfg(not(unix))]
-        let _ = (wid, vo, force_window);
         Err(VeloxFfiError::Unsupported {
             feature: "attach_window requires new_native session".into(),
         })
@@ -1780,7 +1810,6 @@ impl FfiPlayerSession {
     /// Detaches the native surface cleanly (`vo = null`, `wid = 0`) on a
     /// session created with `new_native`.
     pub fn detach_window(&self) -> Result<(), VeloxFfiError> {
-        #[cfg(unix)]
         if let Some(mpv) = &self.native_mpv {
             return mpv
                 .detach_window()
@@ -1795,10 +1824,48 @@ impl FfiPlayerSession {
         })
     }
 
+    /// Returns mpv's `display-swapchain` (`IDXGISwapChain*` pointer on Windows
+    /// `--d3d11-output-mode=composition`, mpv 0.41+) for binding to WinUI 3
+    /// `SwapChainPanel`.
+    pub fn display_swapchain(&self) -> Result<i64, VeloxFfiError> {
+        if let Some(mpv) = &self.native_mpv {
+            return mpv
+                .display_swapchain()
+                .map_err(|detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                });
+        }
+        Err(VeloxFfiError::Unsupported {
+            feature: "display_swapchain requires new_native session".into(),
+        })
+    }
+
+    /// Updates `d3d11-composition-size` in physical pixels for Windows
+    /// DirectComposition (`SwapChainPanel`) HDR output.
+    pub fn set_d3d11_composition_size(
+        &self,
+        width_px: u32,
+        height_px: u32,
+    ) -> Result<(), VeloxFfiError> {
+        if let Some(mpv) = &self.native_mpv {
+            return mpv
+                .set_d3d11_composition_size(width_px, height_px)
+                .map_err(|detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                });
+        }
+        Err(VeloxFfiError::Unsupported {
+            feature: "set_d3d11_composition_size requires new_native session".into(),
+        })
+    }
+
     /// Captures the last presented window frame via `screenshot-raw window rgba`
     /// on a session created with `new_native`.
     pub fn screenshot_raw_window(&self) -> Result<FfiRawScreenshot, VeloxFfiError> {
-        #[cfg(unix)]
         if let Some(mpv) = &self.native_mpv {
             let shot = mpv
                 .screenshot_raw_window()

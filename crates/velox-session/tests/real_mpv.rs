@@ -10,6 +10,9 @@ mod bars;
 mod controls;
 #[path = "real_mpv/edges.rs"]
 mod edges;
+#[cfg(target_os = "macos")]
+#[path = "real_mpv/graphics.rs"]
+mod graphics;
 #[path = "real_mpv/memory.rs"]
 mod memory;
 #[path = "real_mpv/open_edges.rs"]
@@ -104,6 +107,15 @@ impl RealSession {
     ) -> Result<Self, String> {
         let mut config = PlayerConfig::for_platform(PlayerPlatform::Linux);
         config.subtitle.preferred_languages = preferred.into_iter().map(String::from).collect();
+        Self::with_config(bridge, cache_dir, store, config)
+    }
+
+    fn with_config(
+        bridge: Arc<RealMpvBridge>,
+        cache_dir: &Path,
+        store: Arc<dyn ProgressStore>,
+        config: PlayerConfig,
+    ) -> Result<Self, String> {
         let mut options = SessionOptions::new(config, cache_dir.join("cache"));
         options.progress_store = store;
         let session = PlayerSession::with_options(bridge.clone(), Arc::new(NoopListener), options)
@@ -1521,6 +1533,10 @@ impl velox_protocol::MediaSource for BreakingSource {
     }
 
     fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
         None
     }
 

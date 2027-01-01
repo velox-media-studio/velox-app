@@ -312,6 +312,7 @@ fn a_load_becomes_one_command_with_file_options() {
         audio_languages: None,
         subtitle_languages: None,
         video_crop: "1920x800+0+140".into(),
+        gather_first: false,
     };
     let calls = PlayerCommand::Load(Box::new(params)).bridge_calls();
     let title = BridgeCall::SetString("force-media-title".into(), "Title, with comma".into());

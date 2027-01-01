@@ -9,7 +9,7 @@ UI on each platform, and libmpv for playback.
 
 ## Status
 
-**Early development. There is no release to install.** Both the Apple (`iosApp/`) and Android (`androidApp/`) apps connect to the Rust core (`velox-core` via `velox-ffi`) for library browsing, source management (Local, WebDAV, SMB with Keychain/Keystore secrets and certificate pinning), search, settings, and `libmpv` video playback. Debug builds retain sample fixtures when native libraries are not bundled. Background playback, lock screen controls, picture in picture, and real-device HDR / NAS verification are still pending.
+**Early development. There is no release to install.** Both the Apple (`apps/apple/`) and Android (`apps/android/`) apps connect to the Rust core (`velox-core` via `velox-ffi`) for library browsing, source management (Local, WebDAV, SMB with Keychain/Keystore secrets and certificate pinning), search, settings, and `libmpv` video playback. Debug builds retain sample fixtures when native libraries are not bundled. Background playback, lock screen controls, picture in picture, and real-device HDR / NAS verification are still pending.
 
 **In the Rust core, with tests:**
 
@@ -48,8 +48,11 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | `crates/velox-core` | Pure-Rust application orchestration (runtime, scan queue, artwork/probe scheduling, playback/queue resolution) |
 | `crates/velox-ffi` | Thin UniFFI bindings for Swift and Kotlin over `velox-core` |
 | `crates/velox-test-support` | Fake file system, HTTP and TMDB servers for tests |
-| [`androidApp/`](androidApp/README.md) | Jetpack Compose app for Android phones and tablets (no Gradle; built with `androidApp/build.py`) |
-| [`iosApp/`](iosApp/README.md) | SwiftUI app for iPhone, iPad and Mac |
+| [`apps/apple/`](apps/apple/README.md) | SwiftUI app for iPhone, iPad, Mac, and Apple TV shell ([`apps/apple/TV/`](apps/apple/TV/README.md)) |
+| [`apps/android/`](apps/android/README.md) | Jetpack Compose app for Android phones, tablets, and Android TV shell ([`apps/android/tv/`](apps/android/tv/README.md)) (no Gradle; built with `apps/android/build.py`) |
+| [`apps/windows/`](apps/windows/README.md) | WinUI 3 native shell for Windows (D3D11 `SwapChainPanel` HDR composition) |
+| [`apps/linux/`](apps/linux/README.md) | GTK4 + Libadwaita (`gtk4-rs`) native shell for Linux (Wayland HDR subsurface / X11 fallback) |
+| [`apps/harmonyos/`](apps/harmonyos/README.md) | ArkUI / ArkTS native shell for HarmonyOS NEXT (`XComponent` `OHNativeWindow` HDR) |
 
 How data reaches the player:
 
@@ -82,9 +85,9 @@ No Gradle and no Android Studio. You need JDK 21, Android SDK platform
 `android-37.0`, Build-Tools 37.0.0 and Python 3.
 
 ```bash
-python3 androidApp/build.py test
-python3 androidApp/build.py debug
-python3 androidApp/build.py release
+python3 apps/android/build.py test
+python3 apps/android/build.py debug
+python3 apps/android/build.py release
 ```
 
 The first build downloads pinned libraries from Google's and Maven Central's

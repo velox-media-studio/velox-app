@@ -4,6 +4,7 @@
 //! `StartFile`, and count only when that is the current attempt's entry.
 
 use super::attempt::{Content, Phase, PlayerFile, StartRule};
+use super::refill::CacheSample;
 use super::subtitles::Wish;
 use super::*;
 use velox_player::{
@@ -404,6 +405,7 @@ impl<R: Clone> SessionCore<R> {
                 self.bake_sound();
                 if let Some(attempt) = self.attempt.as_mut().filter(|a| a.is_open()) {
                     attempt.mirror.seeking = true;
+                    attempt.refill.jumped();
                     if let Some(seek) = attempt.seek.as_mut() {
                         seek.seen |= !seek.initial;
                         seek.armed |= seek.seen;
@@ -586,8 +588,19 @@ impl<R: Clone> SessionCore<R> {
         // A file only marked for another load is still there, and a list of
         // its tracks still counts.
         let listed = matches!(&prop, Prop::Tracks(tracks) if !tracks.is_empty());
+        // The first wait can begin before the file counts as loaded.
+        if let Prop::Cache(sample) = prop {
+            let loading = matches!(attempt.phase, Phase::Loading(_));
+            if (loading || attempt.is_open()) && !attempt.unloaded {
+                self.on_cache(sample);
+            }
+            return;
+        }
         if !attempt.is_open() || (attempt.unloaded && !listed) {
             return;
+        }
+        if let Prop::Buffering(waiting) = prop {
+            attempt.refill.waiting(waiting, self.now);
         }
         match prop {
             Prop::EofReached(true) => {
@@ -616,6 +629,30 @@ impl<R: Clone> SessionCore<R> {
                 self.dirty = true;
             }
         }
+    }
+
+    fn on_cache(&mut self, sample: CacheSample) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let before = attempt.refill.missing();
+        let wait = attempt.refill.sample(
+            sample,
+            attempt.mirror.position_ms,
+            attempt.mirror.duration_ms,
+            attempt.restarted,
+            self.wait_sent,
+            self.now,
+        );
+        self.dirty |= before != attempt.refill.missing();
+        if let Some(wait) = wait {
+            self.set_wait(wait);
+        }
+    }
+
+    pub(super) fn set_wait(&mut self, ms: u64) {
+        self.wait_sent = ms;
+        self.send(PlayerCommand::SetCacheWait(ms), Sent::Other);
     }
 
     fn on_position(&mut self, position: u64) {

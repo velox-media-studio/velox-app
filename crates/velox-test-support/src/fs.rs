@@ -309,6 +309,10 @@ impl MediaSource for FakeMediaSource {
         None
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.bytes.len() as u64
     }

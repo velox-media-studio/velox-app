@@ -282,6 +282,9 @@ pub struct PlayerState {
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
+    /// While waiting for data, how much of the wait is still to go, from 1
+    /// down to 0.
+    pub refill: Option<f64>,
     pub paused: bool,
     pub seeking: bool,
     pub seekable: bool,
@@ -316,6 +319,9 @@ pub struct PlayerState {
     pub subtitle_style: SubtitleStyle,
     pub subtitle_placement: SubtitlePlacement,
     pub ab_loop: AbLoop,
+    /// What the picture is drawn through (`metal` or `moltenvk`), once there
+    /// is a video output.
+    pub gpu_context: Option<String>,
 }
 
 impl Default for PlayerState {
@@ -328,6 +334,7 @@ impl Default for PlayerState {
             position_ms: 0,
             duration_ms: None,
             buffered_ms: None,
+            refill: None,
             paused: false,
             seeking: false,
             seekable: false,
@@ -355,6 +362,7 @@ impl Default for PlayerState {
             subtitle_style: SubtitleStyle::default(),
             subtitle_placement: SubtitlePlacement::default(),
             ab_loop: AbLoop::default(),
+            gpu_context: None,
         }
     }
 }

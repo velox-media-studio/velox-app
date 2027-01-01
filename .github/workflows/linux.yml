@@ -1,0 +1,66 @@
+name: Linux
+
+on:
+  pull_request:
+    paths:
+      - "apps/linux/**"
+      - "crates/velox-core/**"
+      - "crates/velox-player/**"
+      - "crates/velox-session/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/linux.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/linux/**"
+      - "crates/velox-core/**"
+      - "crates/velox-player/**"
+      - "crates/velox-session/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - ".github/workflows/linux.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  linux-gtk4:
+    name: Linux GTK4 + Libadwaita shell (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install GTK4, Libadwaita, and Blueprint compiler
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends \
+            libgtk-4-dev \
+            libadwaita-1-dev \
+            pkg-config \
+            blueprint-compiler
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/linux -> target
+          key: linux-gtk4-shell
+      - name: Check Blueprint UI templates
+        run: |
+          out="$(mktemp -d)"
+          blueprint-compiler compile apps/linux/data/ui/window.blp --output "$out/window.ui"
+          test -s "$out/window.ui"
+          rm -rf "$out"
+      - name: Check Linux shell formatting
+        run: rustfmt --check apps/linux/src/*.rs
+      - name: Clippy Linux GTK4 shell
+        run: cargo clippy --manifest-path apps/linux/Cargo.toml --all-targets -- -D warnings

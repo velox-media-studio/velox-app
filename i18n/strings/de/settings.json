@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "Titel aus den entfernten Ordnern werden aus der Mediathek entfernt. Die Dateien bleiben erhalten.",
   "settings.t.folders.remove.title": "Diese Ordner entfernen?",
   "settings.t.folders.save": "Speichern",
+  "settings.t.graphics": "Grafikschnittstelle",
+  "settings.t.graphics.detail": "Gilt ab dem nächsten Öffnen eines Videos",
   "settings.t.help": "Hilfe",
   "settings.t.inLibrary": "{1} Titel in der Mediathek",
   "settings.t.inLibrary.one": "{1} Titel in der Mediathek",

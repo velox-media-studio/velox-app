@@ -150,6 +150,8 @@ pub(super) struct FakeBridge {
     pub(super) log: Mutex<Vec<String>>,
     pub(super) fail_next_command: Mutex<Option<String>>,
     pub(super) fail_next_load: AtomicBool,
+    /// An option value the player does not know.
+    pub(super) refused_option: Mutex<Option<String>>,
     pub(super) load_hook: Mutex<Option<LoadHook>>,
     pub(super) string_property_hook: Mutex<Option<StringPropertyHook>>,
     pub(super) fail_missing_sub_add: AtomicBool,
@@ -186,6 +188,7 @@ impl FakeBridge {
     pub(super) fn new() -> Self {
         Self {
             events: Mutex::new(std::sync::Weak::new()),
+            refused_option: Mutex::new(None),
             loads: Mutex::new(Vec::new()),
             commands: Mutex::new(Vec::new()),
             string_props: Mutex::new(Vec::new()),
@@ -276,6 +279,10 @@ impl MpvBridge for FakeBridge {
             .lock()
             .unwrap()
             .push(format!("option:{name}={value}"));
+        let refused = self.refused_option.lock().unwrap();
+        if refused.as_deref().is_some_and(|word| value.contains(word)) {
+            return Err(format!("unknown value for {name}"));
+        }
         Ok(())
     }
     fn set_property_string(&self, name: &str, value: &str) -> Result<(), String> {
@@ -822,6 +829,10 @@ impl MediaSource for FakeSource {
     }
 
     fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
         None
     }
 

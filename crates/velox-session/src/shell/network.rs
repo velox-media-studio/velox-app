@@ -1,6 +1,8 @@
 //! The shared proxy, the HTTP client, and source health.
 
 use super::resources::map_health;
+use crate::core::props::Prop;
+use crate::core::refill::CacheSample;
 use crate::core::types::{Input, RegistrationId};
 use crate::core::Resource;
 use crate::session::SessionError;
@@ -63,6 +65,31 @@ impl super::Inner {
                 }
             }
         });
+    }
+
+    /// Puts what the player has buffered together with what its source
+    /// measured, and tells the source how badly more is wanted. Nothing for a
+    /// local file.
+    pub(crate) fn cache_sample(&self, text: &str) -> Option<Prop> {
+        let mut sample = CacheSample::parse(text)?;
+        let registration = self
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .core
+            .current_registration()?;
+        let token = self.resources.registration_token(registration)?;
+        let proxy = self
+            .resources
+            .proxy
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()?;
+        let (speed, length) = proxy.speed(&token)?;
+        proxy.set_demand(&token, sample.demand());
+        sample.speed = (speed > 0).then_some(speed);
+        sample.length = Some(length);
+        Some(Prop::Cache(sample))
     }
 
     pub(crate) fn ensure_proxy(

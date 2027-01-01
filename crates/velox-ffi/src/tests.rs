@@ -609,3 +609,21 @@ fn unexpected_callback_error_converts_to_ffi_error() {
     fn assert_from<T: From<uniffi::UnexpectedUniFFICallbackError>>() {}
     assert_from::<VeloxFfiError>();
 }
+
+#[cfg(unix)]
+#[test]
+fn a_session_without_a_library_searches_for_black_bars() {
+    let cache = std::env::temp_dir().join(format!("velox-bars-{}", std::process::id()));
+    let session = FfiPlayerSession::new(
+        default_player_config(FfiPlayerPlatform::Macos),
+        Box::new(BasicBridge::new()),
+        Box::new(PanicOnceListener {
+            calls: AtomicUsize::new(1),
+        }),
+        cache.to_string_lossy().into_owned(),
+    )
+    .expect("session");
+    assert!(session.inner.searches_for_bars());
+    session.shutdown().expect("shutdown");
+    let _ = std::fs::remove_dir_all(cache);
+}

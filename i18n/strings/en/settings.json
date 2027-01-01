@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "Titles in the removed folders leave the library. The files stay.",
   "settings.t.folders.remove.title": "Remove these folders?",
   "settings.t.folders.save": "Save",
+  "settings.t.graphics": "Graphics API",
+  "settings.t.graphics.detail": "Takes effect the next time you open a video",
   "settings.t.help": "Help",
   "settings.t.inLibrary": "{1} titles in library",
   "settings.t.inLibrary.one": "{1} title in library",

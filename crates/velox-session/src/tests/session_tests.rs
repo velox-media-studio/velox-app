@@ -1259,3 +1259,51 @@ fn force_media_title_is_set_before_loadfile() {
         1
     );
 }
+
+#[test]
+fn a_player_without_metal_draws_with_moltenvk() {
+    let dir = TempDir::new();
+    let bridge = Arc::new(FakeBridge::new());
+    *bridge.refused_option.lock().unwrap() = Some("metal".into());
+    let mut config = PlayerConfig::for_platform(velox_player::PlayerPlatform::Ios);
+    config.prefer_metal = true;
+    let options = SessionOptions::new(config.clone(), dir.path().join("cache"));
+    let session =
+        PlayerSession::with_options(bridge.clone(), Arc::new(NoopListener), options).unwrap();
+
+    let sent = |name: &str| {
+        let prefix = format!("option:{name}=");
+        bridge
+            .log_entries()
+            .into_iter()
+            .filter_map(|entry| entry.strip_prefix(&prefix).map(String::from))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(sent("gpu-api"), ["auto", "vulkan"]);
+    assert_eq!(sent("gpu-context"), ["metal,moltenvk", "moltenvk"]);
+
+    // The choice is for the next player; this one is not switched.
+    config.prefer_metal = false;
+    session.update_config(config).unwrap();
+    session.test_settle();
+    assert!(!bridge
+        .log_entries()
+        .iter()
+        .any(|entry| entry.starts_with("prop_str:gpu-")));
+    session.close().unwrap();
+}
+
+#[test]
+fn the_state_says_what_the_picture_is_drawn_through() {
+    let env = test_env();
+    open_local_ready(&env, "video.mkv", OpenRequest::default());
+    assert_eq!(env.session.state().gpu_context, None);
+    notify_property(
+        &env,
+        "current-gpu-context",
+        PropertyValue::Text("metal".into()),
+    )
+    .unwrap();
+    env.session.test_settle();
+    assert_eq!(env.session.state().gpu_context.as_deref(), Some("metal"));
+}

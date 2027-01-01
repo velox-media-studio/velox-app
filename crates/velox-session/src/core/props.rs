@@ -3,6 +3,7 @@
 //! [`Prop::parse`] runs outside the session lock, so large JSON values never
 //! hold it.
 
+use super::refill::CacheSample;
 use super::types::QueryKind;
 use velox_player::{
     parse_chapter_list, parse_display_size, parse_track_list, parse_video_params, Chapter,
@@ -24,6 +25,8 @@ pub enum Prop {
     /// Only read with a query; byte position the player has reached.
     StreamPos(Option<u64>),
     CacheEnd(Option<u64>),
+    /// What is buffered; put together by the shell, which knows the source.
+    Cache(CacheSample),
     ContainerFps(Option<f64>),
     Chapter(Option<u32>),
     Tracks(Vec<MediaTrack>),
@@ -35,6 +38,7 @@ pub enum Prop {
     FileRotation(i64),
     Title(Option<String>),
     Hwdec(Option<String>),
+    GpuContext(Option<String>),
 }
 
 impl Prop {
@@ -86,6 +90,7 @@ impl Prop {
             "hwdec-current" => {
                 Self::Hwdec(text(value).filter(|name| !name.is_empty() && name != "no"))
             }
+            "current-gpu-context" => Self::GpuContext(text(value).filter(|name| !name.is_empty())),
             _ => return None,
         })
     }
@@ -110,6 +115,8 @@ impl Prop {
             Self::StreamPos(_) => 15,
             Self::DisplaySize(_) => 16,
             Self::FileRotation(_) => 17,
+            Self::Cache(_) => 18,
+            Self::GpuContext(_) => 19,
         }
     }
 
@@ -150,6 +157,7 @@ impl QueryKind {
                 "video-out-params",
                 "media-title",
                 "hwdec-current",
+                "current-gpu-context",
             ],
         }
     }
@@ -210,6 +218,7 @@ pub(crate) struct Mirror {
     pub file_rotation: i64,
     pub title: Option<String>,
     pub hwdec: Option<String>,
+    pub gpu_context: Option<String>,
     /// Properties that were notified after the file loaded. A notification is
     /// newer than the full query answered later.
     notified: u32,
@@ -224,7 +233,8 @@ impl Mirror {
             | Prop::Seeking(_)
             | Prop::Position(_)
             | Prop::FileSize(_)
-            | Prop::StreamPos(_) => {}
+            | Prop::StreamPos(_)
+            | Prop::Cache(_) => {}
             Prop::Buffering(value) => self.buffering = value,
             Prop::Seekable(value) => self.seekable = value,
             Prop::Duration(value) => self.duration_ms = value,
@@ -238,6 +248,7 @@ impl Mirror {
             Prop::FileRotation(value) => self.file_rotation = value,
             Prop::Title(value) => self.title = value,
             Prop::Hwdec(value) => self.hwdec = value,
+            Prop::GpuContext(value) => self.gpu_context = value,
         }
     }
 

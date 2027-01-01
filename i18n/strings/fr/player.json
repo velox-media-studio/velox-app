@@ -87,6 +87,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "cet écran ne prend pas en charge le HDR",
   "player.info.range": "Plage",
+  "player.info.renderer": "Rendu",
   "player.info.resolution": "Définition",
   "player.info.software": "Logiciel",
   "player.info.stereo": "lu en stéréo",

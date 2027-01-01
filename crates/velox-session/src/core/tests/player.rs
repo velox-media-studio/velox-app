@@ -157,6 +157,8 @@ impl FakePlayer {
                 self.stopping = self.file.is_some();
             }
             PlayerCommand::SetPaused(paused) => self.paused = *paused,
+            // Nothing here waits for data by time.
+            PlayerCommand::SetCacheWait(_) => {}
             PlayerCommand::SetVolume(volume) => self.volume = *volume,
             _ if fail && !matches!(command, PlayerCommand::Query(_) | PlayerCommand::Fence(_)) => {
                 return refused;

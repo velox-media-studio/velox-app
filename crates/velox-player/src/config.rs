@@ -8,9 +8,11 @@ use std::collections::BTreeMap;
 pub enum PlayerPlatform {
     Ios,
     Macos,
+    Tvos,
     Android,
     Windows,
     Linux,
+    HarmonyOs,
 }
 
 /// Hardware decoding preference.
@@ -106,6 +108,10 @@ pub struct PlayerConfig {
     /// Keep the tracks and delays the user chooses and use them again. When
     /// off, nothing is kept or applied, and what was kept stays.
     pub remember_tracks: bool,
+    /// Draw with Metal where `libmpv` has it, and with MoltenVK otherwise.
+    /// Only iOS and macOS read it, and only when the player is created.
+    #[serde(default)]
+    pub prefer_metal: bool,
     /// Subtitle rendering preferences.
     pub subtitle: SubtitleConfig,
 }
@@ -120,6 +126,10 @@ pub fn default_platform() -> PlayerPlatform {
     {
         PlayerPlatform::Macos
     }
+    #[cfg(target_os = "tvos")]
+    {
+        PlayerPlatform::Tvos
+    }
     #[cfg(target_os = "android")]
     {
         PlayerPlatform::Android
@@ -128,11 +138,17 @@ pub fn default_platform() -> PlayerPlatform {
     {
         PlayerPlatform::Windows
     }
+    #[cfg(target_env = "ohos")]
+    {
+        PlayerPlatform::HarmonyOs
+    }
     #[cfg(not(any(
         target_os = "ios",
         target_os = "macos",
+        target_os = "tvos",
         target_os = "android",
-        target_os = "windows"
+        target_os = "windows",
+        target_env = "ohos"
     )))]
     {
         PlayerPlatform::Linux
@@ -149,7 +165,7 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
 
     match platform {
         PlayerPlatform::Ios => {
-            apple_embedded_defaults(&mut opts);
+            embedded_player_defaults(&mut opts);
             opts.insert("gpu-api".into(), "vulkan".into());
             opts.insert("gpu-context".into(), "moltenvk".into());
             opts.insert("hwdec".into(), "videotoolbox".into());
@@ -161,13 +177,22 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
             opts.insert("sub-font".into(), "PingFang SC".into());
         }
         PlayerPlatform::Macos => {
-            apple_embedded_defaults(&mut opts);
+            embedded_player_defaults(&mut opts);
             opts.insert("gpu-api".into(), "vulkan".into());
             opts.insert("gpu-context".into(), "moltenvk".into());
             opts.insert("hwdec".into(), "videotoolbox".into());
             opts.insert("ao".into(), "coreaudio".into());
             // Never enable audio-exclusive on macOS: it would take exclusive
             // ownership of the sound card instead of mixing with other apps.
+            opts.insert("sub-font".into(), "PingFang SC".into());
+        }
+        PlayerPlatform::Tvos => {
+            embedded_player_defaults(&mut opts);
+            opts.insert("gpu-api".into(), "vulkan".into());
+            opts.insert("gpu-context".into(), "moltenvk".into());
+            opts.insert("hwdec".into(), "videotoolbox".into());
+            opts.insert("ao".into(), "audiounit".into());
+            opts.insert("audio-exclusive".into(), "yes".into());
             opts.insert("sub-font".into(), "PingFang SC".into());
         }
         PlayerPlatform::Android => {
@@ -177,7 +202,14 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
             opts.insert("sub-font".into(), "Noto Sans CJK SC".into());
         }
         PlayerPlatform::Windows => {
+            embedded_player_defaults(&mut opts);
             opts.insert("gpu-api".into(), "d3d11".into());
+            opts.insert("gpu-context".into(), "d3d11".into());
+            // DirectComposition DXGI swapchain (mpv 0.41+) bound to WinUI 3
+            // SwapChainPanel for true 10-bit PQ HDR + Dolby Vision RPU under
+            // translucent XAML controls.
+            opts.insert("d3d11-output-mode".into(), "composition".into());
+            opts.insert("d3d11-output-csp".into(), "auto".into());
             opts.insert("hwdec".into(), "d3d11va".into());
             opts.insert("ao".into(), "wasapi".into());
             opts.insert("sub-font".into(), "Microsoft YaHei UI".into());
@@ -185,6 +217,14 @@ pub fn platform_defaults(platform: PlayerPlatform) -> BTreeMap<String, String> {
         PlayerPlatform::Linux => {
             opts.insert("hwdec".into(), "auto-safe".into());
             opts.insert("sub-font".into(), "Noto Sans CJK SC".into());
+        }
+        PlayerPlatform::HarmonyOs => {
+            embedded_player_defaults(&mut opts);
+            opts.insert("gpu-api".into(), "vulkan".into());
+            opts.insert("gpu-context".into(), "ohos".into());
+            opts.insert("hwdec".into(), "auto-safe".into());
+            opts.insert("ao".into(), "ohaudio".into());
+            opts.insert("sub-font".into(), "HarmonyOS Sans SC".into());
         }
     }
 
@@ -213,10 +253,18 @@ impl PlayerConfig {
             audio_mode: AudioOutputMode::Auto,
             enable_hdr_passthrough: true,
             hdr_compute_peak: true,
-            cache_secs: 120,
-            demuxer_max_bytes_mb: 128,
+            // Quiet stretches build up what carries a slow link through busy
+            // ones; the bytes bound the memory.
+            cache_secs: 180,
+            demuxer_max_bytes_mb: match platform {
+                PlayerPlatform::Macos => 256,
+                // An iPad can take 256 too, and the app says so: the core
+                // cannot tell it from an iPhone.
+                _ => 128,
+            },
             preferred_audio_languages: Vec::new(),
             remember_tracks: true,
+            prefer_metal: false,
             subtitle: SubtitleConfig {
                 font_family,
                 ..SubtitleConfig::default()
@@ -231,6 +279,14 @@ impl PlayerConfig {
     /// `mpv_initialize`, or with `set_property_string` after initialization.
     pub fn to_mpv_options(&self) -> BTreeMap<String, String> {
         let mut opts = platform_defaults(self.platform);
+
+        if self.prefer_metal && matches!(self.platform, PlayerPlatform::Ios | PlayerPlatform::Macos)
+        {
+            // `gpu-api=vulkan` would filter `metal` out. MoltenVK stays as the
+            // second choice for when Metal does not start.
+            opts.insert("gpu-api".into(), "auto".into());
+            opts.insert("gpu-context".into(), "metal,moltenvk".into());
+        }
 
         if let Some(hwdec) = self.hwdec {
             opts.insert("hwdec".into(), hwdec.as_mpv_value().into());
@@ -316,19 +372,59 @@ impl PlayerConfig {
     }
 }
 
-/// Options shared by the embedded Apple targets where libmpv is driven by a
-/// host app-provided `CAMetalLayer` rather than a standalone window.
-fn apple_embedded_defaults(opts: &mut BTreeMap<String, String>) {
+/// Options shared by embedded native-UI targets where `libmpv` renders into a
+/// host-owned surface (`CAMetalLayer`, WinUI 3 `SwapChainPanel`, `OHNativeWindow`)
+/// rather than opening its own interactive window.
+fn embedded_player_defaults(opts: &mut BTreeMap<String, String>) {
     opts.insert("config".into(), "no".into());
     opts.insert("terminal".into(), "no".into());
     opts.insert("idle".into(), "yes".into());
-    // Keep the video output (MoltenVK surface) alive across file changes so
-    // opening the next local file does not tear down and rebuild it.
+    // Keep the video output surface alive across file changes so opening the
+    // next file does not tear down and rebuild the swapchain.
     opts.insert("force-window".into(), "yes".into());
     opts.insert("input-default-bindings".into(), "no".into());
     opts.insert("input-vo-keyboard".into(), "no".into());
     opts.insert("background-color".into(), "#000000".into());
     opts.insert("keepaspect".into(), "yes".into());
+}
+
+/// Extra `libmpv` options for native Linux Wayland HDR (`wp_color_management_v1`,
+/// BT.2020 PQ/HLG + Dolby Vision RPU via `vo=gpu-next` and `waylandvk`).
+///
+/// The second element of each tuple indicates whether the option is optional
+/// (best-effort for mpv 0.40+ builds, e.g. `target-colorspace-hint-mode`).
+pub fn linux_wayland_hdr_options() -> Vec<(&'static str, &'static str, bool)> {
+    vec![
+        ("config", "no", false),
+        ("terminal", "no", false),
+        ("idle", "yes", false),
+        ("force-window", "yes", false),
+        ("input-default-bindings", "no", false),
+        ("input-vo-keyboard", "no", false),
+        ("background-color", "#000000", false),
+        ("keepaspect", "yes", false),
+        ("gpu-api", "vulkan", false),
+        ("gpu-context", "waylandvk", false),
+        ("target-colorspace-hint", "yes", false),
+        ("target-colorspace-hint-mode", "target", true),
+    ]
+}
+
+/// Extra `libmpv` options for Linux X11 embedded fallback (`--wid` + `x11vk`,
+/// retaining `libplacebo` HDR and Dolby Vision RPU tone mapping to SDR).
+pub fn linux_x11_options() -> Vec<(&'static str, &'static str, bool)> {
+    vec![
+        ("config", "no", false),
+        ("terminal", "no", false),
+        ("idle", "yes", false),
+        ("force-window", "yes", false),
+        ("input-default-bindings", "no", false),
+        ("input-vo-keyboard", "no", false),
+        ("background-color", "#000000", false),
+        ("keepaspect", "yes", false),
+        ("gpu-api", "vulkan", false),
+        ("gpu-context", "x11vk", false),
+    ]
 }
 
 fn yes_no(v: bool) -> String {
@@ -344,7 +440,10 @@ mod read_ahead_tests {
     use super::*;
 
     #[test]
-    fn reads_two_minutes_ahead_on_network_media() {
-        assert_eq!(PlayerConfig::default().cache_secs, 120);
+    fn reads_three_minutes_ahead_on_network_media() {
+        assert_eq!(PlayerConfig::default().cache_secs, 180);
+        let bytes = |platform| PlayerConfig::for_platform(platform).demuxer_max_bytes_mb;
+        assert_eq!(bytes(PlayerPlatform::Ios), 128);
+        assert_eq!(bytes(PlayerPlatform::Macos), 256);
     }
 }
