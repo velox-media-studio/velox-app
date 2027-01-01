@@ -157,6 +157,7 @@ import io.github.veloxmediastudio.velox.ui.components.QualityBadges
 import io.github.veloxmediastudio.velox.ui.format.formatClock
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.SystemBarAppearance
 import io.github.veloxmediastudio.velox.ui.theme.VeloxDarkColors
 import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
@@ -1291,7 +1292,7 @@ fun PlayerScreen(
                                         .clickable(onClick = controller::retry)
                                         .padding(horizontal = 22.dp, vertical = 10.dp),
                                 ) {
-                                    Text(stringResource(R.string.retry), color = colors.knob, style = VeloxType.button)
+                                    Text(stringResource(R.string.retry), color = PlayInk, style = VeloxType.button)
                                 }
                             }
                             Box(
@@ -1748,10 +1749,10 @@ private fun PlayerPanelChip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
-        Icon(icon, null, tint = if (active) colors.knob else Color.White, modifier = Modifier.size(16.dp))
+        Icon(icon, null, tint = if (active) PlayInk else Color.White, modifier = Modifier.size(16.dp))
         Text(
             text = label,
-            color = if (active) colors.knob else Color.White,
+            color = if (active) PlayInk else Color.White,
             style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
         )
     }
@@ -1994,7 +1995,7 @@ private fun PlayerPanelDrawer(
                                         ) {
                                             Text(
                                                 text = stringResource(labelRes),
-                                                color = if (active) colors.knob else colors.tx,
+                                                color = if (active) PlayInk else colors.tx,
                                                 style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                                             )
                                         }
@@ -2057,7 +2058,7 @@ private fun PlayerPanelDrawer(
                                     ) {
                                         Text(
                                             text = stringResource(labelRes),
-                                            color = if (selected) colors.knob else colors.tx,
+                                            color = if (selected) PlayInk else colors.tx,
                                             style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                                         )
                                     }
@@ -2361,7 +2362,7 @@ private fun PlayerPanelDrawer(
                                     ) {
                                         Text(
                                             text = "${SpeedScale.formatRate(preset)}×",
-                                            color = if (selected) colors.knob else colors.tx,
+                                            color = if (selected) PlayInk else colors.tx,
                                             style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                                         )
                                     }
@@ -2493,7 +2494,7 @@ private fun PicturePanelContent(
                     ) {
                         Text(
                             text = label,
-                            color = if (selected) colors.knob else colors.tx,
+                            color = if (selected) PlayInk else colors.tx,
                             style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }
@@ -2698,7 +2699,7 @@ private fun <T> PictureSegmentedRow(
             ) {
                 Text(
                     text = label,
-                    color = if (isSelected) colors.knob else colors.tx,
+                    color = if (isSelected) PlayInk else colors.tx,
                     style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
                     maxLines = 1,
                 )

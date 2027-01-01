@@ -8,7 +8,7 @@
 > `TVPlayerEngine.swift`, `TVDisplayCriteriaBridge.swift`, and `VeloxTVApp.swift`
 > are wired to `FfiPlayerSession` (`defaultPlayerConfig(platform: .tvos)`) +
 > `libmpv` (`vo=gpu-next`). Target wiring in `Velox.xcodeproj` and full 10-foot
-> screens wait for the TV design prototype (`docs/prototype/ui.html`) and the
+> screens wait for the TV design prototype (`design/ui.html`) and the
 > `arm64-apple-tvos` `libmpv` slice from `velox-mpv-builds`.
 
 ## HDR & TV-Specific Requirements

@@ -90,7 +90,7 @@ The script rebuilds/installs with `apps/android/build.py debug --install` unless
 (or `OUT_DIR`). It captures movie and series normal, poster-only, no-artwork,
 offline (voff/off), and 200% font-scale states across phone, tablet landscape,
 and tablet portrait in dark and light themes. It also renders the matching
-states from `docs/prototype/ui.html` with headless Chrome and writes
+states from `design/ui.html` with headless Chrome and writes
 side-by-side `compare_*.png` images when Node and Python Pillow are
 available.
 

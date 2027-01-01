@@ -21,6 +21,6 @@ Each directory under `apps/` is a thin native UI shell over the shared Rust core
   hardware composition surface so HDR10, HLG, and Dolby Vision RPU processing
   work without falling back to the legacy `vo=libmpv` render API.
 - **Wait for design prototype before full screens**: Desktop, TV, and HarmonyOS
-  screens follow `docs/prototype/ui.html`; these shells provide the platform
+  screens follow `design/ui.html`; these shells provide the platform
   entry points, manifests, and HDR video hosts ready to wire up once the design
   HTML PR lands.

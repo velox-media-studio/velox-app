@@ -45,6 +45,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.veloxmediastudio.velox.R
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxSpace
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
@@ -301,7 +302,7 @@ fun ErrorState(
             ) {
                 Text(
                     text = stringResource(R.string.retry),
-                    color = colors.knob,
+                    color = PlayInk,
                     style = VeloxType.button,
                 )
             }

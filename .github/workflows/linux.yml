@@ -4,6 +4,8 @@ on:
   pull_request:
     paths:
       - "apps/linux/**"
+      - "design/tokens.json"
+      - "design/scripts/**"
       - "crates/velox-core/**"
       - "crates/velox-player/**"
       - "crates/velox-session/**"
@@ -14,6 +16,8 @@ on:
     branches: [main]
     paths:
       - "apps/linux/**"
+      - "design/tokens.json"
+      - "design/scripts/**"
       - "crates/velox-core/**"
       - "crates/velox-player/**"
       - "crates/velox-session/**"
