@@ -726,7 +726,7 @@ async fn progress_of_an_unscanned_file_survives_the_first_scan() {
     screen.play(source, "Movies/new.mkv").await.unwrap();
     assert_eq!(
         screen.player.last_options(),
-        "start=120.000,video-crop=,cache-pause-initial=yes,pause=no"
+        "start=120.000,video-crop=,pause=no"
     );
     screen.stop();
 
