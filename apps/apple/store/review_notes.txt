@@ -5,7 +5,7 @@ How to try it with a local file:
 2. The file is saved to the Files app, in On My iPhone (or On My iPad) > Downloads.
 3. Open Velox. There is no content at first: the first screen ("Where are your movies?") asks you to pick a source. Tap "Just open one file" and choose velox-sample: Browse > On My iPhone (or On My iPad) > Downloads. It has English and Spanish subtitles you can switch between.
 4. While it plays, tap the screen for the controls: seek, speed, subtitles and audio, picture settings.
-5. Go back and open it again: playback resumes where you stopped.
+5. Tap X to close the player. A file opened this way is not added to the library, so it starts from the beginning next time.
 
 Network sources (SMB and WebDAV) connect to storage the user owns, such as a NAS at home, so they cannot be tried without one. A screen recording of adding a source, scanning it and playing a file is attached.
 
