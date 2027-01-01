@@ -91,6 +91,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -115,6 +116,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.veloxmediastudio.velox.R
+import io.github.veloxmediastudio.velox.player.EqualizerPreset
 import io.github.veloxmediastudio.velox.player.PictureAspect
 import io.github.veloxmediastudio.velox.player.PictureDeinterlace
 import io.github.veloxmediastudio.velox.player.PictureFit
@@ -134,11 +136,19 @@ import io.github.veloxmediastudio.velox.player.PreviewFrameState
 import io.github.veloxmediastudio.velox.player.ScrubCoalescer
 import io.github.veloxmediastudio.velox.player.ScrubDrag
 import io.github.veloxmediastudio.velox.player.ScrubSpeed
+import io.github.veloxmediastudio.velox.player.SoundChoice
+import io.github.veloxmediastudio.velox.player.SoundRules
 import io.github.veloxmediastudio.velox.player.SpeedScale
+import io.github.veloxmediastudio.velox.player.SubtitleBacking
+import io.github.veloxmediastudio.velox.player.SubtitleChoice
+import io.github.veloxmediastudio.velox.player.SubtitleLift
+import io.github.veloxmediastudio.velox.player.SubtitleRules
+import io.github.veloxmediastudio.velox.player.SubtitleShade
 import io.github.veloxmediastudio.velox.player.UprightLayout
 import io.github.veloxmediastudio.velox.ui.components.BackButton
 import io.github.veloxmediastudio.velox.ui.components.CircleIconButton
 import io.github.veloxmediastudio.velox.ui.components.GlassCard
+import io.github.veloxmediastudio.velox.ui.components.PlayerEqualizer
 import io.github.veloxmediastudio.velox.ui.components.PlayerInfoCard
 import io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize
 import io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface
@@ -354,6 +364,56 @@ fun PlayerScreen(
     }
 
     val showingControls = controlsVisible && !locked && !ui.nativeMissing && ui.errorMessage == null
+    val activeSubtitleTrack = remember(ui.subtitleTracks, ui.activeSubtitleTrackId) {
+        ui.subtitleTracks.firstOrNull { it.id == ui.activeSubtitleTrackId }
+    }
+    val subtitleControlsClearanceDp = when {
+        isPhoneUpright -> 256f + safeBottomDp + SubtitleLift.UPRIGHT_GAP
+        !isPhone -> SubtitleLift.PAD + safeBottomDp
+        else -> SubtitleLift.PHONE_SIDEWAYS + safeBottomDp
+    }
+
+    // Lift primary subtitles above controls when controls are visible (drops back down when hidden, even while paused)
+    LaunchedEffect(
+        showingControls,
+        isScrubbingBar,
+        openPanel,
+        ui.activeSubtitleTrackId,
+        activeSubtitleTrack?.codec,
+        ui.subtitleStyle.size,
+        ui.picture.general.fit,
+        config.screenWidthDp,
+        config.screenHeightDp,
+        effectiveAspect,
+        uprightLayout,
+        subtitleControlsClearanceDp,
+    ) {
+        val shouldLift = showingControls && !isScrubbingBar && openPanel == null &&
+            ui.activeSubtitleTrackId != null && uprightLayout?.subtitlesBelow != true
+        if (!shouldLift) {
+            controller.setSubtitleMinLift(0)
+            return@LaunchedEffect
+        }
+        val winW = config.screenWidthDp.toFloat()
+        val winH = config.screenHeightDp.toFloat()
+        val (picMaxY, picH) = if (uprightLayout != null) {
+            uprightLayout.picture.maxY to uprightLayout.picture.height
+        } else if (ui.picture.general.fit != PictureFit.Fit) {
+            winH to winH
+        } else {
+            val (_, fitH) = UprightLayout.fitted(winW, winH, effectiveAspect)
+            ((winH + fitH) / 2f) to fitH
+        }
+        val lift = SubtitleLift.percent(
+            windowHeight = winH,
+            pictureMaxY = picMaxY,
+            pictureHeight = picH,
+            controlsHeight = subtitleControlsClearanceDp,
+            scale = ui.subtitleStyle.size / 100f,
+            styled = SubtitleRules.keepsOwnStyle(activeSubtitleTrack?.codec),
+        )
+        controller.setSubtitleMinLift(lift.roundToInt())
+    }
 
     // Poll playback details for top-bar quality badges and live File Info Card
     LaunchedEffect(showingControls, infoCardOpen, ui.status) {
@@ -755,23 +815,21 @@ fun PlayerScreen(
 
             // Main Controls Overlay
             if (showingControls) {
-                val scrimBrush = remember(isPhoneUpright) {
-                    if (isPhoneUpright) {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.60f),
-                            0.18f to Color.Transparent,
-                            0.46f to Color.Transparent,
-                            0.62f to Color.Black.copy(alpha = 0.72f),
-                            1f to Color.Black.copy(alpha = 0.88f),
-                        )
-                    } else {
-                        Brush.verticalGradient(
-                            0f to Color.Black.copy(alpha = 0.65f),
-                            0.3f to Color.Transparent,
-                            0.7f to Color.Transparent,
-                            1f to Color.Black.copy(alpha = 0.8f),
-                        )
-                    }
+                val shadeLayout = when {
+                    isPhoneUpright -> SubtitleShade.Layout.Upright
+                    !isPhone -> SubtitleShade.Layout.Pad
+                    else -> SubtitleShade.Layout.Sideways
+                }
+                val shadeFoot = if (ui.activeSubtitleTrackId != null) subtitleControlsClearanceDp else null
+                val scrimBrush = remember(shadeLayout, shadeFoot, config.screenHeightDp) {
+                    val stops = SubtitleShade.stops(
+                        height = config.screenHeightDp.toFloat(),
+                        foot = shadeFoot,
+                        layout = shadeLayout,
+                    )
+                    Brush.verticalGradient(
+                        colorStops = stops.map { it.location to Color.Black.copy(alpha = it.opacity) }.toTypedArray(),
+                    )
                 }
                 val chapterStarts = remember(ui.chapters) { ui.chapters.map { it.startMs } }
                 val badgeList = details?.badges.orEmpty()
@@ -1168,9 +1226,12 @@ fun PlayerScreen(
                     onSetHardwareDecoding = controller::setHardwareDecoding,
                     onSelectAudio = controller::selectAudioTrack,
                     onAudioDelay = controller::setAudioDelay,
+                    onUpdateSound = controller::setSound,
                     onSelectPrimarySub = controller::selectSubtitleTrack,
                     onSelectSecondarySub = controller::selectSecondarySubtitle,
                     onSubtitleDelay = controller::setSubtitleDelay,
+                    onUpdateSubtitleStyle = controller::setSubtitleStyle,
+                    onJumpSubtitleLine = controller::jumpSubtitleLine,
                     onPickExternalSubtitle = { subtitlePicker.launch(arrayOf("*/*")) },
                     onSelectChapter = { idx -> controller.seekToChapter(idx); openPanel = null },
                     onSetSpeed = controller::setSpeed,
@@ -1709,9 +1770,12 @@ private fun PlayerPanelDrawer(
     onSetHardwareDecoding: (Boolean) -> Unit,
     onSelectAudio: (Long) -> Unit,
     onAudioDelay: (Long) -> Unit,
+    onUpdateSound: ((SoundChoice) -> SoundChoice) -> Unit,
     onSelectPrimarySub: (Long?) -> Unit,
     onSelectSecondarySub: (Long?) -> Unit,
     onSubtitleDelay: (Long) -> Unit,
+    onUpdateSubtitleStyle: ((SubtitleChoice) -> SubtitleChoice) -> Unit,
+    onJumpSubtitleLine: (Boolean) -> Unit,
     onPickExternalSubtitle: () -> Unit,
     onSelectChapter: (Int) -> Unit,
     onSetSpeed: (Double) -> Unit,
@@ -1783,40 +1847,9 @@ private fun PlayerPanelDrawer(
                     )
                 }
                 PlayerPanelTab.Audio -> {
-                    if (twoColumns) {
-                        Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(24.dp),
-                        ) {
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                DelayStepperRow(
-                                    label = stringResource(R.string.player_audio_delay),
-                                    delayMs = ui.audioDelayMs,
-                                    onChange = onAudioDelay,
-                                )
-                            }
-                            LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                items(ui.audioTracks, key = { it.id }) { track ->
-                                    val (name, detail) = PlayerTrackFormatter.audioRow(
-                                        track.lang, track.title, track.codec, track.profile, track.channels, fmt,
-                                    )
-                                    TrackChoiceRow(
-                                        title = name,
-                                        subtitle = detail,
-                                        selected = track.id == ui.activeAudioTrackId,
-                                        onClick = { onSelectAudio(track.id) },
-                                    )
-                                }
-                            }
-                        }
-                    } else {
-                        DelayStepperRow(
-                            label = stringResource(R.string.player_audio_delay),
-                            delayMs = ui.audioDelayMs,
-                            onChange = onAudioDelay,
-                        )
-                        LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            items(ui.audioTracks, key = { it.id }) { track ->
+                    val tracksBlock: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            for (track in ui.audioTracks) {
                                 val (name, detail) = PlayerTrackFormatter.audioRow(
                                     track.lang, track.title, track.codec, track.profile, track.channels, fmt,
                                 )
@@ -1829,46 +1862,187 @@ private fun PlayerPanelDrawer(
                             }
                         }
                     }
+
+                    val levelsBlock: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            DelayStepperRow(
+                                label = stringResource(R.string.player_audio_delay),
+                                delayMs = ui.audioDelayMs,
+                                onChange = onAudioDelay,
+                            )
+                            // Volume Boost (100%..200%, 5% step)
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                    .background(colors.g)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                            ) {
+                                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = stringResource(R.string.player_sound_boost),
+                                        color = colors.tx,
+                                        style = VeloxType.small,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Text(
+                                        text = "${ui.sound.boost}%",
+                                        color = if (ui.sound.boost > 100) colors.lp else colors.t2,
+                                        style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                    )
+                                }
+                                Slider(
+                                    value = SoundRules.shareOfBoost(ui.sound.boost),
+                                    onValueChange = { share ->
+                                        onUpdateSound { it.copy(boost = SoundRules.boostAtShare(share)) }
+                                    },
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = colors.lp,
+                                        activeTrackColor = colors.lp,
+                                        inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                    ),
+                                    modifier = Modifier.height(30.dp),
+                                )
+                            }
+                            // Night mode toggle
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                    .background(colors.g)
+                                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                    Text(stringResource(R.string.player_sound_night), color = colors.tx, style = VeloxType.small)
+                                    Text(stringResource(R.string.player_sound_night_note), color = colors.t2, style = VeloxType.micro)
+                                }
+                                Switch(
+                                    checked = ui.sound.night,
+                                    onCheckedChange = { checked -> onUpdateSound { it.copy(night = checked) } },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = colors.knob,
+                                        checkedTrackColor = colors.lp,
+                                    ),
+                                )
+                            }
+                        }
+                    }
+
+                    val equalizerBlock: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = stringResource(R.string.player_eq_title),
+                                color = colors.t2,
+                                style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                            )
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                    .background(colors.g)
+                                    .padding(vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                val chosenPreset = SoundRules.presetOf(ui.sound.equalizer)
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState())
+                                        .padding(horizontal = 10.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    val presets = listOf(
+                                        EqualizerPreset.Flat to R.string.player_eq_flat,
+                                        EqualizerPreset.Bass to R.string.player_eq_bass,
+                                        EqualizerPreset.Voice to R.string.player_eq_voice,
+                                        EqualizerPreset.Cinema to R.string.player_eq_cinema,
+                                        EqualizerPreset.Night to R.string.player_eq_night,
+                                    )
+                                    for ((preset, labelRes) in presets) {
+                                        val active = chosenPreset == preset
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(VeloxRadii.pill))
+                                                .background(if (active) colors.lp else Color.White.copy(alpha = 0.12f))
+                                                .clickable(role = Role.Button) {
+                                                    onUpdateSound { it.copy(equalizer = preset.gains) }
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(labelRes),
+                                                color = if (active) colors.knob else colors.tx,
+                                                style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                            )
+                                        }
+                                    }
+                                }
+                                PlayerEqualizer(
+                                    gains = ui.sound.equalizer,
+                                    onChange = { nextGains -> onUpdateSound { it.copy(equalizer = nextGains) } },
+                                )
+                            }
+                        }
+                    }
+
+                    if (twoColumns) {
+                        Row(
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.Top,
+                        ) {
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                tracksBlock()
+                                levelsBlock()
+                            }
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                equalizerBlock()
+                            }
+                        }
+                    } else {
+                        Column(
+                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            tracksBlock()
+                            levelsBlock()
+                            equalizerBlock()
+                        }
+                    }
                 }
                 PlayerPanelTab.Subtitles -> {
                     val activeId = if (subtitleSlotSecondary) ui.secondarySubtitleTrackId else ui.activeSubtitleTrackId
                     val otherId = if (subtitleSlotSecondary) ui.activeSubtitleTrackId else ui.secondarySubtitleTrackId
+                    val shownTrack = ui.subtitleTracks.firstOrNull { it.id == ui.activeSubtitleTrackId }
+                    val fixedStyle = SubtitleRules.keepsOwnStyle(shownTrack?.codec)
 
-                    val controlsBlock: @Composable () -> Unit = {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(VeloxRadii.pill)).background(colors.g).padding(3.dp),
-                        ) {
-                            listOf(false to R.string.player_sub_primary, true to R.string.player_sub_secondary).forEach { (sec, labelRes) ->
-                                val selected = subtitleSlotSecondary == sec
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(VeloxRadii.pill))
-                                        .background(if (selected) colors.lp else Color.Transparent)
-                                        .clickable { subtitleSlotSecondary = sec }
-                                        .padding(vertical = 7.dp),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    Text(
-                                        text = stringResource(labelRes),
-                                        color = if (selected) colors.knob else colors.tx,
-                                        style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
-                                    )
+                    val tracksColumnBlock: @Composable () -> Unit = {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(VeloxRadii.pill)).background(colors.g).padding(3.dp),
+                            ) {
+                                listOf(false to R.string.player_sub_primary, true to R.string.player_sub_secondary).forEach { (sec, labelRes) ->
+                                    val selected = subtitleSlotSecondary == sec
+                                    Box(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(VeloxRadii.pill))
+                                            .background(if (selected) colors.lp else Color.Transparent)
+                                            .clickable { subtitleSlotSecondary = sec }
+                                            .padding(vertical = 7.dp),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Text(
+                                            text = stringResource(labelRes),
+                                            color = if (selected) colors.knob else colors.tx,
+                                            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
                                 }
                             }
-                        }
-                        if (!subtitleSlotSecondary) {
-                            DelayStepperRow(
-                                label = stringResource(R.string.player_subtitle_delay),
-                                delayMs = ui.subtitleDelayMs,
-                                onChange = onSubtitleDelay,
-                            )
-                        }
-                    }
-
-                    val tracksList: @Composable (Modifier) -> Unit = { listMod ->
-                        LazyColumn(listMod, verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            item(key = "sub-off") {
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 TrackChoiceRow(
                                     title = stringResource(R.string.player_off),
                                     subtitle = "",
@@ -1877,24 +2051,22 @@ private fun PlayerPanelDrawer(
                                         if (subtitleSlotSecondary) onSelectSecondarySub(null) else onSelectPrimarySub(null)
                                     },
                                 )
-                            }
-                            items(ui.subtitleTracks, key = { it.id }) { track ->
-                                val (name, detail) = PlayerTrackFormatter.subtitleRow(
-                                    track.lang, track.title, track.codec, track.isExternal,
-                                    track.externalFilename, track.isForced, track.hearingImpaired,
-                                )
-                                val disabled = track.id == otherId
-                                TrackChoiceRow(
-                                    title = name,
-                                    subtitle = detail,
-                                    selected = track.id == activeId,
-                                    enabled = !disabled,
-                                    onClick = {
-                                        if (subtitleSlotSecondary) onSelectSecondarySub(track.id) else onSelectPrimarySub(track.id)
-                                    },
-                                )
-                            }
-                            item(key = "sub-add") {
+                                for (track in ui.subtitleTracks) {
+                                    val (name, detail) = PlayerTrackFormatter.subtitleRow(
+                                        track.lang, track.title, track.codec, track.isExternal,
+                                        track.externalFilename, track.isForced, track.hearingImpaired,
+                                    )
+                                    val disabled = track.id == otherId
+                                    TrackChoiceRow(
+                                        title = name,
+                                        subtitle = detail,
+                                        selected = track.id == activeId,
+                                        enabled = !disabled,
+                                        onClick = {
+                                            if (subtitleSlotSecondary) onSelectSecondarySub(track.id) else onSelectPrimarySub(track.id)
+                                        },
+                                    )
+                                }
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -1910,19 +2082,222 @@ private fun PlayerPanelDrawer(
                         }
                     }
 
+                    val primarySettingsBlock: @Composable () -> Unit = {
+                        if (!subtitleSlotSecondary) {
+                            val style = ui.subtitleStyle
+                            val hasSub = ui.activeSubtitleTrackId != null
+                            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                // Previous / Next subtitle line jump
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                        .background(colors.g)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.player_sub_jump),
+                                        color = colors.t2,
+                                        style = VeloxType.micro,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(VeloxRadii.pill))
+                                            .background(Color.White.copy(alpha = if (hasSub) 0.14f else 0.06f))
+                                            .clickable(enabled = hasSub, role = Role.Button) { onJumpSubtitleLine(true) }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.player_sub_line_prev),
+                                            color = if (hasSub) colors.tx else colors.t3,
+                                            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(VeloxRadii.pill))
+                                            .background(Color.White.copy(alpha = if (hasSub) 0.14f else 0.06f))
+                                            .clickable(enabled = hasSub, role = Role.Button) { onJumpSubtitleLine(false) }
+                                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.player_sub_line_next),
+                                            color = if (hasSub) colors.tx else colors.t3,
+                                            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                        )
+                                    }
+                                }
+
+                                DelayStepperRow(
+                                    label = stringResource(R.string.player_subtitle_delay),
+                                    delayMs = ui.subtitleDelayMs,
+                                    onChange = onSubtitleDelay,
+                                )
+
+                                // Position & Size sliders
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                        .background(colors.g)
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.player_sub_position), color = colors.tx, style = VeloxType.small, modifier = Modifier.weight(1f))
+                                        Text("${style.position}", color = if (style.position > 0) colors.lp else colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
+                                    }
+                                    Slider(
+                                        value = style.position / 100f,
+                                        onValueChange = { share ->
+                                            onUpdateSubtitleStyle { it.copy(position = (share * 100f).roundToInt()) }
+                                        },
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = colors.lp,
+                                            activeTrackColor = colors.lp,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                        ),
+                                        modifier = Modifier.height(28.dp),
+                                    )
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.player_sub_size), color = colors.tx, style = VeloxType.small, modifier = Modifier.weight(1f))
+                                        Text("${style.size}%", color = if (style.size != 100) colors.lp else colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
+                                    }
+                                    Slider(
+                                        value = SubtitleRules.shareOfSize(style.size),
+                                        onValueChange = { share ->
+                                            onUpdateSubtitleStyle { it.copy(size = SubtitleRules.sizeAtShare(share)) }
+                                        },
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = colors.lp,
+                                            activeTrackColor = colors.lp,
+                                            inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                        ),
+                                        modifier = Modifier.height(28.dp),
+                                    )
+                                }
+
+                                // Style section (dimmed when ASS/SSA/graphic track carries its own look)
+                                Text(
+                                    text = stringResource(R.string.player_sub_style),
+                                    color = colors.t2,
+                                    style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .alpha(if (fixedStyle) 0.4f else 1f)
+                                        .clip(RoundedCornerShape(VeloxRadii.thumb))
+                                        .background(colors.g)
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    // Colour swatches
+                                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                        Text(stringResource(R.string.player_sub_color), color = colors.tx, style = VeloxType.small, modifier = Modifier.weight(1f))
+                                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                            for (hex in SubtitleRules.COLORS) {
+                                                val chosen = style.color == hex
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(28.dp)
+                                                        .clip(CircleShape)
+                                                        .then(
+                                                            if (chosen) Modifier.border(2.dp, colors.lp, CircleShape)
+                                                            else Modifier,
+                                                        )
+                                                        .clickable(enabled = !fixedStyle, role = Role.Button) {
+                                                            onUpdateSubtitleStyle { it.copy(color = hex) }
+                                                        },
+                                                    contentAlignment = Alignment.Center,
+                                                ) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(20.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFF000000L or hex.toLong()))
+                                                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape),
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // Outline slider (0..6)
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                                            Text(stringResource(R.string.player_sub_outline), color = colors.tx, style = VeloxType.small, modifier = Modifier.weight(1f))
+                                            Text("${style.outline}", color = colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
+                                        }
+                                        Slider(
+                                            value = style.outline.toFloat() / SubtitleRules.OUTLINE_MAX.toFloat(),
+                                            enabled = !fixedStyle,
+                                            onValueChange = { share ->
+                                                onUpdateSubtitleStyle {
+                                                    it.copy(outline = (share * SubtitleRules.OUTLINE_MAX).roundToInt())
+                                                }
+                                            },
+                                            colors = SliderDefaults.colors(
+                                                thumbColor = colors.lp,
+                                                activeTrackColor = colors.lp,
+                                                inactiveTrackColor = Color.White.copy(alpha = 0.2f),
+                                            ),
+                                            modifier = Modifier.height(28.dp),
+                                        )
+                                    }
+
+                                    // Background segmented row
+                                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(stringResource(R.string.player_sub_backing), color = colors.t2, style = VeloxType.micro)
+                                        PictureSegmentedRow(
+                                            options = listOf(
+                                                SubtitleBacking.None to stringResource(R.string.player_sub_backing_none),
+                                                SubtitleBacking.Translucent to stringResource(R.string.player_sub_backing_dimmed),
+                                                SubtitleBacking.Black to stringResource(R.string.player_sub_backing_black),
+                                            ),
+                                            selected = style.backing,
+                                            onSelect = { backing ->
+                                                if (!fixedStyle) onUpdateSubtitleStyle { it.copy(backing = backing) }
+                                            },
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = stringResource(
+                                        if (fixedStyle) R.string.player_sub_style_fixed else R.string.player_sub_style_remembered,
+                                    ),
+                                    color = colors.t3,
+                                    style = VeloxType.micro,
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+                        }
+                    }
+
                     if (twoColumns) {
                         Row(
-                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(24.dp),
+                            verticalAlignment = Alignment.Top,
                         ) {
                             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                controlsBlock()
+                                tracksColumnBlock()
                             }
-                            tracksList(Modifier.weight(1f))
+                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                primarySettingsBlock()
+                            }
                         }
                     } else {
-                        controlsBlock()
-                        tracksList(Modifier.weight(1f))
+                        Column(
+                            modifier = Modifier.weight(1f).verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            tracksColumnBlock()
+                            primarySettingsBlock()
+                        }
                     }
                 }
                 PlayerPanelTab.Chapters -> {
