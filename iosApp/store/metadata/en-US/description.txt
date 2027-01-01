@@ -8,7 +8,7 @@ Devices on your local network show up by themselves, or you can type an address.
 
 A LIBRARY OF YOUR OWN
 • Pick folders and Velox sorts them into movies and shows
-• Posters and summaries are added for you, and you can correct a wrong match
+• Posters and summaries are added for you
 • Or skip all that and browse by folder
 • Search across your library
 

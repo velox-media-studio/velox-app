@@ -13,9 +13,9 @@ Velox 不收集你的数据。我们没有自己的服务器，App 里没有账�
 
 - **查影片资料（TMDB）。** 为了找海报和简介，Velox 会向
   [TMDB](https://www.themoviedb.org) 发送从文件名和文件夹名里认出的片名和年份（或里面、
-  旁边文件里写着的编号）、你手动匹配时输入的字、你的语言，以及 App 名称和版本号。
+  旁边文件里写着的编号）、你的语言，以及 App 名称和版本号。
   图片从 TMDB 下载。TMDB 能看到你的 IP 地址，按
-  [它自己的隐私政策](https://www.themoviedb.org/privacy-policy)处理。扫描文件夹和手动匹配时会发生。
+  [它自己的隐私政策](https://www.themoviedb.org/privacy-policy)处理。扫描文件夹时会发生。
   认不出来的文件名，可能大半会被当成片名发出去。
 - **你自己的服务器。** Velox 连接你添加的 SMB、WebDAV 服务器，登录时把用户名和密码发给它，
   也会在局域网里查找这类设备。`http://` 开头的 WebDAV 地址不加密。
