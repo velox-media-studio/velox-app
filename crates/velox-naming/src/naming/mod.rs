@@ -9,6 +9,7 @@ mod folder_roles;
 mod folders;
 mod input;
 mod language_markers;
+mod library_names;
 mod numbering;
 mod protected_titles;
 pub(crate) mod release;
@@ -17,6 +18,10 @@ mod title_checks;
 mod titles;
 pub(crate) mod tokens;
 
+pub use library_names::{
+    folder_film_title, is_capture_folder, is_capture_stem, is_descriptive_title, is_dvd_stem,
+    is_number_title,
+};
 pub(crate) use release::{legacy_audio_tag, legacy_hdr_tag};
 
 use serde::{Deserialize, Serialize};

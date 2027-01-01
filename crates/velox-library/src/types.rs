@@ -9,6 +9,10 @@ pub struct LibraryOptions {
     pub scan: ScanOptions,
     pub probe_limits: ProbeLimits,
     pub max_concurrent_groups: usize,
+    /// Without a metadata client, add films and shows under the names their
+    /// files and folders give them, instead of leaving them to be confirmed.
+    /// Has no effect while a client is set.
+    pub library_from_names: bool,
 }
 
 impl Default for LibraryOptions {
@@ -17,6 +21,7 @@ impl Default for LibraryOptions {
             scan: ScanOptions::default(),
             probe_limits: ProbeLimits::default(),
             max_concurrent_groups: 4,
+            library_from_names: false,
         }
     }
 }

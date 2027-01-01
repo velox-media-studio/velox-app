@@ -66,6 +66,8 @@ pub struct CoreConfig {
     pub cache_dir: String,
     /// Preferred metadata language, for example `zh-CN` or `en-US`.
     pub language: String,
+    /// Without a metadata key, build the library from file and folder names.
+    pub library_from_names: bool,
 }
 
 /// The single application core object shared across all features.
@@ -160,7 +162,13 @@ impl VeloxCore {
                 Ok::<_, CoreError>(Arc::new(VeloxCore {
                     images,
                     media_info,
-                    pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
+                    pipeline: LibraryPipeline::new(
+                        Arc::clone(&db),
+                        LibraryOptions {
+                            library_from_names: config.library_from_names,
+                            ..Default::default()
+                        },
+                    ),
                     db,
                     manager,
                     handle: build_handle,

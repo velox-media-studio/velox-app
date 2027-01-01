@@ -241,7 +241,7 @@ extension CoreSuite {
 
             // A file outside the library is called by its name.
             let loose = try await fixture.services.library.registerFile(
-                sourceId: fixture.filmsId, locator: "loose.mkv")
+                sourceId: fixture.filmsId, locator: "Camera/loose.mkv")
             try await fixture.setProgress(file: loose, positionMs: 100_000, durationMs: 600_000)
             let file = try #require(try await browse.continueWatching(limit: 10).first)
             #expect(file.movie == nil && file.show == nil)

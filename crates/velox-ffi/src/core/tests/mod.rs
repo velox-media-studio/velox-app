@@ -221,6 +221,7 @@ impl App {
             database_path: self.dir.join("data/library.db").to_string_lossy().into(),
             cache_dir: self.dir.join("cache").to_string_lossy().into(),
             language: "en-US".into(),
+            library_from_names: false,
         }
     }
 
