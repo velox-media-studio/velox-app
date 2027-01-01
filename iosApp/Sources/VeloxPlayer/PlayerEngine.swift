@@ -43,7 +43,7 @@ final class PlayerListenerProxy: FfiPlayerListener, @unchecked Sendable {
 /// number of seconds while it is being opened; never called on the main thread.
 public typealias PlayerLibraryProvider = @Sendable (TimeInterval) -> FfiLibrary?
 
-/// Owns the single `MpvSwiftBridge` and `FfiPlayerSession`.
+/// Owns the single `FfiPlayerSession` (backed by Rust's `MpvCBridge`).
 ///
 /// Every blocking mpv/session call runs on `controlQueue`, a serial background
 /// queue. The main thread never synchronously waits for mpv, creating the
@@ -59,7 +59,6 @@ final class PlayerEngine: @unchecked Sendable {
     // Only touched on controlQueue.
     private(set) var session: FfiPlayerSession?
     private var savesProgress = false
-    private var bridge: MpvSwiftBridge?
     private var listener: PlayerListenerProxy?
     private var destroyed = false
     private var slowestRead = SlowestReadHold()
@@ -87,8 +86,10 @@ final class PlayerEngine: @unchecked Sendable {
 
     #if DEBUG
     private static let muteOnOpen = ProcessInfo.processInfo.arguments.contains("-muteForTesting")
+    private static let enableDebugMpvLogs = true
     #else
     private static let muteOnOpen = false
+    private static let enableDebugMpvLogs = false
     #endif
 
     private static var platform: FfiPlayerPlatform {
@@ -106,58 +107,36 @@ final class PlayerEngine: @unchecked Sendable {
                 NSLocalizedDescriptionKey: "Player session has been shut down."
             ])
         }
-        let bridge = try MpvSwiftBridge(layerPointer: layerPointer)
+        MpvSwiftBridge.ensureLinked()
         let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
         let config = defaultPlayerConfig(platform: Self.platform)
         // A file the app was launched with can arrive before the core is open.
         // After a short wait it plays without saving progress.
         let library = self.library?(2)
-        let session: FfiPlayerSession
-        do {
-            if let library {
-                session = try FfiPlayerSession.withLibrary(
-                    config: config,
-                    bridge: bridge,
-                    listener: listener,
-                    cacheDir: cacheDirectory,
-                    library: library
-                )
-            } else {
-                session = try FfiPlayerSession(
-                    config: config,
-                    bridge: bridge,
-                    listener: listener,
-                    cacheDir: cacheDirectory
-                )
-            }
-        } catch {
-            // Session construction can fail after mpv_initialize; tear down the
-            // native handle here on the control queue before rethrowing.
-            bridge.terminateMpv()
-            throw error
-        }
-        // Start reading mpv events only after the Rust session exists; queued
-        // events and property changes are then delivered in order.
-        bridge.startEventLoop(session: session)
+        let session = try FfiPlayerSession.newNative(
+            config: config,
+            listener: listener,
+            cacheDir: cacheDirectory,
+            initialWid: layerPointer,
+            debugLogs: Self.enableDebugMpvLogs,
+            library: library
+        )
         // A playback library without the frame functions says so per drag.
         session.setPreviewPolicy(policy: previewPolicy)
         try? session.setPreviewListener(listener: previewListener)
-        self.bridge = bridge
         self.listener = listener
         self.session = session
         savesProgress = library != nil
         return session
     }
 
-    /// Stops playback, shuts the Rust session down, stops the mpv event thread
-    /// and then destroys mpv. The session needs the player's events until it
-    /// has shut down. No callback arrives afterwards.
+    /// Stops playback, shuts the Rust session down (which stops the Rust-owned
+    /// mpv event thread and destroys the mpv handle), and closes the listener
+    /// proxy so no callback arrives afterwards.
     private func tearDownSession() {
         let session = self.session
-        let bridge = self.bridge
         let listener = self.listener
         self.session = nil
-        self.bridge = nil
         self.listener = nil
         savesProgress = false
 
@@ -167,9 +146,7 @@ final class PlayerEngine: @unchecked Sendable {
             try? session.stop()
             try? session.shutdown()
         }
-        bridge?.stopEventLoop()
         listener?.close()
-        bridge?.terminateMpv()
     }
 
     func open(
@@ -355,10 +332,10 @@ final class PlayerEngine: @unchecked Sendable {
         let deadline = DispatchTime.now() + seconds
         controlQueue.async { [weak self] in
             defer { done.signal() }
-            guard let self, let session = self.session, let bridge = self.bridge else { return }
+            guard let self, let session = self.session else { return }
             try? session.pause()
             // The session only passes the command on; ask the player until it has it.
-            while DispatchTime.now() < deadline, (try? bridge.getPropertyString(name: "pause")) == "no" {
+            while DispatchTime.now() < deadline, (try? session.getPropertyString(name: "pause")) == "no" {
                 Thread.sleep(forTimeInterval: 0.005)
             }
         }
@@ -513,12 +490,12 @@ final class PlayerEngine: @unchecked Sendable {
 
     func debugScreenshotRaw(completion: @escaping @Sendable (MpvSwiftBridge.RawScreenshot?, String?) -> Void) {
         controlQueue.async { [weak self] in
-            guard let self, let bridge = self.bridge else {
-                completion(nil, "no bridge")
+            guard let self, let session = self.session else {
+                completion(nil, "no session")
                 return
             }
             do {
-                completion(try bridge.screenshotRawWindow(), nil)
+                completion(MpvSwiftBridge.RawScreenshot(try session.screenshotRawWindow()), nil)
             } catch {
                 completion(nil, String(describing: error))
             }

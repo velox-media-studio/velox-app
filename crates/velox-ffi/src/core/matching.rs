@@ -16,8 +16,10 @@ use velox_metadata::{TmdbClient, TmdbConfig};
 use velox_model::library::{ImageKind, ReviewCandidate, ReviewReason, ReviewTarget};
 use velox_storage::{CustomCover, CustomFilm, Rematch, RematchUndo, VeloxDatabase};
 
+use velox_core::VeloxCore;
+
 use super::images::{FfiImageError, FfiLoadedImage};
-use super::{scan, CoreShared, FfiCore};
+use super::FfiCore;
 
 /// Why a lookup or a change did not happen. Nothing was changed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -482,7 +484,7 @@ struct Latest {
 /// Fixes what files were recognized as.
 #[derive(uniffi::Object)]
 pub struct FfiMatching {
-    core: Arc<CoreShared>,
+    core: Arc<VeloxCore>,
     /// The latest change, the only one that can be taken back.
     latest: Mutex<Latest>,
     search_number: AtomicU64,
@@ -496,7 +498,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl FfiMatching {
-    pub(super) fn new(core: Arc<CoreShared>) -> Arc<Self> {
+    pub(super) fn new(core: Arc<VeloxCore>) -> Arc<Self> {
         Arc::new(Self {
             core,
             latest: Mutex::new(Latest::default()),
@@ -513,8 +515,8 @@ impl FfiMatching {
         if self.core.is_closed() {
             return Err(FfiMatchError::Closed);
         }
-        let shutdown = self.core.shutdown.clone();
-        let task = self.core.handle.spawn(async move {
+        let shutdown = self.core.shutdown_token();
+        let task = self.core.runtime_handle().spawn(async move {
             tokio::select! {
                 biased;
                 _ = shutdown.cancelled() => Err(FfiMatchError::Closed),
@@ -532,7 +534,7 @@ impl FfiMatching {
         &self,
         work: impl FnOnce(&VeloxDatabase) -> Result<T, FfiMatchError> + Send + 'static,
     ) -> Result<T, FfiMatchError> {
-        let db = Arc::clone(&self.core.db);
+        let db = Arc::clone(self.core.db());
         self.run(async move {
             tokio::task::spawn_blocking(move || work(&db))
                 .await
@@ -549,7 +551,7 @@ impl FfiMatching {
     }
 
     fn client(&self) -> Option<TmdbClient> {
-        self.core.pipeline.current_tmdb()
+        self.core.pipeline().current_tmdb()
     }
 }
 
@@ -646,9 +648,9 @@ impl FfiMatching {
         if !library::is_poster_path(&poster_path) {
             return Err(FfiMatchError::InvalidInput);
         }
-        let base = lock(&self.core.tmdb_defaults).clone();
+        let base = self.core.tmdb_defaults();
         Ok(Arc::new(FfiPosterRequest {
-            images: self.core.images.clone(),
+            images: self.core.images().clone(),
             url: base.image_url(ImageKind::Poster, &poster_path),
             min_width_px,
             cancel: CancellationToken::new(),
@@ -702,7 +704,7 @@ impl FfiMatching {
         file_ids: Vec<u64>,
         tmdb_id: u64,
     ) -> Result<FfiEpisodeTable, FfiMatchError> {
-        let db = Arc::clone(&self.core.db);
+        let db = Arc::clone(self.core.db());
         let client = self.client();
         self.run(async move {
             let table = library::episode_table(&db, client.as_ref(), &file_ids, tmdb_id).await?;
@@ -732,7 +734,7 @@ impl FfiMatching {
         file_ids: Vec<u64>,
         tmdb_id: u64,
     ) -> Result<u64, FfiMatchError> {
-        let db = Arc::clone(&self.core.db);
+        let db = Arc::clone(self.core.db());
         let client = self.client();
         let undo = self
             .run(async move {
@@ -749,7 +751,7 @@ impl FfiMatching {
         tmdb_id: u64,
         rows: Vec<FfiEpisodeRow>,
     ) -> Result<u64, FfiMatchError> {
-        let db = Arc::clone(&self.core.db);
+        let db = Arc::clone(self.core.db());
         let client = self.client();
         let rows: Vec<EpisodeRow> = rows.into_iter().map(Into::into).collect();
         let undo = self
@@ -766,8 +768,8 @@ impl FfiMatching {
         file_ids: Vec<u64>,
         film: FfiCustomFilm,
     ) -> Result<u64, FfiMatchError> {
-        let db = Arc::clone(&self.core.db);
-        let images = self.core.images.clone();
+        let db = Arc::clone(self.core.db());
+        let images = self.core.images().clone();
         let undo = self
             .run(async move {
                 let cover = match film.cover {
@@ -852,8 +854,8 @@ impl FfiMatching {
     pub async fn check_metadata_key(&self, key: String) -> Result<FfiKeyCheck, FfiMatchError> {
         let config = TmdbConfig {
             credential: key.trim().to_string(),
-            language: self.core.language.clone(),
-            ..lock(&self.core.tmdb_defaults).clone()
+            language: self.core.language().to_string(),
+            ..self.core.tmdb_defaults()
         };
         self.run(async move {
             Ok(match library::check_key(config).await {
@@ -870,7 +872,7 @@ impl FfiMatching {
     pub async fn retry_unrecognized(&self) -> Result<(), FfiMatchError> {
         let sources = self.read(|db| Ok(db.retry_unrecognized()?)).await?;
         for source_id in sources {
-            scan::request(&self.core, source_id, None);
+            self.core.request_scan(source_id, None);
         }
         Ok(())
     }

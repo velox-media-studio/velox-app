@@ -148,21 +148,36 @@ impl DerefMut for WriteConn<'_> {
 
 impl Drop for WriteConn<'_> {
     fn drop(&mut self) {
+        const SLOW_DROP_MS: u128 = 100;
+        let started = std::time::Instant::now();
         let (revision, sync) = {
             let guard = self.guard.take();
             match guard.as_ref() {
                 Some(connection) => {
+                    let search_started = std::time::Instant::now();
                     // Rows changed while the guard was held get their search keys.
                     if let Err(error) = search_index::flush_search_keys(connection) {
                         tracing::warn!(%error, "search keys were not updated");
                     }
+                    let search_ms = search_started.elapsed().as_millis();
                     // And records that waited for new files are written to them.
                     if let Err(error) = sync::apply_arrivals(connection) {
                         tracing::warn!(%error, "synced records were not applied");
                     }
                     let revision = current_revision(connection).ok();
                     let sync = self.db.sync_signal.after_write(connection);
+                    let wal_started = std::time::Instant::now();
                     self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
+                    let wal_ms = wal_started.elapsed().as_millis();
+                    let total_ms = started.elapsed().as_millis();
+                    if total_ms >= SLOW_DROP_MS {
+                        tracing::debug!(
+                            total_ms,
+                            search_ms,
+                            wal_ms,
+                            "slow write connection maintenance on drop"
+                        );
+                    }
                     (revision, sync)
                 }
                 None => (None, None),

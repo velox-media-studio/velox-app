@@ -419,38 +419,37 @@ struct PlayerTeardownTests {
 @MainActor
 @Suite("Player handle locking")
 struct PlayerHandleLockTests {
-    @Test func slowCallBlocksOnlyTeardown() throws {
+    /// Handle-lock concurrency (`slow_call_blocks_only_teardown`) is unit-tested
+    /// directly in Rust (`crates/velox-player/src/mpv_c.rs`). This test verifies
+    /// that a native `FfiPlayerSession` shuts down cleanly and rejects subsequent
+    /// operations without leaking or crashing.
+    @Test func shutdownIsIdempotentAndRejectsLaterCalls() throws {
+        MpvSwiftBridge.ensureLinked()
         let host = PlayerLayerHost()
-        let bridge = try MpvSwiftBridge(layerPointer: host.layerPointer)
-        let entered = DispatchSemaphore(value: 0)
-        let release = DispatchSemaphore(value: 0)
-        let finishedOther = DispatchSemaphore(value: 0)
-        let destroyed = DispatchSemaphore(value: 0)
+        let listener = PlayerListenerProxy(onState: { _ in }, onPosition: { _, _, _ in })
+        let cacheDir = FileManager.default.temporaryDirectory
+            .appendingPathComponent("velox-lock-test-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: cacheDir) }
 
-        Thread {
-            try? bridge.withHandle { _ in
-                entered.signal()
-                release.wait()
-            }
-        }.start()
-        #expect(entered.wait(timeout: .now() + 5) == .success)
-
-        Thread {
-            try? bridge.setOption(name: "volume", value: "10")
-            finishedOther.signal()
-        }.start()
-        #expect(finishedOther.wait(timeout: .now() + 2) == .success)
-
-        Thread {
-            bridge.terminateMpv()
-            destroyed.signal()
-        }.start()
-        #expect(destroyed.wait(timeout: .now() + 0.3) == .timedOut)
-
-        release.signal()
-        #expect(destroyed.wait(timeout: .now() + 5) == .success)
+        #if os(iOS)
+        let platform: FfiPlayerPlatform = .ios
+        #else
+        let platform: FfiPlayerPlatform = .macos
+        #endif
+        let session = try FfiPlayerSession.newNative(
+            config: defaultPlayerConfig(platform: platform),
+            listener: listener,
+            cacheDir: cacheDir.path,
+            initialWid: host.layerPointer,
+            debugLogs: false,
+            library: nil
+        )
+        try session.shutdown()
+        try session.shutdown()
+        listener.close()
         #expect(throws: (any Error).self) {
-            try bridge.setOption(name: "volume", value: "20")
+            try session.play()
         }
     }
 }

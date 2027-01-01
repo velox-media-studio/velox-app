@@ -29,6 +29,9 @@ use std::sync::{Arc, Mutex as StdMutex, RwLock};
 use std::time::Instant;
 use tokio::sync::{watch, Mutex as AsyncMutex, Semaphore};
 use url::Url;
+use velox_protocol::tls::{
+    build_client_config, hex_bytes, parse_fingerprint, TlsFailureRecorder, TlsVerification,
+};
 
 const MAX_CONCURRENT_REQUESTS: usize = 6;
 const CROSS_ORIGIN_REDIRECT_MARKER: &str = "velox cross-origin redirect blocked";
@@ -83,7 +86,7 @@ async fn probe_plan(
     plan: &AddressPlan,
     options: &ClientOptions,
 ) -> Result<ProbeOutcome, MediaServerError> {
-    let http = build_probe_http_client(options)?;
+    let (http, recorder) = build_probe_http_client(options)?;
     let mut errors: Vec<MediaServerError> = Vec::new();
     for candidate in &plan.candidates {
         let url = match join_base_path(candidate, "/System/Info/Public") {
@@ -93,10 +96,10 @@ async fn probe_plan(
                 continue;
             }
         };
-        let response = match http.get(url).send().await {
+        let response = match http.get(url.clone()).send().await {
             Ok(response) => response,
             Err(error) => {
-                errors.push(map_reqwest_error(error));
+                errors.push(map_reqwest_error_for_url(error, &url, options, &recorder));
                 continue;
             }
         };
@@ -109,7 +112,9 @@ async fn probe_plan(
         let bytes = match response.bytes().await {
             Ok(bytes) => bytes,
             Err(error) => {
-                errors.push(map_reqwest_error(error));
+                errors.push(map_reqwest_error_for_url(
+                    error, &final_url, options, &recorder,
+                ));
                 continue;
             }
         };
@@ -169,15 +174,22 @@ pub(crate) async fn probe_exact_base_url(
     base_url: &Url,
     options: &ClientOptions,
 ) -> Result<ProbeOutcome, MediaServerError> {
-    let http = build_probe_http_client(options)?;
+    let (http, recorder) = build_probe_http_client(options)?;
     let url = join_base_path(base_url, "/System/Info/Public")?;
-    let response = http.get(url).send().await.map_err(map_reqwest_error)?;
+    let response = http
+        .get(url.clone())
+        .send()
+        .await
+        .map_err(|error| map_reqwest_error_for_url(error, &url, options, &recorder))?;
     let status = response.status();
     if !status.is_success() {
         return Err(map_status(status.as_u16(), false));
     }
     let final_url = response.url().clone();
-    let bytes = response.bytes().await.map_err(map_reqwest_error)?;
+    let bytes = response
+        .bytes()
+        .await
+        .map_err(|error| map_reqwest_error_for_url(error, &final_url, options, &recorder))?;
     let value: Value =
         serde_json::from_slice(&bytes).map_err(|_| MediaServerError::InvalidResponse)?;
     let data = parse_public_info(&value)?;
@@ -265,7 +277,7 @@ fn pick_probe_error(errors: Vec<MediaServerError>) -> MediaServerError {
         return MediaServerError::InvalidAddress;
     }
     let priority = |error: &MediaServerError| match error {
-        MediaServerError::UntrustedCertificate => 0,
+        MediaServerError::UntrustedCertificate | MediaServerError::CertificateChanged { .. } => 0,
         MediaServerError::Timeout => 1,
         MediaServerError::InvalidResponse => 2,
         MediaServerError::Unsupported => 3,
@@ -295,7 +307,23 @@ fn pick_probe_error(errors: Vec<MediaServerError>) -> MediaServerError {
     best
 }
 
-fn build_probe_http_client(options: &ClientOptions) -> Result<HttpClient, MediaServerError> {
+fn tls_verification(options: &ClientOptions) -> Result<TlsVerification, MediaServerError> {
+    if let Some(pin) = options.pinned_cert_sha256.as_deref() {
+        let bytes = parse_fingerprint(pin).map_err(|_| MediaServerError::InvalidAddress)?;
+        return Ok(TlsVerification::Pinned(bytes));
+    }
+    if options.allow_invalid_certs {
+        return Ok(TlsVerification::DangerAcceptInvalid);
+    }
+    Ok(TlsVerification::System)
+}
+
+fn build_probe_http_client(
+    options: &ClientOptions,
+) -> Result<(HttpClient, Arc<TlsFailureRecorder>), MediaServerError> {
+    let recorder = Arc::new(TlsFailureRecorder::new());
+    let tls = build_client_config(tls_verification(options)?, Arc::clone(&recorder), &[])
+        .map_err(|_| MediaServerError::InvalidAddress)?;
     let policy = reqwest::redirect::Policy::custom(|attempt| {
         if attempt.previous().len() >= 10 {
             return attempt.error("too many redirects");
@@ -310,21 +338,25 @@ fn build_probe_http_client(options: &ClientOptions) -> Result<HttpClient, MediaS
         }
         attempt.follow()
     });
-    HttpClient::builder()
+    let client = HttpClient::builder()
         .connect_timeout(options.connect_timeout)
         .timeout(options.request_timeout)
-        .danger_accept_invalid_certs(options.allow_invalid_certs)
+        .use_preconfigured_tls(tls)
         .pool_idle_timeout(Some(std::time::Duration::from_secs(1)))
         .referer(false)
         .redirect(policy)
         .build()
-        .map_err(|_| MediaServerError::InvalidAddress)
+        .map_err(|_| MediaServerError::InvalidAddress)?;
+    Ok((client, recorder))
 }
 
 fn build_http_client(
     options: &ClientOptions,
     base_url: &Url,
-) -> Result<HttpClient, MediaServerError> {
+) -> Result<(HttpClient, Arc<TlsFailureRecorder>), MediaServerError> {
+    let recorder = Arc::new(TlsFailureRecorder::new());
+    let tls = build_client_config(tls_verification(options)?, Arc::clone(&recorder), &[])
+        .map_err(|_| MediaServerError::InvalidAddress)?;
     let allowed_base = base_url.clone();
     let policy = reqwest::redirect::Policy::custom(move |attempt| {
         if attempt.previous().len() >= 10 {
@@ -336,15 +368,16 @@ fn build_http_client(
             attempt.error(CROSS_ORIGIN_REDIRECT_MARKER)
         }
     });
-    HttpClient::builder()
+    let client = HttpClient::builder()
         .connect_timeout(options.connect_timeout)
         .timeout(options.request_timeout)
-        .danger_accept_invalid_certs(options.allow_invalid_certs)
+        .use_preconfigured_tls(tls)
         .pool_idle_timeout(Some(std::time::Duration::from_secs(1)))
         .referer(false)
         .redirect(policy)
         .build()
-        .map_err(|_| MediaServerError::InvalidAddress)
+        .map_err(|_| MediaServerError::InvalidAddress)?;
+    Ok((client, recorder))
 }
 
 fn map_status(status: u16, is_login: bool) -> MediaServerError {
@@ -358,7 +391,12 @@ fn map_status(status: u16, is_login: bool) -> MediaServerError {
     }
 }
 
-fn map_reqwest_error(error: reqwest::Error) -> MediaServerError {
+fn map_reqwest_error_for_url(
+    error: reqwest::Error,
+    url: &Url,
+    options: &ClientOptions,
+    recorder: &TlsFailureRecorder,
+) -> MediaServerError {
     let error = error.without_url();
     if error.is_timeout() {
         return MediaServerError::Timeout;
@@ -374,6 +412,18 @@ fn map_reqwest_error(error: reqwest::Error) -> MediaServerError {
     }
     if error_chain_contains(&error, INSECURE_REDIRECT_MARKER) {
         return MediaServerError::InsecureRedirect;
+    }
+    if let Some(presented) = recorder.take_for_url(url) {
+        if let Some(pin) = options.pinned_cert_sha256.as_deref() {
+            let expected = parse_fingerprint(pin)
+                .map(|bytes| hex_bytes(&bytes))
+                .unwrap_or_else(|_| pin.to_string());
+            return MediaServerError::CertificateChanged {
+                expected,
+                presented,
+            };
+        }
+        return MediaServerError::UntrustedCertificate;
     }
     if is_certificate_error(&error) {
         MediaServerError::UntrustedCertificate
@@ -443,6 +493,7 @@ pub(crate) struct ServerClient {
     base_url: Url,
     options: ClientOptions,
     http: HttpClient,
+    tls_recorder: Arc<TlsFailureRecorder>,
     semaphore: Arc<Semaphore>,
     pace: AsyncMutex<Option<Instant>>,
     session: RwLock<Option<Session>>,
@@ -459,7 +510,7 @@ impl ServerClient {
         options: ClientOptions,
         session: Option<Session>,
     ) -> Result<Self, MediaServerError> {
-        let http = build_http_client(&options, &base_url)?;
+        let (http, tls_recorder) = build_http_client(&options, &base_url)?;
         let capabilities = base_capabilities(backend);
         Ok(Self {
             backend,
@@ -467,6 +518,7 @@ impl ServerClient {
             base_url,
             options,
             http,
+            tls_recorder,
             semaphore: Arc::new(Semaphore::new(MAX_CONCURRENT_REQUESTS)),
             pace: AsyncMutex::new(None),
             session: RwLock::new(session),
@@ -674,7 +726,7 @@ impl ServerClient {
             .map_err(|_| MediaServerError::Connection)?;
         self.reserve_request_slot().await;
 
-        let mut request = self.http.request(method, url);
+        let mut request = self.http.request(method, url.clone());
         for (name, value) in headers {
             let header_name = HeaderName::from_bytes(name.as_bytes())
                 .map_err(|_| MediaServerError::InvalidResponse)?;
@@ -685,7 +737,9 @@ impl ServerClient {
         if let Some(body) = body {
             request = request.json(body);
         }
-        let response = request.send().await.map_err(map_reqwest_error)?;
+        let response = request.send().await.map_err(|error| {
+            map_reqwest_error_for_url(error, &url, &self.options, &self.tls_recorder)
+        })?;
         if include_token {
             self.ensure_session_epoch(epoch)?;
         }
@@ -696,7 +750,10 @@ impl ServerClient {
                 matches!(mode, AuthMode::NoToken),
             ));
         }
-        let bytes = response.bytes().await.map_err(map_reqwest_error)?;
+        let final_url = response.url().clone();
+        let bytes = response.bytes().await.map_err(|error| {
+            map_reqwest_error_for_url(error, &final_url, &self.options, &self.tls_recorder)
+        })?;
         if include_token {
             self.ensure_session_epoch(epoch)?;
         }
@@ -2018,5 +2075,47 @@ mod tests {
         assert_eq!(error, Some(MediaServerError::PlaintextOnly));
         tls_handle.abort();
         plain_handle.abort();
+    }
+
+    #[tokio::test]
+    async fn probe_accepts_pinned_self_signed_certificate_and_rejects_mismatch() {
+        let cert_bytes: &[u8] = include_bytes!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/self_signed_cert.der"
+        ));
+        let cert = rustls::pki_types::CertificateDer::from(cert_bytes.to_vec());
+        let expected_sha256 = velox_protocol::tls::cert_info(&cert)
+            .expect("fixture cert info")
+            .sha256;
+
+        let (tls, tls_handle) = spawn_tls().await;
+        let plan = plan_for(vec![tls.clone()], false, Some("https"));
+
+        let pinned_ok = test_options().with_pinned_cert_sha256(expected_sha256.clone());
+        let outcome = probe_plan(&plan, &pinned_ok)
+            .await
+            .expect("pinned certificate accepted");
+        assert!(outcome.info.encrypted);
+
+        let wrong_pin = "0".repeat(64);
+        let pinned_wrong = test_options().with_pinned_cert_sha256(wrong_pin.clone());
+        let error = probe_plan(&plan, &pinned_wrong).await.err();
+        match error {
+            Some(MediaServerError::CertificateChanged {
+                expected,
+                presented,
+            }) => {
+                assert_eq!(expected, wrong_pin);
+                assert_eq!(presented.sha256, expected_sha256);
+            }
+            other => panic!("expected CertificateChanged, got {other:?}"),
+        }
+
+        let malformed = test_options().with_pinned_cert_sha256("not-a-sha256");
+        assert_eq!(
+            probe_plan(&plan, &malformed).await.err(),
+            Some(MediaServerError::InvalidAddress)
+        );
+        tls_handle.abort();
     }
 }

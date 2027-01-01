@@ -1,0 +1,149 @@
+{
+  "version": 1,
+  "scenarios": [
+    {
+      "name": "single tap shows hidden controls immediately",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": false,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 1.0, "expected": [] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 1.05, "expected": [{ "type": "show_controls" }] }
+      ]
+    },
+    {
+      "name": "single tap hides visible controls after 250ms window",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": true,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 1.0, "expected": [] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 1.05, "expected": [] },
+        { "op": "tick", "at": 1.29, "expected": [] },
+        { "op": "tick", "at": 1.30, "expected": [{ "type": "hide_controls" }] }
+      ]
+    },
+    {
+      "name": "double tap center toggles play pause without hiding",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": true,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 2.0, "expected": [] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 2.05, "expected": [] },
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 2.15, "expected": [] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 2.20, "expected": [{ "type": "toggle_play_pause" }] },
+        { "op": "tick", "at": 3.0, "expected": [] }
+      ]
+    },
+    {
+      "name": "double tap right skips +10s and chains to +20s",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": true,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 850.0, "y": 250.0, "at": 3.0, "expected": [] },
+        { "op": "up", "x": 850.0, "y": 250.0, "at": 3.05, "expected": [] },
+        { "op": "down", "x": 850.0, "y": 250.0, "at": 3.15, "expected": [] },
+        { "op": "up", "x": 850.0, "y": 250.0, "at": 3.20, "expected": [{ "type": "skip", "seconds": 10, "total": 10 }] },
+        { "op": "down", "x": 850.0, "y": 250.0, "at": 3.50, "expected": [] },
+        { "op": "up", "x": 850.0, "y": 250.0, "at": 3.55, "expected": [{ "type": "skip", "seconds": 10, "total": 20 }] }
+      ]
+    },
+    {
+      "name": "long press holds 2x then restores rate on release",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.25,
+        "controls_visible": false,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 5.0, "expected": [] },
+        { "op": "tick", "at": 5.44, "expected": [] },
+        { "op": "tick", "at": 5.45, "expected": [{ "type": "hold_began", "rate": 2.0 }] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 6.0, "expected": [{ "type": "hold_ended", "restore": 1.25 }] }
+      ]
+    },
+    {
+      "name": "horizontal drag scrubs 40 percent of duration and commits on release",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": false,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 400.0, "y": 250.0, "at": 7.0, "expected": [] },
+        { "op": "move", "x": 500.0, "y": 250.0, "at": 7.1, "expected": [{ "type": "seek_moved", "target_ms": 124000, "offset_ms": 24000 }] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 7.2, "expected": [{ "type": "seek_ended", "target_ms": 124000 }] }
+      ]
+    },
+    {
+      "name": "vertical drag left adjusts brightness",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": false,
+        "locked": false
+      },
+      "steps": [
+        { "op": "down", "x": 200.0, "y": 250.0, "at": 8.0, "expected": [] },
+        { "op": "move", "x": 200.0, "y": 200.0, "at": 8.1, "expected": [{ "type": "brightness_began" }, { "type": "brightness", "delta": 0.13 }] },
+        { "op": "up", "x": 200.0, "y": 200.0, "at": 8.2, "expected": [] }
+      ]
+    },
+    {
+      "name": "locked tap reveals unlock and ignores drag",
+      "context": {
+        "width": 1000.0,
+        "height": 500.0,
+        "duration_ms": 600000,
+        "position_ms": 100000,
+        "rate": 1.0,
+        "controls_visible": false,
+        "locked": true
+      },
+      "steps": [
+        { "op": "down", "x": 500.0, "y": 250.0, "at": 9.0, "expected": [] },
+        { "op": "up", "x": 500.0, "y": 250.0, "at": 9.05, "expected": [{ "type": "reveal_unlock" }] },
+        { "op": "down", "x": 400.0, "y": 250.0, "at": 10.0, "expected": [] },
+        { "op": "move", "x": 550.0, "y": 250.0, "at": 10.1, "expected": [] },
+        { "op": "up", "x": 550.0, "y": 250.0, "at": 10.2, "expected": [] }
+      ]
+    }
+  ]
+}

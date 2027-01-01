@@ -9,29 +9,21 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 
 ## 现在到哪一步
 
-**还在早期开发。没有可以安装的版本。** 苹果端 App 能通过 Rust 核心和 libmpv 打开本地视频文件播放；媒体库页面还是示例数据。还没有后台播放、锁屏控制和画中画，HDR 没有验证。安卓 App 还不能放视频。没有在真实 NAS 和真实 iPhone 上测过。
+**还在早期开发，没有正式发布包。** Apple 端（`iosApp/`）与 Android 端（`androidApp/`，无 Gradle，用 `androidApp/build.py` 直接构建）均已通过 `velox-ffi` 接入 Rust 核心（`velox-core`），涵盖媒体库浏览、来源管理（本地文件夹 / WebDAV / SMB、系统钥匙串/Keystore 凭证、证书指纹固定）、文件夹浏览、搜索、设置以及 `libmpv` 视频播放；调试构建在未打包原生库时保留示例数据回退。后台播放、锁屏控制、画中画以及真实 iPhone / NAS / HDR 实机验证仍在推进中。
 
 **核心库里已经有，并且有测试：**
 
-- 识别电影、剧集、动画的文件名
-- NFO 读取、TMDB 客户端、图片缓存
-- 只读文件头获取媒体信息，不解码
-- 把文件夹扫描进 SQLite 媒体库，支持搜索、继续观看、已看标记
-- 扫描入库流程：扫描来源，识别文件名、读取 NFO 和媒体信息，把电影和剧集匹配到 TMDB 条目后写入媒体库；拿不准的留给用户确认。App 界面还没接上
-- 读取本地文件夹、HTTP、WebDAV、SMB 2/3（SMB 对着 Samba 测过）
-- 来源管理（本地文件夹、WebDAV、SMB）：连接、保存、改密码、信任指定的服务器证书、离线状态、按文件夹浏览。密码还没有存进系统钥匙串，App 界面还没接上
-- Jellyfin 和 Emby 客户端（Emby 没有连过真实服务器）
-- 播放会话：轨道、跳转、倍速、延迟、章节，以及 UTF-8、GBK、Big5 等编码的外挂字幕
-- 本机 HTTP 代理，带预读和断线重连
+- 电影、剧集、动画的文件名识别（`velox-naming`）
+- NFO 读取、TMDB 客户端、匹配与图片缓存（`velox-metadata`、`velox-library`）
+- 只读文件头获取媒体信息，不解码（`velox-probe`）
+- SQLite 媒体库数据库：WAL 读写/图片/搜索多连接隔离、版本化迁移、搜索、继续观看、已看标记（`velox-storage`）
+- 本地文件夹、HTTP、WebDAV、SMB 2/3，以及共享的 `rustls` SHA-256 证书指纹校验底座（`velox-protocol`、`velox-smb`）
+- 来源管理与文件夹浏览（`velox-sources`）
+- Jellyfin 与 Emby 客户端，复用 `velox-protocol` 的 TLS 证书固定底座（`velox-mediaserver`，尚未接入 App 界面）
+- 播放会话：纯函数状态机核心、轨道与记忆、倍速、延迟、章节、外挂字幕（UTF-8/GBK/Big5）、进度条预览图与黑边裁剪（`velox-player`、`velox-session`、`velox-preview`）
+- 纯 Rust 应用编排层（`velox-core`）与薄 UniFFI 绑定层（`velox-ffi`）
 
-**做了一部分：**
-
-- 电影详情和剧集页面，只有示例数据
-- 苹果端播放本地文件：播放、暂停、跳转、音轨和字幕切换、出错提示（在 iOS 模拟器和 Mac 上测过，没有在真实 iPhone、iPad 上测）
-- Swift 和 Kotlin 绑定：只有播放、媒体库数据库和文件名识别
-- HDR、杜比视界和音频直通：能生成参数，没有在设备上验证
-
-**还没开始：** 安卓 App 里播放视频、后台播放和锁屏控制、Plex、NFS、SFTP、局域网发现、系统钥匙串存储、画中画，以及 Windows、Linux 和电视端 App。
+**还没完成：** 后台音频与锁屏控制、画中画、Jellyfin/Emby/Plex 端侧接入、NFS、SFTP、真机 HDR 与真实 NAS 验证，以及 Windows、Linux 和电视端 App。
 
 计划见 [docs/ROADMAP.md](docs/ROADMAP.md)。
 
@@ -40,20 +32,23 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | 路径 | 内容 |
 |---|---|
 | `crates/velox-model` | 共用的数据类型 |
+| `crates/velox-naming` | 电影、剧集、动画文件名解析 |
 | `crates/velox-player` | libmpv 参数、播放状态机、mpv 桥接接口 |
+| `crates/velox-preview` | 进度条预览帧抓取、预览缓存与黑边检测 |
 | `crates/velox-session` | 一次播放：加载、轨道、字幕、进度、重连 |
-| `crates/velox-protocol` | 按位置读字节的来源、列目录接口、HTTP 和 WebDAV、预读、本机代理 |
+| `crates/velox-protocol` | 按位置读字节的来源、列目录接口、共享 TLS 证书固定、HTTP/WebDAV、预读、本机代理 |
 | `crates/velox-smb` | SMB 2 和 3，基于 `smb2` crate |
 | `crates/velox-mediaserver` | Jellyfin 和 Emby 客户端 |
 | `crates/velox-sources` | 连接和管理来源：地址、密码、状态、按文件夹浏览 |
 | `crates/velox-scan` | 列出来源里的文件，记录视频和附属文件 |
 | `crates/velox-storage` | SQLite 媒体库数据库 |
-| `crates/velox-metadata` | 文件名识别、NFO、TMDB、图片、匹配 |
+| `crates/velox-metadata` | NFO、TMDB、图片、匹配 |
 | `crates/velox-probe` | 从文件头读取媒体信息 |
 | `crates/velox-library` | 串起扫描、文件名识别、NFO、TMDB 匹配和入库 |
+| `crates/velox-core` | 纯 Rust 应用编排层（运行时、扫描调度、图片/探测队列、播放与列表解析） |
+| `crates/velox-ffi` | 基于 `velox-core` 给 Swift 和 Kotlin 用的薄 UniFFI 绑定 |
 | `crates/velox-test-support` | 测试用的假文件系统、假 HTTP 和 TMDB 服务 |
-| `crates/velox-ffi` | 给 Swift 和 Kotlin 用的 UniFFI 绑定 |
-| [`androidApp/`](androidApp/README.md) | Android 手机和平板的 Jetpack Compose App |
+| [`androidApp/`](androidApp/README.md) | Android 手机和平板的 Jetpack Compose App（无 Gradle） |
 | [`iosApp/`](iosApp/README.md) | iPhone、iPad、Mac 的 SwiftUI App |
 
 数据按这样送到播放器：
@@ -62,8 +57,6 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 HTTP、WebDAV、SMB 来源  ->  127.0.0.1 上的 HTTP 代理  ->  libmpv
 本地文件或文件描述符  --------------------------------->  libmpv
 ```
-
-核心库已经这样做了。苹果端 App 按这条路播放本地文件，还不能打开网络来源。
 
 ## 构建和测试
 

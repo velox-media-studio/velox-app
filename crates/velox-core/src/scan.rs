@@ -5,14 +5,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use tokio_util::sync::CancellationToken;
-use velox_library::{LibraryError, LibraryProgress, LibraryStage};
+use velox_library::{LibraryError, LibraryProgress, LibraryStage, TmdbStatus};
 use velox_model::library::{LibraryFilter, LibraryQuery, MediaType};
 use velox_sources::{SourceOptions, SourceState};
 use velox_storage::VeloxDatabase;
 
-use super::media_info::scan_activity;
-use super::types::{FfiScanFailure, FfiScanPhase, FfiScanState};
-use super::CoreShared;
+use crate::media_info::scan_activity;
+use crate::VeloxCore;
 
 /// The pipeline runs this many jobs at once; the rest wait here as queued.
 const MAX_RUNNING: usize = 2;
@@ -20,6 +19,85 @@ const MAX_RUNNING: usize = 2;
 const FAILED_COOLDOWN: Duration = Duration::from_secs(5 * 60);
 /// The same after the user cancelled one.
 const CANCELLED_COOLDOWN: Duration = Duration::from_secs(30 * 60);
+
+/// State of the metadata service during a finished scan.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MetadataStatus {
+    Ok,
+    Offline,
+    /// No key is set; only file names and NFO files were used.
+    NotConfigured,
+    KeyRejected,
+}
+
+impl From<TmdbStatus> for MetadataStatus {
+    fn from(value: TmdbStatus) -> Self {
+        match value {
+            TmdbStatus::Ok => Self::Ok,
+            TmdbStatus::Offline => Self::Offline,
+            TmdbStatus::NotConfigured => Self::NotConfigured,
+            TmdbStatus::KeyRejected => Self::KeyRejected,
+        }
+    }
+}
+
+/// Why a scan failed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ScanFailure {
+    Offline,
+    WrongPassword,
+    /// The server's certificate needs confirmation.
+    Certificate,
+    KeychainUnavailable,
+    NotFound,
+    SourceRemoved,
+    Storage,
+    Other,
+}
+
+/// Where a scan is.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ScanPhase {
+    Queued,
+    /// Reading folders; nothing recognized yet.
+    Listing,
+    Identifying {
+        recognized: u64,
+        files_done: u64,
+        /// Grows until `listing_done`.
+        files_total: u64,
+        listing_done: bool,
+    },
+    Completed {
+        /// Movies and shows that are new to the library.
+        added: u64,
+        /// Files of this source waiting for a manual match.
+        unmatched: u64,
+        metadata: MetadataStatus,
+    },
+    Failed {
+        reason: ScanFailure,
+    },
+    Cancelled,
+}
+
+impl ScanPhase {
+    pub fn is_final(&self) -> bool {
+        matches!(
+            self,
+            Self::Completed { .. } | Self::Failed { .. } | Self::Cancelled
+        )
+    }
+}
+
+/// The latest state of a source's scan.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScanState {
+    pub source_id: u64,
+    /// Scanned folder; `None` for the whole source.
+    pub path: Option<String>,
+    pub phase: ScanPhase,
+}
 
 struct Running {
     run_id: u64,
@@ -29,7 +107,7 @@ struct Running {
 
 #[derive(Default)]
 struct SourceScan {
-    state: Option<FfiScanState>,
+    state: Option<ScanState>,
     running: Option<Running>,
     pending: Vec<Option<String>>,
     cooldown_until: Option<Instant>,
@@ -58,7 +136,7 @@ impl ScanQueue {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
-    pub(crate) fn states(&self) -> Vec<FfiScanState> {
+    pub(crate) fn states(&self) -> Vec<ScanState> {
         self.lock()
             .sources
             .values()
@@ -87,13 +165,13 @@ impl ScanQueue {
 }
 
 fn publish(
-    core: &CoreShared,
+    core: &VeloxCore,
     source: &mut SourceScan,
     source_id: u64,
     path: Option<String>,
-    phase: FfiScanPhase,
+    phase: ScanPhase,
 ) {
-    let state = FfiScanState {
+    let state = ScanState {
         source_id,
         path,
         phase,
@@ -107,7 +185,7 @@ fn publish(
 }
 
 /// Queues a scan the user asked for.
-pub(crate) fn request(core: &Arc<CoreShared>, source_id: u64, path: Option<String>) {
+pub(crate) fn request(core: &Arc<VeloxCore>, source_id: u64, path: Option<String>) {
     let path = path
         .map(|path| path.trim_matches('/').to_string())
         .filter(|path| !path.is_empty());
@@ -127,7 +205,7 @@ pub(crate) fn request(core: &Arc<CoreShared>, source_id: u64, path: Option<Strin
 /// Queues an automatic whole-source scan, unless one is already on its way,
 /// one finished since `finished_before` was read, or the source is cooling
 /// down.
-pub(crate) fn request_auto(core: &Arc<CoreShared>, source_id: u64, finished_before: u64) {
+pub(crate) fn request_auto(core: &Arc<VeloxCore>, source_id: u64, finished_before: u64) {
     let mut queue = core.scans.lock();
     if queue.finished != finished_before {
         return;
@@ -142,20 +220,20 @@ pub(crate) fn request_auto(core: &Arc<CoreShared>, source_id: u64, finished_befo
     enqueue(core, &mut queue, source_id, None);
 }
 
-fn enqueue(core: &Arc<CoreShared>, queue: &mut Queue, source_id: u64, path: Option<String>) {
+fn enqueue(core: &Arc<VeloxCore>, queue: &mut Queue, source_id: u64, path: Option<String>) {
     let source = queue.sources.entry(source_id).or_default();
     if path.is_none() {
         source.pending.clear();
     }
     source.pending.push(path.clone());
     if source.running.is_none() && source.pending.len() == 1 {
-        publish(core, source, source_id, path, FfiScanPhase::Queued);
+        publish(core, source, source_id, path, ScanPhase::Queued);
         queue.order.push_back(source_id);
     }
     pump(core, queue);
 }
 
-fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
+fn pump(core: &Arc<VeloxCore>, queue: &mut Queue) {
     while queue.running < MAX_RUNNING && !core.is_closed() {
         let Some(source_id) = queue.order.pop_front() else {
             return;
@@ -174,7 +252,7 @@ fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
             path: path.clone(),
             cancel: cancel.clone(),
         });
-        publish(core, source, source_id, path.clone(), FfiScanPhase::Listing);
+        publish(core, source, source_id, path.clone(), ScanPhase::Listing);
         queue.next_run_id += 1;
         queue.running += 1;
         let core_clone = Arc::clone(core);
@@ -184,7 +262,7 @@ fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
             let phase =
                 tokio::spawn(async move { run(&work, source_id, run_id, path, cancel).await })
                     .await
-                    .unwrap_or_else(|_| failed(FfiScanFailure::Other));
+                    .unwrap_or_else(|_| failed(ScanFailure::Other));
             // A scan may have replaced or dropped local pictures.
             let _ = core_clone.images.remove_unused().await;
             finish(&core_clone, source_id, run_id, phase);
@@ -192,7 +270,7 @@ fn pump(core: &Arc<CoreShared>, queue: &mut Queue) {
     }
 }
 
-pub(crate) fn cancel(core: &Arc<CoreShared>, source_id: u64) {
+pub(crate) fn cancel(core: &Arc<VeloxCore>, source_id: u64) {
     let mut queue = core.scans.lock();
     let Some(source) = queue.sources.get_mut(&source_id) else {
         return;
@@ -201,16 +279,16 @@ pub(crate) fn cancel(core: &Arc<CoreShared>, source_id: u64) {
     if let Some(running) = &source.running {
         running.cancel.cancel();
     } else if let Some(state) = source.state.clone() {
-        if state.phase == FfiScanPhase::Queued {
+        if state.phase == ScanPhase::Queued {
             source.cooldown_until = Some(Instant::now() + CANCELLED_COOLDOWN);
-            publish(core, source, source_id, state.path, FfiScanPhase::Cancelled);
+            publish(core, source, source_id, state.path, ScanPhase::Cancelled);
         }
     }
     queue.order.retain(|id| *id != source_id);
 }
 
 /// Drops everything known about a removed source.
-pub(crate) fn forget(core: &Arc<CoreShared>, source_id: u64) {
+pub(crate) fn forget(core: &Arc<VeloxCore>, source_id: u64) {
     let mut queue = core.scans.lock();
     queue.order.retain(|id| *id != source_id);
     if let Some(running) = queue
@@ -224,7 +302,7 @@ pub(crate) fn forget(core: &Arc<CoreShared>, source_id: u64) {
     core.media_info.forget(source_id);
 }
 
-fn finish(core: &Arc<CoreShared>, source_id: u64, run_id: u64, phase: FfiScanPhase) {
+fn finish(core: &Arc<VeloxCore>, source_id: u64, run_id: u64, phase: ScanPhase) {
     let mut queue = core.scans.lock();
     queue.running = queue.running.saturating_sub(1);
     queue.finished += 1;
@@ -236,13 +314,13 @@ fn finish(core: &Arc<CoreShared>, source_id: u64, run_id: u64, phase: FfiScanPha
         {
             let path = source.running.take().and_then(|running| running.path);
             source.cooldown_until = match phase {
-                FfiScanPhase::Failed { .. } => Some(Instant::now() + FAILED_COOLDOWN),
-                FfiScanPhase::Cancelled => Some(Instant::now() + CANCELLED_COOLDOWN),
+                ScanPhase::Failed { .. } => Some(Instant::now() + FAILED_COOLDOWN),
+                ScanPhase::Cancelled => Some(Instant::now() + CANCELLED_COOLDOWN),
                 _ => None,
             };
             publish(core, source, source_id, path, phase);
             if let Some(next) = source.pending.first().cloned() {
-                publish(core, source, source_id, next, FfiScanPhase::Queued);
+                publish(core, source, source_id, next, ScanPhase::Queued);
                 queue.order.push_back(source_id);
             }
         }
@@ -250,7 +328,7 @@ fn finish(core: &Arc<CoreShared>, source_id: u64, run_id: u64, phase: FfiScanPha
     pump(core, &mut queue);
 }
 
-fn progress(core: &CoreShared, source_id: u64, run_id: u64, progress: LibraryProgress) {
+fn progress(core: &VeloxCore, source_id: u64, run_id: u64, progress: LibraryProgress) {
     if !matches!(
         progress.stage,
         LibraryStage::Scanning | LibraryStage::Matching
@@ -274,20 +352,20 @@ fn progress(core: &CoreShared, source_id: u64, run_id: u64, progress: LibraryPro
         || progress.recognized_items > 0
         || progress.stage == LibraryStage::Matching;
     let phase = if identifying {
-        FfiScanPhase::Identifying {
+        ScanPhase::Identifying {
             recognized: progress.recognized_items,
             files_done: progress.files_done,
             files_total: progress.files_total,
             listing_done: progress.listing_done,
         }
     } else {
-        FfiScanPhase::Listing
+        ScanPhase::Listing
     };
     publish(core, source, source_id, path, phase);
 }
 
 /// Movies and shows of one source.
-pub(crate) fn library_items(
+pub fn library_items(
     db: &VeloxDatabase,
     source_id: u64,
 ) -> Result<HashSet<(bool, u64)>, velox_storage::StorageError> {
@@ -306,7 +384,7 @@ pub(crate) fn library_items(
         .collect())
 }
 
-async fn items(core: &CoreShared, source_id: u64) -> Option<HashSet<(bool, u64)>> {
+async fn items(core: &VeloxCore, source_id: u64) -> Option<HashSet<(bool, u64)>> {
     let db = Arc::clone(&core.db);
     tokio::task::spawn_blocking(move || library_items(&db, source_id).ok())
         .await
@@ -315,14 +393,14 @@ async fn items(core: &CoreShared, source_id: u64) -> Option<HashSet<(bool, u64)>
 }
 
 async fn run(
-    core: &Arc<CoreShared>,
+    core: &Arc<VeloxCore>,
     source_id: u64,
     run_id: u64,
     path: Option<String>,
     cancel: CancellationToken,
-) -> FfiScanPhase {
+) -> ScanPhase {
     let Some(before) = items(core, source_id).await else {
-        return failed(FfiScanFailure::Storage);
+        return failed(ScanFailure::Storage);
     };
     let file_system = core.manager.file_system(source_id);
     let weak = Arc::downgrade(core);
@@ -341,57 +419,53 @@ async fn run(
         )
         .await;
     if cancel.is_cancelled() {
-        return FfiScanPhase::Cancelled;
+        return ScanPhase::Cancelled;
     }
     let report = match result {
         Ok(report) => report,
-        Err(LibraryError::SourceNotFound { .. }) => return failed(FfiScanFailure::SourceRemoved),
-        Err(LibraryError::Storage(_)) => return failed(FfiScanFailure::Storage),
-        Err(_) => return failed(failure_reason(core, source_id, FfiScanFailure::Other).await),
+        Err(LibraryError::SourceNotFound { .. }) => return failed(ScanFailure::SourceRemoved),
+        Err(LibraryError::Storage(_)) => return failed(ScanFailure::Storage),
+        Err(_) => return failed(failure_reason(core, source_id, ScanFailure::Other).await),
     };
     use velox_scan::{ScanFailureKind, ScanOutcome};
     let fallback = match report.scan.outcome {
         ScanOutcome::Completed => {
             let Some(after) = items(core, source_id).await else {
-                return failed(FfiScanFailure::Storage);
+                return failed(ScanFailure::Storage);
             };
-            return FfiScanPhase::Completed {
+            return ScanPhase::Completed {
                 added: after.difference(&before).count() as u64,
                 unmatched: report.files_in_review,
                 metadata: report.tmdb_status.into(),
             };
         }
-        ScanOutcome::Cancelled => return FfiScanPhase::Cancelled,
-        ScanOutcome::Offline => FfiScanFailure::Offline,
+        ScanOutcome::Cancelled => return ScanPhase::Cancelled,
+        ScanOutcome::Offline => ScanFailure::Offline,
         ScanOutcome::Failed => match report.scan.failure.map(|failure| failure.kind) {
-            Some(ScanFailureKind::Unauthorized) => FfiScanFailure::WrongPassword,
-            Some(ScanFailureKind::Network) => FfiScanFailure::Offline,
-            _ => FfiScanFailure::Other,
+            Some(ScanFailureKind::Unauthorized) => ScanFailure::WrongPassword,
+            Some(ScanFailureKind::Network) => ScanFailure::Offline,
+            _ => ScanFailure::Other,
         },
     };
     failed(failure_reason(core, source_id, fallback).await)
 }
 
-fn failed(reason: FfiScanFailure) -> FfiScanPhase {
-    FfiScanPhase::Failed { reason }
+fn failed(reason: ScanFailure) -> ScanPhase {
+    ScanPhase::Failed { reason }
 }
 
 /// The connection state says more precisely why a scan could not read.
-async fn failure_reason(
-    core: &CoreShared,
-    source_id: u64,
-    fallback: FfiScanFailure,
-) -> FfiScanFailure {
+async fn failure_reason(core: &VeloxCore, source_id: u64, fallback: ScanFailure) -> ScanFailure {
     match core.manager.source_status(source_id).await {
-        Ok(None) => FfiScanFailure::SourceRemoved,
+        Ok(None) => ScanFailure::SourceRemoved,
         Ok(Some(status)) => match status.state {
-            SourceState::Offline => FfiScanFailure::Offline,
-            SourceState::WrongPassword => FfiScanFailure::WrongPassword,
+            SourceState::Offline => ScanFailure::Offline,
+            SourceState::WrongPassword => ScanFailure::WrongPassword,
             SourceState::CertificateUntrusted(_) | SourceState::CertificateChanged { .. } => {
-                FfiScanFailure::Certificate
+                ScanFailure::Certificate
             }
-            SourceState::KeychainUnavailable => FfiScanFailure::KeychainUnavailable,
-            SourceState::NotFound => FfiScanFailure::NotFound,
+            SourceState::KeychainUnavailable => ScanFailure::KeychainUnavailable,
+            SourceState::NotFound => ScanFailure::NotFound,
             SourceState::Unknown | SourceState::Connecting | SourceState::Online => fallback,
         },
         Err(_) => fallback,
@@ -401,7 +475,7 @@ async fn failure_reason(
 /// Starts an automatic scan if the source is online, asks to be checked on
 /// open, has something in the library to scan and has not been fully scanned
 /// recently.
-pub(crate) async fn consider_auto(core: Arc<CoreShared>, source_id: u64) {
+pub(crate) async fn consider_auto(core: Arc<VeloxCore>, source_id: u64) {
     if !core.is_foreground() || core.is_closed() {
         return;
     }

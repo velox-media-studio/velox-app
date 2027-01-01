@@ -49,9 +49,10 @@ async fn an_unrecognized_file_is_fixed_and_the_fix_taken_back() {
     let core = app.open().await;
     let matching = core.matching();
     {
-        let mut defaults = core.shared.tmdb_defaults.lock().unwrap();
+        let mut defaults = core.inner.tmdb_defaults();
         defaults.api_base = format!("{}/3", server.base_url);
         defaults.image_base = format!("{}/img", server.base_url);
+        core.inner.set_tmdb_defaults(defaults);
     }
     assert_eq!(
         matching.check_metadata_key("test-key".into()).await,
