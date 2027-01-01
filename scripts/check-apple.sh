@@ -48,14 +48,14 @@ mkdir -p "$LOGS" "$RESULTS"
 # missing and skip what is present. build-apple.sh does not run again after
 # that: rerun it by hand after changing the Rust core.
 ensure_apple_inputs() {
-    local frameworks="$ROOT/iosApp/Frameworks"
+    local frameworks="$ROOT/apps/apple/Frameworks"
     if [ -d "$frameworks/Libmpv.xcframework" ] && [ -d "$frameworks/MoltenVK.xcframework" ]; then
         echo "==> libmpv is present, skipping scripts/fetch-mpv.sh apple"
     else
         echo "==> libmpv is missing, running scripts/fetch-mpv.sh apple"
         "$ROOT/scripts/fetch-mpv.sh" apple || { echo "error: fetch-mpv.sh apple failed" >&2; exit 1; }
     fi
-    if [ -d "$frameworks/VeloxCore.xcframework" ] && [ -f "$ROOT/iosApp/Generated/velox_ffi.swift" ]; then
+    if [ -d "$frameworks/VeloxCore.xcframework" ] && [ -f "$ROOT/apps/apple/Generated/velox_ffi.swift" ]; then
         echo "==> core and Swift bindings are present, skipping scripts/build-apple.sh"
     else
         echo "==> core and Swift bindings are missing, running scripts/build-apple.sh"
@@ -182,7 +182,7 @@ step() { # log-name seconds command...
 xcb() { # log-name seconds args...
     local name="$1" limit="$2"
     shift 2
-    step "$name" "$limit" xcodebuild -project "$ROOT/iosApp/Velox.xcodeproj" -scheme Velox \
+    step "$name" "$limit" xcodebuild -project "$ROOT/apps/apple/Velox.xcodeproj" -scheme Velox \
         -derivedDataPath "$DERIVED" -jobs 4 "$@"
 }
 

@@ -41,7 +41,7 @@ BASE_URL="${VELOX_MPV_BASE_URL:-$(read_lock base_url)}"
 [[ -n "${RELEASE}" && -n "${BASE_URL}" ]] || { echo "error: invalid lock file ${LOCK_FILE}" >&2; exit 1; }
 
 ARTIFACT_DIR="${CACHE_ROOT}/mpv/${RELEASE}"
-FRAMEWORKS_DIR="${ROOT_DIR}/iosApp/Frameworks"
+FRAMEWORKS_DIR="${ROOT_DIR}/apps/apple/Frameworks"
 mkdir -p "${ARTIFACT_DIR}"
 
 # Portable directory lock using mkdir. The owner records its PID so a dead

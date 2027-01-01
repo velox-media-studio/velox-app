@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JNI_OUT="${ROOT_DIR}/androidApp/src/main/jniLibs"
-KT_OUT="${ROOT_DIR}/androidApp/src/main/java"
+JNI_OUT="${ROOT_DIR}/apps/android/src/main/jniLibs"
+KT_OUT="${ROOT_DIR}/apps/android/src/main/java"
 
 mkdir -p "${JNI_OUT}" "${KT_OUT}"
 
@@ -23,7 +23,7 @@ else
     MPV_ZIP="${CACHE_ROOT}/mpv/${MPV_RELEASE}/libmpv-android.zip"
 fi
 echo "==> Extracting libmpv.so into ${JNI_OUT}..."
-python3 - "${MPV_ZIP}" "${ROOT_DIR}/androidApp/src/main" <<'PY'
+python3 - "${MPV_ZIP}" "${ROOT_DIR}/apps/android/src/main" <<'PY'
 import os, sys, zipfile
 zip_path, dst_root = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(zip_path) as zf:
@@ -57,7 +57,7 @@ cargo run -p uniffi-bindgen -- generate \
     --out-dir "${KT_OUT}"
 
 echo "==> Building debug APK..."
-python3 "${ROOT_DIR}/androidApp/build.py" debug
+python3 "${ROOT_DIR}/apps/android/build.py" debug
 
 echo "Done:"
 echo "  JNI libs : ${JNI_OUT}"

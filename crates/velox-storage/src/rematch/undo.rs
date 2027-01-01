@@ -93,7 +93,7 @@ fn selections(scope: &Scope) -> Vec<(&'static str, String)> {
 
 fn read(conn: &Connection, sql: &str) -> Result<(Vec<String>, Vec<Vec<Value>>), StorageError> {
     let mut stmt = conn.prepare(sql)?;
-    let columns: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+    let columns: Vec<String> = stmt.column_names().map(String::from).collect();
     let width = columns.len();
     let rows = stmt
         .query_map([], |row| (0..width).map(|i| row.get(i)).collect())?
