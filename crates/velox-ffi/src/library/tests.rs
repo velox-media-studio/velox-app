@@ -1229,6 +1229,9 @@ async fn player_session_with_library_persists_resume_completion_and_next_up() {
         Arc::clone(&library),
     )
     .expect("player session");
+    // With a library too: this is how the apps play, and black bars are cut there.
+    #[cfg(unix)]
+    assert!(player.inner.searches_for_bars());
 
     player
         .open_local(
