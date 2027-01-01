@@ -40,3 +40,12 @@ android-test:
 # Build Apple XCFramework (iOS device + iOS simulator + macOS arm64) + Swift bindings
 apple:
     ./scripts/build-apple.sh
+
+# Regenerate Android XML and Apple .xcstrings from i18n/
+i18n-sync:
+    python3 scripts/i18n.py sync
+
+# Validate i18n catalogs and confirm generated platform files are up to date
+i18n-check:
+    python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
+    python3 scripts/i18n.py check

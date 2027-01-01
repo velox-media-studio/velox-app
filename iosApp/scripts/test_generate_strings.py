@@ -107,8 +107,12 @@ class GenerateStringsTests(unittest.TestCase):
                 module.load(module.find_catalogs(folder))
 
     def test_app_catalogs_are_complete(self):
+        locales_path = Path(__file__).resolve().parents[2] / "i18n" / "locales.json"
+        expected = sorted(
+            loc["apple"] for loc in json.loads(locales_path.read_text(encoding="utf-8"))["locales"]
+        )
         for values in module.load(module.find_catalogs(module.SOURCES)).values():
-            self.assertEqual(sorted(values), ["en", "zh-Hans"])
+            self.assertEqual(sorted(values), expected)
 
 
 if __name__ == "__main__":
