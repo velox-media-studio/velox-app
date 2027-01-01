@@ -1256,7 +1256,12 @@ fn revert_entry(
             let before = prior.get(column).cloned().unwrap_or(Value::Null);
             (column.clone(), before)
         })
-        .filter(|(column, before)| !column.ends_with("title") || !before.is_null())
+        // `title` (a season's aside) and `sort_title` cannot be null.
+        .filter(|(column, before)| {
+            let required = column == "sort_title"
+                || column == "title" && !matches!(owner, Owner::Season);
+            !(required && before.is_null())
+        })
         .collect();
     set_columns(conn, owner, id, &changes)?;
     if let Some(genres) = written.get("genres") {
@@ -1512,5 +1517,22 @@ impl VeloxDatabase {
             params![source_id as i64, locator, name],
         )?;
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_number_a_digit_off_is_the_same_number() {
+        for tenths in 1..=100u32 {
+            let exact = f64::from(tenths) / 10.0;
+            let off = f64::from_bits(exact.to_bits() + 1);
+            assert!(same_value(&Value::from(exact), &Value::from(off)), "{exact}");
+            let other = Value::from(exact + 0.1);
+            assert!(!same_value(&Value::from(exact), &other), "{exact}");
+        }
+        assert!(!same_value(&Value::from(1), &Value::from("1")));
     }
 }

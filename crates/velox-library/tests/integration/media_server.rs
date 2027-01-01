@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
-use velox_library::{LibraryPipeline, RunReport};
+use velox_library::{LibraryOptions, LibraryPipeline, RunReport};
 use velox_model::library::{FolderKind, LibraryFile, SourceKind};
 use velox_scan::ScanOutcome;
 use velox_sources::{
@@ -252,10 +252,15 @@ async fn a_server_merges_with_filed_films_and_leaves_them_as_they_were() {
     let fs = FakeFs::new();
     add_movie_folder(&fs, "Films", &[("Night Ferry (1988).mkv", 5_000)]);
     root_folders(&fs, &["Films"]);
-    let pipeline = LibraryPipeline::new(Arc::clone(&db), pipeline_options());
+    let options = LibraryOptions {
+        library_from_names: true,
+        ..pipeline_options()
+    };
+    let pipeline = LibraryPipeline::new(Arc::clone(&db), options);
     run_pipeline(&db, &pipeline, &Arc::new(fs), local).await;
     let id = db.list_library_files_for_source(local).unwrap()[0].id;
     let before = db.list_file_links(&[id]).unwrap();
+    assert!(before[0].movie_id.is_some(), "filed from its name");
 
     let items = vec![
         movie("same", "Night Ferry", 1988, Some(21)),

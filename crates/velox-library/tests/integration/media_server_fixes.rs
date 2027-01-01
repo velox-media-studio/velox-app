@@ -4,9 +4,9 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use serde_json::{json, Value};
-use velox_library::{apply_custom, LibraryPipeline};
+use velox_library::{apply_custom, LibraryOptions, LibraryPipeline};
 use velox_model::library::{
-    LibraryFile, MovieDetail, SearchFile, SearchQuery, SourceKind,
+    LibraryFile, MovieDetail, SearchFile, SearchQuery, SearchScope, SourceInput, SourceKind,
 };
 use velox_storage::{CustomFilm, VeloxDatabase};
 use velox_test_support::{FakeFs, fdir};
@@ -23,6 +23,15 @@ async fn jellyfin(db: Arc<VeloxDatabase>, items: Vec<Value>) -> App {
     App::add(SourceKind::Jellyfin, db, items).await
 }
 
+/// A folder source files what it can read from names, without a metadata
+/// service.
+fn names_options() -> LibraryOptions {
+    LibraryOptions {
+        library_from_names: true,
+        ..pipeline_options()
+    }
+}
+
 /// A folder source with these files in `Films`, already scanned.
 async fn folder_source(db: &Arc<VeloxDatabase>, files: &[(&str, u64)]) -> (u64, Arc<FakeFs>) {
     let source = create_source(db);
@@ -30,11 +39,12 @@ async fn folder_source(db: &Arc<VeloxDatabase>, files: &[(&str, u64)]) -> (u64, 
     add_movie_folder(&fs, "Films", files);
     root_folders(&fs, &["Films"]);
     scan(db, &fs, source).await;
+    assert!(!movies_of(db, source).is_empty(), "the folder's films are filed");
     (source, fs)
 }
 
 async fn scan(db: &Arc<VeloxDatabase>, fs: &Arc<FakeFs>, source: u64) {
-    let pipeline = LibraryPipeline::new(Arc::clone(db), pipeline_options());
+    let pipeline = LibraryPipeline::new(Arc::clone(db), names_options());
     run_pipeline(db, &pipeline, fs, source).await;
 }
 
@@ -142,6 +152,7 @@ async fn ratings_are_updated_and_restored_whatever_their_digits() {
             .map(|id| film(&db, id).movie.rating.unwrap())
             .collect();
         found.sort_by(f64::total_cmp);
+        assert_eq!(found.len(), 100);
         for (n, value) in (1..=100).zip(&found) {
             assert!((value - rating(n)).abs() < 1e-6, "{round}: {value} for {n}");
         }
@@ -292,14 +303,19 @@ async fn an_episode_of_an_unknown_series_brings_a_full_import() {
     assert_eq!(episodes_of(&app.db, app.source), [(1, 1), (1, 2), (1, 3)]);
 }
 
-fn search(db: &VeloxDatabase, text: &str) -> Vec<SearchFile> {
+/// Files found inside one source. Outside a source, an episode that matches
+/// stands for its file.
+fn search(db: &VeloxDatabase, source_id: u64, text: &str) -> Vec<SearchFile> {
     let query = SearchQuery {
         text: text.into(),
-        scope: None,
+        scope: Some(SearchScope {
+            source_id,
+            folder: String::new(),
+        }),
         limit: 20,
     };
     let found = db.search(db.begin_search(), &query).unwrap();
-    found.files.items
+    found.here.items
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -315,7 +331,7 @@ async fn equal_names_are_all_found_and_show_no_ids() {
     }
     let app = jellyfin(memory_db(), items).await;
     app.import(true).await;
-    let found = search(&app.db, "Homecoming");
+    let found = search(&app.db, app.source, "Homecoming");
     let mut opened: Vec<String> = found.iter().filter_map(|f| f.open_path.clone()).collect();
     opened.sort();
     let mut stored: Vec<String> = files_of(&app.db, app.source)
@@ -445,7 +461,16 @@ fn translated_show() -> Vec<Value> {
 }
 
 async fn show_folder(db: &Arc<VeloxDatabase>) -> u64 {
-    let source = create_source(db);
+    let source = db
+        .create_source(&SourceInput {
+            kind: SourceKind::Local,
+            name: "shows".into(),
+            address: "/fictional/shows".into(),
+            options: String::new(),
+            credential_ref: None,
+        })
+        .unwrap()
+        .id;
     let fs = Arc::new(FakeFs::new());
     add_movie_folder(
         &fs,
@@ -458,6 +483,7 @@ async fn show_folder(db: &Arc<VeloxDatabase>) -> u64 {
     fs.set_folder("Shio no Koe", vec![fdir("Shio no Koe", "Season 1")]);
     root_folders(&fs, &["Shio no Koe"]);
     scan(db, &fs, source).await;
+    assert_eq!(episodes_of(db, source).len(), 2, "the folder's episodes are filed");
     source
 }
 
@@ -487,8 +513,11 @@ async fn the_same_files_are_the_same_show_and_episodes_in_either_order() {
             episodes.sort_unstable();
             episodes
         };
-        assert_eq!(links(local).len(), 2);
+        assert_eq!(links(local).len(), 2, "server first: {server_first}");
         assert_eq!(links(local), links(app.source), "server first: {server_first}");
+        let show = db.get_episode(links(local)[0]).unwrap().unwrap().show_id;
+        let seasons = db.get_show_detail(show).unwrap().unwrap().seasons;
+        assert_eq!(seasons.len(), 1, "server first: {server_first}");
     }
 }
 

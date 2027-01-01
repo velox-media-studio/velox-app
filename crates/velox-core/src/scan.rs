@@ -107,6 +107,18 @@ struct Running {
     cancel: CancellationToken,
 }
 
+impl Running {
+    /// Whether this run already does what a user asking for `path` wants. An
+    /// automatic import of a server only lists changes, so it does not.
+    fn covers(&self, path: Option<&str>, server: bool) -> bool {
+        !self.cancel.is_cancelled() && self.path.as_deref() == path && (self.full || !server)
+    }
+}
+
+fn is_media_server(kind: SourceKind) -> bool {
+    matches!(kind, SourceKind::Jellyfin | SourceKind::Emby)
+}
+
 #[derive(Default)]
 struct SourceScan {
     state: Option<ScanState>,
@@ -193,13 +205,19 @@ pub(crate) fn request(core: &Arc<VeloxCore>, source_id: u64, path: Option<String
     let path = path
         .map(|path| path.trim_matches('/').to_string())
         .filter(|path| !path.is_empty());
+    // Only a media server has a smaller scan than the one asked for.
+    let server = matches!(
+        core.db.get_source(source_id),
+        Ok(Some(source)) if is_media_server(source.kind)
+    );
     let mut queue = core.scans.lock();
     let source = queue.sources.entry(source_id).or_default();
     source.cooldown_until = None;
     source.auto = false;
-    let already_running = source.running.as_ref().is_some_and(|running| {
-        !running.cancel.is_cancelled() && running.path == path && running.full
-    });
+    let already_running = source
+        .running
+        .as_ref()
+        .is_some_and(|running| running.covers(path.as_deref(), server));
     if already_running || source.pending.contains(&None) || source.pending.contains(&path) {
         return;
     }
@@ -417,10 +435,7 @@ async fn run(
         Ok(Ok(source)) => source,
         _ => return failed(ScanFailure::Storage),
     };
-    let server = matches!(
-        source.map(|source| source.kind),
-        Some(SourceKind::Jellyfin | SourceKind::Emby)
-    );
+    let server = source.is_some_and(|source| is_media_server(source.kind));
     let weak = Arc::downgrade(core);
     let on_progress = move |update| {
         if let Some(core) = weak.upgrade() {
@@ -533,5 +548,27 @@ pub(crate) async fn consider_auto(core: Arc<VeloxCore>, source_id: u64) {
     .await;
     if matches!(due, Ok(Ok(true))) && core.is_foreground() {
         request_auto(&core, source_id, finished_before);
+    }
+}
+
+#[cfg(test)]
+mod running_tests {
+    use super::*;
+
+    fn running(full: bool) -> Running {
+        Running {
+            run_id: 1,
+            path: None,
+            full,
+            cancel: CancellationToken::new(),
+        }
+    }
+
+    #[test]
+    fn only_a_server_scans_again_while_an_automatic_scan_runs() {
+        assert!(running(false).covers(None, false), "a folder source");
+        assert!(!running(false).covers(None, true), "a server");
+        assert!(running(true).covers(None, true), "already a full import");
+        assert!(!running(true).covers(Some("Films"), false), "another folder");
     }
 }
