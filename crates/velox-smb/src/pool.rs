@@ -329,6 +329,16 @@ impl SlotLease {
         dialed
     }
 
+    /// A connection to read beside the slot's one. A server may allow only so
+    /// many, so a refusal here says nothing about the credentials and closes
+    /// no gate.
+    pub async fn dial_extra(&self) -> Result<Arc<Live>, ProtocolError> {
+        if let Some(error) = self.slot.connect.auth.blocked_error().await {
+            return Err(error);
+        }
+        connect_live(&self.config, ConnectPurpose::Normal).await
+    }
+
     /// Makes a dialed connection the slot's one.
     pub async fn adopt(&self, live: &Arc<Live>) -> u64 {
         let mut state = self.slot.connect.state.lock().await;

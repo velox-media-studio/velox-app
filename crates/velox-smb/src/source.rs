@@ -8,10 +8,11 @@ use std::time::Duration;
 use tokio::sync::{watch, Mutex};
 use tokio::time::{timeout, Instant};
 use velox_protocol::source::BoxFuture;
-use velox_protocol::{MediaSource, ProtocolError};
+use velox_protocol::{LinkState, MediaSource, ProtocolError};
 
 use crate::config::SmbConfig;
 use crate::error::{map_smb_error, ErrorPhase};
+use crate::lanes::Lanes;
 use crate::pool::{Live, LiveHandle, SlotLease};
 
 /// Maximum number of SMB READ requests sent at once for one logical read.
@@ -238,6 +239,7 @@ struct SourceInner {
     state: Mutex<SourceState>,
     reopen_lock: Mutex<()>,
     link: Link,
+    lanes: Lanes,
 }
 
 impl SmbMediaSource {
@@ -259,7 +261,8 @@ impl SmbMediaSource {
             needs_reopen: false,
             changed: false,
         };
-        Self {
+        let lanes = Lanes::new(live.conn.estimated_rtt().unwrap_or_default());
+        let source = Self {
             inner: Arc::new(SourceInner {
                 config,
                 lease,
@@ -270,8 +273,16 @@ impl SmbMediaSource {
                 state: Mutex::new(state),
                 reopen_lock: Mutex::new(()),
                 link: Link::new(),
+                lanes,
             }),
-        }
+        };
+        let inner = Arc::downgrade(&source.inner);
+        source.inner.lanes.link.on_sated(move || {
+            if let Some(inner) = inner.upgrade() {
+                inner.lanes.step();
+            }
+        });
+        source
     }
 }
 
@@ -302,6 +313,7 @@ impl MediaSource for SmbMediaSource {
     }
 
     fn network_changed(&self) {
+        self.inner.lanes.abandon();
         let link = &self.inner.link;
         link.changed_network.store(true, Ordering::SeqCst);
         *locked(&link.next_hedge) = Instant::now();
@@ -314,14 +326,73 @@ impl MediaSource for SmbMediaSource {
             Duration::from_millis(link.reconnect_ms.load(Ordering::Relaxed)),
         )
     }
+
+    fn parallel_link(&self) -> Option<Arc<LinkState>> {
+        Some(Arc::clone(&self.inner.lanes.link))
+    }
 }
 
 impl SourceInner {
-    async fn read_at(&self, offset: u64, len: usize) -> Result<Bytes, ProtocolError> {
+    async fn read_at(self: &Arc<Self>, offset: u64, len: usize) -> Result<Bytes, ProtocolError> {
         if offset >= self.size || len == 0 {
             return Ok(Bytes::new());
         }
         let to_read = (len as u64).min(self.size - offset) as usize;
+        let (lane, ticket) = self.lanes.pick(to_read);
+        let ticket = match lane {
+            None => ticket,
+            Some(lane) => match lane.read(offset, to_read).await {
+                Some(data) => {
+                    ticket.brought(data.len());
+                    self.count_lanes();
+                    return Ok(Bytes::from(data));
+                }
+                // Read again on the first, and nobody need know.
+                None => {
+                    drop(ticket);
+                    self.lanes.lose(&lane);
+                    self.lanes.ticket(None, to_read)
+                }
+            },
+        };
+        let result = self.read_first(offset, to_read).await;
+        ticket.brought(result.as_ref().map_or(0, Bytes::len));
+        self.count_lanes();
+        result
+    }
+
+    /// Opens or closes extra connections as the policy now sees it.
+    fn count_lanes(self: &Arc<Self>) {
+        if !self.lanes.step() {
+            return;
+        }
+        let inner = Arc::downgrade(self);
+        tokio::spawn(async move {
+            let Some(inner) = inner.upgrade() else {
+                return;
+            };
+            match inner.open_lane().await {
+                Some((live, reader)) => inner.lanes.opened(live, reader),
+                None => inner.lanes.open_failed(),
+            }
+        });
+    }
+
+    async fn open_lane(&self) -> Option<(Arc<Live>, Arc<FileReader>)> {
+        let live = timeout(DIAL_LIMIT, self.lease.dial_extra())
+            .await
+            .ok()?
+            .ok()?;
+        let tree = Arc::new(live.tree.clone());
+        let opened = tree.open_file_reader(live.conn.clone(), &self.rel_path);
+        let reader = timeout(self.config.timeout, opened).await.ok()?.ok()?;
+        let info = reader.info();
+        let same = !info.is_directory && info.size == self.size && info.modified == self.modified;
+        same.then(|| (live, Arc::new(reader)))
+    }
+
+    /// A read over the first connection, reconnecting as needed.
+    async fn read_first(&self, offset: u64, to_read: usize) -> Result<Bytes, ProtocolError> {
         let mut retried = false;
         loop {
             let (reader, generation, max_read) = self.ensure_reader().await?;
@@ -586,6 +657,7 @@ impl SourceInner {
             state.reader = None;
             state.changed = true;
             state.needs_reopen = false;
+            self.lanes.abandon();
             return Err(ProtocolError::SourceChanged);
         }
 

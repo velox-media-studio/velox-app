@@ -1,6 +1,7 @@
 //! Attempts: opening one file from resolution to the load command, and who
 //! owns the resources involved.
 
+use super::refill::{Refill, PLAIN_WAIT_MS};
 use super::audio_files::AddedAudio;
 use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
@@ -226,6 +227,7 @@ pub(super) struct Attempt<R> {
     /// Where the user went and playback did not get; a retry starts there.
     pub wanted_ms: Option<u64>,
     pub waiting: Waiting,
+    pub refill: Refill,
     /// Position notified since the last query was sent; newer than its answer.
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
@@ -273,6 +275,7 @@ impl<R> Attempt<R> {
             unseen: None,
             wanted_ms: None,
             waiting: Waiting::default(),
+            refill: Refill::default(),
             heard_position: None,
             position_known: false,
             restarted: false,
@@ -990,6 +993,10 @@ impl<R: Clone> SessionCore<R> {
         attempt.url = Some(prepared.url);
         attempt.loaded_with = Some(params.clone());
         self.show_subtitles();
+        // The wait of the last file says nothing about this one.
+        if self.wait_sent != PLAIN_WAIT_MS {
+            self.set_wait(PLAIN_WAIT_MS);
+        }
         let id = self.send(
             PlayerCommand::Load(params),
             Sent::Load {

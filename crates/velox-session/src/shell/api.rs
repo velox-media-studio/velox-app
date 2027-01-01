@@ -3,6 +3,7 @@
 use super::{Handle, Inner};
 use crate::core::bridge::FENCE_PROPERTY;
 use crate::core::props::Prop;
+use crate::shell::player::CACHE_PROPERTY;
 use crate::core::types::{Command, CoreItem, OpenSpec, OpenTarget, PlayerSignal, RequestError};
 use crate::queue::{QueueContents, QueueItem, QueueStart};
 use crate::session::{
@@ -265,6 +266,16 @@ impl PlayerSession {
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .clone();
         proxy.map(|proxy| proxy.read_stats()).unwrap_or_default()
+    }
+
+    /// How long playback last waited for data, in milliseconds.
+    pub fn last_wait_ms(&self) -> u64 {
+        let state = self
+            .inner
+            .state
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        state.core.last_wait_ms()
     }
 
     /// Notifies the session that the network changed. Non-blocking.
@@ -581,7 +592,11 @@ impl PlayerSession {
             }
             return Ok(());
         }
-        if let Some(prop) = Prop::parse(name, value) {
+        let prop = match (name, value) {
+            (CACHE_PROPERTY, PropertyValue::Text(text)) => self.inner.cache_sample(&text),
+            (name, value) => Prop::parse(name, value),
+        };
+        if let Some(prop) = prop {
             self.inner
                 .feed_input(crate::core::types::Input::Player(PlayerSignal::Prop(prop)));
         }

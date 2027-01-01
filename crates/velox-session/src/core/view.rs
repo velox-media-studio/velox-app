@@ -53,6 +53,18 @@ impl<R: Clone> SessionCore<R> {
         }
     }
 
+    /// The registration of the network source being played, if it is one.
+    pub(crate) fn current_registration(&self) -> Option<RegistrationId> {
+        self.attempt.as_ref()?.content.registration
+    }
+
+    /// How long the last wait for data took, zero before there was one.
+    pub(crate) fn last_wait_ms(&self) -> u64 {
+        self.attempt
+            .as_ref()
+            .map_or(0, |attempt| attempt.refill.last_wait_ms)
+    }
+
     /// The current media, and whether it can still play.
     pub(crate) fn current_media(&self) -> Option<(MediaId, bool)> {
         let attempt = self.attempt.as_ref()?;
@@ -164,6 +176,9 @@ impl<R: Clone> SessionCore<R> {
         state.paused = self.paused.want;
         state.ab_loop = attempt.content.ab_loop;
         (state.position_ms, state.buffered_ms) = self.shown_position();
+        if attempt.mirror.buffering {
+            state.refill = attempt.refill.missing();
+        }
         match &attempt.phase {
             Phase::Resolving(_) | Phase::Preparing(_) if !attempt.reload => {
                 state.title = shown_title(&attempt.origin.display_title);

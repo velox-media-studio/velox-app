@@ -213,8 +213,15 @@ impl PlayerConfig {
             audio_mode: AudioOutputMode::Auto,
             enable_hdr_passthrough: true,
             hdr_compute_peak: true,
-            cache_secs: 120,
-            demuxer_max_bytes_mb: 128,
+            // Quiet stretches build up what carries a slow link through busy
+            // ones; the bytes bound the memory.
+            cache_secs: 180,
+            demuxer_max_bytes_mb: match platform {
+                PlayerPlatform::Macos => 256,
+                // An iPad can take 256 too, and the app says so: the core
+                // cannot tell it from an iPhone.
+                _ => 128,
+            },
             preferred_audio_languages: Vec::new(),
             remember_tracks: true,
             subtitle: SubtitleConfig {
@@ -295,6 +302,9 @@ impl PlayerConfig {
         opts.insert("slang".into(), self.subtitle.preferred_languages.join(","));
 
         opts.insert("cache".into(), "auto".into());
+        // Starting and seeking wait as running out does, for `cache-pause-wait`,
+        // which the session sets as it goes.
+        opts.insert("cache-pause-initial".into(), "yes".into());
         opts.insert("cache-secs".into(), self.cache_secs.to_string());
         opts.insert(
             "demuxer-max-bytes".into(),
@@ -344,7 +354,10 @@ mod read_ahead_tests {
     use super::*;
 
     #[test]
-    fn reads_two_minutes_ahead_on_network_media() {
-        assert_eq!(PlayerConfig::default().cache_secs, 120);
+    fn reads_three_minutes_ahead_on_network_media() {
+        assert_eq!(PlayerConfig::default().cache_secs, 180);
+        let bytes = |platform| PlayerConfig::for_platform(platform).demuxer_max_bytes_mb;
+        assert_eq!(bytes(PlayerPlatform::Ios), 128);
+        assert_eq!(bytes(PlayerPlatform::Macos), 256);
     }
 }

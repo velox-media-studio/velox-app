@@ -8,6 +8,7 @@ use std::time::Duration;
 use tokio::task::spawn_blocking;
 
 pub use crate::error::ProtocolError;
+use crate::link::LinkState;
 
 /// Boxed future returned by [`MediaSource::read_at`].
 pub type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
@@ -44,6 +45,10 @@ pub trait MediaSource: Send + Sync {
     /// A reader waits at least this long before giving up on it. `None` leaves
     /// that to the reader.
     fn silence_limit(&self) -> Option<Duration>;
+
+    /// For a source that can read over several connections at once: where it
+    /// hears how badly data is wanted and says how its connections are doing.
+    fn parallel_link(&self) -> Option<Arc<LinkState>>;
 }
 
 /// Local filesystem media source that keeps a single file handle open and
@@ -113,6 +118,10 @@ impl MediaSource for LocalFileSource {
     }
 
     fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    fn parallel_link(&self) -> Option<Arc<LinkState>> {
         None
     }
 

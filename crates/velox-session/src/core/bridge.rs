@@ -61,6 +61,9 @@ impl PlayerCommand {
             Self::SetSpeed(speed) => BridgeCall::SetDouble("speed", *speed),
             Self::SetVolume(volume) => BridgeCall::SetDouble("volume", *volume),
             Self::SetMuted(muted) => BridgeCall::SetBool("mute", *muted),
+            Self::SetCacheWait(ms) => {
+                BridgeCall::SetDouble("cache-pause-wait", *ms as f64 / 1000.0)
+            }
             Self::SetVideo(VideoTrack::Off) => set("vid", "no"),
             Self::SetVideo(VideoTrack::Auto) => set("vid", "auto"),
             Self::SetVideo(VideoTrack::Id(id)) => set("vid", id.to_string()),

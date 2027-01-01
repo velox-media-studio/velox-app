@@ -282,6 +282,9 @@ pub struct PlayerState {
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
+    /// While waiting for data, how much of the wait is still to go, from 1
+    /// down to 0.
+    pub refill: Option<f64>,
     pub paused: bool,
     pub seeking: bool,
     pub seekable: bool,
@@ -328,6 +331,7 @@ impl Default for PlayerState {
             position_ms: 0,
             duration_ms: None,
             buffered_ms: None,
+            refill: None,
             paused: false,
             seeking: false,
             seekable: false,

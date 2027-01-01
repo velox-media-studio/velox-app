@@ -527,6 +527,9 @@ pub enum PlayerCommand {
     SetSpeed(f64),
     SetVolume(f64),
     SetMuted(bool),
+    /// How much to buffer before playing on after running out, in
+    /// milliseconds.
+    SetCacheWait(u64),
     SetVideo(VideoTrack),
     SetAudio(i64),
     SetSubtitle(Option<i64>),
