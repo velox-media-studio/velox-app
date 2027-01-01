@@ -53,7 +53,8 @@ nonisolated struct CoreSettings: Sendable {
         let parts = interfaceLanguage.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
         switch parts.first {
         case "zh":
-            let traditional = parts.contains { ["Hant", "TW", "HK", "MO"].contains($0) }
+            let traditional = !parts.contains("Hans")
+                && parts.contains { ["Hant", "TW", "HK", "MO"].contains($0) }
             return traditional ? "zh-TW" : "zh-CN"
         case "en", nil:
             return "en-US"

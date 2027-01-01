@@ -424,6 +424,7 @@ struct MovieDetailLoadedView: View {
     private var poster: ImageRef? { Artwork.present(detail.posterImage, unless: gone) }
     private var hasBackdrop: Bool { backdrop != nil }
     private var hasPoster: Bool { poster != nil }
+    private var pictures: DetailPictures { DetailPictures(backdrop: hasBackdrop, poster: hasPoster) }
     private var posterCardWidth: CGFloat { isCompact ? 176 : 200 }
 
     private func backdropPixels(_ size: CGSize, heroHeight: CGFloat? = nil) -> Double {
@@ -444,7 +445,7 @@ struct MovieDetailLoadedView: View {
                 if hasBackdrop || hasPoster {
                     AmbientBackdrop(ref: backdrop ?? poster)
                 } else {
-                    VeloxDesign.artworkFallbackGradient(for: palette)
+                    PlainPageBackground(palette: palette)
                 }
                 ScrollView {
                     ZStack(alignment: .top) {
@@ -474,7 +475,7 @@ struct MovieDetailLoadedView: View {
                         .accessibilityAction(.escape) { showQuality = false }
                 }
                 if scrolledPastHero {
-                    TopScrollMask(palette: palette, topInset: topInset)
+                    TopScrollMask(palette: palette, topInset: topInset, plain: pictures.isPlain)
                 }
             }
             .followArtwork(detail.backdropImage, pixels: compactPixels(root.size), gone: $gone)
@@ -706,21 +707,24 @@ struct MovieDetailLoadedView: View {
     #endif
 
     private func landscapeForeground(size: CGSize) -> some View {
-        HStack(alignment: .bottom, spacing: 24) {
-            BottomAlignedScroll {
+        let atTop = pictures.titleAtTop
+        let alignment: Alignment = atTop ? .top : .bottom
+        return HStack(alignment: atTop ? .top : .bottom, spacing: 24) {
+            BottomAlignedScroll(alignment: alignment) {
                 movieInfo(availableWidth: min(VeloxMetrics.detailLeftWidth, size.width - 60 - 32 - 24 - VeloxMetrics.detailPanelWidth))
             }
             .frame(maxWidth: VeloxMetrics.detailLeftWidth)
             Spacer(minLength: 0)
-            BottomAlignedScroll {
+            BottomAlignedScroll(alignment: alignment) {
                 detailPanel
             }
             .frame(width: VeloxMetrics.detailPanelWidth)
         }
         .padding(.leading, 60)
         .padding(.trailing, 32)
+        .padding(.top, atTop ? 24 : 0)
         .padding(.bottom, 48)
-        .frame(width: size.width, height: size.height, alignment: .bottomLeading)
+        .frame(width: size.width, height: size.height, alignment: atTop ? .topLeading : .bottomLeading)
     }
 
     private func portraitForeground(size: CGSize) -> some View {
@@ -1194,16 +1198,18 @@ struct MovieDetailLoadedView: View {
 }
 
 struct BottomAlignedScroll<Content: View>: View {
+    var alignment: Alignment = .bottom
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         GeometryReader { proxy in
             ScrollView {
                 content()
-                    .frame(minHeight: proxy.size.height, alignment: .bottom)
+                    .frame(minHeight: proxy.size.height, alignment: alignment)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
+            .modifier(TopScrollEdgeHidden(hidden: alignment == .top))
         }
     }
 }

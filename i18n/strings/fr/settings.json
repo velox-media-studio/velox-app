@@ -43,6 +43,7 @@
   "settings.t.date.today": "Aujourd’hui {1}",
   "settings.t.date.yesterday": "Hier {1}",
   "settings.t.first.file": "Ouvrir un seul fichier",
+  "settings.t.first.skip": "Passer",
   "settings.t.first.local": "Sur {1}",
   "settings.t.first.local.text": "Choisir un dossier sur {1}",
   "settings.t.first.server": "Serveur multimédia",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "Corrigez d’abord le problème ci-dessus",
   "settings.t.toast.folderUsed": "Ce dossier est déjà utilisé par une autre source.",
   "settings.t.toast.offline": "Connexion impossible. Vérifiez d’abord le réseau",
+  "settings.t.tracks": "Audio et sous-titres",
+  "settings.t.tracks.audio": "Audio préféré",
+  "settings.t.tracks.original": "Version originale",
+  "settings.t.tracks.subtitle": "Sous-titres préférés",
   "settings.t.username": "Nom d’utilisateur",
   "settings.t.version": "Version",
   "settings.t.version.value": "{1} ({2})"

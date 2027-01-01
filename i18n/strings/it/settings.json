@@ -43,6 +43,7 @@
   "settings.t.date.today": "Oggi {1}",
   "settings.t.date.yesterday": "Ieri {1}",
   "settings.t.first.file": "Apri solo un file",
+  "settings.t.first.skip": "Salta",
   "settings.t.first.local": "Su {1}",
   "settings.t.first.local.text": "Scegli una cartella su {1}",
   "settings.t.first.server": "Server multimediale",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "Risolvi prima il problema indicato sopra",
   "settings.t.toast.folderUsed": "Questa cartella è già un’altra sorgente.",
   "settings.t.toast.offline": "Impossibile connettersi. Controlla prima la rete",
+  "settings.t.tracks": "Audio e sottotitoli",
+  "settings.t.tracks.audio": "Audio preferito",
+  "settings.t.tracks.original": "Originale",
+  "settings.t.tracks.subtitle": "Sottotitoli preferiti",
   "settings.t.username": "Nome utente",
   "settings.t.version": "Versione",
   "settings.t.version.value": "{1} ({2})"

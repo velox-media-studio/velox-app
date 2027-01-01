@@ -8,7 +8,7 @@ import VeloxPlayer
 @MainActor
 @Observable
 final class PlayerDetailsStore {
-    /// Of the picture and the current audio track; one dynamic range only.
+    /// Of the picture and the current audio track; one HDR format only.
     private(set) var badges: [QualityBadge] = []
     private(set) var outputIsHdr: Bool?
     private(set) var passthrough = true
@@ -72,7 +72,7 @@ final class PlayerDetailsStore {
         guard gate.accepts(item) else { return }
         // Set only on a change, so that the same answer redraws nothing.
         let shows = model.screenShowsHdr
-        var list = QualityBadgeRules.shown(reading.details.badges.map(QualityBadge.init), output: .hdr)
+        var list = QualityBadgeRules.shown([QualityBadge](core: reading.details.badges), output: .hdr)
         var output = reading.details.video?.outputIsHdr
         var screen = shows
         #if DEBUG
@@ -108,7 +108,7 @@ final class PlayerDetailsStore {
             "hdr10Plus": .hdr10Plus, "hdr10": .hdr10, "hlg": .hlg, "dolbyAtmos": .dolbyAtmos, "dtsX": .dtsX,
             "trueHD": .trueHD, "surround71": .surround71, "surround51": .surround51, "fps60": .frameRate(60),
         ]
-        return list.split(separator: ",").compactMap { known[String($0)] }
+        return QualityBadgeRules.withHDR(list.split(separator: ",").compactMap { known[String($0)] })
     }
     #endif
 }

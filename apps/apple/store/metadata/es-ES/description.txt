@@ -1,0 +1,48 @@
+Velox Player reproduce tus propios archivos de vídeo. No incluye películas ni series: lo que ves lo pones tú.
+
+ESTÉN DONDE ESTÉN TUS ARCHIVOS
+• Archivos y carpetas de tu iPhone o iPad
+• Carpetas compartidas de un NAS o un ordenador (SMB)
+• Servidores WebDAV
+Los equipos de tu red local aparecen solos, o puedes escribir una dirección. Velox solo lee tus archivos: nunca los borra, renombra ni mueve.
+
+TU PROPIA BIBLIOTECA
+• Elige carpetas y Velox las ordena en películas y series según el nombre de los archivos
+• Los pósteres y las sinopsis salen de las imágenes y los archivos de información que están junto a tus vídeos
+• Filtra por año, género, no vistos, 4K o HDR; ordena por nombre, año, valoración o fecha de adición
+• Busca en toda la biblioteca
+• O olvídate de todo eso y navega por carpetas
+
+SIGUE DONDE TE QUEDASTE
+• Recuerda la posición de cada vídeo
+• Recuerda la pista de audio y los subtítulos que elegiste
+• Reproduce el siguiente episodio al terminar uno
+
+IMAGEN
+• MKV, MP4, MOV, AVI y otros formatos comunes, hasta 4K
+• El vídeo HDR se muestra en HDR en las pantallas compatibles, y un distintivo te lo indica
+• Recorta barras negras, rellena o estira, cambia la relación de aspecto, gira
+• Brillo, contraste, color, desentrelazado
+
+SUBTÍTULOS Y SONIDO
+• Subtítulos integrados y externos, dos a la vez si quieres
+• Elige tamaño, color, contorno y posición
+• Ecualizador, refuerzo de volumen y un modo nocturno que suaviza las explosiones y resalta los diálogos
+• Añade un archivo de audio aparte
+• Ajusta los subtítulos o el sonido cuando no coinciden
+
+A UN TOQUE
+• Arrastra la línea de tiempo y mira la imagen de ese punto
+• Desliza para el volumen y el brillo, toca dos veces para saltar, mantén pulsado para acelerar
+• Velocidad de reproducción, capítulos, bucle A-B, fotograma a fotograma, temporizador
+• Listas de reproducción con modo aleatorio y repetición
+• Mira en horizontal o en vertical
+• Te avisa cuando la red está lenta o se cae, y continúa cuando vuelve
+
+PRIVACIDAD
+• Sin cuenta
+• Sin anuncios ni analíticas
+• Las contraseñas del NAS se guardan en el llavero del sistema
+• Se conecta solo al almacenamiento que añades y no envía nada a ningún otro sitio
+
+En 11 idiomas, en claro y oscuro. Velox es de código abierto.

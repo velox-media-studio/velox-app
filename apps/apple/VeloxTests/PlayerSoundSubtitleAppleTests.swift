@@ -110,6 +110,33 @@ extension SharedPlayerTests.SourcePlayAppleTests {
             return Double(frame.height - 1 - lowest) * window.height / Double(frame.height)
         }
 
+        @Test func theWantedLanguagesPickTheFileBesideTheVideo() async throws {
+            let folder = FileManager.default.temporaryDirectory
+                .appendingPathComponent("velox-languages-" + UUID().uuidString, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let video = folder.appendingPathComponent("clip.mov")
+            try await writeDarkClip(to: video, width: 320, height: 180)
+            try "1\n00:00:00,000 --> 00:00:19,000\nA line\n".write(
+                to: folder.appendingPathComponent("clip.chs.srt"), atomically: true, encoding: .utf8)
+            let kept = player.trackLanguages
+            defer {
+                player.trackLanguages = kept
+                try? FileManager.default.removeItem(at: folder)
+            }
+
+            // The second and third open change the languages of a session that
+            // already exists.
+            for (wanted, picked) in [([], false), (["zh-Hans-SG"], true), ([], false)] {
+                player.trackLanguages = TrackLanguages(subtitle: wanted)
+                player.open(url: video, paused: true)
+                try await until("opens") { player.status == .paused && player.video.width > 0 }
+                try await until("sees the file") { player.tracks.count > 1 }
+                try await Task.sleep(for: .milliseconds(500))
+                #expect((player.activeSubtitleTrackId != nil) == picked, "\(wanted)")
+                await withCheckedContinuation { continuation in player.close { continuation.resume() } }
+            }
+        }
+
         @Test func settingsReachThePlayerAndDefaultsChangeNothing() async throws {
             try await staged(window: CGSize(width: 640, height: 360), clip: (320, 180), line: "A line") { _ in
                 try await property("af", is: "")

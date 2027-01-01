@@ -28,6 +28,9 @@ pub struct CachedFolder {
 struct RawEntry {
     #[serde(rename = "n")]
     name: String,
+    /// The last segment of the path, where it is not the name.
+    #[serde(rename = "p", default, skip_serializing_if = "Option::is_none")]
+    segment: Option<String>,
     #[serde(rename = "k")]
     kind: u8,
     #[serde(rename = "s", skip_serializing_if = "Option::is_none")]
@@ -48,6 +51,12 @@ impl RawEntry {
     fn from_entry(entry: &DirEntry) -> Self {
         Self {
             name: entry.name.clone(),
+            segment: entry
+                .path
+                .rsplit('/')
+                .next()
+                .filter(|segment| !segment.is_empty() && *segment != entry.name)
+                .map(str::to_string),
             kind: match entry.kind {
                 EntryKind::Directory => 0,
                 EntryKind::File => 1,
@@ -64,10 +73,11 @@ impl RawEntry {
     }
 
     fn into_entry(self, parent: &str) -> DirEntry {
+        let segment = self.segment.as_ref().unwrap_or(&self.name);
         let path = if parent.is_empty() {
-            self.name.clone()
+            segment.clone()
         } else {
-            format!("{parent}/{}", self.name)
+            format!("{parent}/{segment}")
         };
         DirEntry {
             name: self.name,

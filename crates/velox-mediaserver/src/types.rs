@@ -356,11 +356,35 @@ pub struct UserItemData {
     pub played_percentage: Option<f32>,
     /// Server-provided count of unplayed children.
     pub unplayed_item_count: Option<u32>,
+    /// When the user last played the item, in seconds since 1970.
+    #[serde(default)]
+    pub last_played_at_epoch_sec: Option<i64>,
 }
 
 /// A track inside a media version.
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaTrack {
+    /// Codec profile.
+    #[serde(default)]
+    pub profile: Option<String>,
+    /// Bit rate of this stream.
+    #[serde(default)]
+    pub bitrate_bps: Option<u64>,
+    /// Frames per second times 1000.
+    #[serde(default)]
+    pub frame_rate_milli: Option<u32>,
+    /// HDR kind of a video stream. Dolby Vision wins over what it is layered on.
+    #[serde(default)]
+    pub hdr: Option<HdrKind>,
+    /// Dolby Vision profile.
+    #[serde(default)]
+    pub dolby_vision_profile: Option<u8>,
+    /// HDR10+ data is present, also next to Dolby Vision.
+    #[serde(default)]
+    pub hdr10_plus: bool,
+    /// The audio stream carries Dolby Atmos.
+    #[serde(default)]
+    pub atmos: bool,
     /// Version this track belongs to, when parsed inside a media version.
     pub media_source_id: Option<String>,
     /// Stream index used in playback requests.
@@ -449,6 +473,12 @@ pub struct MediaVersion {
     pub bitrate_bps: Option<u32>,
     /// All tracks in this version.
     pub tracks: Vec<MediaTrack>,
+    /// A disc image or disc folder, which cannot be streamed as one file.
+    #[serde(default)]
+    pub disc: bool,
+    /// The file's name on the server's disk. Its folders are never kept.
+    #[serde(default)]
+    pub file_name: Option<String>,
 }
 
 /// A browse-able media item.
@@ -457,6 +487,30 @@ pub struct MediaVersion {
 /// as `Unknown`/`Other` variants so one odd entry does not break a whole page.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct MediaItem {
+    /// TMDB id.
+    #[serde(default)]
+    pub tmdb_id: Option<u64>,
+    /// IMDb id.
+    #[serde(default)]
+    pub imdb_id: Option<String>,
+    /// TVDB id.
+    #[serde(default)]
+    pub tvdb_id: Option<String>,
+    /// Community rating out of 10.
+    #[serde(default)]
+    pub rating: Option<f64>,
+    /// Premiere or release date, `YYYY-MM-DD`.
+    #[serde(default)]
+    pub premiere_date: Option<String>,
+    /// Cast and crew in the server's order.
+    #[serde(default)]
+    pub people: Vec<ItemPerson>,
+    /// Last episode number of a file that holds several episodes.
+    #[serde(default)]
+    pub index_number_end: Option<u32>,
+    /// A placeholder without a file, such as an episode that has not aired.
+    #[serde(default)]
+    pub is_virtual: bool,
     /// Item identifier.
     pub id: String,
     /// Display name.
@@ -568,6 +622,46 @@ pub enum SortOrder {
     Descending,
 }
 
+/// How much an item list returns for each item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum QueryDetail {
+    /// What browsing shows.
+    #[default]
+    Browse,
+    /// Everything a library import stores.
+    Library,
+    /// The same without cast and crew.
+    LibraryNoPeople,
+    /// Little more than the id, to find what was removed.
+    IdsOnly,
+}
+
+/// HDR kind of a video stream.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum HdrKind {
+    /// HDR10.
+    Hdr10,
+    /// HDR10+.
+    Hdr10Plus,
+    /// Hybrid log-gamma.
+    Hlg,
+    /// Dolby Vision.
+    DolbyVision,
+}
+
+/// A person credited on an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemPerson {
+    /// Name.
+    pub name: String,
+    /// Character played, for actors.
+    pub role: Option<String>,
+    /// The server's person type, such as `Actor` or `Director`.
+    pub kind: String,
+}
+
 /// Filters and pagination for listing items.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemQuery {
@@ -593,6 +687,10 @@ pub struct ItemQuery {
     pub sort_order: Option<SortOrder>,
     /// Whether to search recursively under `parent_id`.
     pub recursive: bool,
+    /// Only items the server saved at or after this time.
+    pub min_date_saved_epoch_sec: Option<i64>,
+    /// How much to return for each item.
+    pub detail: QueryDetail,
 }
 
 impl Default for ItemQuery {
@@ -609,6 +707,8 @@ impl Default for ItemQuery {
             sort_by: None,
             sort_order: None,
             recursive: true,
+            min_date_saved_epoch_sec: None,
+            detail: QueryDetail::Browse,
         }
     }
 }

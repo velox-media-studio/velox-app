@@ -1,1 +1,1 @@
-视频,本地,NAS,SMB,WebDAV,字幕,MKV,MP4,电影,剧集,局域网,倍速,播放器,影音
+视频,本地,NAS,SMB,WebDAV,字幕,MKV,MP4,电影,剧集,局域网,HDR,4K,播放器,影音

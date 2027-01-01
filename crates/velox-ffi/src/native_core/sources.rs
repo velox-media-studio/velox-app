@@ -1,5 +1,6 @@
 //! Saved sources UniFFI wrapper delegating to `velox-core`.
 
+use super::connect::FfiServerFailure;
 use std::sync::Arc;
 
 use velox_core::CoreSources;
@@ -30,6 +31,17 @@ impl FfiSources {
             .into_iter()
             .map(Into::into)
             .collect())
+    }
+
+    /// More about why a saved media server source failed.
+    pub fn server_failure(&self, source_id: u64) -> Option<FfiServerFailure> {
+        self.inner.server_failure(source_id).map(Into::into)
+    }
+
+    /// The name media servers list this device under: a general one such as
+    /// "iPhone" or "iPad", never the computer's name.
+    pub fn set_device_name(&self, name: String) {
+        self.inner.set_device_name(&name);
     }
 
     /// Starts connecting to a new source.

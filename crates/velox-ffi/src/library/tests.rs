@@ -1444,6 +1444,7 @@ fn ffi_types_are_send_sync_and_track_kind_maps() {
     assert_sync::<FfiShowDetail>();
     assert_sync::<FfiContinueWatchingItem>();
     let file = velox_model::library::LibraryFile {
+        display_name: None,
         id: 1,
         source_id: 2,
         locator: "a.mkv".into(),

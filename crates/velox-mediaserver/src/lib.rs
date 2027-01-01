@@ -20,12 +20,12 @@ mod url_util;
 use crate::client::{probe_exact_base_url, probe_server, ServerClient};
 pub use crate::error::MediaServerError;
 pub use crate::types::{
-    AllItemsPage, Chapter, ClientOptions, CollectionKind, ImageType, ItemPage, ItemQuery, Library,
-    LibraryPage, MediaItem, MediaKind, MediaSort, MediaTrack, MediaVersion, PlayMethod,
-    PlaybackDelivery, PlaybackMode, PlaybackPlan, PlaybackReport, PlaybackRequest,
-    QuickConnectChallenge, QuickConnectStatus, RequestSpec, ServerCapabilities, ServerInfo,
-    ServerKind, Session, SortOrder, SubtitleRequest, TimeRange, TrackKind, TranscodeOptions,
-    UnavailableSubtitle, UserItemData, DEFAULT_PAGE_SIZE, JELLYFIN_MIN_VERSION,
+    AllItemsPage, Chapter, ClientOptions, CollectionKind, HdrKind, ImageType, ItemPage, ItemPerson,
+    ItemQuery, Library, LibraryPage, MediaItem, MediaKind, MediaSort, MediaTrack, MediaVersion,
+    PlayMethod, PlaybackDelivery, PlaybackMode, PlaybackPlan, PlaybackReport, PlaybackRequest,
+    QueryDetail, QuickConnectChallenge, QuickConnectStatus, RequestSpec, ServerCapabilities,
+    ServerInfo, ServerKind, Session, SortOrder, SubtitleRequest, TimeRange, TrackKind,
+    TranscodeOptions, UnavailableSubtitle, UserItemData, DEFAULT_PAGE_SIZE, JELLYFIN_MIN_VERSION,
 };
 use async_trait::async_trait;
 use std::sync::Arc;
@@ -155,6 +155,24 @@ pub trait MediaServer: Send + Sync {
         };
         self.image_request(target_id, image_type, None, max_width, tag)
     }
+
+    /// Builds the request for the original file of one version, without asking
+    /// the server to prepare playback.
+    fn stream_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+    ) -> Result<RequestSpec, MediaServerError>;
+
+    /// Builds the request for one subtitle stream as a file in `format`
+    /// (`srt`, `ass`, `vtt`, `pgssub`, ...).
+    fn subtitle_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+        stream_index: i32,
+        format: &str,
+    ) -> Result<RequestSpec, MediaServerError>;
 
     /// Builds a direct-play or transcoded playback plan.
     async fn playback_plan(

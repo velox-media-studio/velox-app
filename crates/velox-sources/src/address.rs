@@ -499,6 +499,11 @@ impl SourceAddress {
             }
             SourceKind::Smb => parse_smb(input),
             SourceKind::Webdav => parse_webdav(input),
+            SourceKind::Jellyfin | SourceKind::Emby => {
+                let mut parsed = parse_webdav(input)?;
+                parsed.kind = kind;
+                Ok(parsed)
+            }
             _ => Err(SourceError::InvalidAddress {
                 code: AddressErrorCode::UnsupportedKind,
             }),

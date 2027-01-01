@@ -64,6 +64,8 @@ final class PlayerEngine: @unchecked Sendable {
     /// The preference for the next file, and the one the session was made with.
     private var prefersMetal = false
     private var sessionPrefersMetal = false
+    private var trackLanguages = TrackLanguages()
+    private var sessionLanguages = TrackLanguages()
     private var slowestRead = SlowestReadHold()
     private let previewListener: PreviewListenerProxy?
     private var previewPolicy: FfiPreviewPolicy
@@ -103,6 +105,16 @@ final class PlayerEngine: @unchecked Sendable {
         #endif
     }
 
+    static func config(
+        platform: FfiPlayerPlatform, prefersMetal: Bool, languages: TrackLanguages
+    ) -> FfiPlayerConfig {
+        var config = defaultPlayerConfig(platform: platform)
+        config.preferMetal = prefersMetal
+        config.preferredAudioLanguages = languages.audio
+        config.subtitle.preferredLanguages = languages.subtitle
+        return config
+    }
+
     private func ensureSession() throws -> FfiPlayerSession {
         if let session { return session }
         guard !destroyed else {
@@ -110,10 +122,9 @@ final class PlayerEngine: @unchecked Sendable {
                 NSLocalizedDescriptionKey: "Player session has been shut down."
             ])
         }
-        MpvSwiftBridge.ensureLinked()
+        try PlaybackLibrary.shared.load()
         let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
-        var config = defaultPlayerConfig(platform: Self.platform)
-        config.preferMetal = prefersMetal
+        let config = Self.config(platform: Self.platform, prefersMetal: prefersMetal, languages: trackLanguages)
         // A file the app was launched with can arrive before the core is open.
         // After a short wait it plays without saving progress.
         let library = self.library?(2)
@@ -131,6 +142,7 @@ final class PlayerEngine: @unchecked Sendable {
         self.listener = listener
         self.session = session
         sessionPrefersMetal = config.preferMetal
+        sessionLanguages = trackLanguages
         savesProgress = library != nil
         return session
     }
@@ -296,10 +308,11 @@ final class PlayerEngine: @unchecked Sendable {
     /// The session to open with. Only called on `controlQueue`.
     private func preparedSession() throws -> FfiPlayerSession {
         // The library was not there for the last session but is now, or the
-        // picture is to be drawn another way, which only a new player can do.
+        // picture or the wanted languages changed, which takes a new player.
         var carried: FfiPlayerState?
         if let current = self.session,
-           sessionPrefersMetal != prefersMetal || (!savesProgress && library?(0) != nil) {
+           sessionPrefersMetal != prefersMetal || sessionLanguages != trackLanguages
+            || (!savesProgress && library?(0) != nil) {
             carried = current.state()
             tearDownSession()
         }
@@ -329,6 +342,12 @@ final class PlayerEngine: @unchecked Sendable {
     func setPrefersMetal(_ prefers: Bool) {
         controlQueue.async { [weak self] in
             self?.prefersMetal = prefers
+        }
+    }
+
+    func setTrackLanguages(_ languages: TrackLanguages) {
+        controlQueue.async { [weak self] in
+            self?.trackLanguages = languages
         }
     }
 

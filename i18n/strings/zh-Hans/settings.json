@@ -43,6 +43,7 @@
   "settings.t.date.today": "今天 {1}",
   "settings.t.date.yesterday": "昨天 {1}",
   "settings.t.first.file": "只打开一个文件",
+  "settings.t.first.skip": "跳过",
   "settings.t.first.local": "本地",
   "settings.t.first.local.text": "从{1} 里选文件夹",
   "settings.t.first.server": "媒体服务器",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "先解决上面的问题",
   "settings.t.toast.folderUsed": "这个文件夹已经是另一个来源了",
   "settings.t.toast.offline": "连不上，先检查网络",
+  "settings.t.tracks": "音轨和字幕",
+  "settings.t.tracks.audio": "优先音轨",
+  "settings.t.tracks.original": "原声",
+  "settings.t.tracks.subtitle": "优先字幕",
   "settings.t.username": "用户名",
   "settings.t.version": "版本",
   "settings.t.version.value": "{1}（{2}）"

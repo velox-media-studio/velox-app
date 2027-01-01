@@ -521,12 +521,20 @@ final class SourcePreferences {
     @ObservationIgnored let defaults: UserDefaults
     private(set) var order: FolderOrder
     private var modes: [String: String]
+    /// Whether the first-run page was left without adding a source.
+    private(set) var skippedFirstRun: Bool
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
         let field = defaults.string(forKey: "sources.sortField").flatMap(FolderSortField.init) ?? .name
         order = FolderOrder(field: field, descending: defaults.bool(forKey: "sources.sortDescending"))
         modes = defaults.dictionary(forKey: "sources.viewModes") as? [String: String] ?? [:]
+        skippedFirstRun = defaults.bool(forKey: "app.skippedFirstRun")
+    }
+
+    func skipFirstRun() {
+        skippedFirstRun = true
+        defaults.set(true, forKey: "app.skippedFirstRun")
     }
 
     func mode(for source: UInt64) -> FolderViewMode {

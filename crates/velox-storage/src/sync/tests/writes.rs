@@ -41,6 +41,10 @@ const WRITERS: &[(&str, &str)] = &[
         "media/complete.rs: touch_source_scan_time",
         "scan times are not synced",
     ),
+    (
+        "media/server.rs: write_played",
+        "playback as a media server has it: its files are never sent",
+    ),
     ("progress.rs: mark_files", "watched marks"),
     ("progress.rs: save_play_state_sql", "playback"),
     (
@@ -284,4 +288,62 @@ fn every_change_of_the_users_is_recorded_and_nothing_else() {
     );
     db.remove_synced_source(other.id).unwrap();
     assert_eq!(queued("removed elsewhere"), [0i64; 0]);
+}
+
+#[test]
+fn what_belongs_to_a_media_server_never_leaves_the_device() {
+    let mut device = device(1);
+    let share = device.add_source("share");
+    let server = device
+        .db
+        .create_source(&SourceInput {
+            kind: SourceKind::Jellyfin,
+            name: "server".into(),
+            address: "http://server.invalid:8096".into(),
+            options: String::new(),
+            credential_ref: None,
+        })
+        .expect("server");
+    let local = device.scan(share.id, &["films/a.mkv"])[0];
+    // The server's paths are ids; `qz` marks everything that must stay here.
+    let remote = device.scan(server.id, &["qzfolder/qzitem/qzversion"])[0];
+    let movie = device.movie(local, 7);
+    assert_eq!(device.movie(remote, 7), movie);
+    for (key, value) in [
+        ("media_server.install_id", "qz-install"),
+        ("velox.session.2", "qz-session"),
+        ("server_import.2.qzfolder", "qz-time"),
+    ] {
+        device.db.set_setting(key, value).expect("setting");
+    }
+
+    let mut store = Store::default();
+    let sent = |store: &Store| -> String {
+        store
+            .since(0)
+            .into_iter()
+            .map(|record| format!("{} {}\n", record.name, record.content))
+            .collect()
+    };
+    let clean = |text: &str| {
+        for word in ["qz", "media_server", "velox.session", "server_import"] {
+            assert!(!text.contains(word), "{word}: {text}");
+        }
+    };
+
+    device
+        .db
+        .save_play_state(remote, 1_000, 600_000, false, 1)
+        .expect("progress");
+    device.send(&mut store, START_MS, &mut || false);
+    let text = sent(&store);
+    clean(&text);
+    assert!(!text.contains("position_ms"), "{text}");
+
+    // Marking the whole film reaches the server's file too.
+    device.db.mark_movie_watched(movie, true).expect("watched");
+    device.send(&mut store, START_MS + 1_000, &mut || false);
+    let text = sent(&store);
+    clean(&text);
+    assert!(text.contains("position_ms"), "{text}");
 }

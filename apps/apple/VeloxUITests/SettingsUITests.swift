@@ -128,6 +128,43 @@ final class SettingsUITests: XCTestCase {
         XCTAssertFalse(app.buttons["settingsSource-10"].exists)
     }
 
+    /// On the phone the tab bar is away under a source's settings, down to the
+    /// last row, and comes back with the tab's page.
+    @MainActor
+    func testASourceInSettingsIsClearOfTheTabBar() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
+        let app = openSource()
+        let bar = app.tabBars.buttons["媒体库"]
+        let remove = app.buttons["sourceRemove"]
+        for _ in 0..<6 { app.swipeUp() }
+        sleep(1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = "source-settings"
+        shot.lifetime = .keepAlways
+        add(shot)
+        XCTAssertFalse(bar.isHittable, "the tab bar is over the page")
+        XCTAssertTrue(remove.isHittable)
+        XCTAssertLessThanOrEqual(remove.frame.maxY, app.windows.firstMatch.frame.maxY - 20)
+        for _ in 0..<3 {
+            app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
+                .last { $0.isHittable }?.tap()
+            sleep(1)
+        }
+        wait(for: [expectation(for: NSPredicate(format: "hittable == true"), evaluatedWith: bar)], timeout: 8)
+    }
+
+    @MainActor
+    func testTheLaunchCoverGivesWayToTheFirstPage() {
+        var app = launch(["-uiCase", "nosources", "-launchCover"])
+        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+        app.terminate()
+        app = launch(["-uiCase", "default", "-launchCover"])
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+    }
+
     @MainActor
     func testFirstRunAddsAShareAndStartsScanning() {
         let app = launch(["-uiCase", "nosources", "-uiAppearance", "dark"])
@@ -185,6 +222,45 @@ final class SettingsUITests: XCTestCase {
         let row = app.buttons["settingsAppearance"]
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertEqual(row.value as? String, "浅色")
+    }
+
+    @MainActor
+    func testPreferredLanguagesAreKeptAcrossLaunches() {
+        // A wide window opens on the sources; the category is named for it.
+        let prefs = [
+            "-uiPage", "settings", "-uiSettings", "playback", "-uiCase", "settings",
+            "-uiPrefs", "velox.uitest.languages",
+        ]
+        var app = launch(prefs + ["-uiAppearance", "light"])
+        var audio = app.buttons["settingsAudioLanguage"]
+        var subtitle = app.buttons["settingsSubtitleLanguage"]
+        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertEqual(audio.value as? String, "原声")
+        XCTAssertEqual(subtitle.value as? String, "跟随系统")
+        keep("tracks-light")
+        tap(subtitle)
+        XCTAssertTrue(app.buttons["日本語"].firstMatch.waitForExistence(timeout: 10))
+        keep("tracks-menu")
+        tap(app.buttons["日本語"].firstMatch)
+        tap(audio)
+        tap(app.buttons["English"].firstMatch)
+        app.terminate()
+        app = launch(prefs + ["-uiAppearance", "dark", "-uiKeepPrefs"])
+        audio = app.buttons["settingsAudioLanguage"]
+        subtitle = app.buttons["settingsSubtitleLanguage"]
+        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertEqual(audio.value as? String, "English")
+        XCTAssertEqual(subtitle.value as? String, "日本語")
+        keep("tracks-dark")
+    }
+
+    @MainActor
+    private func keep(_ name: String) {
+        sleep(1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
     }
 }
 #endif

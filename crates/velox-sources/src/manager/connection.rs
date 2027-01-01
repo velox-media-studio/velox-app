@@ -1,4 +1,6 @@
+use crate::media_server::{SERVER_ID_OPTION, USER_ID_OPTION};
 use std::sync::Arc;
+use tokio_util::sync::CancellationToken;
 
 use velox_model::library::{Source, SourceInput, SourceKind};
 
@@ -132,7 +134,30 @@ impl ManagerInner {
                 domain: options.domain.clone(),
                 trusted_cert_fingerprints: options.trusted_cert_fingerprints.clone(),
             };
-            let connection = manager.connect(draft).await?;
+            let expected_server = options
+                .extra
+                .get(SERVER_ID_OPTION)
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+            let connecting =
+                manager.connect_expecting(draft, expected_server, CancellationToken::new());
+            let connection = match connecting.await {
+                Ok(connection) => connection,
+                Err(error) => {
+                    if let SourceError::Server(problem) = &error {
+                        self.server_problems
+                            .lock()
+                            .unwrap_or_else(|poisoned| poisoned.into_inner())
+                            .insert(source_id, problem.clone());
+                    }
+                    return Err(error);
+                }
+            };
+            let server = connection.server.clone();
+            let identity = match &server {
+                Some((server, _)) => server.identity().await,
+                None => None,
+            };
             let canonical = connection.canonical.clone();
             let login_method = connection.login_method;
             let needs_secret = current.kind != SourceKind::Local
@@ -173,6 +198,11 @@ impl ManagerInner {
                 fresh_options.domain = options_domain;
                 fresh_options.login_method = login_method;
                 fresh_options.trusted_cert_fingerprints = options_trusted;
+                if let Some((server_id, user_id)) = identity {
+                    let extra = &mut fresh_options.extra;
+                    extra.insert(SERVER_ID_OPTION.to_string(), server_id.into());
+                    extra.insert(USER_ID_OPTION.to_string(), user_id.into());
+                }
                 let fresh_options_json = fresh_options.to_json_string();
                 let old_ref = fresh.credential_ref.clone();
                 let (credential_ref, pending_guard) =
@@ -232,6 +262,14 @@ impl ManagerInner {
                     }
                     let _ = crate::db_async::forget_browsed(Arc::clone(&inner.db), source_id).await;
                 }
+                if let Some((server, _)) = &server {
+                    server.save_session(&inner.session_store(source_id)).await;
+                }
+                inner
+                    .server_problems
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .remove(&source_id);
                 inner.invalidate_runtime(&runtime_clone, false).await;
                 let _ =
                     crate::db_async::set_source_available(Arc::clone(&inner.db), source_id, true)

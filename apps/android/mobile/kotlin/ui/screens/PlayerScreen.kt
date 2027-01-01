@@ -28,7 +28,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.absolutePadding
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -36,20 +39,26 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemGestures
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.ui.platform.LocalLayoutDirection
+import io.github.veloxmediastudio.velox.player.bottomControlsMargin
 import io.github.veloxmediastudio.velox.ui.components.AspectRatio
 import io.github.veloxmediastudio.velox.ui.components.Audiotrack
 import androidx.compose.material.icons.filled.Check
@@ -620,7 +629,7 @@ fun PlayerScreen(
                                 override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {}
 
                                 override fun surfaceDestroyed(holder: SurfaceHolder) {
-                                    controller.detachSurface()
+                                    controller.detachSurface(holder.surface)
                                 }
                             },
                         )
@@ -891,8 +900,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .bottomControlsInsets(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             if (!isScrubbingBar) {
@@ -1179,8 +1187,7 @@ fun PlayerScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
-                                .navigationBarsPadding()
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .bottomControlsInsets(),
                         )
                     }
                 }
@@ -1621,6 +1628,28 @@ private fun PlayerBottomTimelineSection(
     }
 }
 
+/**
+ * Keeps the bottom controls, the seek bar among them, clear of the back gesture
+ * strips, the camera cutout and a navigation bar at the side or bottom.
+ */
+@Composable
+private fun Modifier.bottomControlsInsets(): Modifier {
+    val density = LocalDensity.current
+    val direction = LocalLayoutDirection.current
+    val insets = listOf(WindowInsets.systemGestures, WindowInsets.displayCutout, WindowInsets.navigationBars)
+    val base = with(density) { 20.dp.toPx() }
+    val clearance = with(density) { 8.dp.toPx() }
+    val left = bottomControlsMargin(base, clearance, *FloatArray(insets.size) { insets[it].getLeft(density, direction).toFloat() })
+    val right = bottomControlsMargin(base, clearance, *FloatArray(insets.size) { insets[it].getRight(density, direction).toFloat() })
+    return windowInsetsPadding(WindowInsets.navigationBars.only(WindowInsetsSides.Bottom))
+        .absolutePadding(
+            left = with(density) { left.toDp() },
+            top = 14.dp,
+            right = with(density) { right.toDp() },
+            bottom = 14.dp,
+        )
+}
+
 @Composable
 private fun PlayerTimelineBar(
     position: PlayerPositionState,
@@ -1645,7 +1674,9 @@ private fun PlayerTimelineBar(
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .height(28.dp)
+            // A drag that starts on the bar seeks; it is not a back gesture.
+            .systemGestureExclusion()
+            .height(48.dp)
             .onSizeChanged { barWidthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(duration, density) {
                 val slopPx = viewConfiguration.touchSlop

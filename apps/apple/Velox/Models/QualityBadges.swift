@@ -5,17 +5,19 @@ import Foundation
 
 nonisolated enum QualityBadge: Codable, Hashable, Sendable {
     case uhd8k, uhd4k, qhd1440, hd1080, hd720, sd
+    case hdr
     case dolbyVision, hdr10Plus, hdr10, hlg
     case dolbyAtmos, dtsX, trueHD, dtsHD
     case surround71, surround61, surround51
     case frameRate(UInt32)
 
-    enum Group: Sendable { case resolution, dynamicRange, sound, channels, frameRate }
+    enum Group: Sendable { case resolution, dynamicRange, rangeFormat, sound, channels, frameRate }
 
     var group: Group {
         switch self {
         case .uhd8k, .uhd4k, .qhd1440, .hd1080, .hd720, .sd: .resolution
-        case .dolbyVision, .hdr10Plus, .hdr10, .hlg: .dynamicRange
+        case .hdr: .dynamicRange
+        case .dolbyVision, .hdr10Plus, .hdr10, .hlg: .rangeFormat
         case .dolbyAtmos, .dtsX, .trueHD, .dtsHD: .sound
         case .surround71, .surround61, .surround51: .channels
         case .frameRate: .frameRate
@@ -34,6 +36,7 @@ nonisolated enum QualityBadge: Codable, Hashable, Sendable {
         case .hd1080: ("HD", "1080p")
         case .hd720: ("HD", "720p")
         case .sd: ("SD", nil)
+        case .hdr: ("HDR", nil)
         case .dolbyVision: ("Dolby Vision", nil)
         case .hdr10Plus: ("HDR10+", nil)
         case .hdr10: ("HDR10", nil)
@@ -62,6 +65,7 @@ nonisolated enum QualityBadge: Codable, Hashable, Sendable {
         case .qhd1440: "2K"
         case .hd1080, .hd720: "HD"
         case .sd: "SD"
+        case .hdr: "HDR"
         case .dolbyVision: "DV"
         case .hdr10Plus: "HDR10+"
         case .hdr10: "HDR"
@@ -85,7 +89,7 @@ nonisolated enum QualityBadge: Codable, Hashable, Sendable {
         case .dolbyAtmos: text("quality.dolbyAtmos")
         case .trueHD: text("quality.trueHD")
         case .dtsHD: text("quality.dtsHD")
-        case .hdr10Plus, .hdr10, .hlg, .dtsX: fullText
+        case .hdr, .hdr10Plus, .hdr10, .hlg, .dtsX: fullText
         case .surround71, .surround61, .surround51:
             String(format: text("quality.channels"), locale: locale, fullText)
         case .frameRate(let fps):
@@ -103,19 +107,29 @@ nonisolated enum QualityOutput: Sendable {
 }
 
 nonisolated enum QualityBadgeRules {
-    /// While playing only one dynamic range is put out, so only the first
-    /// range badge stays.
+    /// Says HDR itself ahead of the formats. The core only names formats, and
+    /// plain HDR10 is nothing more than HDR.
+    static func withHDR(_ badges: [QualityBadge]) -> [QualityBadge] {
+        guard let first = badges.firstIndex(where: { $0.group == .dynamicRange || $0.group == .rangeFormat })
+        else { return badges }
+        var result = badges.filter { $0 != .hdr && $0 != .hdr10 }
+        result.insert(.hdr, at: first)
+        return result
+    }
+
+    /// While playing only one format is put out, so only the first format
+    /// badge stays.
     static func shown(_ badges: [QualityBadge], output: QualityOutput?) -> [QualityBadge] {
-        guard output != nil, let first = badges.firstIndex(where: { $0.group == .dynamicRange })
+        guard output != nil, let first = badges.firstIndex(where: { $0.group == .rangeFormat })
         else { return badges }
         return badges.enumerated().compactMap { index, badge in
-            badge.group != .dynamicRange || index == first ? badge : nil
+            badge.group != .rangeFormat || index == first ? badge : nil
         }
     }
 
-    /// Lists of files have room for two: the resolution and the dynamic range.
+    /// Lists of files have room for three: the resolution, HDR and its format.
     static func compact(_ badges: [QualityBadge]) -> [QualityBadge] {
-        [QualityBadge.Group.resolution, .dynamicRange].compactMap { group in
+        [QualityBadge.Group.resolution, .dynamicRange, .rangeFormat].compactMap { group in
             badges.first { $0.group == group }
         }
     }
@@ -170,7 +184,7 @@ nonisolated enum SampleQuality {
         if words.contains("HDR10+") { result.append(.hdr10Plus) }
         if words.contains("HDR") { result.append(.hdr10) }
         if words.contains("HLG") { result.append(.hlg) }
-        return result
+        return QualityBadgeRules.withHDR(result)
     }
 
     static func badges(metadata: FileMetadata) -> [QualityBadge] {
@@ -193,7 +207,7 @@ nonisolated enum SampleQuality {
         if metadata.audioCodec == "atmos" { result.append(.dolbyAtmos) }
         if metadata.audioChannels == 8 { result.append(.surround71) }
         if metadata.audioChannels == 6 { result.append(.surround51) }
-        return result
+        return QualityBadgeRules.withHDR(result)
     }
 
     /// The marks of the sample posters, by picture.
@@ -201,6 +215,6 @@ nonisolated enum SampleQuality {
         "fog": [.uhd4k, .dolbyVision], "route": [.uhd4k, .hdr10Plus], "garden": [.uhd8k, .hdr10],
         "crater": [.uhd4k, .dolbyVision], "signal": [.uhd4k, .dolbyVision], "gear": [.hd1080],
         "tunnel": [.uhd4k, .hdr10], "kite": [.hd1080, .hlg],
-    ]
+    ].mapValues(QualityBadgeRules.withHDR)
 }
 #endif

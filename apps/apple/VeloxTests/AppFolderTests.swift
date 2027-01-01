@@ -161,7 +161,9 @@ struct AppFolderTests {
 
     @Test func firstRunStandsWhileThereIsNoSource() {
         let folder = SourceItem(id: 1, kind: .local, name: "Velox", displayAddress: appFolderAddress, state: .online)
-        #expect(FirstRun.wanted(sources: []))
-        #expect(!FirstRun.wanted(sources: [folder]))
+        #expect(FirstRun.wanted(sources: [], skipped: false))
+        #expect(!FirstRun.wanted(sources: [], skipped: true))
+        #expect(!FirstRun.wanted(sources: [folder], skipped: false))
+        #expect(!FirstRun.wanted(sources: [folder], skipped: true))
     }
 }

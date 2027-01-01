@@ -1,6 +1,7 @@
 //! Errors returned by the application core orchestration layer.
 
 use velox_protocol::CertificateInfo;
+use velox_sources::ServerProblem;
 use velox_sources::{AddressErrorCode, SourceError};
 
 /// Failure while opening or configuring the core.
@@ -92,6 +93,15 @@ impl From<SourceError> for CoreSourceError {
             SourceError::Cancelled => Self::Cancelled,
             SourceError::Storage(_) => Self::Storage,
             SourceError::Other => Self::Other,
+            // The reason is kept beside the error; see `server_failure`.
+            SourceError::Server(problem) => match problem {
+                ServerProblem::TooOld { .. } => Self::Unsupported,
+                ServerProblem::AccountDisabled => Self::PermissionDenied { account: None },
+                ServerProblem::TimedOut => Self::Offline,
+                ServerProblem::AddressChanged { .. } | ServerProblem::DifferentServer => {
+                    Self::Other
+                }
+            },
         }
     }
 }

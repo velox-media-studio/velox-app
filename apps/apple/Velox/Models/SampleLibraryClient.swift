@@ -18,6 +18,10 @@ actor SampleLibraryClient: LibraryClient {
     private var shows: [UInt64: ShowDetail]
     private let items: [LibraryItem]
     private var failureStartedAt: Date?
+    /// Titles marked here. The case dresses a title up only until then, or
+    /// reading it again would take the mark back off.
+    private var markedMovies: Set<UInt64> = []
+    private var markedShows: Set<UInt64> = []
 
     init(scenario: SampleScenario) {
         self.scenario = scenario
@@ -40,7 +44,7 @@ actor SampleLibraryClient: LibraryClient {
         }
         try failIfNeeded()
         guard let base = movies[id] else { throw LibraryError.notFound }
-        return SampleData.applyCase(scenario.caseName, to: base)
+        return markedMovies.contains(id) ? base : SampleData.applyCase(scenario.caseName, to: base)
     }
 
     func fetchShowDetail(id: UInt64) async throws -> ShowDetail {
@@ -49,12 +53,12 @@ actor SampleLibraryClient: LibraryClient {
         }
         try failIfNeeded()
         guard let base = shows[id] else { throw LibraryError.notFound }
-        return SampleData.applySeriesCase(scenario.caseName, to: base)
+        return markedShows.contains(id) ? base : SampleData.applySeriesCase(scenario.caseName, to: base)
     }
 
     func setMovieWatched(id: UInt64, watched: Bool) async throws -> MovieDetail {
         guard let base = movies[id] else { throw LibraryError.notFound }
-        var updated = SampleData.applyCase(scenario.caseName, to: base)
+        var updated = markedMovies.contains(id) ? base : SampleData.applyCase(scenario.caseName, to: base)
         if watched {
             let duration = updated.movie.runtimeMs ?? updated.progress?.durationMs ?? 0
             let fileId = updated.progress?.fileId ?? updated.versions.first(where: \.available)?.file.id ?? updated.versions.first?.file.id
@@ -69,12 +73,13 @@ actor SampleLibraryClient: LibraryClient {
             }
         }
         movies[id] = updated
+        markedMovies.insert(id)
         return updated
     }
 
     func setShowWatched(id: UInt64, watched: Bool) async throws -> ShowDetail {
         guard let base = shows[id] else { throw LibraryError.notFound }
-        var updated = SampleData.applySeriesCase(scenario.caseName, to: base)
+        var updated = markedShows.contains(id) ? base : SampleData.applySeriesCase(scenario.caseName, to: base)
         let stamp = SampleData.nowEpoch()
         for seasonIndex in updated.seasons.indices {
             for episodeIndex in updated.seasons[seasonIndex].episodes.indices {
@@ -90,6 +95,7 @@ actor SampleLibraryClient: LibraryClient {
         }
         updated = SampleData.recomputingNextUp(updated)
         shows[id] = updated
+        markedShows.insert(id)
         return updated
     }
 
@@ -715,7 +721,7 @@ nonisolated enum SampleData {
             posterImage: .asset("art_signal"),
             titleLogoImage: nil
         ))
-        detail.badges = [.uhd4k, .dolbyVision, .dolbyAtmos, .surround51]
+        detail.badges = [.uhd4k, .hdr, .dolbyVision, .dolbyAtmos, .surround51]
         return detail
     }
 

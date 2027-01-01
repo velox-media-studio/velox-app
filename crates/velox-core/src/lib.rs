@@ -17,6 +17,7 @@ pub mod sources;
 
 mod companions;
 mod media_info;
+pub mod names;
 mod track_memory;
 
 pub use cursor::{cancellable, CoreFolderCursor, CoreSummaryCursor};
@@ -30,6 +31,7 @@ pub use queue::{
 };
 pub use scan::{library_items, MetadataStatus, ScanFailure, ScanPhase, ScanState};
 pub use sources::{CoreConnectAttempt, CoreDraftConnection, CoreSources, DraftInfo, SourceInfo};
+pub use velox_sources::{is_disc_path, ServerProblem};
 
 use std::future::Future;
 use std::path::PathBuf;

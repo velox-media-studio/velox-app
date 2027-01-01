@@ -92,6 +92,8 @@ public final class PlayerModel {
     public private(set) var gpuContext: String?
     /// Draw with Metal where the player has it. Read when a file is opened.
     @ObservationIgnored public var prefersMetal = false
+    /// The languages wanted for sound and text. Read when a file is opened.
+    @ObservationIgnored public var trackLanguages = TrackLanguages()
     public private(set) var tracks: [PlayerTrackInfo] = []
     public private(set) var activeAudioTrackId: Int64?
     public private(set) var activeSubtitleTrackId: Int64?
@@ -300,6 +302,7 @@ public final class PlayerModel {
 
     private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
         ensureEngine().setPrefersMetal(prefersMetal)
+        ensureEngine().setTrackLanguages(trackLanguages)
         ensureEngine().openTarget(
             request, paused: paused, picture: FfiPictureSettings(picture), sound: FfiSoundSettings(sound),
             style: FfiSubtitleStyle(subtitleStyle), subtitles: subtitlePlacement
@@ -333,7 +336,11 @@ public final class PlayerModel {
             isConnecting = false
             openGate.reset()
             status = .error
-            if case .failure(let error) = result { sourceFailure = error }
+            if let missing = PlaybackLibrary.shared.failure {
+                failOpen(missing.localizedDescription)
+            } else if case .failure(let error) = result {
+                sourceFailure = error
+            }
         case .reopen:
             dispatchSourceOpen(request, ticket: ticket, paused: paused)
         case .stop:
@@ -398,6 +405,7 @@ public final class PlayerModel {
         didDispatchOpen = true
         let engine = ensureEngine()
         engine.setPrefersMetal(prefersMetal)
+        engine.setTrackLanguages(trackLanguages)
         let startAt: FfiStartAt
         if let startAtMs {
             startAt = .position(positionMs: startAtMs)

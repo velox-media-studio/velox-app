@@ -398,6 +398,7 @@ struct SeriesDetailLoadedView: View {
     private var poster: ImageRef? { Artwork.present(detail.posterImage, unless: gone) }
     private var hasBackdrop: Bool { backdrop != nil }
     private var hasPoster: Bool { poster != nil }
+    private var pictures: DetailPictures { DetailPictures(backdrop: hasBackdrop, poster: hasPoster) }
 
     private func backdropPixels(width: CGFloat, height: CGFloat) -> Double {
         ArtworkRequest.pixels(frameWidth: width, frameHeight: height, aspect: 16 / 9, scale: displayScale)
@@ -429,7 +430,7 @@ struct SeriesDetailLoadedView: View {
                 if hasBackdrop || hasPoster {
                     AmbientBackdrop(ref: backdrop ?? poster)
                 } else {
-                    VeloxDesign.artworkFallbackGradient(for: palette)
+                    PlainPageBackground(palette: palette)
                 }
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -481,7 +482,7 @@ struct SeriesDetailLoadedView: View {
                     }
                 }
                 if scrolledPastHero {
-                    TopScrollMask(palette: palette, topInset: topInset)
+                    TopScrollMask(palette: palette, topInset: topInset, plain: pictures.isPlain)
                 }
             }
             .followArtwork(detail.backdropImage, pixels: compactPixels(root.size.width), gone: $gone)
@@ -664,7 +665,8 @@ struct SeriesDetailLoadedView: View {
     #endif
 
     private func leftPanel(height: CGFloat, width: CGFloat, wide: Bool, palette panelPalette: VeloxPalette) -> some View {
-        ZStack(alignment: .bottomLeading) {
+        let atTop = wide && pictures.titleAtTop
+        return ZStack(alignment: .bottomLeading) {
             if let backdrop {
                 ArtworkView(ref: backdrop, palette: .dark, pixels: backdropPixels(width: width, height: height))
                     .frame(width: width, height: height)
@@ -704,15 +706,26 @@ struct SeriesDetailLoadedView: View {
                     }
                     .padding(.leading, wide ? 48 : 40)
                     .padding(.trailing, 40)
+                    .padding(.top, atTop ? plainColumnsTop : 0)
                     .padding(.bottom, 44)
-                    .frame(minHeight: proxy.size.height, alignment: .bottom)
+                    .frame(minHeight: proxy.size.height, alignment: atTop ? .top : .bottom)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
+                .modifier(TopScrollEdgeHidden(hidden: atTop))
             }
         }
         .frame(width: width, height: height)
         .clipped()
+    }
+
+    /// Where both columns start without a big picture: below the back button.
+    private var plainColumnsTop: CGFloat {
+        #if os(macOS)
+        52
+        #else
+        (VeloxWindow.safeAreaTop > 0 ? VeloxWindow.safeAreaTop : 24) + 56
+        #endif
     }
 
     private func regularRightColumn(wide: Bool, size: CGSize) -> some View {
@@ -730,7 +743,7 @@ struct SeriesDetailLoadedView: View {
                 autoScroll: true,
                 leadingInset: leadingInset,
                 trailingInset: 40,
-                headerTopPadding: wide ? 52 : 20,
+                headerTopPadding: wide ? (pictures.titleAtTop ? plainColumnsTop : 52) : 20,
                 onScrolledPastTop: wide ? { scrolled in
                     if regularRightScrolled != scrolled { regularRightScrolled = scrolled }
                 } : nil,
@@ -1088,6 +1101,11 @@ struct EpisodeRows: View {
     let compact: Bool
     let onPlay: (EpisodeWithProgress) -> Void
 
+    private var boxes: Bool {
+        DetailPictures.showsEpisodeBoxes(
+            stills: episodes.map { Artwork.present($0.stillImage) != nil }, backdrop: showBackdrop != nil)
+    }
+
     var body: some View {
         LazyVStack(alignment: .leading, spacing: 0) {
             ForEach(episodes, id: \.episode.id) { item in
@@ -1096,6 +1114,7 @@ struct EpisodeRows: View {
                     showBackdrop: showBackdrop,
                     palette: palette,
                     compact: compact,
+                    showsBox: boxes,
                     onPlay: { onPlay(item) }
                 )
                 .id(item.episode.id)
@@ -1153,6 +1172,11 @@ struct EpisodeList<Header: View>: View {
         self.onPlay = onPlay
     }
 
+    private var boxes: Bool {
+        DetailPictures.showsEpisodeBoxes(
+            stills: episodes.map { Artwork.present($0.stillImage) != nil }, backdrop: showBackdrop != nil)
+    }
+
     var body: some View {
         ScrollViewReader { proxy in
             GeometryReader { viewport in
@@ -1166,6 +1190,7 @@ struct EpisodeList<Header: View>: View {
                                 showBackdrop: showBackdrop,
                                 palette: palette,
                                 compact: compact,
+                                showsBox: boxes,
                                 onPlay: { onPlay(item) }
                             )
                             .id(item.episode.id)
@@ -1192,7 +1217,7 @@ struct EpisodeList<Header: View>: View {
                     try? await Task.sleep(for: .milliseconds(50))
                     if viewportHeight > 0 { break }
                 }
-                let estimatedRowHeight: CGFloat = compact ? 96 : 128
+                let estimatedRowHeight: CGFloat = boxes ? (compact ? 96 : 128) : 52
                 let visibleRows = max(1, Int(viewportHeight / estimatedRowHeight))
                 let isVisible = index < visibleRows
                 if !isVisible {
@@ -1221,6 +1246,7 @@ struct EpisodeRow: View {
     let showBackdrop: ImageRef?
     let palette: VeloxPalette
     let compact: Bool
+    let showsBox: Bool
     let onPlay: () -> Void
     @Environment(\.flashedEpisode) private var flashedEpisode
     @Environment(\.locale) private var locale
@@ -1238,7 +1264,7 @@ struct EpisodeRow: View {
     var body: some View {
         Button(action: onPlay) {
             HStack(spacing: 14) {
-                thumbnail
+                if showsBox { thumbnail }
                 VStack(alignment: .leading, spacing: 3) {
                     Text(verbatim: VeloxFormat.episodeTitle(number: item.episode.episodeNumber, title: item.episode.title, locale: locale))
                         .veloxFont(compact ? .episodeTitle : .rowTitlePad)
@@ -1246,11 +1272,7 @@ struct EpisodeRow: View {
                         .lineLimit(2)
                         .multilineTextAlignment(.leading)
                         .accessibilityIdentifier("episodeTitle-\(item.episode.episodeNumber)")
-                    Text(verbatim: statusText)
-                        .veloxFont(.episodeStatus)
-                        .foregroundStyle(palette.dimText)
-                        .lineLimit(1)
-                        .accessibilityIdentifier("episodeStatus-\(item.episode.episodeNumber)")
+                    if showsBox { status }
                     if !compact, let overview = item.episode.overview, !overview.isEmpty {
                         Text(verbatim: overview)
                             .veloxFont(.caption)
@@ -1259,8 +1281,13 @@ struct EpisodeRow: View {
                             .multilineTextAlignment(.leading)
                             .padding(.top, 2)
                     }
+                    if !showsBox, let progress, isInProgress {
+                        progressBar(progress, track: palette.text.opacity(0.14))
+                            .padding(.top, 4)
+                    }
                 }
                 Spacer(minLength: 0)
+                if !showsBox { status }
                 if isDone {
                     Image(systemName: "checkmark")
                         .font(.system(size: 16, weight: .semibold))
@@ -1269,8 +1296,8 @@ struct EpisodeRow: View {
                         .accessibilityHidden(true)
                 }
             }
-            .padding(.vertical, 10)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.vertical, showsBox ? 10 : 12)
+            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background {
                 RoundedRectangle(cornerRadius: VeloxRadius.card, style: .continuous)
                     .fill(palette.lamp.opacity(flashedEpisode == item.episode.id ? 0.2 : 0))
@@ -1280,6 +1307,29 @@ struct EpisodeRow: View {
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("episodeRow-\(item.episode.id)")
+    }
+
+    private var status: some View {
+        Text(verbatim: statusText)
+            .veloxFont(.episodeStatus)
+            .foregroundStyle(palette.dimText)
+            .lineLimit(1)
+            .accessibilityIdentifier("episodeStatus-\(item.episode.episodeNumber)")
+    }
+
+    private func progressBar(_ progress: PlaybackProgress, track: Color) -> some View {
+        GeometryReader { proxy in
+            ZStack(alignment: .leading) {
+                track
+                LinearGradient(
+                    colors: [palette.lamp.opacity(0.35), palette.lamp],
+                    startPoint: .leading,
+                    endPoint: .trailing
+                )
+                .frame(width: proxy.size.width * progress.ratio)
+            }
+        }
+        .frame(height: 3)
     }
 
     private var titleColor: Color {
@@ -1321,28 +1371,25 @@ struct EpisodeRow: View {
             } else {
                 palette.raisedSurface
             }
-            if let still {
+            switch DetailPictures.episodePicture(still: still != nil, backdrop: showBackdrop != nil) {
+            case .still:
                 ArtworkView(ref: still, palette: palette, pixels: thumbWidth * displayScale) {
                     backdropCrop(number: number, height: height)
                 }
                 .frame(width: thumbWidth, height: height)
                 .clipped()
-            } else {
+            case .backdrop:
                 backdropCrop(number: number, height: height)
+            case .number:
+                Text(verbatim: "\(number)")
+                    .font(.system(size: compact ? 20 : 26, weight: .semibold))
+                    .monospacedDigit()
+                    .foregroundStyle(palette.dimText.opacity(0.55))
+                    .frame(width: thumbWidth, height: height)
+                    .accessibilityHidden(true)
             }
             if let progress, isInProgress {
-                GeometryReader { proxy in
-                    ZStack(alignment: .leading) {
-                        Color.white.opacity(0.24)
-                        LinearGradient(
-                            colors: [palette.lamp.opacity(0.35), palette.lamp],
-                            startPoint: .leading,
-                            endPoint: .trailing
-                        )
-                        .frame(width: proxy.size.width * progress.ratio)
-                    }
-                }
-                .frame(height: 3)
+                progressBar(progress, track: Color.white.opacity(0.24))
             }
         }
         .frame(width: thumbWidth, height: height)

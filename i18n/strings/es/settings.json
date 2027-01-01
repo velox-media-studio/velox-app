@@ -43,6 +43,7 @@
   "settings.t.date.today": "Hoy {1}",
   "settings.t.date.yesterday": "Ayer {1}",
   "settings.t.first.file": "Solo abrir un archivo",
+  "settings.t.first.skip": "Omitir",
   "settings.t.first.local": "En {1}",
   "settings.t.first.local.text": "Elige una carpeta de {1}",
   "settings.t.first.server": "Servidor multimedia",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "Resuelve primero el problema de arriba",
   "settings.t.toast.folderUsed": "Esa carpeta ya es otra fuente.",
   "settings.t.toast.offline": "No se puede conectar. Comprueba primero la red",
+  "settings.t.tracks": "Audio y subtítulos",
+  "settings.t.tracks.audio": "Audio preferido",
+  "settings.t.tracks.original": "Original",
+  "settings.t.tracks.subtitle": "Subtítulos preferidos",
   "settings.t.username": "Nombre de usuario",
   "settings.t.version": "Versión",
   "settings.t.version.value": "{1} ({2})"

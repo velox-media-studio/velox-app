@@ -5,6 +5,7 @@ use std::time::Duration;
 use bytes::Bytes;
 use tokio_util::sync::CancellationToken;
 use url::Url;
+use velox_mediaserver::ServerKind;
 use velox_model::library::{FolderKind, LibraryFolderRule, Source, SourceInput, SourceKind};
 use velox_protocol::{
     Auth, FileSystem, HttpClient, HttpConfig, HttpProbe, ProtocolError, WebDavFileSystem,
@@ -17,6 +18,7 @@ use crate::backend::{smb_auth_for, webdav_auth_for, BuiltFs};
 use crate::browse::{open_folder_cursor, FolderCursor, FolderQuery, OpenFolderParams};
 use crate::error::{AddressErrorCode, SourceError};
 use crate::manager::ManagerInner;
+use crate::media_server::{MediaServerFileSystem, ServerProblem, SERVER_ID_OPTION, USER_ID_OPTION};
 use crate::options::{LoginMethod, SourceOptions};
 use crate::secret::{new_secret_reference, Secret};
 use crate::smb_server::SmbServerFileSystem;
@@ -102,6 +104,8 @@ pub struct DraftConnection {
     pub(crate) built: BuiltFs,
     pub(crate) existing_source_id: Option<u64>,
     pub(crate) parsed: ParsedAddress,
+    /// The server connection and the name it calls itself.
+    pub(crate) server: Option<(MediaServerFileSystem, String)>,
     /// What `suggest_folders` saw, recorded for search if the source is saved.
     pub(crate) listed: Mutex<Vec<ListedFolder>>,
 }
@@ -120,6 +124,11 @@ impl fmt::Debug for DraftConnection {
 }
 
 impl DraftConnection {
+    /// What was found there. A server of the other type is saved as what it is.
+    pub fn kind(&self) -> SourceKind {
+        self.kind
+    }
+
     pub fn canonical_address(&self) -> &str {
         &self.canonical
     }
@@ -215,11 +224,17 @@ impl DraftConnection {
     /// share or host when the address has no folder. Local addresses are
     /// opaque, so their name comes from the resolved folder.
     pub fn suggested_name(&self) -> Option<String> {
+        if let Some((_, name)) = &self.server {
+            return Some(name.clone()).filter(|name| !name.trim().is_empty());
+        }
         crate::suggest::source_root_name(&self.parsed, self.built.real_path.as_deref())
             .or_else(|| self.parsed.host.clone())
     }
 
     pub async fn suggest_folders(&self) -> FolderSuggestions {
+        if let Some((server, _)) = &self.server {
+            return crate::suggest::server_libraries(server).await;
+        }
         let is_smb_server = self.kind == SourceKind::Smb && self.parsed.share.is_none();
         let root_name =
             crate::suggest::source_root_name(&self.parsed, self.built.real_path.as_deref());
@@ -257,6 +272,16 @@ impl DraftConnection {
                 source_id: source.id,
             });
         }
+        let mut extra = serde_json::Map::new();
+        if let Some((server, _)) = &self.server {
+            if let Some(identity) = server.identity().await {
+                if let Some(source_id) = find_same_account(&self.inner, &identity).await? {
+                    return Err(SourceError::AlreadyExists { source_id });
+                }
+                extra.insert(SERVER_ID_OPTION.to_string(), identity.0.into());
+                extra.insert(USER_ID_OPTION.to_string(), identity.1.into());
+            }
+        }
         let options = SourceOptions {
             version: crate::options::SOURCE_OPTIONS_VERSION,
             username: self.username.clone(),
@@ -264,7 +289,7 @@ impl DraftConnection {
             login_method: self.login_method,
             trusted_cert_fingerprints: self.trusted_fingerprints.clone(),
             check_on_open,
-            extra: Default::default(),
+            extra,
         }
         .to_json_string();
         let root_selection = selections
@@ -339,6 +364,11 @@ impl DraftConnection {
             }
         };
         drop(pending);
+        if let Some((server, _)) = &self.server {
+            server
+                .save_session(&self.inner.session_store(created.id))
+                .await;
+        }
         let listed = std::mem::take(
             &mut *self
                 .listed
@@ -349,6 +379,24 @@ impl DraftConnection {
         self.inner.record_saved_online(created.clone()).await;
         Ok(created)
     }
+}
+
+/// A saved source for the same user of the same server, at any address.
+async fn find_same_account(
+    inner: &Arc<ManagerInner>,
+    (server_id, user_id): &(String, String),
+) -> Result<Option<u64>, SourceError> {
+    let sources = crate::db_async::list_sources(Arc::clone(&inner.db)).await?;
+    let same = |source: &Source| {
+        let options = SourceOptions::from_json_str(&source.options);
+        let is = |key, wanted: &str| {
+            options.extra.get(key).and_then(|value| value.as_str()) == Some(wanted)
+        };
+        matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby)
+            && is(SERVER_ID_OPTION, server_id)
+            && is(USER_ID_OPTION, user_id)
+    };
+    Ok(sources.into_iter().find(same).map(|source| source.id))
 }
 
 /// Lets search find what was listed. A failure only costs the search.
@@ -780,11 +828,28 @@ async fn connect_smb(
     }
 }
 
+/// The address as typed, less any user info, so that a server client can still
+/// tell a missing scheme or port from a chosen one.
+fn typed_address(raw: &str) -> String {
+    let raw = raw.trim();
+    let (scheme, rest) = match raw.split_once("://") {
+        Some((scheme, rest)) => (format!("{scheme}://"), rest),
+        None => (String::new(), raw),
+    };
+    let (authority, path) = rest.split_at(rest.find('/').unwrap_or(rest.len()));
+    let authority = authority
+        .rsplit_once('@')
+        .map_or(authority, |(_, host)| host);
+    format!("{scheme}{authority}{path}")
+}
+
 async fn connect_work(
     inner: &Arc<ManagerInner>,
     draft: Draft,
+    expected_server_id: Option<String>,
 ) -> Result<DraftConnection, SourceError> {
-    let kind = draft.kind;
+    let mut kind = draft.kind;
+    let typed = typed_address(&draft.address);
     let parsed = SourceAddress::parse(kind, &draft.address)?;
     let draft_username = draft
         .username
@@ -811,6 +876,7 @@ async fn connect_work(
         .iter()
         .map(|fp| fp.to_ascii_lowercase())
         .collect();
+    let mut server = None;
     let (built, canonical, login_method) = match kind {
         SourceKind::Local => {
             let root = inner.local_roots.resolve(&parsed.canonical)?;
@@ -862,6 +928,35 @@ async fn connect_work(
             .await?;
             (contacted.built, contacted.canonical, contacted.login_method)
         }
+        SourceKind::Jellyfin | SourceKind::Emby => {
+            let mut spec = inner
+                .server_spec(
+                    kind,
+                    parsed.canonical.clone(),
+                    username.clone().unwrap_or_default(),
+                    secret.clone().unwrap_or_else(|| Secret::new("")),
+                    trusted.clone(),
+                    None,
+                )
+                .await?;
+            spec.server_id = expected_server_id;
+            let (fs, info) = MediaServerFileSystem::connect(spec, &typed).await?;
+            kind = match info.kind {
+                ServerKind::Emby => SourceKind::Emby,
+                _ => SourceKind::Jellyfin,
+            };
+            let canonical = info.base_url.clone();
+            let built = BuiltFs {
+                fs: Arc::new(fs.clone()),
+                real_path: None,
+                guard: None,
+                encrypted: canonical.starts_with("https://"),
+                canonical_address: canonical.clone(),
+                login_method: Some(LoginMethod::ServerPassword),
+            };
+            server = Some((fs, info.name.clone()));
+            (built, canonical, Some(LoginMethod::ServerPassword))
+        }
         _ => return Err(SourceError::Unsupported),
     };
     let existing = crate::db_async::find_active_source_by_address(
@@ -870,6 +965,12 @@ async fn connect_work(
         canonical.clone(),
     )
     .await?;
+    let mut existing = existing.map(|source| source.id);
+    if let (None, Some((server, _))) = (existing, &server) {
+        if let Some(identity) = server.identity().await {
+            existing = find_same_account(inner, &identity).await?;
+        }
+    }
     let canonical = built.canonical_address.clone();
     // Re-parse canonical to know whether this is a whole-server SMB source.
     let parsed = SourceAddress::parse(kind, &canonical)?;
@@ -883,8 +984,9 @@ async fn connect_work(
         login_method,
         trusted_fingerprints: trusted,
         built,
-        existing_source_id: existing.map(|source| source.id),
+        existing_source_id: existing,
         parsed,
+        server,
         listed: Mutex::new(Vec::new()),
     })
 }
@@ -903,11 +1005,26 @@ impl crate::manager::SourceManager {
         draft: Draft,
         cancel: CancellationToken,
     ) -> Result<DraftConnection, SourceError> {
-        let work = connect_work(&self.inner, draft);
+        self.connect_expecting(draft, None, cancel).await
+    }
+
+    /// Connects only if the server there is still the one with this id.
+    pub(crate) async fn connect_expecting(
+        &self,
+        draft: Draft,
+        expected_server_id: Option<String>,
+        cancel: CancellationToken,
+    ) -> Result<DraftConnection, SourceError> {
+        let is_server = matches!(draft.kind, SourceKind::Jellyfin | SourceKind::Emby);
+        let work = connect_work(&self.inner, draft, expected_server_id);
         let clock = Arc::clone(&self.inner.clock);
         let total = async {
             tokio::select! {
-                _ = clock.sleep(CONNECT_TOTAL_TIMEOUT) => Err(SourceError::Offline),
+                _ = clock.sleep(CONNECT_TOTAL_TIMEOUT) => Err(if is_server {
+                    SourceError::Server(ServerProblem::TimedOut)
+                } else {
+                    SourceError::Offline
+                }),
                 result = work => result,
             }
         };

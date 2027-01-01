@@ -75,8 +75,8 @@ class TvMainActivity : ComponentActivity() {
                 },
                 onSurfaceDestroyed = {
                     resetSurfaceFrameRate()
+                    activeSurface?.let(controller::detachSurface)
                     activeSurface = null
-                    controller.detachSurface()
                 },
                 onVideoFpsChanged = { fps ->
                     applySurfaceFrameRate(fps)

@@ -1348,7 +1348,7 @@ impl FfiPlayerSession {
         )
         .map_err(session_error)?;
         #[cfg(unix)]
-        inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
+        inner.set_bar_search(crate::preview::grabber_factory());
         Ok(Arc::new(Self {
             inner,
             library: None,
@@ -1409,7 +1409,7 @@ impl FfiPlayerSession {
             }
         };
         #[cfg(unix)]
-        inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
+        inner.set_bar_search(crate::preview::grabber_factory());
         let event_sink = Arc::new(SessionEventSink(Arc::downgrade(&inner)));
         mpv.start_event_loop(Arc::downgrade(&event_sink));
         Ok(Arc::new(Self {

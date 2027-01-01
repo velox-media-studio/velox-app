@@ -75,7 +75,8 @@ fn assert_replaced(folder: &Folder) {
         .unwrap()
         .query_row("PRAGMA application_id", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(built, schema::RELEASED_V1_FINGERPRINT);
+    // Carried into version 1, then upgraded like any other.
+    assert_eq!(built, schema::UNRELEASED_V2_FINGERPRINT);
 }
 
 #[test]

@@ -43,6 +43,7 @@
   "settings.t.date.today": "Сегодня, {1}",
   "settings.t.date.yesterday": "Вчера, {1}",
   "settings.t.first.file": "Просто открыть один файл",
+  "settings.t.first.skip": "Пропустить",
   "settings.t.first.local": "На устройстве ({1})",
   "settings.t.first.local.text": "Выбрать папку на {1}",
   "settings.t.first.server": "Медиасервер",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "Сначала устраните проблему выше",
   "settings.t.toast.folderUsed": "Эта папка уже добавлена как другой источник.",
   "settings.t.toast.offline": "Нет подключения. Сначала проверьте сеть",
+  "settings.t.tracks": "Аудио и субтитры",
+  "settings.t.tracks.audio": "Предпочтительная дорожка",
+  "settings.t.tracks.original": "Оригинал",
+  "settings.t.tracks.subtitle": "Предпочтительные субтитры",
   "settings.t.username": "Имя пользователя",
   "settings.t.version": "Версия",
   "settings.t.version.value": "{1} ({2})"

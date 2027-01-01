@@ -43,6 +43,7 @@
   "settings.t.date.today": "今天 {1}",
   "settings.t.date.yesterday": "昨天 {1}",
   "settings.t.first.file": "僅開啟單一檔案",
+  "settings.t.first.skip": "略過",
   "settings.t.first.local": "位於{1}",
   "settings.t.first.local.text": "從{1}選擇資料夾",
   "settings.t.first.server": "媒體伺服器",
@@ -148,6 +149,10 @@
   "settings.t.toast.fixFirst": "請先解決上方的問題",
   "settings.t.toast.folderUsed": "此資料夾已作為其他來源使用。",
   "settings.t.toast.offline": "無法連線，請先檢查網路",
+  "settings.t.tracks": "音軌和字幕",
+  "settings.t.tracks.audio": "偏好音軌",
+  "settings.t.tracks.original": "原音",
+  "settings.t.tracks.subtitle": "偏好字幕",
   "settings.t.username": "使用者名稱",
   "settings.t.version": "版本",
   "settings.t.version.value": "{1}（{2}）"

@@ -2559,12 +2559,15 @@ checksum = "accd4ea62f7bb7a82fe23066fb0957d48ef677f6eeb8215f372f52e48bb32426"
 name = "velox-core"
 version = "0.1.0"
 dependencies = [
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
+ "url",
  "velox-library",
  "velox-metadata",
  "velox-model",
@@ -2615,18 +2618,24 @@ name = "velox-library"
 version = "0.1.0"
 dependencies = [
  "bytes",
+ "rcgen",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
+ "tokio-rustls",
  "tokio-util",
  "tracing",
+ "url",
+ "velox-mediaserver",
  "velox-metadata",
  "velox-model",
  "velox-probe",
  "velox-protocol",
  "velox-scan",
+ "velox-sources",
  "velox-storage",
  "velox-test-support",
 ]
@@ -2824,6 +2833,7 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
+ "velox-mediaserver",
  "velox-model",
  "velox-naming",
  "velox-protocol",
