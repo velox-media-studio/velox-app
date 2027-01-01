@@ -136,6 +136,10 @@
   "settings.t.toast.fixFirst": "위의 문제를 먼저 해결하세요",
   "settings.t.toast.folderUsed": "해당 폴더는 이미 다른 소스로 등록되어 있습니다.",
   "settings.t.toast.offline": "연결할 수 없습니다. 먼저 네트워크를 확인하세요",
+  "settings.t.tracks": "음성 및 자막",
+  "settings.t.tracks.audio": "선호 음성",
+  "settings.t.tracks.original": "원어",
+  "settings.t.tracks.subtitle": "선호 자막",
   "settings.t.username": "사용자 이름",
   "settings.t.version": "버전",
   "settings.t.version.value": "{1} ({2})"

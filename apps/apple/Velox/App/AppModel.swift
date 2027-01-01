@@ -29,6 +29,7 @@ final class AppModel {
     let previewCache: any ImageCacheClient
     let scrubPictures: ScrubPicturePreference
     let graphics: GraphicsPreference
+    let trackLanguages: TrackLanguagePreference
 
     init(
         client: any LibraryClient,
@@ -73,6 +74,7 @@ final class AppModel {
         PlayerModel.shared.subtitleStore = SubtitleStore(defaults: SourcesSession.debugDefaults(configuration))
         scrubPictures = ScrubPicturePreference(defaults: SourcesSession.debugDefaults(configuration))
         graphics = GraphicsPreference(defaults: SourcesSession.debugDefaults(configuration))
+        trackLanguages = TrackLanguagePreference(defaults: SourcesSession.debugDefaults(configuration))
         #if os(iOS)
         PlayerOrientation.shared.defaults = SourcesSession.debugDefaults(configuration)
         #endif
@@ -80,9 +82,16 @@ final class AppModel {
         appearance = AppearancePreference(defaults: .standard)
         scrubPictures = ScrubPicturePreference(defaults: .standard)
         graphics = GraphicsPreference(defaults: .standard)
+        trackLanguages = TrackLanguagePreference(defaults: .standard)
         #endif
         PlayerModel.shared.prefersMetal = graphics.choice == .metal
         graphics.onChange = { PlayerModel.shared.prefersMetal = $0 == .metal }
+        let tell = { [trackLanguages] in
+            PlayerModel.shared.trackLanguages = TrackLanguages(
+                audio: trackLanguages.audioList, subtitle: trackLanguages.subtitleList)
+        }
+        tell()
+        trackLanguages.onChange = tell
         PlayerModel.shared.setPreviewsEnabled(scrubPictures.isOn)
         scrubPictures.onChange = { PlayerModel.shared.setPreviewsEnabled($0) }
         // Sample screens open no core and keep their sample numbers.

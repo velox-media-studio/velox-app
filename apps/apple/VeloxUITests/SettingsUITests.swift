@@ -223,5 +223,40 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(row.waitForExistence(timeout: 20))
         XCTAssertEqual(row.value as? String, "浅色")
     }
+
+    @MainActor
+    func testPreferredLanguagesAreKeptAcrossLaunches() {
+        let prefs = ["-uiPage", "settings", "-uiCase", "settings", "-uiPrefs", "velox.uitest.languages"]
+        var app = launch(prefs + ["-uiAppearance", "light"])
+        var audio = app.buttons["settingsAudioLanguage"]
+        var subtitle = app.buttons["settingsSubtitleLanguage"]
+        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertEqual(audio.value as? String, "原声")
+        XCTAssertEqual(subtitle.value as? String, "跟随系统")
+        keep("tracks-light")
+        tap(subtitle)
+        XCTAssertTrue(app.buttons["日本語"].firstMatch.waitForExistence(timeout: 10))
+        keep("tracks-menu")
+        tap(app.buttons["日本語"].firstMatch)
+        tap(audio)
+        tap(app.buttons["English"].firstMatch)
+        app.terminate()
+        app = launch(prefs + ["-uiAppearance", "dark", "-uiKeepPrefs"])
+        audio = app.buttons["settingsAudioLanguage"]
+        subtitle = app.buttons["settingsSubtitleLanguage"]
+        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertEqual(audio.value as? String, "English")
+        XCTAssertEqual(subtitle.value as? String, "日本語")
+        keep("tracks-dark")
+    }
+
+    @MainActor
+    private func keep(_ name: String) {
+        sleep(1)
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        add(shot)
+    }
 }
 #endif
