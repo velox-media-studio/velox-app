@@ -87,6 +87,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "questo schermo non supporta l’HDR",
   "player.info.range": "Gamma",
+  "player.info.renderer": "Grafica",
   "player.info.resolution": "Risoluzione",
   "player.info.software": "Software",
   "player.info.stereo": "riprodotto in stereo",

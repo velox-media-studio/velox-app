@@ -5515,6 +5515,15 @@
         "key": "player_info_range"
       }
     },
+    "player.info.renderer": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "info.renderer",
+        "positional": false
+      }
+    },
     "player.info.resolution": {
       "domain": "player",
       "args": [],
@@ -8187,6 +8196,24 @@
       },
       "android": {
         "key": "add_save"
+      }
+    },
+    "settings.t.graphics": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.graphics",
+        "positional": false
+      }
+    },
+    "settings.t.graphics.detail": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.graphics.detail",
+        "positional": false
       }
     },
     "settings.t.help": {

@@ -3,8 +3,9 @@
 use crate::core::bridge::{BridgeCall, FENCE_PROPERTY};
 use crate::core::props::Prop;
 use crate::core::types::{CommandId, PlayerCommand, PlayerReply, QueryKind};
+use crate::session::SessionError;
 use std::sync::{Arc, Condvar, Mutex, Weak};
-use velox_player::{MpvBridge, PlayerError, PropertyFormat, PropertyValue};
+use velox_player::{MpvBridge, PlayerConfig, PlayerError, PropertyFormat, PropertyValue};
 
 /// What is buffered, as JSON.
 pub(crate) const CACHE_PROPERTY: &str = "demuxer-cache-state";
@@ -15,6 +16,38 @@ pub(crate) enum PlayerMsg {
         command: PlayerCommand,
     },
     Stop,
+}
+
+/// Sets the options a new player starts with. A `libmpv` without the Metal
+/// context refuses it, and then draws as it would without the preference.
+pub(crate) fn set_initial_options(
+    bridge: &Arc<dyn MpvBridge>,
+    config: &PlayerConfig,
+) -> Result<(), SessionError> {
+    let fail = |error| SessionError::Player(PlayerError::Bridge(error));
+    let mut metal_refused = false;
+    for (name, value) in config.to_mpv_options() {
+        if let Err(error) = bridge.set_option(&name, &value) {
+            if !(config.prefer_metal && name == "gpu-context") {
+                return Err(fail(error));
+            }
+            tracing::warn!(%error, "no Metal context in this libmpv, using MoltenVK");
+            metal_refused = true;
+        }
+    }
+    if metal_refused {
+        let plain = PlayerConfig {
+            prefer_metal: false,
+            ..config.clone()
+        }
+        .to_mpv_options();
+        for name in ["gpu-api", "gpu-context"] {
+            if let Some(value) = plain.get(name) {
+                bridge.set_option(name, value).map_err(fail)?;
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(crate) fn observe_properties(bridge: &Arc<dyn MpvBridge>) -> Result<(), String> {

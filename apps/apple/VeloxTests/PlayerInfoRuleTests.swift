@@ -52,6 +52,8 @@ struct PlayerInfoRuleTests {
         #expect(PlayerInfoText.frameRate(25) == "25")
         #expect(PlayerInfoText.codec("hevc") == "HEVC")
         #expect(PlayerInfoText.decoder("videotoolbox-copy") == "VideoToolbox")
+        #expect(PlayerInfoText.graphics("metal") == "Metal")
+        #expect(PlayerInfoText.graphics("moltenvk") == "MoltenVK")
         #expect(PlayerInfoText.playsAsStereo(file: 6, output: 2))
         #expect(!PlayerInfoText.playsAsStereo(file: 2, output: 2))
         #expect(!PlayerInfoText.playsAsStereo(file: 8, output: 6))

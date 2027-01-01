@@ -186,6 +186,7 @@ struct PlayerInfoCard: View {
                 return joined(
                     [text("info.hardware"), video.hardwareDecoder.map(PlayerInfoText.decoder)].compactMap { $0 })
             })
+            add("renderer", model.gpuContext.map(PlayerInfoText.graphics))
             add("dropped", video.droppedFrames.map { String($0) })
         }
         let path = model.sourceFile?.path ?? model.currentURL?.path ?? ""

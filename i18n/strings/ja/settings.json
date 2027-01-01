@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "削除したフォルダ内の作品はライブラリから取り除かれます。ファイル自体は残ります。",
   "settings.t.folders.remove.title": "これらのフォルダを削除しますか？",
   "settings.t.folders.save": "保存",
+  "settings.t.graphics": "グラフィックス API",
+  "settings.t.graphics.detail": "次に動画を開くときから有効",
   "settings.t.help": "ヘルプ",
   "settings.t.inLibrary": "ライブラリに{1}作品",
   "settings.t.inLibrary.one": "ライブラリに{1}作品",

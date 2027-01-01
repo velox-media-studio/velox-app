@@ -113,6 +113,8 @@ struct MpvRenderParam {
 pub struct RealMpvBridge {
     /// Set by `draw_into_windows`: render in software instead of nowhere.
     windowed: AtomicBool,
+    /// A `CAMetalLayer` for the player's own video output to draw into.
+    layer: AtomicUsize,
     /// The software render context, or zero.
     render: AtomicUsize,
     _library: Library,
@@ -209,6 +211,7 @@ impl RealMpvBridge {
         }
         Ok(Self {
             windowed: AtomicBool::new(false),
+            layer: AtomicUsize::new(0),
             render: AtomicUsize::new(0),
             _library: library,
             handle: handle as usize,
@@ -223,13 +226,19 @@ impl RealMpvBridge {
     /// The picture with its subtitles as width, height, and rows of BGRX.
     #[allow(dead_code)]
     pub fn screenshot(&self) -> Result<(usize, usize, Vec<u8>), String> {
+        self.screenshot_of("subtitles")
+    }
+
+    /// `screenshot-raw` with the given flags.
+    #[allow(dead_code)]
+    pub fn screenshot_of(&self, flags: &str) -> Result<(usize, usize, Vec<u8>), String> {
         const BYTE_ARRAY: c_int = 9;
         #[repr(C)]
         struct ByteArray {
             data: *const u8,
             size: usize,
         }
-        let args = ["screenshot-raw", "subtitles"].map(String::from);
+        let args = ["screenshot-raw", flags].map(String::from);
         let (_strings, pointers) = Self::to_c_args(&args)?;
         let mut result = MpvNode {
             u: MpvNodeUnion { int64: 0 },
@@ -265,6 +274,13 @@ impl RealMpvBridge {
         let rows = data.chunks(stride).take(height);
         let packed = rows.flat_map(|row| &row[..width * 4]).copied().collect();
         Ok((width, height, packed))
+    }
+
+    /// Call before `initialize`: the player then draws into this layer with the
+    /// video output its options ask for.
+    #[allow(dead_code)]
+    pub fn draw_into_layer(&self, layer: usize) {
+        self.layer.store(layer, Ordering::SeqCst);
     }
 
     /// Call before `initialize`: the player then draws through the render API,
@@ -443,7 +459,11 @@ impl MpvBridge for RealMpvBridge {
 
     fn initialize(&self) -> Result<(), String> {
         let windowed = self.windowed.load(Ordering::SeqCst);
-        self.raw_option("vo", if windowed { "libmpv" } else { "null" })?;
+        match self.layer.load(Ordering::SeqCst) {
+            // The video output the options asked for, drawing into the layer.
+            layer if layer != 0 => self.raw_option("wid", &layer.to_string())?,
+            _ => self.raw_option("vo", if windowed { "libmpv" } else { "null" })?,
+        }
         self.raw_option("ao", "null")?;
         let code = unsafe { (self.fns.mpv_initialize)(self.handle()) };
         self.check(code, "initialize")?;
