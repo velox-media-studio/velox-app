@@ -65,13 +65,18 @@ fn find_release_technical(text: &str, skip_initial: bool) -> Option<usize> {
     static COMBINED: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &COMBINED,
-        r"(?i)(?:^|[^A-Za-z0-9])(?:(?:(?:HD|BD|FHD|UHD)[ ._-]?)?(?:2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p)|(?:3840|2560|1920|1280)\s*[x×]\s*(?:2160|1440|1080|720)|REMUX|Blu-?Ray|BDRip|BRRip|WEB-?DL|WEBRip|HDTVRip|HDTV|DVDRip|HDRip|DVD|HEVC|H\.?265|x265|AV1|H\.?264|x264|AVC|VC-1|MPEG-2|XviD|DivX|VP9|TrueHD|Atmos|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3|[A-Z]{2,5}[ ._-]+(?i:WEB-?DL|WEBRip))(?:$|[^A-Za-z0-9])",
+        r"(?i)(杜比视界|杜比全景声|全景声)|(?:^|[^A-Za-z0-9])(?:HDR[ ._-]?10[ ._-]?(?:\+|＋|PLUS)|HDR[ ._-]?Vivid|CUVA[ ._-]?HDR|(?:(?:HD|BD|FHD|UHD)[ ._-]?)?(?:2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p)|(?:3840|2560|1920|1280)\s*[x×]\s*(?:2160|1440|1080|720)|REMUX|Blu-?Ray|BDRip|BRRip|WEB-?DL|WEBRip|HDTVRip|HDTV|DVDRip|HDRip|DVD|HEVC|H\.?265|x265|AV1|H\.?264|x264|AVC|VC-1|MPEG-2|XviD|DivX|VP9|TrueHD|Atmos|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3|[A-Z]{2,5}[ ._-]+(?i:WEB-?DL|WEBRip))(?:$|[^A-Za-z0-9])",
     );
-    for m in re.find_iter(text) {
+    for cap in re.captures_iter(text) {
+        let m = cap.get(0).unwrap();
         let mut token_start = m.start();
-        if let Some(first) = m.as_str().chars().next() {
-            if !first.is_ascii_alphanumeric() {
-                token_start += first.len_utf8();
+        // A Chinese word starts the match itself; the rest start one
+        // separator early.
+        if cap.get(1).is_none() {
+            if let Some(first) = m.as_str().chars().next() {
+                if !first.is_ascii_alphanumeric() {
+                    token_start += first.len_utf8();
+                }
             }
         }
         if skip_initial && token_start == 0 {
@@ -157,26 +162,29 @@ pub(crate) fn detect_hdr_formats(text: &str) -> Vec<HdrFormat> {
     if !text
         .bytes()
         .any(|b| matches!(b, b'H' | b'h' | b'D' | b'd' | b'V' | b'v'))
+        && !text.contains("杜比视界")
     {
         return Vec::new();
     }
     static HDR: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &HDR,
-        r"(?i)HDR10\+|HDR10PLUS|HDR10|HDR|HLG|DOLBY[ .]?VISION|DOVI|DV",
+        r"(?i)HDR[ ._-]?10[ ._-]?(?:\+|＋|PLUS)|HDR[ ._-]?Vivid|HDR10|HDR|HLG|DOLBY[ .]?VISION|DOVI|DV|杜比视界",
     );
     let mut out = Vec::new();
     for cap in re.captures_iter(text) {
         let Some(m) = cap.get(0) else {
             continue;
         };
-        if !token_boundaries_ok(text, m.start(), m.end()) {
+        // Chinese has no word boundaries to hold its words to.
+        let chinese = m.as_str() == "杜比视界";
+        if !chinese && !token_boundaries_ok(text, m.start(), m.end()) {
             continue;
         }
         let upper = m.as_str().to_ascii_uppercase();
-        let hdr = if upper.starts_with("DOLBY") || upper == "DOVI" || upper == "DV" {
+        let hdr = if chinese || upper.starts_with("DOLBY") || upper == "DOVI" || upper == "DV" {
             HdrFormat::DolbyVision
-        } else if upper == "HDR10+" || upper == "HDR10PLUS" {
+        } else if upper.ends_with('+') || upper.ends_with('＋') || upper.ends_with("PLUS") {
             HdrFormat::Hdr10Plus
         } else if upper == "HLG" {
             HdrFormat::Hlg
@@ -255,7 +263,7 @@ pub(crate) fn detect_audio_tracks(text: &str) -> Vec<String> {
     static AUDIO: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &AUDIO,
-        r"(?i)(TrueHD|Atmos|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3)(?:[ .]?([257]\.[01]|[257]ch|2Audio))?",
+        r"(?i)(TrueHD|Atmos|杜比全景声|全景声|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3)(?:[ .]?([257]\.[01]|[257]ch|2Audio))?",
     );
     let mut out: Vec<String> = Vec::new();
     for cap in re.captures_iter(text) {
@@ -263,13 +271,14 @@ pub(crate) fn detect_audio_tracks(text: &str) -> Vec<String> {
             continue;
         };
         let whole = cap.get(0).unwrap();
-        if !token_boundaries_ok(text, whole.start(), whole.end()) {
+        let chinese = base_m.as_str().ends_with("全景声");
+        if !chinese && !token_boundaries_ok(text, whole.start(), whole.end()) {
             continue;
         }
         let base_upper = base_m.as_str().to_ascii_uppercase();
         let base = match base_upper.as_str() {
             "TRUEHD" => "TrueHD",
-            "ATMOS" => "Atmos",
+            "ATMOS" | "杜比全景声" | "全景声" => "Atmos",
             "DTS:HD" | "DTS-HD" | "DTS HD" | "DTSHD" => "DTS-HD",
             "DTS-HDMA" | "DTS-HD MA" | "DTS-HD.MA" | "DTS HD MA" | "DTS HD.MA" => "DTS-HD MA",
             "DTS:X" | "DTSX" | "DTS X" | "DTS-X" => "DTS-X",

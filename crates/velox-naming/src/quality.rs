@@ -137,6 +137,8 @@ impl Mentions {
                 | [b'd', b'v', ..]
                 | [b'd', b'o', b'v', b'i', ..]
                 | [b'd', b'o', b'l', b'b', b'y', ..] => found.range = true,
+                _ if rest.starts_with("杜比视界".as_bytes()) => found.range = true,
+                _ if rest.starts_with("全景声".as_bytes()) => found.sound = true,
                 [b'a', b't', b'm', b'o', b's', ..]
                 | [b'd', b't', b's', ..]
                 | [b't', b'r', b'u', b'e', b'h', b'd', ..] => found.sound = true,
@@ -175,9 +177,11 @@ fn name_size(stem: &str) -> Option<(u32, u32)> {
 
 #[cfg(test)]
 mod tests {
+    use velox_model::library::FolderKind;
     use velox_model::quality::QualityBadge as B;
 
     use super::*;
+    use crate::naming::parse_folder;
 
     #[test]
     fn badges_from_names() {
@@ -231,10 +235,57 @@ mod tests {
             ("Sample.Harbor.24fps.mkv", &[]),
             ("Sample.Harbor.mkv", &[]),
             ("片段_4K60帧_HDR.mkv", &[B::Uhd4k, B::Hdr10]),
+            (
+                "8K 120FPS HDR Vivid®HDR 10+®杜比视界® 杜比全景声.mkv",
+                &[
+                    B::Uhd8k,
+                    B::DolbyVision,
+                    B::Hdr10Plus,
+                    B::DolbyAtmos,
+                    B::FrameRate { fps: 120 },
+                ],
+            ),
+            (
+                "雾港.2160p.杜比视界.HDR10＋.mkv",
+                &[B::Uhd4k, B::DolbyVision, B::Hdr10Plus],
+            ),
+            (
+                "雾港 4K HDR Vivid 全景声.mp4",
+                &[B::Uhd4k, B::Hdr10, B::DolbyAtmos],
+            ),
+            ("雾港.HDR 10+.mkv", &[B::Hdr10Plus]),
+            ("雾港.HDR.10+.mkv", &[B::Hdr10Plus]),
+            ("雾港.HDR-10+™.mkv", &[B::Hdr10Plus]),
+            ("雾港.HDR10 Plus®.mkv", &[B::Hdr10Plus]),
+            ("雾港.HDR 10.mkv", &[B::Hdr10]),
+            ("雾港.HDR 10bit.mkv", &[B::Hdr10]),
+            ("雾港.HDRVivid.mkv", &[B::Hdr10]),
+            ("雾港.HDR Vivid®.mkv", &[B::Hdr10]),
+            ("雾港.CUVA HDR.mkv", &[B::Hdr10]),
+            ("雾港杜比视界版.mkv", &[B::DolbyVision]),
+            ("雾港全景声Remux.mkv", &[B::DolbyAtmos]),
+            ("Sample.Harbor.Dolby.Atmos.mkv", &[B::DolbyAtmos]),
+            ("Sample.Harbor.DVD.HDRip.mkv", &[]),
         ];
         assert!(cases.len() >= 25);
         for (name, expected) in cases {
             assert_eq!(file_badges(name, None), *expected, "{name}");
+        }
+    }
+
+    #[test]
+    fn new_marks_stay_out_of_titles() {
+        for name in [
+            "雾港.2160p.杜比视界.HDR10＋.mkv",
+            "雾港 4K HDR Vivid 全景声.mp4",
+            "雾港.HDR Vivid®HDR 10+®杜比视界®.mkv",
+            "雾港.HDR 10 Plus.杜比全景声.mkv",
+            "雾港.CUVA HDR.mkv",
+            "雾港杜比视界.mkv",
+            "雾港 全景声.mkv",
+        ] {
+            let parsed = parse_folder("", &[name], FolderKind::Movie);
+            assert_eq!(parsed[0].titles[0].text, "雾港", "{name}");
         }
     }
 
