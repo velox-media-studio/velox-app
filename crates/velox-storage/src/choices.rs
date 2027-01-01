@@ -13,6 +13,19 @@ fn slot_name(slot: TrackSlot) -> &'static str {
     }
 }
 
+/// The black bars in a file's picture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FileBars {
+    /// Each side as a part, 0 to 1, of the upright picture.
+    pub top: f64,
+    pub bottom: f64,
+    pub left: f64,
+    pub right: f64,
+    /// `x`, `y`, width and height of the source rectangle left, in pixels;
+    /// all zero when nothing is cut.
+    pub crop: [u32; 4],
+}
+
 impl VeloxDatabase {
     /// What a choice made while playing `file_id` applies to: the show of an
     /// episode, the movie, or else the folder of the file, which is where
@@ -121,6 +134,54 @@ impl VeloxDatabase {
         conn.execute(
             "DELETE FROM track_choices WHERE scope_id = ?1",
             params![scope.key()],
+        )?;
+        Ok(())
+    }
+
+    /// The black bars kept for a file.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn file_bars(&self, file_id: u64) -> Result<Option<FileBars>, StorageError> {
+        let conn = self.read_conn()?;
+        let bars = conn
+            .query_row(
+                "SELECT bar_top, bar_bottom, bar_left, bar_right,
+                        crop_x, crop_y, crop_width, crop_height
+                 FROM file_bars WHERE file_id = ?1",
+                params![file_id as i64],
+                |row| {
+                    Ok(FileBars {
+                        top: row.get(0)?,
+                        bottom: row.get(1)?,
+                        left: row.get(2)?,
+                        right: row.get(3)?,
+                        crop: [row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?],
+                    })
+                },
+            )
+            .optional()?;
+        Ok(bars)
+    }
+
+    /// Keeps a file's black bars; nothing is kept for a file that is gone.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn set_file_bars(&self, file_id: u64, bars: &FileBars) -> Result<(), StorageError> {
+        let [x, y, width, height] = bars.crop;
+        self.write_conn()?.execute(
+            "INSERT OR REPLACE INTO file_bars
+             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 FROM files WHERE id = ?1",
+            params![
+                file_id as i64,
+                bars.top,
+                bars.bottom,
+                bars.left,
+                bars.right,
+                x,
+                y,
+                width,
+                height,
+            ],
         )?;
         Ok(())
     }

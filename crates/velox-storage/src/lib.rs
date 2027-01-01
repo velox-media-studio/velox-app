@@ -1,6 +1,7 @@
 mod attachments;
 mod category;
 mod choices;
+pub use choices::FileBars;
 mod folder;
 mod folders;
 mod group_apply;

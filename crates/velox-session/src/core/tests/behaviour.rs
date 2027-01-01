@@ -310,11 +310,13 @@ fn a_load_becomes_one_command_with_file_options() {
         subtitle_delay_ms: 0,
         audio_languages: None,
         subtitle_languages: None,
+        video_crop: "1920x800+0+140".into(),
     };
     let calls = PlayerCommand::Load(Box::new(params)).bridge_calls();
     let title = BridgeCall::SetString("force-media-title".into(), "Title, with comma".into());
     assert_eq!(calls[0], title);
-    let options = "start=1.500,aid=2,sid=no,audio-delay=-0.250,vid=no,pause=yes";
+    let options =
+        "start=1.500,aid=2,sid=no,audio-delay=-0.250,video-crop=1920x800+0+140,vid=no,pause=yes";
     let load = ["loadfile", "http://127.0.0.1:1/x", "replace", "-1", options];
     let load = BridgeCall::Load(load.map(str::to_string).to_vec());
     assert_eq!(calls.last(), Some(&load));

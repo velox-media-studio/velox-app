@@ -5,8 +5,8 @@
 
 use super::types::QueryKind;
 use velox_player::{
-    parse_chapter_list, parse_track_list, parse_video_params, Chapter, MediaTrack, PropertyValue,
-    RawVideoParams, SubtitleRole, TrackType,
+    parse_chapter_list, parse_display_size, parse_track_list, parse_video_params, Chapter,
+    MediaTrack, PropertyValue, RawVideoParams, SubtitleRole, TrackType,
 };
 
 /// One property value of the file the player is showing.
@@ -29,6 +29,10 @@ pub enum Prop {
     Tracks(Vec<MediaTrack>),
     Chapters(Vec<Chapter>),
     VideoParams(RawVideoParams),
+    /// The size the picture is shown at.
+    DisplaySize(Option<(u32, u32)>),
+    /// The clockwise rotation the file asks for, without the user's.
+    FileRotation(i64),
     Title(Option<String>),
     Hwdec(Option<String>),
 }
@@ -74,6 +78,10 @@ impl Prop {
             "track-list" => Self::Tracks(json(value, parse_track_list)?),
             "chapter-list" => Self::Chapters(json(value, parse_chapter_list)?),
             "video-params" => Self::VideoParams(json(value, parse_video_params)?),
+            "video-out-params" => Self::DisplaySize(json(value, parse_display_size)?),
+            "current-tracks/video/demux-rotation" => {
+                Self::FileRotation(number(&value).map_or(0, |degrees| degrees as i64))
+            }
             "media-title" => Self::Title(text(value).filter(|title| !title.is_empty())),
             "hwdec-current" => {
                 Self::Hwdec(text(value).filter(|name| !name.is_empty() && name != "no"))
@@ -100,6 +108,8 @@ impl Prop {
             Self::Hwdec(_) => 13,
             Self::FileSize(_) => 14,
             Self::StreamPos(_) => 15,
+            Self::DisplaySize(_) => 16,
+            Self::FileRotation(_) => 17,
         }
     }
 
@@ -135,7 +145,9 @@ impl QueryKind {
                 "chapter",
                 "track-list",
                 "chapter-list",
+                "current-tracks/video/demux-rotation",
                 "video-params",
+                "video-out-params",
                 "media-title",
                 "hwdec-current",
             ],
@@ -194,6 +206,8 @@ pub(crate) struct Mirror {
     pub tracks: Vec<MediaTrack>,
     pub chapters: Vec<Chapter>,
     pub video_params: RawVideoParams,
+    pub display_size: Option<(u32, u32)>,
+    pub file_rotation: i64,
     pub title: Option<String>,
     pub hwdec: Option<String>,
     /// Properties that were notified after the file loaded. A notification is
@@ -220,6 +234,8 @@ impl Mirror {
             Prop::Tracks(value) => self.tracks = value,
             Prop::Chapters(value) => self.chapters = value,
             Prop::VideoParams(value) => self.video_params = value,
+            Prop::DisplaySize(value) => self.display_size = value,
+            Prop::FileRotation(value) => self.file_rotation = value,
             Prop::Title(value) => self.title = value,
             Prop::Hwdec(value) => self.hwdec = value,
         }

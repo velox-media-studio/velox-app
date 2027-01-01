@@ -10,8 +10,9 @@ use super::player::Sent;
 use super::*;
 use velox_player::{
     placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
-    SubtitlePlacement, SubtitleStyle, TrackType,
+    SubtitlePlacement, SubtitleStyle, TrackType, VideoFit,
 };
+use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
 /// Least time between two rounds of changes, so that a dragged slider does not
 /// send every value it passes.
@@ -35,12 +36,12 @@ const NOT_SEEKABLE: CommandError = CommandError::InvalidState("stream is not see
 
 pub(super) struct Adjust {
     /// HDR and hardware decoding are not read from here but from the config.
-    picture: PictureSettings,
+    pub(super) picture: PictureSettings,
     pub sound: SoundSettings,
     pub style: SubtitleStyle,
     pub placement: SubtitlePlacement,
     /// Property values the player has.
-    sent: BTreeMap<&'static str, String>,
+    pub(super) sent: BTreeMap<&'static str, String>,
     /// The sound the text of the filter chain describes. A seek rebuilds the
     /// filters from it and forgets what commands changed since.
     written: SoundSettings,
@@ -66,6 +67,7 @@ impl Adjust {
         let font = &config.subtitle.font_family;
         let sent = placed_properties(&picture, &style, placement, font, false)
             .into_iter()
+            .chain([("video-crop", String::new())])
             .collect();
         Self {
             picture,
@@ -443,8 +445,113 @@ impl<R: Clone> SessionCore<R> {
         })
     }
 
+    /// The part of the picture to keep of the file in the player.
+    fn crop_rect(&self) -> Option<CropRect> {
+        let attempt = self.attempt.as_ref()?;
+        let found = attempt
+            .content
+            .bars
+            .filter(|_| self.adjust.picture.crop_bars)?;
+        let mirror = &attempt.mirror;
+        let params = &mirror.video_params;
+        // Before the picture's size is known, what was remembered.
+        if params.width > 0 && params.height > 0 {
+            found
+                .bars
+                .crop(params.width, params.height, mirror.file_rotation)
+        } else {
+            found.rect
+        }
+    }
+
+    /// What `video-crop` should be.
+    fn video_crop(&self) -> String {
+        self.crop_rect()
+            .map(|rect| rect.to_string())
+            .unwrap_or_default()
+    }
+
+    /// `sub-scale` for a cut picture, `None` where the usual value stands.
+    ///
+    /// The player sizes text by the picture's height, so text would shrink
+    /// beside the people in a picture cut shorter, also when it is moved below
+    /// the picture. Filled text is sized by the window already, and subtitles
+    /// made of pictures are left as they are.
+    fn cut_text_scale(&self, graphic: bool) -> Option<String> {
+        let adjust = &self.adjust;
+        if graphic || adjust.picture.fit == VideoFit::Fill {
+            return None;
+        }
+        let rect = self.crop_rect()?;
+        let mirror = &self.attempt.as_ref()?.mirror;
+        let params = &mirror.video_params;
+        if params.width == 0 || params.height == 0 {
+            return None;
+        }
+        let turn = mirror.file_rotation + i64::from(adjust.picture.rotation);
+        let factor = cut_factor(rect, params.width, params.height, turn);
+        let percent =
+            f64::from(adjust.style.size_percent) * f64::from(adjust.placement.scale_percent);
+        Some(format!("{:.2}", percent / 10_000.0 * factor))
+    }
+
+    /// A search for black bars found, or changed, its answer.
+    pub(super) fn on_bars(&mut self, media: MediaId, report: BarsReport) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        if attempt.content.media != Some(media) {
+            return;
+        }
+        let mirror = &attempt.mirror;
+        let params = &mirror.video_params;
+        let found = FoundBars {
+            bars: report.bars,
+            rect: report
+                .bars
+                .crop(params.width, params.height, mirror.file_rotation),
+        };
+        attempt.content.bars = Some(found);
+        attempt.content.bars_keep = report.keep;
+        if report.keep {
+            self.emit(Effect::Remember {
+                media,
+                write: TrackWrite::Bars(found),
+            });
+        }
+    }
+
+    /// Bars that came, or were kept, before the picture's size was known have
+    /// no rectangle. Works it out, and keeps it again so that the next open
+    /// cuts from the first frame.
+    pub(super) fn complete_bars(&mut self) {
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let content = &mut attempt.content;
+        let Some(found) = content.bars.as_mut().filter(|found| found.rect.is_none()) else {
+            return;
+        };
+        let params = &attempt.mirror.video_params;
+        let rect = found
+            .bars
+            .crop(params.width, params.height, attempt.mirror.file_rotation);
+        if rect.is_none() {
+            return;
+        }
+        found.rect = rect;
+        let found = *found;
+        if let Some(media) = content.media.filter(|_| content.bars_keep) {
+            self.emit(Effect::Remember {
+                media,
+                write: TrackWrite::Bars(found),
+            });
+        }
+    }
+
     fn sync_settings(&mut self) {
         let graphic = self.shows_graphic_subtitle();
+        let text_scale = self.cut_text_scale(graphic);
         let adjust = &self.adjust;
         let font = &self.config.subtitle.font_family;
         let properties = placed_properties(
@@ -456,6 +563,11 @@ impl<R: Clone> SessionCore<R> {
         );
         let changed: Vec<_> = properties
             .into_iter()
+            .map(|(name, value)| match &text_scale {
+                Some(scale) if name == "sub-scale" => (name, scale.clone()),
+                _ => (name, value),
+            })
+            .chain([("video-crop", self.video_crop())])
             .filter(|(name, value)| adjust.sent.get(name) != Some(value))
             .collect();
         let audible = self.audible();
@@ -506,5 +618,42 @@ impl<R: Clone> SessionCore<R> {
 
     pub(super) fn on_sound_command_failed(&mut self) {
         self.adjust.stale = true;
+    }
+}
+
+/// How many times taller the whole picture stands on screen than the part kept,
+/// for a picture turned `turn` degrees: on its side, the widths are what stand.
+fn cut_factor(rect: CropRect, width: u32, height: u32, turn: i64) -> f64 {
+    let (whole, kept) = if turn.rem_euclid(180) == 90 {
+        (width, rect.width)
+    } else {
+        (height, rect.height)
+    };
+    f64::from(whole) / f64::from(kept.max(1))
+}
+
+#[cfg(test)]
+mod cut_factor_tests {
+    use super::{cut_factor, CropRect};
+
+    #[test]
+    fn the_side_that_stands_upright_decides() {
+        let rect = |width, height| CropRect {
+            x: 0,
+            y: 0,
+            width,
+            height,
+        };
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 0), 1080.0 / 804.0);
+        // Cut at the sides only, the picture stands as tall as before.
+        assert_eq!(cut_factor(rect(1440, 1080), 1920, 1080, 180), 1.0);
+        // Turned on its side, those sides are what shortens it.
+        assert_eq!(
+            cut_factor(rect(1440, 1080), 1920, 1080, 90),
+            1920.0 / 1440.0
+        );
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 270), 1.0);
+        // The file's turn and the user's add up.
+        assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 360), 1080.0 / 804.0);
     }
 }

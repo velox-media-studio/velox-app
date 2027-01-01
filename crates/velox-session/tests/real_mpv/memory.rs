@@ -128,6 +128,10 @@ impl TrackMemory for Shared {
         }
     }
 
+    fn bars(&self) -> Option<velox_session::bars::FoundBars> {
+        None
+    }
+
     fn write(&self, write: TrackWrite) -> Result<(), String> {
         if let TrackWrite::Choice(slot, choice) = write {
             self.0.lock().expect("choices").set(slot, choice);

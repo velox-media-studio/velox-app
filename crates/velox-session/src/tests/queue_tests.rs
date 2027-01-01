@@ -22,6 +22,7 @@ fn fuzz_item(dir: &TempDir, key: &str, file_id: u64, fail: &Arc<AtomicBool>) -> 
         calls: Arc::new(AtomicUsize::new(0)),
         fail: Arc::clone(fail),
         provider: None,
+        memory: None,
     });
     QueueItem {
         key: key.to_string(),

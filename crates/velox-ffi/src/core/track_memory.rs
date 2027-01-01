@@ -3,8 +3,9 @@
 use std::sync::Arc;
 
 use velox_model::tracks::TrackScope;
+use velox_session::bars::{Bars, CropRect, FoundBars};
 use velox_session::{Recalled, ResolvedMedia, TrackMemory, TrackWrite};
-use velox_storage::{StorageError, VeloxDatabase};
+use velox_storage::{FileBars, StorageError, VeloxDatabase};
 
 /// The memory of one file of a source.
 struct FileMemory {
@@ -75,7 +76,47 @@ impl FileMemory {
                 Some(file_id) => self.db.set_file_subtitle_delay(file_id, delay_ms),
                 None => Ok(()),
             },
+            TrackWrite::Bars(found) => match self.file_id {
+                Some(file_id) => self.db.set_file_bars(file_id, &to_row(found)),
+                None => Ok(()),
+            },
         }
+    }
+}
+
+fn to_row(found: FoundBars) -> FileBars {
+    let Bars {
+        top,
+        bottom,
+        left,
+        right,
+    } = found.bars;
+    FileBars {
+        top,
+        bottom,
+        left,
+        right,
+        crop: found
+            .rect
+            .map_or([0; 4], |rect| [rect.x, rect.y, rect.width, rect.height]),
+    }
+}
+
+fn from_row(row: FileBars) -> FoundBars {
+    let [x, y, width, height] = row.crop;
+    FoundBars {
+        bars: Bars {
+            top: row.top,
+            bottom: row.bottom,
+            left: row.left,
+            right: row.right,
+        },
+        rect: (width > 0 && height > 0).then_some(CropRect {
+            x,
+            y,
+            width,
+            height,
+        }),
     }
 }
 
@@ -85,6 +126,16 @@ impl TrackMemory for FileMemory {
             tracing::warn!(%error, "could not read the remembered tracks");
             Recalled::default()
         })
+    }
+
+    fn bars(&self) -> Option<FoundBars> {
+        match self.db.file_bars(self.file_id?) {
+            Ok(row) => row.map(from_row),
+            Err(error) => {
+                tracing::warn!(%error, "could not read the kept black bars");
+                None
+            }
+        }
     }
 
     fn write(&self, write: TrackWrite) -> Result<(), String> {

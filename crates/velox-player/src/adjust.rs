@@ -43,6 +43,8 @@ pub struct PictureSettings {
     pub hdr_passthrough: bool,
     pub deinterlace: Deinterlace,
     pub hardware_decoding: bool,
+    /// Cut the black bars that are part of the video's own picture.
+    pub crop_bars: bool,
 }
 
 impl Default for PictureSettings {
@@ -59,6 +61,7 @@ impl Default for PictureSettings {
             hdr_passthrough: true,
             deinterlace: Deinterlace::Auto,
             hardware_decoding: true,
+            crop_bars: false,
         }
     }
 }

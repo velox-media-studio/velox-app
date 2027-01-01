@@ -16,6 +16,7 @@ const LIBRARY: &str = "
                (1, 'Shows/b.mkv', 2000, 1280, 1, 2, 1),
                (2, 'c.mkv', NULL, NULL, 1, 0, 1);
     INSERT INTO file_tracks (file_id, kind, ordering, stream_index) VALUES (1, 'audio', 0, 1);
+    INSERT INTO file_bars VALUES (1, 0.13, 0.13, 0, 0, 0, 142, 1920, 796);
     INSERT INTO movies (title, sort_title, added_at_epoch_sec) VALUES ('A', 'a', 1);
     INSERT INTO movie_files (file_id, movie_id, added_at_epoch_sec) VALUES (1, 1, 1);
     INSERT INTO shows (title, sort_title, added_at_epoch_sec) VALUES ('B', 'b', 1);

@@ -260,6 +260,7 @@ impl<R: Clone> SessionCore<R> {
             Some(attempt) if attempt.ready && attempt.is_open() && !attempt.unloaded => {}
             _ => return,
         }
+        self.add_waiting_audio();
         self.add_waiting();
         let preferences = self.subtitle_preferences(true);
         let Some(attempt) = self.attempt.as_ref() else {

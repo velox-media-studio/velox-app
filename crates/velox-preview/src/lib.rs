@@ -8,6 +8,7 @@
 //! Decoding one frame is behind [`FrameGrabber`]; `CFrameGrabber` asks the
 //! playback library for it.
 
+pub mod bars;
 mod cache;
 #[cfg(unix)]
 mod cframes;
@@ -21,7 +22,7 @@ mod planner;
 pub use cache::{Film, PreviewCache, PreviewIdentity, StoredPicture, DISK_LIMIT};
 #[cfg(unix)]
 pub use cframes::{CFrameGrabber, CFrameGrabberFactory};
-pub use engine::{EngineConfig, Opened, Opener, PreviewEngine};
+pub use engine::{BarsJob, EngineConfig, Opened, Opener, PreviewEngine};
 pub use grabber::{
     FrameGrabber, GrabError, GrabOptions, GrabRequest, GrabbedFrame, GrabberFactory, GrabberInfo,
 };

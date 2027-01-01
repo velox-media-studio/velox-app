@@ -4,10 +4,11 @@ mod common;
 
 use common::{wait_until, Events, FakeFactory, FakeSource, Plan, MB};
 use std::sync::atomic::Ordering;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use velox_preview::bars::{BarSurvey, BarsReport};
 use velox_preview::{
-    EngineConfig, GrabError, GrabOptions, GrabRequest, Opened, Opener, Outbox, Playback,
+    BarsJob, EngineConfig, GrabError, GrabOptions, GrabRequest, Opened, Opener, Outbox, Playback,
     PreviewCache, PreviewEngine, PreviewEvent, PreviewIdentity, UnavailableReason,
 };
 
@@ -43,6 +44,16 @@ impl Rig {
         fetch_ahead: bool,
         cache: Option<Arc<PreviewCache>>,
     ) -> PreviewEngine {
+        self.start_with(local, fetch_ahead, cache, None)
+    }
+
+    fn start_with(
+        &self,
+        local: bool,
+        fetch_ahead: bool,
+        cache: Option<Arc<PreviewCache>>,
+        bars: Option<BarsJob>,
+    ) -> PreviewEngine {
         let source = Arc::clone(&self.source);
         let opener: Opener = Box::new(move |_| {
             let source = Arc::clone(&source);
@@ -68,6 +79,7 @@ impl Rig {
                 options: GrabOptions::default(),
                 cache,
                 fetch_ahead,
+                bars,
             },
             Arc::clone(&self.factory) as _,
             opener,
@@ -347,4 +359,72 @@ fn measure_overhead() {
             println!("fetch_ahead={fetch_ahead} kept={kept}: median {median:?}, 95% {p95:?}");
         }
     }
+}
+
+/// A survey of the rig's film, and what it reports.
+fn survey(urgent: bool) -> (BarsJob, Arc<Mutex<Vec<BarsReport>>>) {
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let told = Arc::clone(&reports);
+    let job = BarsJob {
+        survey: Arc::new(Mutex::new(BarSurvey::new(3_600_000))),
+        report: Arc::new(move |report| told.lock().unwrap().push(report)),
+        urgent,
+    };
+    (job, reports)
+}
+
+fn barred() -> Plan {
+    Plan {
+        bar: 6,
+        ..Plan::default()
+    }
+}
+
+#[test]
+fn a_survey_fetches_eight_frames_and_reports_the_bars() {
+    let rig = Rig::new(barred());
+    let (job, reports) = survey(false);
+    let engine = rig.start_with(true, false, None, Some(job));
+    assert!(wait_until(LONG, || !reports.lock().unwrap().is_empty()));
+    let report = reports.lock().unwrap()[0];
+    assert_eq!((report.bars.top, report.bars.left), (7.0 / 36.0, 0.0));
+    assert_eq!(report.bars.bottom, report.bars.top);
+    assert_eq!(report.counted, 8);
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(rig.grabs().len(), 8);
+    assert_eq!(
+        rig.grabs()[0],
+        GrabRequest::Keyframe { ms: 290_000 },
+        "the keyframe nearest 8%"
+    );
+    assert!(rig.events.all().is_empty());
+    drop(engine);
+}
+
+#[test]
+fn a_survey_of_a_network_file_waits_for_buffer_unless_urgent() {
+    let rig = Rig::new(barred());
+    let (job, reports) = survey(false);
+    let engine = rig.start_with(false, false, None, Some(job.clone()));
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(rig.factory.log.created.load(Ordering::SeqCst), 0);
+    engine.set_bars(Some(BarsJob {
+        urgent: true,
+        ..job
+    }));
+    assert!(wait_until(LONG, || !reports.lock().unwrap().is_empty()));
+    assert_eq!(rig.grabs().len(), 8);
+}
+
+#[test]
+fn a_file_the_decoder_cannot_do_has_no_bars() {
+    let rig = Rig::new(Plan {
+        open_error: Some(GrabError::Unsupported),
+        ..barred()
+    });
+    let (job, reports) = survey(false);
+    let _engine = rig.start_with(true, false, None, Some(job));
+    assert!(wait_until(LONG, || !reports.lock().unwrap().is_empty()));
+    let report = reports.lock().unwrap()[0];
+    assert!(report.bars.is_none() && !report.keep);
 }

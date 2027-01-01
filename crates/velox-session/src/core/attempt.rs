@@ -1,6 +1,7 @@
 //! Attempts: opening one file from resolution to the load command, and who
 //! owns the resources involved.
 
+use super::audio_files::AddedAudio;
 use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
@@ -12,6 +13,7 @@ use velox_model::library::is_in_progress;
 use velox_player::{
     ConnectionState, MediaTrack, OpenErrorCategory, PlayerErrorInfo, SubtitleRole, TrackType,
 };
+use velox_preview::bars::FoundBars;
 
 /// The one rule for carrying on where a file was left: at least a minute in and
 /// below 90 percent, by the same function the library database uses. Anything
@@ -110,6 +112,13 @@ pub(super) struct Content {
     pub audio_delay_ms: i64,
     pub subtitle_delay_ms: i64,
     pub video_track: Option<i64>,
+    /// Audio files the user added, and the one listened to.
+    pub audio_files: Vec<AddedAudio>,
+    pub audio_file: Option<SubtitleSourceId>,
+    /// Black bars of this media, once known.
+    pub bars: Option<FoundBars>,
+    /// They are to be kept for the file.
+    pub bars_keep: bool,
     pub ab_loop: velox_player::AbLoop,
     /// Position to save once the player has answered, after a jump of its own.
     pub save_jump: bool,
@@ -474,6 +483,7 @@ impl<R: Clone> SessionCore<R> {
         self.silence_player();
         self.leave_end();
         let mut content = std::mem::take(&mut old.content);
+        self.requeue_audio(&mut content);
         self.requeue_subtitles(&mut content);
         let mut mirror = std::mem::take(&mut old.mirror);
         mirror.carried_over();
@@ -517,6 +527,7 @@ impl<R: Clone> SessionCore<R> {
     /// another resolution of the same item gets it back.
     fn keep_choices(&mut self, attempt: &mut Attempt<R>) -> Content {
         let mut content = std::mem::take(&mut attempt.content);
+        self.requeue_audio(&mut content);
         self.suspend_subtitles(&mut content);
         self.retire(Content {
             media: content.media.take(),
@@ -528,6 +539,9 @@ impl<R: Clone> SessionCore<R> {
         content.opened_bytes = None;
         content.bytes_now = None;
         let resized = std::mem::take(&mut content.source_changed);
+        if resized {
+            content.bars = None;
+        }
         let mirror = &attempt.mirror;
         match &mut content.restore {
             Some(restore) => restore.resized |= resized,
@@ -686,6 +700,7 @@ impl<R: Clone> SessionCore<R> {
 
     /// Releases content now, or once the player has moved on from it.
     fn retire(&mut self, mut content: Content) {
+        self.cancel_audio(&mut content);
         self.cancel_subtitles(&mut content);
         let files = content.subtitles.files.iter().map(|added| added.file.file);
         let resources: Vec<Resource> = files
@@ -888,9 +903,14 @@ impl<R: Clone> SessionCore<R> {
     fn on_prepared(&mut self, mut prepared: Prepared) {
         let recalled = prepared.recalled.take();
         let remember = self.config.remember_tracks;
+        let bars = prepared.bars.as_deref().copied();
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
+        if attempt.content.bars.is_none() {
+            attempt.content.bars = bars;
+            attempt.content.bars_keep = bars.is_some();
+        }
         attempt.start = attempt.start.settle(prepared.resume);
         if let Route::Proxy(registration) = prepared.route {
             let old = attempt.content.registration.replace(registration);
@@ -924,6 +944,12 @@ impl<R: Clone> SessionCore<R> {
             .content
             .load_hints(attempt.origin.file_id, &self.config);
         let content = &mut attempt.content;
+        let crop = content
+            .bars
+            .filter(|_| self.adjust.picture.crop_bars)
+            .and_then(|found| found.rect);
+        let video_crop = crop.map(|rect| rect.to_string()).unwrap_or_default();
+        self.adjust.sent.insert("video-crop", video_crop.clone());
         let params = Box::new(LoadParams {
             attempt: attempt.id,
             url: prepared.url.clone(),
@@ -950,6 +976,7 @@ impl<R: Clone> SessionCore<R> {
             subtitle_languages: hints.subtitle_languages,
             audio_delay_ms: content.audio_delay_ms,
             subtitle_delay_ms: content.subtitle_delay_ms,
+            video_crop,
         });
         content.in_player = true;
         content.local = match prepared.route {
@@ -998,6 +1025,8 @@ impl<R: Clone> SessionCore<R> {
             attempt.phase = Phase::OpenFailed(error);
             attempt.seek = None;
             attempt.content = self.keep_choices(&mut attempt);
+            // Nothing will take them; whoever added them is waiting.
+            self.cancel_audio(&mut attempt.content);
             self.attempt = Some(attempt);
             self.dirty = true;
             self.force_position = true;
