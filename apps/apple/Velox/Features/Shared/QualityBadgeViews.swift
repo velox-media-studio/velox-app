@@ -56,7 +56,8 @@ struct QualityBadges: View {
                 ForEach(drawn, id: \.self) { badge in
                     QualityBadgeLabel(
                         badge: badge, size: size, scale: scale, surface: surface,
-                        output: badge.group == .dynamicRange ? output : nil, sweeps: sweeps, palette: palette
+                        output: badge.group == .dynamicRange ? output : nil,
+                        muted: badge.group == .rangeFormat && output == .sdr, sweeps: sweeps, palette: palette
                     )
                 }
             }
@@ -73,6 +74,8 @@ private struct QualityBadgeLabel: View {
     let scale: CGFloat
     let surface: QualityBadgeSurface
     let output: QualityOutput?
+    /// A format whose picture is being converted to SDR.
+    let muted: Bool
     let sweeps: Bool
     let palette: VeloxPalette
 
@@ -111,7 +114,7 @@ private struct QualityBadgeLabel: View {
         return text
     }
 
-    private var isRange: Bool { badge.group == .dynamicRange }
+    private var isRange: Bool { !muted && (badge.group == .dynamicRange || badge.group == .rangeFormat) }
     private var isNeutral: Bool { !isRange && badge.group != .resolution }
 
     private var ink: Color {
@@ -122,7 +125,7 @@ private struct QualityBadgeLabel: View {
             if badge.isUltraHD { return palette.background }
             if isRange { return palette.lampText }
             // The large size lies over the backdrop of a title, where dim words are lost.
-            return isNeutral && size != .large ? palette.dimText : palette.secondaryText
+            return muted || isNeutral && size != .large ? palette.dimText : palette.secondaryText
         case .artwork:
             if badge.isUltraHD { return VeloxPalette.dark.background }
             return isRange ? VeloxPalette.dark.lampText : Color(hex: 0xE4E1DA)
