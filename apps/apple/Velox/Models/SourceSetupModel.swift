@@ -102,6 +102,8 @@ final class SourceSetupModel {
 
     var confirmingClose = false
     private(set) var outcome: SetupOutcome?
+    /// The libraries of a media server that were listed when it was saved.
+    @ObservationIgnored private(set) var savedLibraries: [FolderEntry] = []
 
     // MARK: Changing a saved source
 
@@ -697,13 +699,12 @@ final class SourceSetupModel {
         searching = false
     }
 
-    /// The libraries listed while picking them, by name.
-    var libraryEntries: [FolderEntry] {
-        folders.filter(\.isLibrary).map { FolderEntry(name: $0.name, path: $0.path, isFolder: true) }
-    }
-
     private func finish(_ outcome: SetupOutcome) {
         guard self.outcome == nil else { return }
+        // Before the connection and its listing are let go.
+        savedLibraries = folders.filter(\.isLibrary).map {
+            FolderEntry(name: $0.name, path: $0.path, isFolder: true)
+        }
         discard()
         self.outcome = outcome
     }

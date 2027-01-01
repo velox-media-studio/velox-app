@@ -29,6 +29,23 @@ private func defaults() -> UserDefaults {
         #expect(book.name(of: FolderRef(sourceId: 11, path: "p\(SourceNameBook.limit)")) != nil)
     }
 
+    @Test func theLibrariesOfASavedServerAreKeptByName() async {
+        let sources = SampleSourcesClient(caseName: "default")
+        let model = SourceSetupModel(client: SampleSourceSetupClient(sources: sources))
+        model.chooseMediaServer()
+        model.address = "192.168.1.31:8096"
+        model.username = "guest"
+        model.password = "velox"
+        model.connect()
+        await model.connectTask?.value
+        await model.suggestTask?.value
+        model.save(includingFolders: true)
+        await model.saveTask?.value
+        #expect(model.outcome != nil)
+        #expect(!model.savedLibraries.isEmpty)
+        #expect(model.savedLibraries.allSatisfy { !$0.name.isEmpty })
+    }
+
     @Test func aRemovedSourceLeavesNoNamesBehind() {
         let store = defaults()
         let book = SourceNameBook(defaults: store)
@@ -145,6 +162,18 @@ private func defaults() -> UserDefaults {
         let model = detail("settings")
         await model.load()
         #expect(model.folderName(SampleServer.movies) == "电影")
+    }
+
+    @Test func theLibrariesOfASavedServerArePickedByName() async {
+        let model = detail("settings")
+        await model.load()
+        model.changeFolders()
+        guard let form = model.sheet else { return #expect(Bool(false), "no form") }
+        await form.suggestTask?.value
+        #expect(form.picksLibraries)
+        #expect(!form.folders.isEmpty)
+        #expect(form.folders.allSatisfy { $0.isLibrary && !$0.name.isEmpty })
+        form.discard()
     }
 
     @Test func aMovedServerGivesItsNewAddressInSettings() async {

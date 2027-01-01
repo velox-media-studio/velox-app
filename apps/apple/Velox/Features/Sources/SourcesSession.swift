@@ -161,7 +161,7 @@ final class SourcesSession {
     /// its libraries, for when it cannot be reached.
     func learnLibraries(of setup: SourceSetupModel, _ outcome: SetupOutcome) {
         guard case .saved(let source, _) = outcome, source.kind.isMediaServer else { return }
-        names.learn(setup.libraryEntries, source: source.id)
+        names.learn(setup.savedLibraries, source: source.id)
     }
 
     /// What a folder is called. The path of a server folder is never shown.

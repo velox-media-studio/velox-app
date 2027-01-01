@@ -27,6 +27,10 @@ import XCTest
 /// `admin`. It needs `VELOX_SERVER_ADMIN_PASSWORD`, the password of `admin`, and
 /// `VELOX_SERVER_LOGS`, the folder of the server's logs. `VELOX_ORIENTATION` is
 /// `portrait` to turn an iPad upright.
+///
+/// With `VELOX_SERVER_KIND` set to `emby` the API is spoken as Emby has it, and
+/// tests 03, 10 and 20 run unchanged against an Emby server with the same
+/// library.
 final class LiveServerUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
@@ -236,7 +240,7 @@ final class LiveServerUITests: XCTestCase {
     @MainActor
     func test11MarkingReachesTheServer() throws {
         let server = try TestServerAPI(environment)
-        let app = launch()
+        var app = launch()
         openTab(app, "媒体库")
         openTitle(app, "Fog Harbor")
         let mark = app.buttons["markWatchedButton"]
@@ -249,7 +253,9 @@ final class LiveServerUITests: XCTestCase {
             shot(watched ? "22-marked" : "23-unmarked")
         }
 
-        goBack(app)
+        // The film page has no tab bar.
+        app.terminate()
+        app = launch()
         openTab(app, "文件源")
         let source = serverSource(app)
         XCTAssertTrue(source.waitForExistence(timeout: 30))
@@ -380,6 +386,8 @@ final class LiveServerUITests: XCTestCase {
         app.buttons["sourceFix"].tap()
         let field = app.secureTextFields["addPassword"]
         XCTAssertTrue(field.waitForExistence(timeout: 10))
+        // The form moves to the user name once it has opened.
+        sleep(2)
         field.tap()
         field.typeText("velox-test-changed")
         let connect = app.buttons["addConnect"]
@@ -389,6 +397,8 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(app.buttons["sourceFix"].waitForNonExistence(timeout: 30))
         shot("33-signed-in-again")
 
+        app.terminate()
+        app = launch()
         openTab(app, "媒体库")
         openTitle(app, "Long Still")
         app.buttons["playButton"].tap()
@@ -753,10 +763,12 @@ private final class TestServerAPI {
     private let logs: String
     private let user: (id: String, token: String)
     private let adminToken: String
+    private let emby: Bool
 
     init(_ environment: [String: String]) throws {
         base = try XCTUnwrap(environment["VELOX_SERVER_ADDRESS"])
         logs = try XCTUnwrap(environment["VELOX_SERVER_LOGS"])
+        emby = environment["VELOX_SERVER_KIND"] == "emby"
         let own = try Self.password ?? XCTUnwrap(environment["VELOX_SERVER_PASSWORD"])
         let admin = try XCTUnwrap(environment["VELOX_SERVER_ADMIN_PASSWORD"])
         user = try Self.signIn(base, "tester", own)
@@ -780,6 +792,8 @@ private final class TestServerAPI {
         var identity = "MediaBrowser Client=\"VeloxTest\", Device=\"test\", DeviceId=\"test-\(device)\", Version=\"1\""
         if let token { identity += ", Token=\"\(token)\"" }
         request.setValue(identity, forHTTPHeaderField: "Authorization")
+        // Emby takes the token from here.
+        if let token { request.setValue(token, forHTTPHeaderField: "X-Emby-Token") }
         if let body {
             request.httpBody = try JSONSerialization.data(withJSONObject: body)
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -805,7 +819,8 @@ private final class TestServerAPI {
     }
 
     private func items(_ query: String) throws -> [[String: Any]] {
-        let answer = try call("GET", "/Items?userId=\(user.id)&recursive=true&" + query) as? [String: Any]
+        let list = emby ? "/Users/\(user.id)/Items?Recursive=true&" : "/Items?userId=\(user.id)&recursive=true&"
+        let answer = try call("GET", list + query) as? [String: Any]
         return try XCTUnwrap(answer?["Items"] as? [[String: Any]])
     }
 
@@ -832,7 +847,8 @@ private final class TestServerAPI {
 
     func setPlayed(_ film: String, _ played: Bool) throws {
         let id = try state(film).id
-        try call(played ? "POST" : "DELETE", "/UserPlayedItems/\(id)?userId=\(user.id)")
+        let path = emby ? "/Users/\(user.id)/PlayedItems/\(id)" : "/UserPlayedItems/\(id)?userId=\(user.id)"
+        try call(played ? "POST" : "DELETE", path)
     }
 
     func setPosition(_ film: String, seconds: Int) throws {

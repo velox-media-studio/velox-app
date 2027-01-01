@@ -21,7 +21,8 @@ nonisolated struct SavedSourceConnection: DraftConnection {
         self.setup = setup
         oldRules = rules
         info = DraftInfo(
-            canonicalAddress: source.displayAddress, suggestedName: name, username: source.username)
+            canonicalAddress: source.displayAddress, suggestedName: name, username: source.username,
+            kind: source.kind)
     }
 
     func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {
