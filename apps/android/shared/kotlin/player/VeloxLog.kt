@@ -9,8 +9,10 @@ import android.util.Log
 object VeloxLog {
     private const val TAG = "Velox"
 
+    // Not Log.i: release builds strip that call, and the trial build is a release
+    // build that needs these lines. Callers decide which builds write them.
     fun info(message: String) {
-        Log.i(TAG, message)
+        Log.println(Log.INFO, TAG, message)
     }
 
     fun warn(message: String) {
