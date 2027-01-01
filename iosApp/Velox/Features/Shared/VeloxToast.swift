@@ -12,11 +12,18 @@ extension View {
     }
 }
 
+extension EnvironmentValues {
+    /// How much content lies before a view that shows toasts, such as the list
+    /// beside a detail pane: the toast is centred over both.
+    @Entry var veloxToastReach: CGFloat = 0
+}
+
 private struct VeloxToastModifier: ViewModifier {
     @Binding var toast: ToastMessage?
     let palette: VeloxPalette
 
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.veloxToastReach) private var reach
     #if os(iOS)
     @Environment(\.horizontalSizeClass) private var sizeClass
     #endif
@@ -41,6 +48,7 @@ private struct VeloxToastModifier: ViewModifier {
                             .transition(VeloxToastView.transition(from: .bottom, reduceMotion: reduceMotion))
                     }
                 }
+                .padding(.leading, -reach)
                 .animation(.easeOut(duration: 0.25), value: toast?.id)
             }
             .veloxToastTimer($toast)
