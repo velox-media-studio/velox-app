@@ -2,8 +2,9 @@
 import XCTest
 
 /// The speed and timer panel on a film opened from the app's own folder, so
-/// that it has a list. Skipped unless `VELOX_ADJUST` is set and that folder
-/// holds `chaptered.mkv`, a film of an hour or more.
+/// that it has a list. Skipped unless `VELOX_ADJUST` names a folder that holds
+/// `chaptered.mkv`, a film of an hour or more. The tests put it into the app's
+/// folder themselves, which only a simulator allows.
 final class PlayerAdjustUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
@@ -18,7 +19,7 @@ final class PlayerAdjustUITests: XCTestCase {
 
     @MainActor
     func test01LoopTimerAndClose() throws {
-        let app = open(language: "zh-Hans")
+        let app = try open(language: "zh-Hans")
         XCTAssertEqual(element(app, "playerLoopA").label, "设 A 点")
         tap(app, "playerLoopA")
         XCTAssertTrue(wait(5) { self.element(app, "playerLoopA").label.hasPrefix("A ") })
@@ -69,15 +70,13 @@ final class PlayerAdjustUITests: XCTestCase {
         let bar = element(app, "playerProgress")
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
         tap(app, "playerPlayPause")
-        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
-            .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)),
-                   withVelocity: .default, thenHoldForDuration: 0.3)
+        dragToEnd(bar)
         XCTAssertTrue(bar.waitForNonExistence(timeout: 20), "the page closes by itself")
     }
 
     @MainActor
     func test02English() throws {
-        let app = open(language: "en")
+        let app = try open(language: "en")
         tap(app, "playerLoopA")
         sleep(2)
         tap(app, "playerLoopB")
@@ -87,6 +86,21 @@ final class PlayerAdjustUITests: XCTestCase {
         swipePanel(app, up: true)
         swipePanel(app, up: true)
         shot("en-bottom")
+        // Only the very end leaves no room for B: anywhere else it is put a
+        // second after A. Last, as the film stays there.
+        tap(app, "playerLoopClear")
+        tap(app, "playerAfter-pause")
+        tap(app, "playerPanelClose")
+        let line = element(app, "playerProgress")
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        dragToEnd(line)
+        sleep(2)
+        element(app, "playerSpeed").tap()
+        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        tap(app, "playerLoopA")
+        tap(app, "playerLoopB")
+        XCTAssertTrue(app.staticTexts["Too close to point A"].waitForExistence(timeout: 5))
+        shot("en-loop-too-close")
         if !isPad {
             XCUIDevice.shared.orientation = .portrait
             sleep(3)
@@ -94,9 +108,16 @@ final class PlayerAdjustUITests: XCTestCase {
         }
     }
 
+    @MainActor
+    private func dragToEnd(_ bar: XCUIElement) {
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.5))
+            .press(forDuration: 0.05, thenDragTo: bar.coordinate(withNormalizedOffset: CGVector(dx: 1, dy: 0.5)),
+                   withVelocity: .default, thenHoldForDuration: 0.3)
+    }
+
     /// Opens the film through the sources tab and brings up the panel, lying down.
     @MainActor
-    private func open(language: String) -> XCUIApplication {
+    private func open(language: String) throws -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
@@ -104,6 +125,10 @@ final class PlayerAdjustUITests: XCTestCase {
         ]
         // The sidebar of an iPad is out when it lies down.
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
+        // The app's folder exists once it has run.
+        app.launch()
+        app.terminate()
+        try putFilm()
         app.launch()
         // A tab on the phone, a row of the sidebar on the pad.
         let tab = (isPad ? app.cells : app.buttons).matching(NSPredicate(format: "label IN {'文件源','Sources'}")).firstMatch
@@ -123,6 +148,21 @@ final class PlayerAdjustUITests: XCTestCase {
         element(app, "playerSpeed").tap()
         XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
         return app
+    }
+
+    /// Copies the film into the app's Documents, found by the bundle it belongs
+    /// to among the containers beside the test runner's own.
+    private func putFilm() throws {
+        let files = FileManager.default
+        let film = URL(fileURLWithPath: environment["VELOX_ADJUST"] ?? "").appendingPathComponent("chaptered.mkv")
+        let containers = URL(fileURLWithPath: NSHomeDirectory()).deletingLastPathComponent()
+        let app = try files.contentsOfDirectory(at: containers, includingPropertiesForKeys: nil).first {
+            let about = $0.appendingPathComponent(".com.apple.mobile_container_manager.metadata.plist")
+            return NSDictionary(contentsOf: about)?["MCMMetadataIdentifier"] as? String
+                == "io.github.veloxmediastudio.velox"
+        }
+        let target = try XCTUnwrap(app, "the app's folder").appendingPathComponent("Documents/chaptered.mkv")
+        if !files.fileExists(atPath: target.path) { try files.copyItem(at: film, to: target) }
     }
 
     @MainActor

@@ -27,7 +27,10 @@ nonisolated enum L10n {
         guard let lang = parts.first else { return "en" }
         switch lang {
         case "zh":
-            let traditional = parts.dropFirst().contains { ["hant", "tw", "hk", "mo"].contains($0) }
+            // A script that is written out wins; the region only stands in for one.
+            let rest = parts.dropFirst()
+            let traditional = !rest.contains("hans")
+                && rest.contains { ["hant", "tw", "hk", "mo"].contains($0) }
             return traditional ? "zh-Hant" : "zh-Hans"
         case "pt":
             return "pt-BR"

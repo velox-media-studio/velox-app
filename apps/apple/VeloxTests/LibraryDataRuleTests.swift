@@ -97,6 +97,8 @@ private actor Gauge {
         ]
         #expect(TrackSummary.subtitles(tracks, locale: chinese) == "简体中文、繁体中文、英文")
         #expect(TrackSummary.subtitles([subtitle("zh")], locale: english) == "Chinese")
+        #expect(TrackSummary.subtitles([subtitle("zh-Hans-TW")], locale: chinese) == "简体中文")
+        #expect(TrackSummary.subtitles([subtitle("zh-Hant-CN")], locale: chinese) == "繁体中文")
         #expect(TrackSummary.subtitles([audio("en")], locale: english) == nil)
     }
 

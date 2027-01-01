@@ -243,6 +243,16 @@ actor SlowStubLibraryClient: LibraryClient {
 
 @Suite("Sample library client logic")
 struct SampleClientLogicTests {
+    /// The page reads again after a write, which must not undo it.
+    @Test func sampleMarkOutlivesTheNextRead() async throws {
+        let client = SampleLibraryClient(scenario: SampleScenario(caseName: "unwatched", behavior: .normal))
+        let id = SampleData.routeID
+        _ = try await client.setMovieWatched(id: id, watched: true)
+        #expect(try await client.fetchMovieDetail(id: id).progress?.watched == true)
+        _ = try await client.setMovieWatched(id: id, watched: false)
+        #expect(try await client.fetchMovieDetail(id: id).progress == nil)
+    }
+
     @Test func movieMarkWatchedRoundTrip() async throws {
         let client = SampleLibraryClient(scenario: SampleScenario(caseName: "default", behavior: .normal))
         let original = try await client.fetchMovieDetail(id: SampleData.fogID)
