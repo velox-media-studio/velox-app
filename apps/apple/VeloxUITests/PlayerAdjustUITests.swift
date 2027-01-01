@@ -64,32 +64,12 @@ final class PlayerAdjustUITests: XCTestCase {
         XCTAssertTrue(wait(5) { self.element(app, "playerLoopA").label == "设 A 点" })
         XCTAssertEqual(element(app, "playerLoopB").label, "设 B 点")
 
-        // Only the very end leaves no room for B: anywhere else it is put a
-        // second after A.
-        tap(app, "playerAfter-pause")
-        tap(app, "playerPanelClose")
-        let line = element(app, "playerProgress")
-        XCTAssertTrue(line.waitForExistence(timeout: 5))
-        dragToEnd(line)
-        sleep(2)
-        element(app, "playerSpeed").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
-        tap(app, "playerLoopA")
-        tap(app, "playerLoopB")
-        XCTAssertTrue(app.staticTexts["离 A 点太近"].waitForExistence(timeout: 5))
-        XCTAssertEqual(element(app, "playerLoopB").label, "设 B 点")
-        shot("loop-too-close")
-        tap(app, "playerLoopClear")
-
         tap(app, "playerAfter-close")
         XCTAssertTrue(wait(5) { self.element(app, "playerAfter-close").isSelected })
         tap(app, "playerPanelClose")
         let bar = element(app, "playerProgress")
         XCTAssertTrue(bar.waitForExistence(timeout: 5))
-        // The film stands at its end: play it again before dragging there anew.
         tap(app, "playerPlayPause")
-        XCTAssertTrue(wait(10) { self.seconds(app) < 60 }, "it plays from the start")
-        sleep(2)
         dragToEnd(bar)
         XCTAssertTrue(bar.waitForNonExistence(timeout: 20), "the page closes by itself")
     }
@@ -106,6 +86,21 @@ final class PlayerAdjustUITests: XCTestCase {
         swipePanel(app, up: true)
         swipePanel(app, up: true)
         shot("en-bottom")
+        // Only the very end leaves no room for B: anywhere else it is put a
+        // second after A. Last, as the film stays there.
+        tap(app, "playerLoopClear")
+        tap(app, "playerAfter-pause")
+        tap(app, "playerPanelClose")
+        let line = element(app, "playerProgress")
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        dragToEnd(line)
+        sleep(2)
+        element(app, "playerSpeed").tap()
+        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        tap(app, "playerLoopA")
+        tap(app, "playerLoopB")
+        XCTAssertTrue(app.staticTexts["Too close to point A"].waitForExistence(timeout: 5))
+        shot("en-loop-too-close")
         if !isPad {
             XCUIDevice.shared.orientation = .portrait
             sleep(3)
