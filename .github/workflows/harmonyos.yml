@@ -44,7 +44,10 @@ jobs:
       - name: Install OHPM dependencies
         working-directory: apps/harmonyos
         run: ohpm install --all
-      - name: Assemble unsigned debug HAP (ArkTS + OHOS NDK C++)
+      - name: Build native XComponent bridge (OHOS NDK clang++, no CMake)
+        working-directory: apps/harmonyos
+        run: ./build-native.sh --mode debug
+      - name: Assemble unsigned debug HAP (ArkTS + prebuilt native libs)
         working-directory: apps/harmonyos
         run: hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon --stacktrace
       - name: Verify HAP output and native XComponent bridge
@@ -59,3 +62,4 @@ jobs:
           echo "Built HAP: $hap ($(stat -c%s "$hap") bytes)"
           unzip -l "$hap"
           unzip -l "$hap" | grep -q 'libs/arm64-v8a/libvelox_ohos_bridge.so'
+          unzip -l "$hap" | grep -q 'libs/arm64-v8a/libc++_shared.so'

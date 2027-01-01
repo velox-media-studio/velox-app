@@ -228,16 +228,3 @@ struct PosterBadge: View {
         }
     }
 }
-
-#Preview {
-    let all: [QualityBadge] = [.uhd4k, .dolbyVision, .dolbyAtmos, .surround71, .frameRate(60)]
-    return VStack(alignment: .leading, spacing: 12) {
-        ForEach(QualityBadgeSize.allCases, id: \.self) { size in
-            QualityBadges(badges: all, size: size, palette: .dark)
-        }
-        QualityBadges(badges: all, size: .medium, surface: .artwork, output: .hdr, palette: .dark)
-        QualityBadges(badges: all, size: .medium, surface: .artwork, output: .sdr, palette: .dark)
-    }
-    .padding()
-    .background(VeloxPalette.dark.background)
-}

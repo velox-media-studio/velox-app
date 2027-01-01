@@ -99,13 +99,12 @@ jobs:
         run: |
           python3 -m unittest discover -s design/scripts -p 'test_theme.py' -v
           python3 design/scripts/theme.py check
-      - name: Generate UniFFI Kotlin bindings
+      - name: Check Rust JNI scaffolding & generate Kotlin JNI bindings
         run: |
-          cargo build -p velox-ffi --lib --locked
-          cargo run -p uniffi-bindgen --locked -- generate \
-            --library target/debug/libvelox_ffi.so \
-            --language kotlin \
-            --out-dir apps/android/src/main/java
+          cargo check -p velox-ffi --lib --locked --features kotlin-jni
+          rm -rf apps/android/shared/kotlin/uniffi
+          cargo run -p uniffi-bindgen --bin uniffi-bindgen-kotlin-jni --locked -- \
+            bindings src:velox-ffi apps/android/shared/kotlin
       - name: Android unit tests
         run: python3 apps/android/build.py test --jobs 4
       - name: Android TV shell compile check

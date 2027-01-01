@@ -1,8 +1,8 @@
 # apps/android
 
 Jetpack Compose app for Android phones and tablets, aligned with the Apple app
-(`apps/apple`). It connects to the Rust core via UniFFI Kotlin bindings (`velox-ffi`)
-and plays media with `libmpv` over JNA + JNI, covering Library, Sources & Folder
+(`apps/apple`). It connects to the Rust core via pure JNI UniFFI Kotlin bindings
+(`velox-ffi`, no JNA) and plays media with `libmpv` over JNI, covering Library, Sources & Folder
 browsing, Add Source (with NSD nearby discovery, SMB, WebDAV, and SAF local
 folders), Unified Search, Settings, Source Detail, First Run, Movie/Series
 Detail, and the full gesture/panel video player. Debug builds retain sample
@@ -16,7 +16,7 @@ project-generator dependency. Use JDK 21, Android SDK platform 37
 (`platforms;android-37.0`), and Build-Tools 37.0.0. Python 3 standard library is
 the only build-script dependency.
 
-First generate the Kotlin UniFFI bindings (gitignored under `src/main/java/uniffi/`):
+First generate the Kotlin JNI UniFFI bindings (gitignored under `shared/kotlin/uniffi/`):
 
 ```bash
 ./scripts/generate-bindings.sh               # host-built bindings for JVM tests / APK builds
@@ -30,14 +30,19 @@ python3 apps/android/build.py debug            # debug APK (sample fallback + ar
 python3 apps/android/build.py debug --install -s emulator-5554
 python3 apps/android/build.py release          # R8 release APK
 python3 apps/android/build.py test             # JVM unit tests
+python3 apps/android/build.py check-tv         # compile-check tv/ against shared/ only
 python3 apps/android/build.py lock             # re-resolve and rewrite dependencies.json
 ```
 
 Common flags: `--offline` (only use already cached verified artifacts) and
 `--jobs N` (clamped to 4).
 
-- Debug uses `src/main`, `src/debug`, and `src/test`; release uses `src/main`
-  and `src/release` only, so sample code and artwork never enter a release APK.
+- Layout:
+  - `shared/`: core, data, live, player, DI, shared UI theme/components, resources, native libs, debug/release variant bindings (`shared/debug`, `shared/release`), and JVM unit tests (`shared/test`).
+  - `mobile/`: phone/tablet `AndroidManifest.xml`, `MainActivity`, `VeloxApp`, and mobile screens.
+  - `tv/`: Android TV / Google TV `AndroidManifest.xml` and `TvMainActivity` (depends on `shared/` only).
+- Debug uses `shared/`, `shared/debug/`, and `mobile/`; release uses `shared/`,
+  `shared/release/`, and `mobile/` only, so sample code and artwork never enter a release APK.
 - Outputs go to `apps/android/build/outputs/apk/debug/androidApp-debug.apk` and
   `apps/android/build/outputs/apk/release/androidApp-release.apk` (or
   `androidApp-release-unsigned.apk` when signing is not configured). Release
@@ -66,12 +71,12 @@ Useful environment variables:
 
 Run `./scripts/build-android.sh` to fetch `libmpv-android` (`libmpv.so` +
 `fonts.conf`), cross-compile `libvelox_ffi.so` for `arm64-v8a`, `armeabi-v7a`,
-and `x86_64`, generate Kotlin UniFFI bindings, and invoke the debug APK build:
+and `x86_64`, generate Kotlin JNI UniFFI bindings, and invoke the debug APK build:
 
-- `src/main/jniLibs/<abi>/libvelox_ffi.so`
-- `src/main/jniLibs/<abi>/libmpv.so`
-- `src/main/assets/fonts.conf`
-- `src/main/java/uniffi/velox_ffi/velox_ffi.kt`
+- `shared/jniLibs/<abi>/libvelox_ffi.so`
+- `shared/jniLibs/<abi>/libmpv.so`
+- `shared/assets/fonts.conf`
+- `shared/kotlin/uniffi/Uniffi.kt` & `shared/kotlin/uniffi/velox_ffi/Uniffi.kt`
 
 ## Screenshots
 

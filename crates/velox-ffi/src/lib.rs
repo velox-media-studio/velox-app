@@ -15,18 +15,25 @@ use velox_session::{
 
 uniffi::setup_scaffolding!();
 
-mod adjust;
+#[cfg(any(target_os = "android", feature = "kotlin-jni"))]
+#[allow(clippy::all)]
+mod kotlin_jni_scaffolding {
+    include!(concat!(
+        env!("OUT_DIR"),
+        "/uniffi_bindgen_kotlin_jni.uniffi.rs"
+    ));
+}
+
+pub mod adjust;
 #[cfg(target_os = "android")]
 mod android_jni;
-mod library;
-mod preview;
+pub mod library;
+pub mod preview;
 pub use preview::{FfiPreviewListener, FfiPreviewPicture, FfiPreviewPolicy, FfiPreviewUnavailable};
-mod quality;
-mod rules;
-mod subtitle_offers;
-// The directory is `core`; the module name avoids shadowing the `core` crate.
-#[path = "core/mod.rs"]
-mod native_core;
+pub mod native_core;
+pub mod quality;
+pub mod rules;
+pub mod subtitle_offers;
 pub use native_core::{FfiOpenError, FfiQueueState};
 
 /// Broad category of a protocol failure.

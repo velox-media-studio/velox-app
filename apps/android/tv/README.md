@@ -1,13 +1,13 @@
 # apps/android/tv (Android TV / Google TV Compose Shell)
 
 10-foot Android TV / Google TV shell sharing the Rust core, Kotlin UniFFI
-bindings, and `libmpv` `SurfaceView` playback engine with `apps/android/`.
+bindings, and `libmpv` `SurfaceView` playback engine from `apps/android/shared/`.
 
-> **Status: Shell only.** Stored under `apps/android/tv/` so the current phone/
-> tablet build (`apps/android/build.py`) does not require `androidx.tv`
-> artifacts yet. Once the TV design prototype (`design/ui.html`) is
-> merged, add `androidx.tv:tv-material` / `tv-foundation` to `build.py` and
-> wire `TvMainActivity` + `LEANBACK_LAUNCHER` into `apps/android/src/main/`.
+> **Status: Shell only.** Stored under `apps/android/tv/` (`kotlin/TvMainActivity.kt`
+> and `AndroidManifest.xml`) and compile-checked strictly against `apps/android/shared/`
+> via `python3 apps/android/build.py check-tv`. Once the TV design prototype
+> (`design/ui.html`) is merged, add `androidx.tv:tv-material` / `tv-foundation`
+> to `build.py` and wire TV packaging alongside `apps/android/mobile/`.
 
 ## HDR & TV-Specific Requirements
 
