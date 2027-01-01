@@ -31,7 +31,7 @@ extension CoreSuite {
 
             let loose = try await client.search(SearchQuery(text: "loose"))
             let file = try #require(loose.files.items.first)
-            #expect(file.path == "loose.mkv")
+            #expect(file.path == "Camera/loose.mkv")
             #expect(file.name == "loose.mkv")
             #expect(file.fileId != nil)
             #expect(file.owner == nil)

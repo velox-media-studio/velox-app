@@ -155,7 +155,11 @@ enum VeloxFormat {
         return String(format: template, locale: locale, Int64(count))
     }
 
+    /// `3. Title`, or `Episode 3` for an episode that has no title.
     static func episodeTitle(number: UInt32, title: String, locale: Locale) -> String {
+        if title.trimmingCharacters(in: .whitespaces).isEmpty {
+            return episodeNumber(number, locale: locale)
+        }
         let template = L10n.template("format.episodeTitle", locale: locale)
         return String(format: template, locale: locale, Int64(number), title)
     }

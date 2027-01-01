@@ -7,6 +7,14 @@ use velox_model::library::{
     ShowScrape,
 };
 
+/// How a show built from file and folder names finds the one it belongs to.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShowByName {
+    /// The year of a later season, as in `Title S02 2021`: a show of that
+    /// year is still looked for, but the year is not written as the show's.
+    pub season_year: Option<u16>,
+}
+
 /// One link/write action resolved by the library pipeline.
 #[derive(Debug, Clone)]
 pub enum GroupLinkWrite {
@@ -33,6 +41,8 @@ pub enum GroupLinkWrite {
         needs_completion: bool,
         season_writes: Vec<(SeasonScrape, Vec<EpisodeScrape>)>,
         episode_scrapes: Vec<(u32, EpisodeScrape)>,
+        /// Set for a show known only by its names.
+        by_name: Option<ShowByName>,
     },
 }
 
@@ -320,6 +330,7 @@ impl VeloxDatabase {
                     needs_completion,
                     season_writes,
                     episode_scrapes,
+                    by_name,
                 } => {
                     let now = input.now;
                     let (outcome, wrote) = crate::media::write_show_match_in_tx(
@@ -327,6 +338,7 @@ impl VeloxDatabase {
                         files,
                         scrape,
                         MatchOrigin::Auto,
+                        *by_name,
                         now,
                     )?;
                     changed |= wrote;

@@ -3,6 +3,7 @@ use super::*;
 pub(super) async fn try_follow_existing(
     group: &MatchGroup,
     session: &TmdbSession,
+    by_name: bool,
     now: i64,
     _cancel: &CancellationToken,
 ) -> Option<Result<ResolvedGroup, TmdbError>> {
@@ -106,7 +107,8 @@ pub(super) async fn try_follow_existing(
         }
     }
 
-    let show_opt: Option<LibraryShow> = if let Some(tmdb) = show_tmdb {
+    // With names only there is nothing to ask, whatever id the show carries.
+    let show_opt: Option<LibraryShow> = if let Some(tmdb) = show_tmdb.filter(|_| !by_name) {
         match session.library_show(tmdb).await {
             Ok(show) => Some(show),
             Err(TmdbError::NotFound) => session
@@ -159,7 +161,9 @@ pub(super) async fn try_follow_existing(
                         break;
                     }
                 }
-                if fallback_season.is_none() {
+                // A new bare number belongs to a regular season, not to
+                // the specials that happened to be read first.
+                if fallback_season.is_none() && !(by_name && got.season_number == 0) {
                     fallback_season = Some(got.season_number);
                 }
             }

@@ -223,6 +223,7 @@ fn direct_fallback(group: &MatchGroup, now: i64) -> Option<ResolvedGroup> {
             needs_completion: true,
             season_writes: Vec::new(),
             episode_scrapes,
+            by_name: None,
         }),
         review,
         disconnect_auto_files,
@@ -261,6 +262,7 @@ mod convert;
 mod date;
 mod follow;
 mod handlers;
+mod names;
 mod title_season;
 
 pub(crate) use convert::Layout;
@@ -281,11 +283,15 @@ pub(crate) async fn resolve_group(
     cancel: &CancellationToken,
     now: i64,
 ) -> ResolvedGroup {
-    if let Some(result) = try_follow_existing(&group, session, now, cancel).await {
+    let by_name = options.library_from_names && !session.has_client();
+    if let Some(result) = try_follow_existing(&group, session, by_name, now, cancel).await {
         match result {
             Ok(resolved) => return resolved,
             Err(error) => return error_resolved(&group, &error, now),
         }
+    }
+    if by_name {
+        return names::resolve_by_name(&group, now);
     }
     if let Some(old) = old_review_skippable(&group, old_review, now) {
         return review_from_old(&group, &old);

@@ -153,3 +153,11 @@ private actor Gauge {
         #expect(await gauge.done == 4)
     }
 }
+
+@Test func animationIsOfferedOnlyWhenThereIsSomeOrItIsChosen() {
+    var overview = LibraryOverview(hasSources: true)
+    #expect(overview.filterCategories(selected: .all) == [.all, .movie, .show])
+    #expect(overview.filterCategories(selected: .animation) == WallCategory.allCases)
+    overview.animationCount = 1
+    #expect(overview.filterCategories(selected: .all) == WallCategory.allCases)
+}
