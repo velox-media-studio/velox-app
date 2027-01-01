@@ -1,0 +1,97 @@
+name: Apple TV
+
+on:
+  pull_request:
+    paths:
+      - "apps/apple/TV/**"
+      - "crates/velox-ffi/**"
+      - "crates/velox-player/**"
+      - "crates/velox-session/**"
+      - "crates/uniffi-bindgen/**"
+      - ".github/workflows/tvos.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/apple/TV/**"
+      - "crates/velox-ffi/**"
+      - "crates/velox-player/**"
+      - "crates/velox-session/**"
+      - "crates/uniffi-bindgen/**"
+      - ".github/workflows/tvos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  tvos-typecheck:
+    name: Apple TV Swift typecheck (macos-latest)
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: tvos-bindgen
+      - name: Generate UniFFI Swift bindings
+        run: |
+          cargo build -p velox-ffi --lib --locked
+          mkdir -p /tmp/tvos-check/bindings
+          cargo run -p uniffi-bindgen --locked -- generate \
+            --library target/debug/libvelox_ffi.dylib \
+            --language swift \
+            --out-dir /tmp/tvos-check/bindings
+      - name: Typecheck apps/apple/TV against tvOS SDK and VeloxCoreBindings
+        run: |
+          set -euo pipefail
+          WORK=/tmp/tvos-check
+          MODS="$WORK/modules"
+          LIBMPV_INC="$WORK/libmpv-include"
+          mkdir -p "$MODS" "$LIBMPV_INC"
+
+          # Minimal C header shim for Libmpv symbol anchoring until arm64-apple-tvos
+          # Libmpv.xcframework slice lands from velox-mpv-builds.
+          cat > "$LIBMPV_INC/libmpv_shim.h" <<'EOF'
+          unsigned long mpv_client_api_version(void);
+          EOF
+          cat > "$LIBMPV_INC/module.modulemap" <<'EOF'
+          module Libmpv {
+              header "libmpv_shim.h"
+              export *
+          }
+          EOF
+
+          # UniFFI generates velox_ffiFFI.modulemap; Swift's -I expects module.modulemap.
+          cp "$WORK/bindings/velox_ffiFFI.modulemap" "$WORK/bindings/module.modulemap"
+
+          SDK="$(xcrun --sdk appletvos --show-sdk-path)"
+          TARGET="arm64-apple-tvos17.0"
+
+          xcrun --sdk appletvos swiftc \
+            -sdk "$SDK" \
+            -target "$TARGET" \
+            -emit-module \
+            -module-name VeloxCoreBindings \
+            -I "$WORK/bindings" \
+            -emit-module-path "$MODS/VeloxCoreBindings.swiftmodule" \
+            "$WORK/bindings/velox_ffi.swift"
+
+          xcrun --sdk appletvos swiftc \
+            -sdk "$SDK" \
+            -target "$TARGET" \
+            -typecheck \
+            -parse-as-library \
+            -I "$MODS" \
+            -I "$WORK/bindings" \
+            -I "$LIBMPV_INC" \
+            apps/apple/TV/*.swift

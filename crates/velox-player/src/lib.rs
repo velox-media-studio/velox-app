@@ -3,7 +3,6 @@
 pub mod adjust;
 pub mod bridge;
 pub mod config;
-#[cfg(unix)]
 pub mod mpv_c;
 pub mod state;
 
@@ -17,10 +16,9 @@ pub use bridge::{
     PropertyValue, SeekMode,
 };
 pub use config::{
-    default_platform, platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig,
-    PlayerPlatform, SubtitleConfig,
+    default_platform, linux_wayland_hdr_options, linux_x11_options, platform_defaults,
+    AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform, SubtitleConfig,
 };
-#[cfg(unix)]
 pub use mpv_c::{MpvCBridge, MpvEventSink, RawScreenshot};
 pub use state::{
     derive_video_info, ended_far_from_duration, error_from_mpv, mpv_error_text, parse_chapter_list,

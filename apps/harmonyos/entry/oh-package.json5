@@ -1,0 +1,9 @@
+{
+  "name": "entry",
+  "version": "1.0.0",
+  "description": "Velox HarmonyOS NEXT entry module",
+  "main": "",
+  "dependencies": {
+    "libvelox_ohos_bridge.so": "file:./src/main/cpp/types/libvelox_ohos_bridge"
+  }
+}

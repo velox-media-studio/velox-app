@@ -1,0 +1,57 @@
+name: HarmonyOS
+
+on:
+  pull_request:
+    paths:
+      - "apps/harmonyos/**"
+      - ".github/workflows/harmonyos.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/harmonyos/**"
+      - ".github/workflows/harmonyos.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  harmonyos-hap:
+    name: HarmonyOS NEXT unsigned HAP build (ubuntu-24.04)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Install Linux OpenGL runtime for HarmonyOS resource tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends libgl1-mesa-dev
+      - name: Setup HarmonyOS Command Line Tools & NDK
+        uses: ErBWs/setup-ohos@d32b6817db12370fe242ca767019d62c311347e4 # v2
+        with:
+          version: "26.0.0.821"
+          cache: true
+      - name: Install OHPM dependencies
+        working-directory: apps/harmonyos
+        run: ohpm install --all
+      - name: Assemble unsigned debug HAP (ArkTS + OHOS NDK C++)
+        working-directory: apps/harmonyos
+        run: hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon --stacktrace
+      - name: Verify HAP output and native XComponent bridge
+        working-directory: apps/harmonyos
+        run: |
+          set -euo pipefail
+          hap="$(find entry/build -type f -name '*.hap' | head -n 1)"
+          if [ -z "$hap" ] || [ ! -s "$hap" ]; then
+            echo "No non-empty .hap produced" >&2
+            exit 1
+          fi
+          echo "Built HAP: $hap ($(stat -c%s "$hap") bytes)"
+          unzip -l "$hap"
+          unzip -l "$hap" | grep -q 'libs/arm64-v8a/libvelox_ohos_bridge.so'

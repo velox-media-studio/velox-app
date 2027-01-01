@@ -1,5 +1,7 @@
 #if os(tvOS)
 import AVFoundation
+import AVKit
+import CoreMedia
 import CoreVideo
 import UIKit
 
@@ -8,20 +10,11 @@ import UIKit
 /// (HDR10 / HLG / Dolby Vision) when playback starts or stops.
 @MainActor
 public enum TVDisplayCriteriaBridge {
-    public enum DynamicRange: Sendable {
+    public enum DynamicRange: Sendable, Equatable {
         case sdr
         case hdr10
         case hlg
         case dolbyVision
-
-        var videoDynamicRange: Int32 {
-            switch self {
-            case .sdr: return 0           // kCMVideoDynamicRange_SDR
-            case .hdr10: return 2         // kCMVideoDynamicRange_HDR10
-            case .hlg: return 3           // kCMVideoDynamicRange_HLG
-            case .dolbyVision: return 4   // kCMVideoDynamicRange_DolbyVision
-            }
-        }
     }
 
     public static func apply(
@@ -29,16 +22,69 @@ public enum TVDisplayCriteriaBridge {
         refreshRateHz: Float,
         dynamicRange: DynamicRange
     ) {
-        guard let window else { return }
+        guard let window,
+              let formatDescription = makeFormatDescription(for: dynamicRange)
+        else {
+            return
+        }
         let criteria = AVDisplayCriteria(
             refreshRate: refreshRateHz,
-            videoDynamicRange: dynamicRange.videoDynamicRange
+            formatDescription: formatDescription
         )
         window.avDisplayManager.preferredDisplayCriteria = criteria
     }
 
     public static func reset(on window: UIWindow?) {
         window?.avDisplayManager.preferredDisplayCriteria = nil
+    }
+
+    private static func makeFormatDescription(
+        for dynamicRange: DynamicRange
+    ) -> CMFormatDescription? {
+        let codecType: CMVideoCodecType
+        let extensions: [CFString: Any]
+
+        switch dynamicRange {
+        case .sdr:
+            codecType = kCMVideoCodecType_HEVC
+            extensions = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_709_2,
+                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_ITU_R_709_2,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_709_2,
+            ]
+        case .hdr10:
+            codecType = kCMVideoCodecType_HEVC
+            extensions = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            ]
+        case .hlg:
+            codecType = kCMVideoCodecType_HEVC
+            extensions = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_ITU_R_2100_HLG,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            ]
+        case .dolbyVision:
+            codecType = kCMVideoCodecType_DolbyVisionHEVC
+            extensions = [
+                kCMFormatDescriptionExtension_ColorPrimaries: kCMFormatDescriptionColorPrimaries_ITU_R_2020,
+                kCMFormatDescriptionExtension_TransferFunction: kCMFormatDescriptionTransferFunction_SMPTE_ST_2084_PQ,
+                kCMFormatDescriptionExtension_YCbCrMatrix: kCMFormatDescriptionYCbCrMatrix_ITU_R_2020,
+            ]
+        }
+
+        var description: CMVideoFormatDescription?
+        let status = CMVideoFormatDescriptionCreate(
+            allocator: kCFAllocatorDefault,
+            codecType: codecType,
+            width: 3840,
+            height: 2160,
+            extensions: extensions as CFDictionary,
+            formatDescriptionOut: &description
+        )
+        return status == noErr ? description : nil
     }
 }
 #endif

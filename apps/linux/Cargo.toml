@@ -12,6 +12,5 @@ publish = false
 [dependencies]
 gtk4 = { version = "0.9", features = ["v4_14"] }
 libadwaita = { version = "0.7", features = ["v1_5"] }
-velox-core = { path = "../../crates/velox-core" }
 velox-player = { path = "../../crates/velox-player" }
 velox-session = { path = "../../crates/velox-session" }
