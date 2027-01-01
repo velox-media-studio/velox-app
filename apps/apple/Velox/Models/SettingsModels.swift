@@ -1,6 +1,7 @@
 // What the settings pages need besides the source clients: the image cache, the
 // appearance choice and the rules of the source pages. Foundation only.
 import Foundation
+import Metal
 import Observation
 
 // MARK: - Image cache
@@ -58,12 +59,24 @@ enum GraphicsChoice: String, CaseIterable {
     var name: String { self == .metal ? "Metal" : "MoltenVK" }
 }
 
+/// Whether this device can be offered Metal. The Metal renderer needs linear
+/// filtering of 32-bit float textures, without which HDR colors come out wrong.
+nonisolated enum MetalSupport {
+    static func onThisDevice() -> Bool {
+        MTLCreateSystemDefaultDevice()?.supports32BitFloatFiltering ?? false
+    }
+}
+
 @MainActor
 @Observable
 final class GraphicsPreference {
     static let key = "graphicsAPI"
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var onChange: ((GraphicsChoice) -> Void)?
+
+    /// Without Metal there is nothing to choose: MoltenVK is used, whatever
+    /// was chosen before.
+    let offersChoice: Bool
 
     var choice: GraphicsChoice {
         didSet {
@@ -72,9 +85,11 @@ final class GraphicsPreference {
         }
     }
 
-    init(defaults: UserDefaults = .standard) {
+    init(defaults: UserDefaults = .standard, supportsMetal: () -> Bool = MetalSupport.onThisDevice) {
         self.defaults = defaults
-        choice = defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init) ?? .moltenvk
+        offersChoice = supportsMetal()
+        let stored = defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init)
+        choice = offersChoice ? stored ?? .moltenvk : .moltenvk
     }
 }
 

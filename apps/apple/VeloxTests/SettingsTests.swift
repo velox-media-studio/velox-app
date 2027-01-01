@@ -134,13 +134,45 @@ struct LibraryRuleTests {
         let name = "velox.tests.graphics"
         let defaults = UserDefaults(suiteName: name)!
         defaults.removePersistentDomain(forName: name)
-        let first = GraphicsPreference(defaults: defaults)
+        let first = GraphicsPreference(defaults: defaults) { true }
         #expect(first.choice == .moltenvk)
         var told: [GraphicsChoice] = []
         first.onChange = { told.append($0) }
         first.choice = .metal
         #expect(told == [.metal])
-        #expect(GraphicsPreference(defaults: defaults).choice == .metal)
+        #expect(GraphicsPreference(defaults: defaults) { true }.choice == .metal)
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    @Test @MainActor func aDeviceThatCanUseMetalIsOfferedIt() {
+        let name = "velox.tests.graphics.supported"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defaults.set("metal", forKey: GraphicsPreference.key)
+        let preference = GraphicsPreference(defaults: defaults) { true }
+        #expect(preference.offersChoice)
+        #expect(preference.choice == .metal)
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    @Test @MainActor func aDeviceThatCannotUseMetalIsNotOfferedIt() {
+        let name = "velox.tests.graphics.unsupported"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let preference = GraphicsPreference(defaults: defaults) { false }
+        #expect(!preference.offersChoice)
+        #expect(preference.choice == .moltenvk)
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    @Test @MainActor func aStoredMetalChoiceIsNotUsedWhereMetalCannotBe() {
+        let name = "velox.tests.graphics.stored"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        defaults.set("metal", forKey: GraphicsPreference.key)
+        let preference = GraphicsPreference(defaults: defaults) { false }
+        #expect(preference.choice == .moltenvk)
+        #expect(defaults.string(forKey: GraphicsPreference.key) == "metal")
         defaults.removePersistentDomain(forName: name)
     }
 

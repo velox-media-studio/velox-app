@@ -313,22 +313,24 @@ struct PlaybackSection: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settingsScrubPictures")
             }
-            Menu {
-                Picker(strings("graphics"), selection: $graphics.choice) {
-                    ForEach(GraphicsChoice.allCases, id: \.self) { choice in
-                        Text(verbatim: choice.name).tag(choice)
+            if graphics.offersChoice {
+                Menu {
+                    Picker(strings("graphics"), selection: $graphics.choice) {
+                        ForEach(GraphicsChoice.allCases, id: \.self) { choice in
+                            Text(verbatim: choice.name).tag(choice)
+                        }
+                    }
+                    .pickerStyle(.inline)
+                } label: {
+                    SettingsRow(title: strings("graphics"), detail: strings("graphics.detail")) {
+                        SettingsValue(text: graphics.choice.name)
                     }
                 }
-                .pickerStyle(.inline)
-            } label: {
-                SettingsRow(title: strings("graphics"), detail: strings("graphics.detail")) {
-                    SettingsValue(text: graphics.choice.name)
-                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settingsGraphics")
+                .accessibilityValue(Text(verbatim: graphics.choice.name))
             }
-            .menuStyle(.button)
-            .buttonStyle(.plain)
-            .accessibilityIdentifier("settingsGraphics")
-            .accessibilityValue(Text(verbatim: graphics.choice.name))
         }
     }
 }
