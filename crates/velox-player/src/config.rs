@@ -96,7 +96,9 @@ pub struct PlayerConfig {
     pub audio_mode: AudioOutputMode,
     /// Enables `target-colorspace-hint`.
     pub enable_hdr_passthrough: bool,
-    /// Enables `hdr-compute-peak`.
+    /// Lets the player measure the peak of each frame (`hdr-compute-peak`).
+    /// Apple platforms leave it off while HDR is passed through, whatever this
+    /// says: see [`PlayerConfig::to_mpv_options`].
     pub hdr_compute_peak: bool,
     /// `cache-secs` value.
     pub cache_secs: u32,
@@ -297,7 +299,19 @@ impl PlayerConfig {
             yes_no(self.enable_hdr_passthrough),
         );
         opts.insert("tone-mapping".into(), "auto".into());
-        opts.insert("hdr-compute-peak".into(), yes_no(self.hdr_compute_peak));
+        // Passed through, the picture must carry the file's own values and the
+        // system fits them to the screen. Measuring the peak darkens them first
+        // (a 1000 nit white left as 850), so it is only for converting to SDR.
+        // Only the Apple platforms have been measured.
+        let passed_through = self.enable_hdr_passthrough
+            && matches!(
+                self.platform,
+                PlayerPlatform::Ios | PlayerPlatform::Macos | PlayerPlatform::Tvos
+            );
+        opts.insert(
+            "hdr-compute-peak".into(),
+            yes_no(self.hdr_compute_peak && !passed_through),
+        );
         opts.insert("video-sync".into(), "audio".into());
 
         match self.audio_mode {
@@ -432,6 +446,39 @@ fn yes_no(v: bool) -> String {
         "yes".into()
     } else {
         "no".into()
+    }
+}
+
+#[cfg(test)]
+mod peak_tests {
+    use super::*;
+
+    fn peak(platform: PlayerPlatform, passthrough: bool, wanted: bool) -> String {
+        let mut config = PlayerConfig::for_platform(platform);
+        config.enable_hdr_passthrough = passthrough;
+        config.hdr_compute_peak = wanted;
+        config.to_mpv_options()["hdr-compute-peak"].clone()
+    }
+
+    #[test]
+    fn apple_platforms_measure_the_peak_only_when_converting() {
+        use PlayerPlatform::{Ios, Macos, Tvos};
+        for platform in [Ios, Macos, Tvos] {
+            assert_eq!(peak(platform, true, true), "no");
+            assert_eq!(peak(platform, false, true), "yes");
+            assert_eq!(peak(platform, false, false), "no");
+        }
+    }
+
+    #[test]
+    fn other_platforms_follow_the_config() {
+        use PlayerPlatform::{Android, HarmonyOs, Linux, Windows};
+        for platform in [Android, Windows, Linux, HarmonyOs] {
+            for passthrough in [true, false] {
+                assert_eq!(peak(platform, passthrough, true), "yes");
+                assert_eq!(peak(platform, passthrough, false), "no");
+            }
+        }
     }
 }
 

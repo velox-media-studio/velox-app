@@ -377,6 +377,8 @@ pub struct FfiPlayerConfig {
     pub hwdec: Option<FfiHwDecodeMode>,
     pub audio_mode: FfiAudioOutputMode,
     pub enable_hdr_passthrough: bool,
+    /// Allows measuring each frame's peak. Apple platforms still leave it off
+    /// while `enable_hdr_passthrough` is on.
     pub hdr_compute_peak: bool,
     pub cache_secs: u32,
     pub demuxer_max_bytes_mb: u32,
