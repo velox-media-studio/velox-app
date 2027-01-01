@@ -200,7 +200,7 @@ struct SeriesDetailLoadedView: View {
     @State private var regularWide = true
     @State private var regularRightScrolled = false
     @State private var seasonJumpToken = 0
-    @State private var toastMessage: String?
+    @State private var toast: ToastMessage?
     /// Pictures of this page that turned out not to be had.
     @State private var gone: Set<ImageRef> = []
     @Environment(\.displayScale) private var displayScale
@@ -305,7 +305,7 @@ struct SeriesDetailLoadedView: View {
                 #endif
             }
         }
-        .veloxToast(message: $toastMessage, palette: palette)
+        .veloxToast($toast, palette: palette)
         .environment(\.flashedEpisode, flashed)
         .task {
             guard let focusEpisode else { return }
@@ -893,7 +893,7 @@ struct SeriesDetailLoadedView: View {
         }()
         return Button {
             if allOffline {
-                toastMessage = L10n.string("detail.reconnecting", locale: locale)
+                toast = ToastMessage(L10n.string("detail.reconnecting", locale: locale), kind: .progress)
                 onReconnect()
                 return
             }
@@ -1039,7 +1039,7 @@ struct SeriesDetailLoadedView: View {
 
     private func playEpisode(_ item: EpisodeWithProgress) {
         guard item.available else {
-            toastMessage = L10n.string("detail.offlineUnavailable", locale: locale)
+            toast = ToastMessage(L10n.string("detail.offlineUnavailable", locale: locale), kind: .problem)
             return
         }
         let start = PlaybackRule.resumeStart(

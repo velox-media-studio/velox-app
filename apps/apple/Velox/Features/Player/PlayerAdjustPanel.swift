@@ -12,7 +12,7 @@ extension PlayerPageState {
                 self?.say(String(format: text("loop.saidA"), VeloxFormat.clock(milliseconds: ms)))
             case .looping: self?.say(text("loop.looping"))
             case .cleared: self?.say(text("loop.cleared"))
-            case .tooClose: self?.say(text("loop.tooClose"))
+            case .tooClose: self?.say(text("loop.tooClose"), kind: .problem)
             case .unavailable: break
             }
         }

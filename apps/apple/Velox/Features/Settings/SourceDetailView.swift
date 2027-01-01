@@ -83,7 +83,7 @@ private struct SourceDetailContent: View {
                 }
             }
         }
-        .veloxToast(message: $model.toast, palette: palette)
+        .veloxToast($model.toast, palette: palette)
         .overlay { certificate }
         .alert(strings("rename.title"), isPresented: $renaming) {
             TextField(strings("name"), text: $name)

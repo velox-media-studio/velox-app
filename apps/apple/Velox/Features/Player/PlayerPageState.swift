@@ -62,7 +62,7 @@ final class PlayerPageState {
     private(set) var locked = false
     private(set) var unlockVisible = false
     private(set) var hud: PlayerHUD?
-    private(set) var toast: String?
+    var toast: ToastMessage?
     private(set) var ripple: PlayerRipple?
     /// The system's file picker, and what it was opened for.
     var picking = false
@@ -76,7 +76,6 @@ final class PlayerPageState {
     }
 
     @ObservationIgnored private var hudTask: Task<Void, Never>?
-    @ObservationIgnored private var toastTask: Task<Void, Never>?
     @ObservationIgnored private var rippleTask: Task<Void, Never>?
     @ObservationIgnored private var unlockTask: Task<Void, Never>?
     @ObservationIgnored private var rippleCount = 0
@@ -183,6 +182,7 @@ final class PlayerPageState {
 
     /// `stays` keeps it up while a finger is still down.
     func flash(_ hud: PlayerHUD, stays: Bool = false) {
+        if toast != nil { toast = nil }
         self.hud = hud
         hudTask?.cancel()
         hudTask = stays ? nil : expire(after: 0.9) { $0.hud = nil }
@@ -193,15 +193,9 @@ final class PlayerPageState {
         hud = nil
     }
 
-    func say(_ text: String) {
-        toast = text
-        toastTask?.cancel()
-        var stays = 1.9
-        #if DEBUG
-        // UI tests find a toast only once the app is idle, which playback delays.
-        if ProcessInfo.processInfo.arguments.contains("-veloxLongToasts") { stays = 40 }
-        #endif
-        toastTask = expire(after: stays) { $0.toast = nil }
+    func say(_ text: String, kind: ToastMessage.Kind = .plain) {
+        clearHUD()
+        toast = ToastMessage(text, kind: kind)
     }
 
     func splash(forward: Bool, text: String) {
