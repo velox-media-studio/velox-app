@@ -95,7 +95,13 @@ pub struct ClientOptions {
     /// Client version sent in authorization headers.
     pub client_version: String,
     /// Accept self-signed or otherwise invalid TLS certificates for this server.
+    ///
+    /// Prefer [`Self::pinned_cert_sha256`] so self-signed certificates are verified
+    /// against an explicit SHA-256 fingerprint instead of disabling TLS validation.
     pub allow_invalid_certs: bool,
+    /// Optional SHA-256 fingerprint (64 hex chars, optional colons/spaces) of an
+    /// explicitly trusted server certificate. Takes precedence over `allow_invalid_certs`.
+    pub pinned_cert_sha256: Option<String>,
     /// TCP/TLS connection timeout. Defaults to 10 seconds.
     pub connect_timeout: Duration,
     /// Whole request timeout. Defaults to 30 seconds.
@@ -113,11 +119,20 @@ impl Default for ClientOptions {
             device_id: uuid::Uuid::new_v4().to_string(),
             client_version: env!("CARGO_PKG_VERSION").to_string(),
             allow_invalid_certs: false,
+            pinned_cert_sha256: None,
             connect_timeout: Duration::from_secs(10),
             request_timeout: Duration::from_secs(30),
             request_interval: Duration::ZERO,
             quick_connect_timeout: Duration::from_secs(600),
         }
+    }
+}
+
+impl ClientOptions {
+    /// Pins a single server TLS certificate by its SHA-256 fingerprint.
+    pub fn with_pinned_cert_sha256(mut self, fingerprint: impl Into<String>) -> Self {
+        self.pinned_cert_sha256 = Some(fingerprint.into());
+        self
     }
 }
 
