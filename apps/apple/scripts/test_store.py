@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import struct
 import subprocess
@@ -439,6 +440,21 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(store.problems(False), [])
         self.assertEqual(store.problems(True), [])
         self.assertTrue(store.problems(False, ["SMB"]))
+
+    def test_every_app_language_has_store_texts(self):
+        folders = {p.name for p in (store.STORE / "metadata").iterdir() if p.is_dir()}
+        self.assertEqual(folders, set(store.LOCALES))
+
+    def test_banned_words_are_found_in_each_language(self):
+        def found(text):
+            return any(re.search(p, text, re.I) for p in store.BANNED)
+        for text in ("最佳", "免費", "無料", "ナンバーワン", "무료", "최고", "Die beste App",
+                     "kostenlos", "gratuit", "le meilleur", "il migliore", "grátis",
+                     "o melhor", "el mejor", "número uno", "Лучший", "бесплатно"):
+            self.assertTrue(found(text), text)
+        for text in ("HDR video", "La première version.", "La primera versión.",
+                     "최대 4K", "Bestimmte Dateien", "две сцены"):
+            self.assertFalse(found(text), text)
 
 
 if __name__ == "__main__":

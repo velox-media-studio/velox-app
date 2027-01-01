@@ -1,0 +1,1 @@
+비디오,플레이어,NAS,SMB,WebDAV,자막,MKV,MP4,영화,드라마,HDR,4K,배속

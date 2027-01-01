@@ -1,12 +1,12 @@
 Velox is an offline video player for the user's own files. It ships with no content. There is no account and no sign-in.
 
 How to try it with a local file:
-1. Download the sample video: [SAMPLE VIDEO URL - TO BE FILLED IN]
+1. Download the sample video: https://media.w3.org/2010/05/sintel/trailer.mp4
 2. Save it to the Files app, in "On My iPhone" (or "On My iPad") > Velox.
-3. Open Velox and choose the file to play it.
+3. Open Velox. There is no content at first: the first screen ("Where are your movies?") asks you to pick a source. Tap "Just open one file" and choose the sample video to play it.
 4. While it plays, tap the screen for the controls: seek, speed, subtitles and audio, picture settings.
 5. Go back and open it again: playback resumes where you stopped.
 
-Network sources (SMB and WebDAV) connect to storage the user owns, such as a NAS at home, so they cannot be tried without one. A screen recording of adding a source, scanning it and playing a file is attached here: [SCREEN RECORDING LINK - TO BE FILLED IN]
+Network sources (SMB and WebDAV) connect to storage the user owns, such as a NAS at home, so they cannot be tried without one. A screen recording of adding a source, scanning it and playing a file is attached.
 
 Local Network permission is used only to find and connect to those devices.

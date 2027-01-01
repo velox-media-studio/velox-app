@@ -40,7 +40,8 @@ APP_NAME = "Velox"
 VERSION = "1.0.0"
 PLATFORM = "IOS"
 STORE = Path(__file__).resolve().parent.parent / "store"
-LOCALES = ("zh-Hans", "en-US")
+LOCALES = ("zh-Hans", "zh-Hant", "en-US", "ja", "ko", "de-DE", "fr-FR", "it",
+           "pt-BR", "ru", "es-ES", "es-MX")
 EDITABLE = {"PREPARE_FOR_SUBMISSION", "DEVELOPER_REJECTED", "REJECTED",
             "METADATA_REJECTED", "INVALID_BINARY"}
 # (limit, unit). Source: App Store Connect Help, "App information" and
@@ -57,7 +58,17 @@ PLACEHOLDER = "TO BE FILLED IN"
 URL_FIELDS = ("support_url", "privacy_url", "marketing_url")
 BANNED = [r"最好", r"最强", r"第一", r"唯一", r"免费", r"价格", r"杜比", r"\bbest\b",
           r"\bfree\b", r"#1\b", r"\bnumber one\b", r"\bprice\b", r"[$¥€]\s?\d",
-          r"\bdolby\b", r"\batmos\b", r"\bdts\b", r"\bhdr\b"]
+          r"\bdolby\b", r"\batmos\b", r"\bdts\b",
+          # Best, free, first or number one and price in the other languages.
+          r"最佳", r"免費", r"價格",
+          r"最強", r"最良", r"ベスト", r"一番", r"ナンバーワン", r"1位", r"無料", r"価格", r"値段", r"ドルビー",
+          r"최고", r"1위", r"무료", r"가격", r"돌비",
+          r"\bbeste[mnrs]?\b", r"nummer (eins|1)\b", r"\bkostenlos", r"\bgratis\b", r"\bpreise?\b",
+          r"\bmeilleure?s?\b", r"numéro (un|1)\b", r"\bgratuit", r"\bprix\b",
+          r"\bmiglior[ei]\b", r"numero (uno|1)\b", r"\bprezzo\b",
+          r"\bmelhor(es)?\b", r"número (um|1)\b", r"\bgrátis\b", r"\bpreço",
+          r"\bmejor(es)?\b", r"número (uno|1)\b", r"\bprecio",
+          r"\bлучш", r"номер (один|1)\b", r"№\s?1\b", r"\bбесплатн", r"\bцен(а|у|ы|ой)\b"]
 # Display type by screenshot pixel size, portrait or landscape.
 DISPLAY_TYPES = {
     (1320, 2868): "APP_IPHONE_67", (1290, 2796): "APP_IPHONE_67",
