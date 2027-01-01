@@ -1018,3 +1018,188 @@ val Icons.Outlined.CloudOff: ImageVector
         return _OutlinedCloudOff!!
     }
 
+private var _FilledAspectRatio: ImageVector? = null
+val Icons.Filled.AspectRatio: ImageVector
+    get() {
+        if (_FilledAspectRatio != null) return _FilledAspectRatio!!
+        _FilledAspectRatio = materialIcon(name = "Filled.AspectRatio") {
+            materialPath {
+                moveTo(19f, 12f)
+                horizontalLineToRelative(-2f)
+                verticalLineToRelative(3f)
+                horizontalLineToRelative(-3f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(5f)
+                verticalLineToRelative(-5f)
+                close()
+                moveTo(7f, 9f)
+                horizontalLineToRelative(3f)
+                verticalLineTo(7f)
+                horizontalLineTo(5f)
+                verticalLineToRelative(5f)
+                horizontalLineToRelative(2f)
+                verticalLineTo(9f)
+                close()
+                moveTo(21f, 3f)
+                horizontalLineTo(3f)
+                curveToRelative(-1.1f, 0f, -2f, 0.9f, -2f, 2f)
+                verticalLineToRelative(14f)
+                curveToRelative(0f, 1.1f, 0.9f, 2f, 2f, 2f)
+                horizontalLineToRelative(18f)
+                curveToRelative(1.1f, 0f, 2f, -0.9f, 2f, -2f)
+                verticalLineTo(5f)
+                curveToRelative(0f, -1.1f, -0.9f, -2f, -2f, -2f)
+                close()
+                moveTo(21f, 19.01f)
+                horizontalLineTo(3f)
+                verticalLineTo(4.99f)
+                horizontalLineToRelative(18f)
+                verticalLineToRelative(14.02f)
+                close()
+            }
+        }
+        return _FilledAspectRatio!!
+    }
+
+private var _FilledTune: ImageVector? = null
+val Icons.Filled.Tune: ImageVector
+    get() {
+        if (_FilledTune != null) return _FilledTune!!
+        _FilledTune = materialIcon(name = "Filled.Tune") {
+            materialPath {
+                moveTo(3f, 17f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(6f)
+                verticalLineToRelative(-2f)
+                horizontalLineTo(3f)
+                close()
+                moveTo(3f, 5f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(10f)
+                verticalLineTo(5f)
+                horizontalLineTo(3f)
+                close()
+                moveTo(13f, 21f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(8f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(-8f)
+                verticalLineToRelative(-2f)
+                horizontalLineToRelative(-2f)
+                verticalLineToRelative(6f)
+                horizontalLineToRelative(2f)
+                close()
+                moveTo(7f, 9f)
+                verticalLineToRelative(2f)
+                horizontalLineTo(3f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(4f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(2f)
+                verticalLineTo(9f)
+                horizontalLineTo(7f)
+                close()
+                moveTo(21f, 13f)
+                verticalLineToRelative(-2f)
+                horizontalLineTo(11f)
+                verticalLineToRelative(2f)
+                horizontalLineToRelative(10f)
+                close()
+                moveTo(15f, 9f)
+                horizontalLineToRelative(2f)
+                verticalLineTo(7f)
+                horizontalLineToRelative(4f)
+                verticalLineTo(5f)
+                horizontalLineToRelative(-4f)
+                verticalLineTo(3f)
+                horizontalLineToRelative(-2f)
+                verticalLineToRelative(6f)
+                close()
+            }
+        }
+        return _FilledTune!!
+    }
+
+private var _FilledRotateRight: ImageVector? = null
+val Icons.Filled.RotateRight: ImageVector
+    get() {
+        if (_FilledRotateRight != null) return _FilledRotateRight!!
+        _FilledRotateRight = materialIcon(name = "Filled.RotateRight") {
+            materialPath {
+                moveTo(15.55f, 5.55f)
+                lineTo(11f, 1f)
+                verticalLineToRelative(3.07f)
+                curveTo(7.06f, 4.56f, 4f, 7.92f, 4f, 12f)
+                reflectiveCurveToRelative(3.05f, 7.44f, 7f, 7.93f)
+                verticalLineToRelative(-2.02f)
+                curveToRelative(-2.84f, -0.48f, -5f, -2.94f, -5f, -5.91f)
+                reflectiveCurveToRelative(2.16f, -5.43f, 5f, -5.91f)
+                verticalLineTo(10f)
+                lineToRelative(4.55f, -4.45f)
+                close()
+                moveTo(19.93f, 11f)
+                curveToRelative(-0.17f, -1.39f, -0.72f, -2.73f, -1.62f, -3.89f)
+                lineToRelative(-1.42f, 1.42f)
+                curveToRelative(0.54f, 0.75f, 0.88f, 1.6f, 1.02f, 2.47f)
+                horizontalLineToRelative(2.02f)
+                close()
+                moveTo(13f, 17.9f)
+                verticalLineToRelative(2.02f)
+                curveToRelative(1.39f, -0.17f, 2.74f, -0.71f, 3.9f, -1.61f)
+                lineToRelative(-1.44f, -1.44f)
+                curveToRelative(-0.75f, 0.54f, -1.59f, 0.89f, -2.46f, 1.03f)
+                close()
+                moveTo(16.89f, 15.48f)
+                lineToRelative(1.42f, 1.41f)
+                curveToRelative(0.9f, -1.16f, 1.45f, -2.5f, 1.62f, -3.89f)
+                horizontalLineToRelative(-2.02f)
+                curveToRelative(-0.14f, 0.87f, -0.48f, 1.72f, -1.02f, 2.48f)
+                close()
+            }
+        }
+        return _FilledRotateRight!!
+    }
+
+private var _FilledScreenRotation: ImageVector? = null
+val Icons.Filled.ScreenRotation: ImageVector
+    get() {
+        if (_FilledScreenRotation != null) return _FilledScreenRotation!!
+        _FilledScreenRotation = materialIcon(name = "Filled.ScreenRotation") {
+            materialPath {
+                moveTo(16.48f, 2.52f)
+                curveToRelative(3.27f, 1.55f, 5.61f, 4.72f, 5.97f, 8.48f)
+                horizontalLineToRelative(1.5f)
+                curveTo(23.44f, 4.84f, 18.29f, 0f, 12f, 0f)
+                lineToRelative(-0.66f, 0.03f)
+                lineToRelative(3.81f, 3.81f)
+                lineToRelative(1.33f, -1.32f)
+                close()
+                moveTo(10.23f, 1.75f)
+                curveToRelative(-0.59f, -0.59f, -1.54f, -0.59f, -2.12f, 0f)
+                lineTo(1.75f, 8.11f)
+                curveToRelative(-0.59f, 0.59f, -0.59f, 1.54f, 0f, 2.12f)
+                lineToRelative(12.02f, 12.02f)
+                curveToRelative(0.59f, 0.59f, 1.54f, 0.59f, 2.12f, 0f)
+                lineToRelative(6.36f, -6.36f)
+                curveToRelative(0.59f, -0.59f, 0.59f, -1.54f, 0f, -2.12f)
+                lineTo(10.23f, 1.75f)
+                close()
+                moveTo(14.83f, 21.19f)
+                lineTo(2.81f, 9.17f)
+                lineToRelative(6.36f, -6.36f)
+                lineToRelative(12.02f, 12.02f)
+                lineToRelative(-6.36f, 6.36f)
+                close()
+                moveTo(7.52f, 21.48f)
+                curveTo(4.25f, 19.94f, 1.91f, 16.76f, 1.55f, 13f)
+                horizontalLineTo(0.05f)
+                curveTo(0.56f, 19.16f, 5.71f, 24f, 12f, 24f)
+                lineToRelative(0.66f, -0.03f)
+                lineToRelative(-3.81f, -3.81f)
+                lineToRelative(-1.33f, 1.32f)
+                close()
+            }
+        }
+        return _FilledScreenRotation!!
+    }
+

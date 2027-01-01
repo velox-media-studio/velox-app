@@ -790,57 +790,77 @@ private fun WallPosterCard(
                 .clip(VeloxShapes.poster)
                 .then(sharedModifier),
         ) {
-            if (item.poster != null) {
-                ArtImage(imageRef = item.poster, modifier = Modifier.fillMaxSize(), minWidthPx = 360)
-            } else {
-                // TextPoster fallback when no poster artwork is available
-                val fallbackBrush = remember(colors.rs, colors.sf) { Brush.linearGradient(listOf(colors.rs, colors.sf)) }
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(fallbackBrush)
-                        .padding(10.dp),
-                    contentAlignment = Alignment.BottomStart,
-                ) {
-                    Text(
-                        text = item.title,
-                        color = colors.tx,
-                        style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
+                val posterBadges = remember(item.badges) {
+                    io.github.veloxmediastudio.velox.data.model.QualityBadgeRules.poster(item.badges)
+                }
+                if (item.poster != null) {
+                    ArtImage(imageRef = item.poster, modifier = Modifier.fillMaxSize(), minWidthPx = 360)
+                } else {
+                    // TextPoster fallback when no poster artwork is available
+                    val fallbackBrush = remember(colors.rs, colors.sf) { Brush.linearGradient(listOf(colors.rs, colors.sf)) }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(fallbackBrush)
+                            .padding(
+                                start = 10.dp,
+                                end = 10.dp,
+                                bottom = 10.dp,
+                                top = if (posterBadges.isNotEmpty()) 28.dp else 10.dp,
+                            ),
+                        contentAlignment = Alignment.BottomStart,
+                    ) {
+                        Text(
+                            text = item.title,
+                            color = colors.tx,
+                            style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
+                // 4K / HDR corner badge when enabled in Settings
+                if (posterBadges.isNotEmpty()) {
+                    io.github.veloxmediastudio.velox.ui.components.PosterBadge(
+                        badges = posterBadges,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(5.dp),
                     )
                 }
-            }
-            // Unwatched episode count badge for shows
-            val unwatched = item.unwatchedEpisodes
-            if (item.mediaType == MediaType.Show && unwatched != null && unwatched > 0) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(VeloxShapes.pill)
-                        .background(Color.Black.copy(alpha = 0.72f))
-                        .padding(horizontal = 7.dp, vertical = 2.dp),
-                ) {
-                    Text(
-                        text = stringResource(R.string.lib_unwatched_badge, unwatched),
-                        color = Color.White,
-                        style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                // Unwatched episode count badge for shows
+                val unwatched = item.unwatchedEpisodes
+                if (item.mediaType == MediaType.Show && unwatched != null && unwatched > 0) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(6.dp)
+                            .clip(VeloxShapes.pill)
+                            .background(Color.Black.copy(alpha = 0.72f))
+                            .padding(horizontal = 7.dp, vertical = 2.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.lib_unwatched_badge, unwatched),
+                            color = Color.White,
+                            style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                        )
+                    }
+                }
+                // Offline badge
+                if (!item.available) {
+                    Icon(
+                        imageVector = Icons.Outlined.CloudOff,
+                        contentDescription = stringResource(R.string.status_offline),
+                        tint = Color.White,
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(
+                                start = 6.dp,
+                                top = if (posterBadges.isNotEmpty()) 24.dp else 6.dp,
+                            )
+                            .size(16.dp),
                     )
                 }
-            }
-            // Offline badge
-            if (!item.available) {
-                Icon(
-                    imageVector = Icons.Outlined.CloudOff,
-                    contentDescription = stringResource(R.string.status_offline),
-                    tint = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(6.dp)
-                        .size(16.dp),
-                )
-            }
             // Progress bar
             val pct = item.progressPercent
             if (pct != null && pct in 1..99) {

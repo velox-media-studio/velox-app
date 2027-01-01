@@ -412,6 +412,18 @@ private fun SeriesInfoBlock(
         style = VeloxType.meta,
         modifier = Modifier.padding(top = 6.dp),
     )
+    if (detail.badges.isNotEmpty()) {
+        io.github.veloxmediastudio.velox.ui.components.QualityBadges(
+            badges = detail.badges,
+            size = io.github.veloxmediastudio.velox.ui.components.QualityBadgeSize.Large,
+            surface = if (darkOverlay) {
+                io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface.Artwork
+            } else {
+                io.github.veloxmediastudio.velox.ui.components.QualityBadgeSurface.Page
+            },
+            modifier = Modifier.padding(top = 8.dp),
+        )
+    }
     Box(Modifier.padding(top = 18.dp)) {
         PlayButton(
             label = playLabel,

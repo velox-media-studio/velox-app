@@ -57,6 +57,7 @@ data class MovieVersion(
     val qualities: List<MediaQuality> = emptyList(),
     val audioTracks: List<String> = emptyList(),
     val subtitleTracks: List<String> = emptyList(),
+    val badges: List<QualityBadge> = emptyList(),
 ) {
     val hasMultipleQualities: Boolean get() = qualities.size > 1
 }
@@ -137,6 +138,7 @@ data class EpisodeWithProgress(
     val stillKey: String? = null,
     val file: LibraryFile? = null,
     val sourceName: String? = null,
+    val badges: List<QualityBadge> = emptyList(),
 )
 
 data class SeasonDetail(
@@ -162,6 +164,7 @@ data class ShowDetail(
     val artwork: Artwork? = null,
     val nextUp: NextUp? = null,
     val sourceLastConnected: String? = null,
+    val badges: List<QualityBadge> = emptyList(),
 )
 
 enum class LibraryEntryType { Movie, Show }

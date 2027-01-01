@@ -28,7 +28,6 @@ struct PlayerPicturePanel: View {
 
     /// Grows each time a slider comes to the middle, for the tap under the finger.
     @State private var snaps = 0
-    @ScaledMetric private var segmentWidth = 64.0
     @ScaledMetric private var nameWidth = 72.0
     @ScaledMetric private var valueWidth = 30.0
 
@@ -178,66 +177,29 @@ struct PlayerPicturePanel: View {
         PlayerHeading(text("picture.decoding"))
         PlayerCard {
             if screenTakesHDR {
-                choices(
-                    text("picture.hdr"), [text("picture.hdr.direct"), text("picture.hdr.sdr")],
+                PlayerChoicesRow(
+                    title: text("picture.hdr"), titles: [text("picture.hdr.direct"), text("picture.hdr.sdr")],
                     identifiers: ["playerHDR-direct", "playerHDR-sdr"], selected: general.hdrPassthrough ? 0 : 1
                 ) { index in
                     model.setPicture { $0.general.hdrPassthrough = index == 0 }
                 }
                 PlayerLine()
             }
-            choices(
-                text("picture.deinterlace"),
-                PictureDeinterlace.allCases.map { text("picture.deinterlace.\($0.rawValue)") },
+            PlayerChoicesRow(
+                title: text("picture.deinterlace"),
+                titles: PictureDeinterlace.allCases.map { text("picture.deinterlace.\($0.rawValue)") },
                 identifiers: PictureDeinterlace.allCases.map { "playerDeinterlace-\($0.rawValue)" },
                 selected: PictureDeinterlace.allCases.firstIndex(of: general.deinterlace) ?? 0
             ) { index in
                 model.setPicture { $0.general.deinterlace = PictureDeinterlace.allCases[index] }
             }
             PlayerLine()
-            Toggle(isOn: Binding(
-                get: { model.picture.general.hardwareDecoding },
-                set: { on in model.setPicture { $0.general.hardwareDecoding = on } }
-            )) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: text("picture.hardware")).playerFont(15, weight: .medium)
-                    Text(verbatim: text("picture.hardware.note"))
-                        .playerFont(12)
-                        .foregroundStyle(VeloxPalette.dark.secondaryText)
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            .toggleStyle(.switch)
-            .tint(VeloxPalette.dark.lamp)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .frame(minHeight: 46)
-            .accessibilityIdentifier("playerHardwareDecoding")
+            PlayerToggleRow(
+                title: text("picture.hardware"), note: text("picture.hardware.note"),
+                identifier: "playerHardwareDecoding",
+                isOn: Binding(
+                    get: { model.picture.general.hardwareDecoding },
+                    set: { on in model.setPicture { $0.general.hardwareDecoding = on } }))
         }
-    }
-
-    /// A name and its segments, one under the other when they do not fit.
-    private func choices(
-        _ title: String, _ titles: [String], identifiers: [String], selected: Int,
-        select: @escaping (Int) -> Void
-    ) -> some View {
-        let name = Text(verbatim: title).playerFont(14)
-        let segments = PlayerSegments(titles: titles, identifiers: identifiers, selected: selected, select: select)
-        let width = segmentWidth * Double(titles.count) + 6
-        return ViewThatFits(in: .horizontal) {
-            HStack(spacing: 8) {
-                name.fixedSize()
-                Spacer(minLength: 0)
-                segments.frame(width: width)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                name.padding(.top, 8)
-                segments
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 8)
-        .padding(.vertical, 4)
     }
 }

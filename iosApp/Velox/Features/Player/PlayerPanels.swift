@@ -67,8 +67,12 @@ struct PlayerPanel: View {
                         case .speed: speed
                         case .tabs(.picture):
                             PlayerPicturePanel(model: model, locale: locale, columns: sheet == .pad)
-                        case .tabs(.audio): audio
-                        case .tabs(.subtitles): subtitles
+                        case .tabs(.audio):
+                            PlayerSoundPanel(model: model, locale: locale, columns: sheet == .pad)
+                        case .tabs(.subtitles):
+                            PlayerSubtitlePanel(
+                                model: model, page: page, locale: locale, secondSubtitle: $secondSubtitle,
+                                columns: sheet == .pad)
                         case .tabs(.list):
                             sectionPicker
                             chapters
@@ -159,111 +163,6 @@ struct PlayerPanel: View {
         .padding(.trailing, sheet == .pad ? 18 : 10)
         .padding(.top, headerTop)
         .padding(.bottom, sheet == .pad ? 8 : 6)
-    }
-
-    // MARK: - Audio
-
-    /// One under the other, or side by side on an iPad held upright.
-    @ViewBuilder private func columns(
-        @ViewBuilder _ first: () -> some View, @ViewBuilder _ second: () -> some View
-    ) -> some View {
-        if sheet == .pad {
-            PlayerColumns(first: first, second: second)
-        } else {
-            first()
-            second()
-        }
-    }
-
-    private var audio: some View {
-        columns { audioTracks } _: { audioDelay }
-    }
-
-    @ViewBuilder private var audioTracks: some View {
-        let tracks = model.tracks.filter { $0.type == .audio }
-        PlayerHeading(text("audio.tracks"))
-        PlayerCard {
-            ForEach(Array(tracks.enumerated()), id: \.element.id) { index, track in
-                if index > 0 { PlayerLine() }
-                let row = PlayerTrackNames.audio(.init(track), locale: locale)
-                choice(row.name, row.detail, chosen: model.activeAudioTrackId == track.id) {
-                    model.selectAudioTrack(track.id)
-                }
-                .accessibilityIdentifier("playerAudioTrack")
-            }
-        }
-    }
-
-    private var audioDelay: some View {
-        PlayerCard {
-            delay(text("delay.audio"), milliseconds: model.audioDelayMs, identifier: "playerAudioDelay") {
-                model.setAudioDelay($0)
-            }
-        }
-    }
-
-    // MARK: - Subtitles
-
-    private var subtitles: some View {
-        columns { subtitleTracks } _: { subtitleDelay }
-    }
-
-    @ViewBuilder private var subtitleTracks: some View {
-        let tracks = model.tracks.filter { $0.type == .subtitle }
-        PlayerSegments(
-            titles: [text("sub.primary"), text("sub.secondary")],
-            identifiers: ["playerPrimarySubtitle", "playerSecondSubtitle"], selected: secondSubtitle ? 1 : 0
-        ) { index in
-            withAnimation(reduceMotion ? nil : .spring(response: 0.4, dampingFraction: 0.75)) {
-                secondSubtitle = index == 1
-            }
-        }
-        let chosen = secondSubtitle ? model.secondarySubtitleTrackId : model.activeSubtitleTrackId
-        // The same track cannot show twice.
-        let offered = secondSubtitle ? tracks.filter { $0.id != model.activeSubtitleTrackId } : tracks
-        PlayerCard {
-            ForEach(offered) { track in
-                let row = PlayerTrackNames.subtitle(.init(track), locale: locale)
-                choice(row.name, row.detail, chosen: chosen == track.id) { select(track.id) }
-                    .accessibilityIdentifier("playerSubtitleTrack")
-                PlayerLine()
-            }
-            choice(text("sub.off"), "", chosen: chosen == nil) { select(nil) }
-                .accessibilityIdentifier("playerSubtitleOff")
-            PlayerLine()
-            Button {
-                page.pickingSubtitle = true
-            } label: {
-                HStack {
-                    Text(verbatim: text("sub.add")).playerFont(15).foregroundStyle(VeloxPalette.dark.secondaryText)
-                    Spacer()
-                    Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(VeloxPalette.dark.dimText)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 46)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PlayerPressStyle())
-            .accessibilityIdentifier("playerAddSubtitle")
-        }
-    }
-
-    @ViewBuilder private var subtitleDelay: some View {
-        if !secondSubtitle {
-            PlayerCard {
-                delay(text("delay.subtitle"), milliseconds: model.subtitleDelayMs, identifier: "playerSubtitleDelay") {
-                    model.setSubtitleDelay($0)
-                }
-            }
-        }
-    }
-
-    private func select(_ id: Int64?) {
-        if secondSubtitle {
-            model.selectSecondarySubtitle(id)
-        } else {
-            model.selectSubtitleTrack(id)
-        }
     }
 
     // MARK: - Chapters
@@ -362,56 +261,5 @@ struct PlayerPanel: View {
             }
         }
         PlayerAdjustSections(model: model, page: page, locale: locale)
-    }
-
-    // MARK: - Parts
-
-    private func choice(_ name: String, _ detail: String, chosen: Bool, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 10) {
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(verbatim: name).playerFont(15, weight: .medium)
-                    if !detail.isEmpty {
-                        Text(verbatim: detail).playerFont(12).foregroundStyle(VeloxPalette.dark.dimText)
-                    }
-                }
-                .multilineTextAlignment(.leading)
-                Spacer(minLength: 4)
-                if chosen {
-                    Image(systemName: "checkmark")
-                        .font(.system(size: 16, weight: .semibold))
-                        .foregroundStyle(VeloxPalette.dark.lamp)
-                }
-            }
-            .padding(.horizontal, 14)
-            .padding(.vertical, 6)
-            .frame(minHeight: 46)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PlayerPressStyle())
-        .accessibilityAddTraits(chosen ? .isSelected : [])
-    }
-
-    /// Steps of a tenth of a second; holding a button keeps stepping.
-    private func delay(
-        _ title: String, milliseconds: Int64, identifier: String, set: @escaping (Int64) -> Void
-    ) -> some View {
-        HStack(spacing: 0) {
-            Text(verbatim: title).playerFont(14)
-            Spacer(minLength: 4)
-            PlayerStepper(
-                icon: "minus", label: String(format: text("delay.less"), title), identifier: identifier + "Less"
-            ) { set(milliseconds - 100) }
-            Text(verbatim: String(format: text("delay.value"), playerDelayText(milliseconds: milliseconds)))
-                .playerFont(14, weight: .medium).monospacedDigit()
-                .frame(minWidth: 62)
-                .accessibilityIdentifier(identifier)
-            PlayerStepper(
-                icon: "plus", label: String(format: text("delay.more"), title), identifier: identifier + "More"
-            ) { set(milliseconds + 100) }
-        }
-        .padding(.leading, 14)
-        .padding(.trailing, 6)
-        .padding(.vertical, 2)
     }
 }

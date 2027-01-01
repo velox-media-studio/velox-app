@@ -205,6 +205,14 @@ class LibraryBrowseStore(
 
     fun clearFilters() = updateQuery { it.cleared }
 
+    fun setPosterBadges(enabled: Boolean) {
+        if (_state.value.query.posterBadges == enabled) return
+        _state.update { it.copy(query = it.query.copy(posterBadges = enabled)) }
+        if (!_state.value.loading) {
+            reload(silent = true)
+        }
+    }
+
     fun retryOffline() {
         if (_state.value.retryingOffline) return
         _state.update { it.copy(retryingOffline = true, stillOfflineNotice = false) }

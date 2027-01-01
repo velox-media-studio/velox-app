@@ -19,6 +19,8 @@ import io.github.veloxmediastudio.velox.data.model.AppearanceChoice
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
+import io.github.veloxmediastudio.velox.data.model.PosterBadgeChoice
+import io.github.veloxmediastudio.velox.data.model.PreviewCacheClient
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
 import io.github.veloxmediastudio.velox.data.model.SourcesClient
@@ -52,6 +54,7 @@ class AppModel(
     val searchClient: SearchClient,
     val nearbyClient: NearbyDiscoveryClient,
     val imageCacheClient: ImageCacheClient,
+    val previewCacheClient: PreviewCacheClient,
     val libraryStore: LibraryBrowseStore,
     val searchModel: SearchModel,
 ) {
@@ -65,6 +68,16 @@ class AppModel(
         },
     )
     val appearance: StateFlow<AppearanceChoice> = _appearance.asStateFlow()
+
+    private val _posterBadges = MutableStateFlow(
+        PosterBadgeChoice.fromStored(prefs.getString("posterBadges", null)),
+    )
+    val posterBadges: StateFlow<PosterBadgeChoice> = _posterBadges.asStateFlow()
+
+    private val _scrubPictures = MutableStateFlow(prefs.getBoolean("scrubPictures", true))
+    val scrubPictures: StateFlow<Boolean> = _scrubPictures.asStateFlow()
+
+    @Volatile private var networkMetered: Boolean = false
 
     private val _playerPresented = MutableStateFlow(false)
     val playerPresented: StateFlow<Boolean> = _playerPresented.asStateFlow()
@@ -86,7 +99,10 @@ class AppModel(
             context = appContext,
             coreHost = coreHost,
             onCloseRequested = { dismissPlayer() },
-        )
+        ).apply {
+            setScrubPicturesEnabled(_scrubPictures.value)
+            setNetworkMetered(networkMetered)
+        }
     }
     val playerController: PlayerController
         get() = playerControllerLazy.value
@@ -95,7 +111,13 @@ class AppModel(
         NetworkWatcher(
             context = appContext,
             scope = scope,
-            onMeteredChanged = { host.setNetworkMetered(it) },
+            onMeteredChanged = { metered ->
+                networkMetered = metered
+                host.setNetworkMetered(metered)
+                if (playerControllerLazy.isInitialized()) {
+                    playerControllerLazy.value.setNetworkMetered(metered)
+                }
+            },
             onNetworkChanged = {
                 host.onNetworkChanged()
                 artworkPipeline.retryFailed()
@@ -106,6 +128,7 @@ class AppModel(
     val missingMetadataKey: Boolean get() = coreHost?.missingMetadataKey ?: false
 
     fun start() {
+        libraryStore.setPosterBadges(_posterBadges.value.isEnabled)
         networkWatcher?.start()
         libraryStore.start()
         sourcesSession.start()
@@ -129,6 +152,20 @@ class AppModel(
     fun setAppearance(choice: AppearanceChoice) {
         _appearance.value = choice
         prefs.edit().putString("appearance", choice.storedValue).apply()
+    }
+
+    fun setPosterBadges(choice: PosterBadgeChoice) {
+        _posterBadges.value = choice
+        prefs.edit().putString("posterBadges", choice.storedValue).apply()
+        libraryStore.setPosterBadges(choice.isEnabled)
+    }
+
+    fun setScrubPictures(enabled: Boolean) {
+        _scrubPictures.value = enabled
+        prefs.edit().putBoolean("scrubPictures", enabled).apply()
+        if (playerControllerLazy.isInitialized()) {
+            playerControllerLazy.value.setScrubPicturesEnabled(enabled)
+        }
     }
 
     fun play(target: PlayTarget) {

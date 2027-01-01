@@ -356,7 +356,7 @@ impl SubtitleStyle {
 
 /// Where the picture and text subtitles go and how much larger the text is, as
 /// the app's layout asks. The user's own choices are in [`SubtitleStyle`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct SubtitlePlacement {
     /// Put the picture at the top of the window and let text subtitles use the
     /// black bar below it.
@@ -366,6 +366,10 @@ pub struct SubtitlePlacement {
     /// Keep the picture at the top of the window wherever the subtitles go.
     #[serde(default)]
     pub picture_on_top: bool,
+    /// The least lift, 0 to 100, so that controls over the foot of the picture
+    /// do not cover the subtitles. [`SubtitleStyle::lift`] wins when larger.
+    #[serde(default)]
+    pub min_lift: f64,
 }
 
 impl Default for SubtitlePlacement {
@@ -374,13 +378,17 @@ impl Default for SubtitlePlacement {
             below_picture: false,
             scale_percent: 100,
             picture_on_top: false,
+            min_lift: 0.0,
         }
     }
 }
 
 impl SubtitlePlacement {
     pub fn invalid_field(&self) -> Option<&'static str> {
-        (!(50..=400).contains(&self.scale_percent)).then_some("subtitle scale")
+        if !(50..=400).contains(&self.scale_percent) {
+            return Some("subtitle scale");
+        }
+        (!(0.0..=100.0).contains(&self.min_lift)).then_some("subtitle lift")
     }
 }
 
@@ -408,6 +416,10 @@ pub fn placed_properties(
     for (name, value) in &mut properties {
         match *name {
             "sub-use-margins" if below => *value = "yes".into(),
+            "sub-pos" => {
+                let lift = f64::from(style.lift).max(placement.min_lift).min(100.0);
+                *value = (100.0 - lift).to_string();
+            }
             "sub-scale" => {
                 let percent = f64::from(style.size_percent) * f64::from(scale);
                 *value = format!("{:.2}", percent / 10_000.0);

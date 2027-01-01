@@ -39,6 +39,7 @@ import io.github.veloxmediastudio.velox.data.model.Person
 import io.github.veloxmediastudio.velox.data.model.PlayAction
 import io.github.veloxmediastudio.velox.data.model.PlayState
 import io.github.veloxmediastudio.velox.data.model.PlaybackProgress
+import io.github.veloxmediastudio.velox.data.model.QualityBadge
 import io.github.veloxmediastudio.velox.data.model.RefreshProblem
 import io.github.veloxmediastudio.velox.data.model.ScanFailure
 import io.github.veloxmediastudio.velox.data.model.ScanPhase
@@ -77,6 +78,27 @@ import uniffi.velox_ffi.*
 import java.util.Locale
 
 fun FfiArtRef?.toImageRef(): ImageRef? = this?.let { ImageRef.Core(it.imageId.toLong()) }
+
+fun FfiQualityBadge.toModel(): QualityBadge = when (this) {
+    FfiQualityBadge.Uhd8k -> QualityBadge.Uhd8k
+    FfiQualityBadge.Uhd4k -> QualityBadge.Uhd4k
+    FfiQualityBadge.Qhd1440 -> QualityBadge.Qhd1440
+    FfiQualityBadge.Hd1080 -> QualityBadge.Hd1080
+    FfiQualityBadge.Hd720 -> QualityBadge.Hd720
+    FfiQualityBadge.Sd -> QualityBadge.Sd
+    FfiQualityBadge.DolbyVision -> QualityBadge.DolbyVision
+    FfiQualityBadge.Hdr10Plus -> QualityBadge.Hdr10Plus
+    FfiQualityBadge.Hdr10 -> QualityBadge.Hdr10
+    FfiQualityBadge.Hlg -> QualityBadge.Hlg
+    FfiQualityBadge.DolbyAtmos -> QualityBadge.DolbyAtmos
+    FfiQualityBadge.DtsX -> QualityBadge.DtsX
+    FfiQualityBadge.TrueHd -> QualityBadge.TrueHd
+    FfiQualityBadge.DtsHd -> QualityBadge.DtsHd
+    FfiQualityBadge.Surround71 -> QualityBadge.Surround71
+    FfiQualityBadge.Surround61 -> QualityBadge.Surround61
+    FfiQualityBadge.Surround51 -> QualityBadge.Surround51
+    is FfiQualityBadge.FrameRate -> QualityBadge.FrameRate(fps.toInt())
+}
 
 fun FfiSourceKind.toModel(): SourceKind = when (this) {
     FfiSourceKind.LOCAL -> SourceKind.Local
@@ -207,6 +229,7 @@ fun FfiFolderEntry.toModel(): FolderEntry = FolderEntry(
     progress = progress?.toModel(),
     watched = watched,
     durationMs = durationMs?.toLong(),
+    badges = badges.map { it.toModel() },
 )
 
 fun FfiRefreshProblem.toModel(): RefreshProblem = when (this) {
@@ -497,6 +520,7 @@ fun FfiMovieVersion.toModel(): MovieVersion {
         qualities = listOf(MediaQuality(id = "original", bitrateMbps = mbps, labelKey = "original", directPlay = true)),
         audioTracks = audio,
         subtitleTracks = subs,
+        badges = badges.map { it.toModel() },
     )
 }
 
@@ -550,6 +574,7 @@ fun FfiEpisodeWithProgress.toModel(): EpisodeWithProgress {
         stillKey = still?.toImageRef()?.toKey(),
         file = libFile,
         sourceName = sourceName,
+        badges = badges.map { it.toModel() },
     )
 }
 
@@ -568,6 +593,7 @@ fun FfiShowDetail.toModel(): ShowDetail = ShowDetail(
         logoKey = logo?.toImageRef()?.toKey(),
     ),
     nextUp = nextUp?.toModel(),
+    badges = badges.map { it.toModel() },
 )
 
 fun FfiFileDetail.toModel(): FileDetail = FileDetail(
@@ -626,6 +652,7 @@ fun FfiLibraryItem.toModel(): WallItem = WallItem(
     progressPercent = progressPercent?.toInt(),
     seasonCount = seasonCount?.toInt(),
     unwatchedEpisodes = unwatchedEpisodes?.toInt(),
+    badges = badges.map { it.toModel() },
 )
 
 fun FfiLibraryPage.toModel(): WallPage = WallPage(

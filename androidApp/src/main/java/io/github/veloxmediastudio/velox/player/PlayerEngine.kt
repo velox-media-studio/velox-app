@@ -4,15 +4,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
+import android.os.Build
+import android.os.PowerManager
 import android.view.Surface
 import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.core.CoreHost
 import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
+import io.github.veloxmediastudio.velox.live.toModel
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -31,12 +37,18 @@ import uniffi.velox_ffi.FfiPlayerListener
 import uniffi.velox_ffi.FfiPlayerPlatform
 import uniffi.velox_ffi.FfiPlayerSession
 import uniffi.velox_ffi.FfiPlayerState
+import uniffi.velox_ffi.FfiPreviewListener
+import uniffi.velox_ffi.FfiPreviewPicture
+import uniffi.velox_ffi.FfiPreviewPolicy
+import uniffi.velox_ffi.FfiPreviewUnavailable
 import uniffi.velox_ffi.FfiSeekMode
 import uniffi.velox_ffi.FfiStartAt
+import uniffi.velox_ffi.FfiSubtitlePlacement
 import uniffi.velox_ffi.FfiTrackType
 import uniffi.velox_ffi.defaultPlayerConfig
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
 data class PlayerPositionState(
@@ -76,12 +88,15 @@ data class PlayerUiState(
     val paused: Boolean = false,
     val seeking: Boolean = false,
     val seekable: Boolean = true,
+    val isNetworkSource: Boolean = false,
     val speed: Double = 1.0,
     val volume: Double = 100.0,
     val muted: Boolean = false,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    val videoRotation: Int = 0,
     val videoHdr: HdrFormat = HdrFormat.Sdr,
+    val picture: PictureSettings = PictureSettings(),
     val audioDelayMs: Long = 0L,
     val subtitleDelayMs: Long = 0L,
     val audioTracks: List<PlayerTrackItem> = emptyList(),
@@ -117,16 +132,33 @@ class PlayerController(
     private val onCloseRequested: () -> Unit,
 ) {
     private val appContext = context.applicationContext
+    private val pictureStore = PictureStore(
+        appContext.getSharedPreferences("velox_prefs", Context.MODE_PRIVATE),
+    )
     private val controlExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "velox-player-control").apply { isDaemon = true }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
-    private val _uiState = MutableStateFlow(PlayerUiState())
+    private val _uiState = MutableStateFlow(
+        PlayerUiState(picture = PictureSettings(general = pictureStore.loadGeneral())),
+    )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
     private val _position = MutableStateFlow(PlayerPositionState())
     val position: StateFlow<PlayerPositionState> = _position.asStateFlow()
+
+    private val _previewFrame = MutableStateFlow<PreviewFrameState?>(null)
+    val previewFrame: StateFlow<PreviewFrameState?> = _previewFrame.asStateFlow()
+
+    private val _details = MutableStateFlow<PlayerDetailsSnapshot?>(null)
+    val details: StateFlow<PlayerDetailsSnapshot?> = _details.asStateFlow()
+
+    private val _bitrateHistory = MutableStateFlow<List<Long>>(emptyList())
+    val bitrateHistory: StateFlow<List<Long>> = _bitrateHistory.asStateFlow()
+
+    private val bitrateTracker = PlayerBitrateHistory()
+    private val pendingPreviewMs = AtomicLong(-1L)
 
     private val openGate = PlayerOpenGate()
     private val pauseRules = SystemPauseRules()
@@ -135,10 +167,40 @@ class PlayerController(
     @Volatile private var session: FfiPlayerSession? = null
     @Volatile private var currentTarget: PlayTarget? = null
     @Volatile private var pendingSurface: Surface? = null
+    @Volatile private var previewEnabled: Boolean = true
+    @Volatile private var networkMetered: Boolean = false
+    @Volatile private var sentPreviewPolicy: FfiPreviewPolicy? = null
 
     private val audioManager = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+    private val powerManager = appContext.getSystemService(Context.POWER_SERVICE) as? PowerManager
     private var audioFocusRequest: AudioFocusRequest? = null
     private var noisyReceiverRegistered = false
+
+    private val previewListener = object : FfiPreviewListener {
+        override fun onPicture(picture: FfiPreviewPicture) {
+            if (!openGate.accepts(picture.openId.toLong())) return
+            scope.launch {
+                val opts = BitmapFactory.Options().apply {
+                    inPreferredConfig = Bitmap.Config.RGB_565
+                }
+                val bmp = BitmapFactory.decodeByteArray(picture.jpeg, 0, picture.jpeg.size, opts)
+                if (bmp != null && openGate.accepts(picture.openId.toLong())) {
+                    _previewFrame.value = PreviewFrameState(
+                        bitmap = bmp,
+                        forMs = picture.forMs.toLong(),
+                        timeMs = picture.timeMs.toLong(),
+                        width = picture.width.toInt(),
+                        height = picture.height.toInt(),
+                    )
+                }
+            }
+        }
+
+        override fun onUnavailable(openId: ULong, reason: FfiPreviewUnavailable) {
+            if (!openGate.accepts(openId.toLong())) return
+            _previewFrame.value = null
+        }
+    }
 
     private val audioFocusListener = AudioManager.OnAudioFocusChangeListener { change ->
         when (change) {
@@ -187,6 +249,7 @@ class PlayerController(
             }
             val isReconnecting = state.connection is FfiConnectionState.Reconnecting
             val errMsg = state.error?.message ?: state.openError?.message
+            val isNetwork = state.currentUrl?.startsWith("http") == true
 
             _uiState.update { prev ->
                 prev.copy(
@@ -195,12 +258,15 @@ class PlayerController(
                     paused = state.paused,
                     seeking = state.seeking,
                     seekable = state.seekable,
+                    isNetworkSource = isNetwork,
                     speed = state.speed,
                     volume = state.volume,
                     muted = state.isMuted,
                     videoWidth = state.video.width.toInt(),
                     videoHeight = state.video.height.toInt(),
+                    videoRotation = state.video.rotation,
                     videoHdr = state.video.hdr.toModel(),
+                    picture = PictureSettings.fromFfi(state.picture),
                     audioDelayMs = state.audioDelayMs,
                     subtitleDelayMs = state.subtitleDelayMs,
                     audioTracks = tracks.filter { it.type == FfiTrackType.AUDIO },
@@ -227,6 +293,7 @@ class PlayerController(
                     durationMs = state.durationMs?.toLong() ?: it.durationMs,
                 )
             }
+            applyPreviewPolicyIfChanged()
         }
 
         override fun onPositionChanged(positionMs: ULong, bufferedMs: ULong?, openId: ULong) {
@@ -257,11 +324,20 @@ class PlayerController(
     fun open(target: PlayTarget) {
         currentTarget = target
         pauseRules.onUserAction()
+        val restoredPicture = PictureSettings(
+            general = pictureStore.loadGeneral(),
+            shape = pictureStore.loadShape(PictureRules.shapeKey(target)),
+        )
         _uiState.value = PlayerUiState(
             title = target.displayTitle,
             status = FfiPlaybackStatus.LOADING,
+            picture = restoredPicture,
         )
         _position.value = PlayerPositionState(positionMs = target.startMs)
+        _previewFrame.value = null
+        _details.value = null
+        bitrateTracker.reset()
+        _bitrateHistory.value = emptyList()
         registerAudioSystem()
 
         controlExecutor.execute {
@@ -276,6 +352,7 @@ class PlayerController(
                 }
                 return@execute
             }
+            runCatching { activeSession.setPicture(restoredPicture.toFfi()) }
 
             val startAt = if (target.startMs > 0L) {
                 FfiStartAt.Position(target.startMs.toULong())
@@ -448,6 +525,197 @@ class PlayerController(
         }
     }
 
+    fun setPicture(next: PictureSettings) {
+        _uiState.update { it.copy(picture = next) }
+        pictureStore.saveGeneral(next.general)
+        pictureStore.saveShape(PictureRules.shapeKey(currentTarget), next.shape)
+        controlExecutor.execute {
+            runCatching { session?.setPicture(next.toFfi()) }
+        }
+    }
+
+    fun setFit(fit: PictureFit) {
+        val cur = _uiState.value.picture
+        if (cur.general.fit == fit) return
+        setPicture(cur.copy(general = cur.general.copy(fit = fit)))
+    }
+
+    fun cycleFit(): PictureFit {
+        val nextFit = _uiState.value.picture.general.fit.next()
+        setFit(nextFit)
+        return nextFit
+    }
+
+    fun setAspect(aspect: PictureAspect) {
+        val cur = _uiState.value.picture
+        if (cur.shape.aspect == aspect) return
+        setPicture(cur.copy(shape = cur.shape.copy(aspect = aspect)))
+    }
+
+    fun rotateClockwise(): Int {
+        val cur = _uiState.value.picture
+        val nextShape = cur.shape.rotatedClockwise()
+        setPicture(cur.copy(shape = nextShape))
+        return nextShape.normalizedRotation
+    }
+
+    fun updateColour(transform: (PictureGeneral) -> PictureGeneral) {
+        val cur = _uiState.value.picture
+        setPicture(cur.copy(general = transform(cur.general)))
+    }
+
+    fun resetColour() {
+        val cur = _uiState.value.picture
+        if (!cur.general.hasColourChanges) return
+        setPicture(cur.copy(general = cur.general.resetColour()))
+    }
+
+    fun setHdrPassthrough(enabled: Boolean) {
+        val cur = _uiState.value.picture
+        if (cur.general.hdrPassthrough == enabled) return
+        setPicture(cur.copy(general = cur.general.copy(hdrPassthrough = enabled)))
+    }
+
+    fun setDeinterlace(mode: PictureDeinterlace) {
+        val cur = _uiState.value.picture
+        if (cur.general.deinterlace == mode) return
+        setPicture(cur.copy(general = cur.general.copy(deinterlace = mode)))
+    }
+
+    fun setHardwareDecoding(enabled: Boolean) {
+        val cur = _uiState.value.picture
+        if (cur.general.hardwareDecoding == enabled) return
+        setPicture(cur.copy(general = cur.general.copy(hardwareDecoding = enabled)))
+    }
+
+    fun setSubtitlePlacement(belowPicture: Boolean, scalePercent: Int = 100, pictureOnTop: Boolean = false) {
+        val placement = FfiSubtitlePlacement(
+            belowPicture = belowPicture,
+            scalePercent = scalePercent.coerceIn(50, 400).toUInt(),
+            pictureOnTop = pictureOnTop,
+        )
+        controlExecutor.execute {
+            runCatching { session?.setSubtitlePlacement(placement) }
+        }
+    }
+
+    fun setSubtitlesHidden(hidden: Boolean) {
+        controlExecutor.execute {
+            runCatching { session?.setSubtitlesHidden(hidden) }
+        }
+    }
+
+    fun setScrubPicturesEnabled(enabled: Boolean) {
+        previewEnabled = enabled
+        if (!enabled) _previewFrame.value = null
+        applyPreviewPolicyIfChanged()
+    }
+
+    fun setNetworkMetered(metered: Boolean) {
+        networkMetered = metered
+        applyPreviewPolicyIfChanged()
+    }
+
+    fun previewAt(positionMs: Long) {
+        if (!previewEnabled) return
+        val clamped = positionMs.coerceAtLeast(0L)
+        val prev = pendingPreviewMs.getAndSet(clamped)
+        if (prev < 0L) {
+            controlExecutor.execute {
+                val target = pendingPreviewMs.getAndSet(-1L)
+                if (target >= 0L) {
+                    runCatching { session?.previewAt(target.toULong()) }
+                }
+            }
+        }
+    }
+
+    fun previewEnd() {
+        pendingPreviewMs.set(-1L)
+        _previewFrame.value = null
+        controlExecutor.execute {
+            runCatching { session?.previewEnd() }
+        }
+    }
+
+    suspend fun pollPlaybackDetails() {
+        val active = session ?: return
+        val deferred = CompletableDeferred<Unit>()
+        controlExecutor.execute {
+            try {
+                val ffi = active.playbackDetails()
+                val outChannels = runCatching {
+                    active.getPropertyString("audio-out-params/channel-count")?.trim()?.toIntOrNull()
+                }.getOrNull()
+                val video = ffi.video
+                val audio = ffi.audio
+                val snap = PlayerDetailsSnapshot(
+                    badges = ffi.badges.map { it.toModel() },
+                    videoCodec = video?.codec,
+                    videoProfile = video?.profile,
+                    videoBitDepth = video?.bitDepth?.toInt(),
+                    videoWidth = video?.width?.toInt(),
+                    videoHeight = video?.height?.toInt(),
+                    videoFps = video?.fps,
+                    videoBitrateBps = video?.bitrate?.toLong(),
+                    videoHdr = video?.hdr?.toModel(),
+                    outputIsHdr = video?.outputIsHdr,
+                    dolbyVisionProfile = video?.dolbyVisionProfile?.toInt(),
+                    hardwareDecoder = video?.hardwareDecoder,
+                    hardwareDecoding = video?.hardware,
+                    droppedFrames = video?.droppedFrames?.toLong(),
+                    audioCodec = audio?.codec,
+                    audioChannels = audio?.channels?.toInt(),
+                    audioSampleRate = audio?.sampleRate?.toInt(),
+                    audioBitrateBps = audio?.bitrate?.toLong(),
+                    outputAudioChannels = outChannels,
+                    container = ffi.container,
+                    fileSizeBytes = ffi.fileSize?.toLong(),
+                )
+                _details.value = snap
+                _bitrateHistory.value = bitrateTracker.add(snap.videoBitrateBps)
+            } catch (_: Throwable) {
+            } finally {
+                deferred.complete(Unit)
+            }
+        }
+        deferred.await()
+    }
+
+    suspend fun pollSourceReadBytes(): Long? {
+        val active = session ?: return null
+        val deferred = CompletableDeferred<Long?>()
+        controlExecutor.execute {
+            val bytes = runCatching { active.sourceReadStats().bytesRead.toLong() }.getOrNull()
+            deferred.complete(bytes)
+        }
+        return deferred.await()
+    }
+
+    private fun currentPreviewPolicy(): FfiPreviewPolicy {
+        val isPowerSave = powerManager?.isPowerSaveMode == true
+        val isHot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            (powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_SEVERE
+        return FfiPreviewPolicy(
+            enabled = previewEnabled,
+            fetchAhead = PreviewPolicyRules.shouldFetchAhead(
+                isLocal = !_uiState.value.isNetworkSource,
+                isMetered = networkMetered,
+                isPowerSave = isPowerSave,
+                isHot = isHot,
+            ),
+        )
+    }
+
+    private fun applyPreviewPolicyIfChanged() {
+        val policy = currentPreviewPolicy()
+        if (policy == sentPreviewPolicy) return
+        sentPreviewPolicy = policy
+        controlExecutor.execute {
+            runCatching { session?.setPreviewPolicy(policy) }
+        }
+    }
+
     fun nextItem() {
         controlExecutor.execute { runCatching { session?.next() } }
     }
@@ -474,6 +742,7 @@ class PlayerController(
 
     fun onForeground() {
         controlExecutor.execute { runCatching { session?.onForeground() } }
+        applyPreviewPolicyIfChanged()
         if (pauseRules.onForeground()) {
             playInternal()
         }
@@ -481,7 +750,14 @@ class PlayerController(
 
     fun stopAndClose() {
         unregisterAudioSystem()
+        pendingPreviewMs.set(-1L)
+        _previewFrame.value = null
+        _details.value = null
+        bitrateTracker.reset()
+        _bitrateHistory.value = emptyList()
         controlExecutor.execute {
+            runCatching { session?.previewEnd() }
+            runCatching { session?.setSubtitlesHidden(false) }
             runCatching { session?.stop() }
             runCatching { session?.flush() }
         }
@@ -494,6 +770,7 @@ class PlayerController(
             val b = bridge
             session = null
             bridge = null
+            runCatching { s?.setPreviewListener(null) }
             runCatching { s?.shutdown() }
             runCatching { b?.terminateMpv() }
         }
@@ -522,6 +799,10 @@ class PlayerController(
             } else {
                 FfiPlayerSession(config, mpvBridge, listener, cacheDir)
             }
+            val startPolicy = currentPreviewPolicy()
+            sentPreviewPolicy = startPolicy
+            runCatching { created.setPreviewListener(previewListener) }
+            runCatching { created.setPreviewPolicy(startPolicy) }
             mpvBridge.startEventLoop(created)
             bridge = mpvBridge
             session = created

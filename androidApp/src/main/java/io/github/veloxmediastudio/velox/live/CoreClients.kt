@@ -184,6 +184,7 @@ class CoreLibraryBrowseClient(private val host: CoreHost) : LibraryBrowseClient 
                 direction = query.direction.toFfi(),
                 limit = limit.coerceAtLeast(1).toUInt(),
                 offset = offset.coerceAtLeast(0).toUInt(),
+                posterBadges = query.posterBadges,
             ),
         )
         ffiPage.toModel()
@@ -458,5 +459,15 @@ class CoreImageCacheClient(private val host: CoreHost) : ImageCacheClient {
 
     override suspend fun clear() = coreCall {
         host.openServices().core.clearImageCache()
+    }
+}
+
+class CorePreviewCacheClient(private val cacheDir: String) : io.github.veloxmediastudio.velox.data.model.PreviewCacheClient {
+    override suspend fun size(): Long = coreCall {
+        uniffi.velox_ffi.previewCacheSize(cacheDir).toLong()
+    }
+
+    override suspend fun clear() = coreCall {
+        uniffi.velox_ffi.clearPreviewCache(cacheDir)
     }
 }
