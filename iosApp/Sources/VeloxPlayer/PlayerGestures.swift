@@ -56,8 +56,6 @@ public struct PlayerGestureMachine: Sendable {
         case volume(delta: Double)
         /// A tap while locked: only the unlock button comes up.
         case revealUnlock
-        /// Two fingers spread apart or drawn together.
-        case pinch(PictureFit)
     }
 
     public static let slop = 9.0
@@ -90,8 +88,6 @@ public struct PlayerGestureMachine: Sendable {
     }
 
     private var touch: Touch?
-    /// The distance between two fingers when the second came down.
-    private var pinchStart: Double?
     private var lastTap: (time: TimeInterval, zone: Zone)?
     private var chain: (time: TimeInterval, zone: Zone, total: Int)?
     private var hideAt: TimeInterval?
@@ -175,29 +171,11 @@ public struct PlayerGestureMachine: Sendable {
         }
     }
 
-    /// The second finger is down, `distance` from the first. Call after its
-    /// `down`, which ends what the first was doing.
-    public mutating func pinchBegan(distance: Double) {
-        pinchStart = touch?.context.locked == false ? distance : nil
-    }
-
-    /// Answers once for each pinch.
-    public mutating func pinchMoved(distance: Double) -> [Action] {
-        guard let start = pinchStart, let fit = PictureRules.pinched(from: start, to: distance) else { return [] }
-        pinchStart = nil
-        return [.pinch(fit)]
-    }
-
-    public mutating func pinchEnded() {
-        pinchStart = nil
-    }
-
     /// The system took the touch away, or the page is leaving the screen.
     public mutating func cancel() -> [Action] {
         hideAt = nil
         lastTap = nil
         chain = nil
-        pinchStart = nil
         guard let touch else { return [] }
         self.touch = nil
         if touch.holding { return [.holdEnded(restore: touch.context.rate)] }

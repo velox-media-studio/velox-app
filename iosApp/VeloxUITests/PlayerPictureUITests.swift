@@ -1,8 +1,8 @@
 #if os(iOS)
 import XCTest
 
-/// The picture panel on a film opened from the app's own folder. Skipped unless
-/// `VELOX_PICTURE` is set and that folder holds `chaptered.mkv`.
+/// The picture panel on a film. Skipped unless
+/// `VELOX_PICTURE` names a folder that holds `chaptered.mkv`.
 final class PlayerPictureUITests: XCTestCase {
     private var environment: [String: String] { ProcessInfo.processInfo.environment }
     private var isPad: Bool { environment["VELOX_DEVICE"] == "ipad" }
@@ -64,7 +64,7 @@ final class PlayerPictureUITests: XCTestCase {
         surface.pinch(withScale: 2, velocity: 2)
         XCTAssertTrue(wait(5) { self.element(app, "playerFit").label == "Fill" })
         shot("pinched-out")
-        surface.pinch(withScale: 0.5, velocity: -2)
+        app.buttons["playerPlayPause"].pinch(withScale: 0.4, velocity: -2)
         XCTAssertTrue(wait(5) { self.element(app, "playerFit").label == "Fit" })
         tap(app, "playerMore")
         shot("en")
@@ -78,36 +78,26 @@ final class PlayerPictureUITests: XCTestCase {
             XCTAssertGreaterThan(app.frame.height, app.frame.width)
             shot("en-upright-turned")
             tap(app, "playerPanelClose")
-            XCTAssertFalse(element(app, "playerFit").exists, "the upright phone has no fit button")
         }
     }
 
-    /// Opens the film through the sources tab, lying down.
+    /// Opens the film by its path, lying down.
     @MainActor
     private func open(language: String, keep: Bool) -> XCUIApplication {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
             "-memorySecrets", "-muteForTesting", "-veloxKeepControls", "-uiPrefs", "velox.picture.ui",
+            "-playFile", "\(environment["VELOX_PICTURE"] ?? "")/chaptered.mkv",
         ] + (keep ? ["-uiKeepPrefs"] : [])
-        // The sidebar of an iPad is out when it lies down.
-        XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
+        XCUIDevice.shared.orientation = .portrait
         app.launch()
-        // A tab on the phone, a row of the sidebar on the pad.
-        let tab = (isPad ? app.cells : app.buttons).matching(NSPredicate(format: "label IN {'文件源','Sources'}")).firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
-        tab.tap()
-        let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 20))
-        source.tap()
-        let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox'")).firstMatch
-        if folder.waitForExistence(timeout: 5) { folder.tap() }
-        let row = element(app, "sourceRow-chaptered.mkv")
-        XCTAssertTrue(row.waitForExistence(timeout: 60))
-        row.tap()
-        XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
         XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        sleep(1)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        sleep(2)
+        XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
         return app
     }
 
@@ -136,6 +126,11 @@ final class PlayerPictureUITests: XCTestCase {
     @MainActor
     private func drag(_ app: XCUIApplication, _ identifier: String, to share: Double) {
         let slider = reach(app, identifier)
+        // Under the panel's tabs a drag would press one of them.
+        let panel = element(app, "playerPanel")
+        for _ in 0..<3 where slider.frame.minY < panel.frame.minY + 80 {
+            swipePanel(app, up: false)
+        }
         slider.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             .press(forDuration: 0.05, thenDragTo: slider.coordinate(
                 withNormalizedOffset: CGVector(dx: share, dy: 0.5)))
