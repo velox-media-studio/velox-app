@@ -4,17 +4,20 @@ ESTÉN DONDE ESTÉN TUS ARCHIVOS
 • Archivos y carpetas de tu iPhone o iPad
 • Carpetas compartidas de un NAS o una computadora (SMB)
 • Servidores WebDAV
-Los equipos de tu red local aparecen solos, o puedes escribir una dirección. Velox solo lee tus archivos: nunca los borra, renombra ni mueve.
+• Servidores Jellyfin y Emby
+Las carpetas compartidas y los servidores WebDAV de tu red local aparecen solos, o puedes escribir una dirección. Para Jellyfin y Emby, escribe la dirección. Velox solo lee tus archivos: nunca los borra, renombra ni mueve.
 
 TU PROPIA BIBLIOTECA
 • Elige carpetas y Velox las ordena en películas y series según el nombre de los archivos
 • Los pósteres y las sinopsis salen de las imágenes y los archivos de información que están junto a tus videos
+• De Jellyfin o Emby, elige las bibliotecas que quieras. Sus películas y series se suman a la misma biblioteca, con los pósteres y las sinopsis del servidor
 • Filtra por año, género, no vistos, 4K o HDR; ordena por nombre, año, calificación o fecha de adición
 • Busca en toda la biblioteca
 • O sáltate todo eso y navega por carpetas
 
 SIGUE DONDE TE QUEDASTE
 • Recuerda la posición de cada video
+• Mantiene la posición y lo que ya viste al día con tu servidor Jellyfin o Emby
 • Recuerda la pista de audio y los subtítulos que elegiste
 • Reproduce el siguiente episodio al terminar uno
 
@@ -40,9 +43,11 @@ A UN TOQUE
 • Te avisa cuando la red está lenta o se cae, y continúa cuando vuelve
 
 PRIVACIDAD
-• Sin cuenta
+• Sin cuenta de Velox
 • Sin anuncios ni analíticas
-• Las contraseñas del NAS se guardan en el llavero del sistema
-• Se conecta solo al almacenamiento que agregas y no envía nada a ningún otro lado
+• Las contraseñas del NAS y de los servidores se guardan en el llavero del sistema
+• Se conecta solo al almacenamiento y a los servidores que agregas. Un servidor Jellyfin o Emby sabe qué reproduces y dónde te quedaste; no se envía nada a ningún otro lado
 
 En 11 idiomas, en claro y oscuro. Velox es de código abierto.
+
+Jellyfin y Emby son nombres de sus respectivos propietarios. Velox no está afiliado a ellos.

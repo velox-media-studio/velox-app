@@ -1,1 +1,6 @@
-Die erste Version.
+• Jellyfin- und Emby-Server hinzufügen: Bibliotheken auswählen, und Stelle und Gesehen-Status bleiben mit dem Server abgeglichen
+• Auch eine einzeln geöffnete Datei läuft jetzt dort weiter, wo du aufgehört hast
+• HDR10-Videos wirken nicht mehr zu dunkel
+• Untertitel mit Effekten werden bevorzugt gewählt und bleiben an ihrem Platz, wenn schwarze Balken entfernt werden
+• Buchstaben in westlichen Untertiteln sind alle gleich groß, und ein zweiter Untertitel richtet sich nach der eingestellten Größe
+• Auf dem iPad im Hochformat sind die Einstellungen in der oberen Leiste

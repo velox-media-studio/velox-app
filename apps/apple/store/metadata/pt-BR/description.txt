@@ -4,17 +4,20 @@ ONDE QUER QUE ESTEJAM SEUS ARQUIVOS
 • Arquivos e pastas no iPhone ou iPad
 • Pastas compartilhadas em um NAS ou computador (SMB)
 • Servidores WebDAV
-Os aparelhos da sua rede local aparecem sozinhos, ou você pode digitar um endereço. O Velox apenas lê seus arquivos: nunca apaga, renomeia nem move nada.
+• Servidores Jellyfin e Emby
+As pastas compartilhadas e os servidores WebDAV da sua rede local aparecem sozinhos, ou você pode digitar um endereço. Para Jellyfin e Emby, você digita o endereço. O Velox apenas lê seus arquivos: nunca apaga, renomeia nem move nada.
 
 SUA PRÓPRIA BIBLIOTECA
 • Escolha pastas e o Velox as organiza em filmes e séries pelo nome dos arquivos
 • Pôsteres e sinopses vêm das imagens e dos arquivos de informação ao lado dos vídeos
+• Do Jellyfin ou do Emby, escolha as bibliotecas que quiser. Os filmes e séries delas entram na mesma biblioteca, com os pôsteres e as sinopses do servidor
 • Filtre por ano, gênero, não assistidos, 4K ou HDR; ordene por nome, ano, nota ou data de adição
 • Busque em toda a biblioteca
 • Ou deixe isso de lado e navegue pelas pastas
 
 CONTINUE DE ONDE PAROU
 • Lembra a posição em cada vídeo
+• Mantém a posição e o que você já assistiu em dia com seu servidor Jellyfin ou Emby
 • Lembra a faixa de áudio e as legendas escolhidas
 • Toca o próximo episódio quando um termina
 
@@ -40,9 +43,11 @@ NA PONTA DOS DEDOS
 • Avisa quando a rede está lenta ou caiu, e continua quando ela volta
 
 PRIVACIDADE
-• Sem conta
+• Sem conta Velox
 • Sem anúncios, sem análise de uso
-• As senhas do NAS ficam nas chaves do sistema
-• Conecta-se apenas ao armazenamento que você adiciona e não envia nada para outro lugar
+• As senhas do NAS e dos servidores ficam nas chaves do sistema
+• Conecta-se apenas ao armazenamento e aos servidores que você adiciona. Um servidor Jellyfin ou Emby fica sabendo o que você reproduz e onde parou; nada vai para outro lugar
 
 Em 11 idiomas, no claro e no escuro. O Velox é de código aberto.
+
+Jellyfin e Emby são nomes de seus respectivos proprietários. O Velox não tem vínculo com eles.

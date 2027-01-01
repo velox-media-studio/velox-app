@@ -4,17 +4,20 @@ OVUNQUE SIANO I TUOI FILE
 • File e cartelle su iPhone o iPad
 • Cartelle condivise su un NAS o un computer (SMB)
 • Server WebDAV
-I dispositivi della rete locale compaiono da soli, oppure puoi scrivere un indirizzo. Velox legge soltanto i tuoi file: non li elimina, non li rinomina e non li sposta.
+• Server Jellyfin ed Emby
+Le cartelle condivise e i server WebDAV della rete locale compaiono da soli, oppure puoi scrivere un indirizzo. Per Jellyfin ed Emby scrivi l'indirizzo. Velox legge soltanto i tuoi file: non li elimina, non li rinomina e non li sposta.
 
 LA TUA LIBRERIA
 • Scegli le cartelle e Velox le ordina in film e serie TV in base al nome dei file
 • Locandine e trame arrivano dalle immagini e dai file informativi accanto ai video
+• Da Jellyfin o Emby scegli le librerie che vuoi. I loro film e serie TV entrano nella stessa libreria, con le locandine e le trame del server
 • Filtra per anno, genere, non visti, 4K o HDR; ordina per nome, anno, voto o data di aggiunta
 • Cerca in tutta la libreria
 • Oppure lascia stare e sfoglia le cartelle
 
 RIPRENDI DA DOVE ERI
 • Ricorda il punto di ogni video
+• Tiene allineati il punto raggiunto e ciò che hai visto con il tuo server Jellyfin o Emby
 • Ricorda la traccia audio e i sottotitoli scelti
 • Alla fine di un episodio passa al successivo
 
@@ -40,9 +43,11 @@ A PORTATA DI DITO
 • Ti avvisa quando la rete è lenta o assente, e riprende quando torna
 
 PRIVACY
-• Nessun account
+• Nessun account Velox
 • Niente pubblicità, niente analisi
-• Le password del NAS restano nel portachiavi di sistema
-• Si collega solo agli archivi che aggiungi e non invia nulla altrove
+• Le password del NAS e dei server restano nel portachiavi di sistema
+• Si collega solo agli archivi e ai server che aggiungi. Un server Jellyfin o Emby sa cosa riproduci e dove ti sei fermato; non viene inviato nulla altrove
 
 In 11 lingue, con tema chiaro e scuro. Velox è open source.
+
+Jellyfin ed Emby sono nomi dei rispettivi proprietari. Velox non è affiliato a loro.

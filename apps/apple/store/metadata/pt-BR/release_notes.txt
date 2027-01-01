@@ -1,1 +1,6 @@
-A primeira versão.
+• Adicione servidores Jellyfin e Emby: escolha suas bibliotecas, e a posição e o que você já assistiu ficam em dia com o servidor
+• Um arquivo aberto sozinho agora continua de onde você parou
+• Vídeos HDR10 não ficam mais escuros demais
+• Legendas com efeitos são escolhidas primeiro e continuam no lugar quando as faixas pretas são removidas
+• As letras das legendas em alfabetos ocidentais têm todas o mesmo tamanho, e a segunda legenda segue o tamanho que você definir
+• No iPad na vertical, os Ajustes ficam na barra superior
