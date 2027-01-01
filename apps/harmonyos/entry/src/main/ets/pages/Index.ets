@@ -1,4 +1,5 @@
 import veloxBridge from 'libvelox_ohos_bridge.so';
+import { VELOX_DARK_PALETTE, VELOX_RADII } from '../theme/VeloxTheme.generated';
 
 const HDR_MODES: string[] = ['auto', 'pq', 'hlg', 'sdr'];
 
@@ -58,14 +59,14 @@ struct Index {
           Text('Velox')
             .fontSize(22)
             .fontWeight(FontWeight.Bold)
-            .fontColor('#FFFFFF')
+            .fontColor(VELOX_DARK_PALETTE.text)
           Blank()
           Text(this.hdrStatus)
             .fontSize(12)
             .fontWeight(FontWeight.Medium)
-            .fontColor('#FFFFFF')
-            .backgroundColor('#99111111')
-            .borderRadius(14)
+            .fontColor(VELOX_DARK_PALETTE.text)
+            .backgroundColor(VELOX_DARK_PALETTE.glassTint)
+            .borderRadius(VELOX_RADII.segment)
             .padding({ left: 12, right: 12, top: 6, bottom: 6 })
         }
         .width('100%')
@@ -80,9 +81,9 @@ struct Index {
               text: this.mediaPath,
             })
               .layoutWeight(1)
-              .fontColor('#FFFFFF')
-              .placeholderColor('#99FFFFFF')
-              .backgroundColor('#66111111')
+              .fontColor(VELOX_DARK_PALETTE.text)
+              .placeholderColor(VELOX_DARK_PALETTE.dimText)
+              .backgroundColor(VELOX_DARK_PALETTE.glassTint)
               .onChange((value: string) => {
                 this.mediaPath = value;
               })
@@ -117,6 +118,6 @@ struct Index {
     }
     .width('100%')
     .height('100%')
-    .backgroundColor('#000000')
+    .backgroundColor(VELOX_DARK_PALETTE.background)
   }
 }

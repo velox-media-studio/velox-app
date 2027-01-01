@@ -137,7 +137,7 @@ The Debug build supports direct navigation for screenshots:
 
 ## Sample assets and screenshots
 
-- `node scripts/generate-artwork.mjs` regenerates the Debug-only 1600×1000 artwork and title logos from `docs/prototype/ui.html` into `DebugAssets/SampleAssets.xcassets`.
+- `node scripts/generate-artwork.mjs` regenerates the Debug-only 1600×1000 artwork and title logos from `design/ui.html` into `DebugAssets/SampleAssets.xcassets`.
 - `scripts/screenshots.sh` builds and captures all requested screenshots into `/private/tmp/velox-apple-ui-2`, including side-by-side prototype comparisons, UI-test screenshot attachments exported with `xcrun xcresulttool export attachments`, and macOS Debug window snapshots. It creates temporary `velox-ui-*` simulators, rotates devices with real interface orientation in UI tests, and deletes the simulators afterwards.
 - Both scripts above live in `apps/apple/`.
 

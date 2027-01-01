@@ -461,8 +461,10 @@ footer.pg{max-width:1240px;margin:64px auto 0;padding:18px 32px 56px;color:var(-
 .tv .best{width:420px}.tv .best.fo{outline-offset:6px;border-radius:10px}
 
 /* 两套颜色。画面铺满的区域在浅色下也用深色这一套 */
+/* BEGIN GENERATED VELOX THEME TOKENS */
 .ui,.lt .hero,.lt .bst{--g:#0a0a0c;--gr:10 10 12;--sf:#161619;--rs:#232328;--hl:rgba(255,255,255,.1);--tx:#f3f1ec;--t2:#d8d5ce;--dm:#aaa69e;--ft:#8b8780;--lp:#ffd9a0;--lpt:#ffd9a0;--lpf:#ffd9a0;--knob:#1e1506;--ok:#8fd6a5;--gl:rgba(28,28,33,.7);--gl2:rgba(34,34,39,.94);--gh:rgba(255,255,255,.17);--on:rgba(255,255,255,.16);--sgb:rgba(255,255,255,.1);--sgo:rgba(255,255,255,.2);--sh:#1b1b1f;--sh2:#28282d;--sdb:#131316;--hv:rgba(255,255,255,.08);--fs:#4b4842;--fa:#9a5f10;--fd:#1f7a3d;color:var(--tx)}
 .ui.lt{--g:#f5f3ef;--gr:245 243 239;--sf:#fff;--rs:#e5e2dc;--hl:rgba(20,18,14,.13);--tx:#1a191c;--t2:#403e3a;--dm:#625f58;--ft:#6f6b64;--lp:#ffcb80;--lpt:#8a5200;--lpf:#dd9226;--knob:#fff;--ok:#2c9350;--gl:rgba(250,248,245,.84);--gl2:rgba(250,248,245,.96);--gh:rgba(20,18,14,.14);--on:rgba(20,18,14,.1);--sgb:rgba(20,18,14,.08);--sgo:#fff;--sh:#f5f3ef;--sh2:#fff;--sdb:#ebe8e2;--hv:rgba(20,18,14,.06);--fs:#cbc7bf;--fa:#dd9226;--fd:#8fd6a5}
+/* END GENERATED VELOX THEME TOKENS */
 .lt .hero{background:var(--g)}
 .lt .dh{height:336px}.lt .dh .art{bottom:0}.lt .dh .shade{background:linear-gradient(180deg,rgba(10,10,12,.5),rgba(10,10,12,0) 34%)}
 .lt .db{margin-top:0;padding-top:20px}.lt :is(.db,.dL,.sL) .lg{color:var(--cl);text-shadow:none}
@@ -471,8 +473,10 @@ footer.pg{max-width:1240px;margin:64px auto 0;padding:18px 32px 56px;color:var(-
 .lt .seg .on{box-shadow:0 1px 3px rgba(0,0,0,.14)}.lt .veil{background:rgba(20,18,14,.36)}.lt.pad .sht{box-shadow:0 30px 80px rgba(0,0,0,.3)}
 
 /* iPhone：Liquid Glass。折射由 lens() 按元素尺寸生成，不支持的浏览器退回普通毛玻璃 */
+/* BEGIN GENERATED VELOX LIQUID GLASS TOKENS */
 .ui{--lq:rgba(24,24,30,.44);--lqp:rgba(24,24,30,.58);--r1:rgba(255,255,255,.8);--r2:rgba(255,255,255,.1);--fil:rgba(255,255,255,.09)}
 .ui.lt{--lq:rgba(255,255,255,.62);--lqp:rgba(250,248,245,.66);--r1:#fff;--r2:rgba(255,255,255,.35);--fil:rgba(255,255,255,.62)}
+/* END GENERATED VELOX LIQUID GLASS TOKENS */
 .lt .hero{--lq:rgba(24,24,30,.26);--gl2:rgba(34,34,39,.94);--r1:rgba(255,255,255,.8);--r2:rgba(255,255,255,.1);--on:rgba(255,255,255,.16);--tx:#f3f1ec;--dm:#d8d5ce;--gr:10 10 12;color:var(--tx)}
 :where(.lq){position:relative}
 .ui .lq{background:var(--lq);backdrop-filter:blur(9px) saturate(170%);-webkit-backdrop-filter:blur(9px) saturate(170%);box-shadow:inset 0 1px 2px rgba(255,255,255,.22),inset 0 -6px 14px rgba(255,255,255,.07),0 10px 30px rgba(0,0,0,.24);transition:transform .35s cubic-bezier(.3,1.6,.5,1)}
@@ -860,8 +864,10 @@ button.pmk{cursor:pointer;position:relative}button.pmk::after{content:"";positio
   <section class="sec"><h2>全部界面</h2><p>点任意一张，上面的设备会切过去。</p><div class="all" id="all"></div></section>
 
   <section class="sec"><h2>颜色</h2><p>默认跟随系统，也可以在设置里固定用浅色或深色。界面本身不带颜色，颜色都来自海报。强调色是放映灯的暖白，用在进度、选中项和主要操作上；浅色背景上看不清暖白，所以换成深一些的同色系。画面铺满的地方，比如播放器和媒体库顶上的大图，两种模式都是深色。</p><p>文字和底色的对比：正文至少 4.5:1，大标题和图标至少 3:1，深浅色都一样。手机页面的环境色按图片定不透明度：图片模糊以后，深色取最亮的 5%，浅色取最暗的 5%，叠到底色上，亮度深色不超过 0.045，浅色不低于 0.70。带颜色的片名对比不到 3:1 就改用文字颜色。离线的行只把图片调淡，文字不变淡。</p><p>手机和平板的状态栏跟着后面的图走：取图片加完遮罩以后那一条（手机 54 高，平板 24 高）的平均亮度，黑字和白字哪个对比高就用哪个，深浅色模式都一样，滚动时重新算。字后面最亮或最暗的地方不到 3:1，就在这一条上补一层淡底，补到够为止。</p>
+    <!-- BEGIN GENERATED VELOX SWATCHES -->
     <h3 style="font-size:14px;margin:0 0 10px">深色</h3><div class="sws"><div><i style="background:#0a0a0c"></i><b>底色</b>#0A0A0C</div><div><i style="background:#161619"></i><b>面板</b>#161619</div><div><i style="background:#f3f1ec"></i><b>文字</b>#F3F1EC</div><div><i style="background:#ffd9a0"></i><b>强调</b>#FFD9A0</div></div>
     <h3 style="font-size:14px;margin:0 0 10px">浅色</h3><div class="sws"><div><i style="background:#f5f3ef"></i><b>底色</b>#F5F3EF</div><div><i style="background:#ffffff"></i><b>面板</b>#FFFFFF</div><div><i style="background:#1a191c"></i><b>文字</b>#1A191C</div><div><i style="background:#ffcb80"></i><b>主按钮</b>#FFCB80</div><div><i style="background:#dd9226"></i><b>开关和选中</b>#DD9226</div><div><i style="background:#8a5200"></i><b>强调文字</b>#8A5200</div></div>
+    <!-- END GENERATED VELOX SWATCHES -->
   </section>
 
   <section class="sec two">

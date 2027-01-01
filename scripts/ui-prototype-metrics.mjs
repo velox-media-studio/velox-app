@@ -14,7 +14,7 @@ if (!hashes.length) {
 const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'velox-metrics-'));
-const proto = resolve(new URL('../docs/prototype/ui.html', import.meta.url).pathname);
+const proto = resolve(new URL('../design/ui.html', import.meta.url).pathname);
 const child = spawn(chrome, [
   '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
   '--no-default-browser-check', '--allow-file-access-from-files',

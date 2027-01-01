@@ -2,7 +2,175 @@
   "color": [
     {
       "name": "start_window_background",
-      "value": "#000000"
+      "value": "#F5F3EF"
+    },
+    {
+      "name": "velox_background",
+      "value": "#F5F3EF"
+    },
+    {
+      "name": "velox_surface",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "velox_raised_surface",
+      "value": "#E5E2DC"
+    },
+    {
+      "name": "velox_hairline",
+      "value": "#2114120E"
+    },
+    {
+      "name": "velox_text",
+      "value": "#1A191C"
+    },
+    {
+      "name": "velox_secondary_text",
+      "value": "#403E3A"
+    },
+    {
+      "name": "velox_dim_text",
+      "value": "#625F58"
+    },
+    {
+      "name": "velox_faint_text",
+      "value": "#6F6B64"
+    },
+    {
+      "name": "velox_lamp",
+      "value": "#FFCB80"
+    },
+    {
+      "name": "velox_lamp_text",
+      "value": "#8A5200"
+    },
+    {
+      "name": "velox_lamp_fill",
+      "value": "#DD9226"
+    },
+    {
+      "name": "velox_knob",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "velox_ok",
+      "value": "#2C9350"
+    },
+    {
+      "name": "velox_glass_tint",
+      "value": "#D6FAF8F5"
+    },
+    {
+      "name": "velox_glass_strong",
+      "value": "#F5FAF8F5"
+    },
+    {
+      "name": "velox_glass_highlight",
+      "value": "#2414120E"
+    },
+    {
+      "name": "velox_on_fill",
+      "value": "#1A14120E"
+    },
+    {
+      "name": "velox_segment_background",
+      "value": "#1414120E"
+    },
+    {
+      "name": "velox_segment_selected",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "velox_sheet",
+      "value": "#F5F3EF"
+    },
+    {
+      "name": "velox_sheet_2",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "velox_sidebar",
+      "value": "#EBE8E2"
+    },
+    {
+      "name": "velox_hover",
+      "value": "#0F14120E"
+    },
+    {
+      "name": "velox_focus_secondary",
+      "value": "#CBC7BF"
+    },
+    {
+      "name": "velox_focus_accent",
+      "value": "#DD9226"
+    },
+    {
+      "name": "velox_focus_positive",
+      "value": "#8FD6A5"
+    },
+    {
+      "name": "velox_error",
+      "value": "#B3261E"
+    },
+    {
+      "name": "velox_danger_text",
+      "value": "#B3261E"
+    },
+    {
+      "name": "velox_secondary_container",
+      "value": "#38DD9226"
+    },
+    {
+      "name": "velox_liquid_glass",
+      "value": "#9EFFFFFF"
+    },
+    {
+      "name": "velox_liquid_glass_panel",
+      "value": "#A8FAF8F5"
+    },
+    {
+      "name": "velox_liquid_rim_strong",
+      "value": "#FFFFFF"
+    },
+    {
+      "name": "velox_liquid_rim_soft",
+      "value": "#59FFFFFF"
+    },
+    {
+      "name": "velox_liquid_fill",
+      "value": "#9EFFFFFF"
+    },
+    {
+      "name": "velox_lamp_ink",
+      "value": "#1E1506"
+    },
+    {
+      "name": "velox_file_info_panel_tint",
+      "value": "#1C1C21"
+    },
+    {
+      "name": "velox_player_title_secondary",
+      "value": "#CFCCC5"
+    },
+    {
+      "name": "velox_player_time_text",
+      "value": "#DEDBD4"
+    },
+    {
+      "name": "velox_timeline_knob",
+      "value": "#FFF4DF"
+    },
+    {
+      "name": "velox_ab_marker_ink",
+      "value": "#0B2013"
+    },
+    {
+      "name": "velox_dialog_surface",
+      "value": "#232328"
+    },
+    {
+      "name": "velox_desktop_panel",
+      "value": "#18181B"
     }
   ]
 }

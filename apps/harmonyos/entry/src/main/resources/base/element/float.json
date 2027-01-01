@@ -1,0 +1,276 @@
+{
+  "float": [
+    {
+      "name": "velox_radius_bar",
+      "value": "2vp"
+    },
+    {
+      "name": "velox_radius_small",
+      "value": "6vp"
+    },
+    {
+      "name": "velox_radius_small_button",
+      "value": "8vp"
+    },
+    {
+      "name": "velox_radius_poster",
+      "value": "10vp"
+    },
+    {
+      "name": "velox_radius_thumb",
+      "value": "10vp"
+    },
+    {
+      "name": "velox_radius_episode_thumb",
+      "value": "10vp"
+    },
+    {
+      "name": "velox_radius_card",
+      "value": "12vp"
+    },
+    {
+      "name": "velox_radius_row",
+      "value": "14vp"
+    },
+    {
+      "name": "velox_radius_segment",
+      "value": "14vp"
+    },
+    {
+      "name": "velox_radius_group_card",
+      "value": "18vp"
+    },
+    {
+      "name": "velox_radius_glass",
+      "value": "22vp"
+    },
+    {
+      "name": "velox_radius_menu",
+      "value": "22vp"
+    },
+    {
+      "name": "velox_radius_control",
+      "value": "22vp"
+    },
+    {
+      "name": "velox_radius_panel",
+      "value": "26vp"
+    },
+    {
+      "name": "velox_radius_pill",
+      "value": "26vp"
+    },
+    {
+      "name": "velox_radius_pill_full",
+      "value": "999vp"
+    },
+    {
+      "name": "velox_space_phone_horizontal",
+      "value": "20vp"
+    },
+    {
+      "name": "velox_space_regular_horizontal",
+      "value": "40vp"
+    },
+    {
+      "name": "velox_space_list_gap",
+      "value": "10vp"
+    },
+    {
+      "name": "velox_space_block_gap",
+      "value": "18vp"
+    },
+    {
+      "name": "velox_space_section_gap",
+      "value": "26vp"
+    },
+    {
+      "name": "velox_space_phone_hero_height",
+      "value": "440vp"
+    },
+    {
+      "name": "velox_space_phone_hero_light_height",
+      "value": "336vp"
+    },
+    {
+      "name": "velox_space_phone_body_overlap",
+      "value": "116vp"
+    },
+    {
+      "name": "velox_space_phone_back_top",
+      "value": "4vp"
+    },
+    {
+      "name": "velox_space_phone_back_leading",
+      "value": "16vp"
+    },
+    {
+      "name": "velox_space_regular_back_top",
+      "value": "12vp"
+    },
+    {
+      "name": "velox_space_regular_back_leading",
+      "value": "28vp"
+    },
+    {
+      "name": "velox_space_poster_width",
+      "value": "118vp"
+    },
+    {
+      "name": "velox_space_poster_pad_width",
+      "value": "138vp"
+    },
+    {
+      "name": "velox_space_detail_panel_width",
+      "value": "392vp"
+    },
+    {
+      "name": "velox_space_detail_left_width",
+      "value": "540vp"
+    },
+    {
+      "name": "velox_space_series_panel_pad",
+      "value": "520vp"
+    },
+    {
+      "name": "velox_space_series_panel_mac",
+      "value": "480vp"
+    },
+    {
+      "name": "velox_space_series_portrait_hero",
+      "value": "560vp"
+    },
+    {
+      "name": "velox_space_episode_thumb_phone",
+      "value": "132vp"
+    },
+    {
+      "name": "velox_space_episode_thumb_pad",
+      "value": "190vp"
+    },
+    {
+      "name": "velox_space_touch_target",
+      "value": "48vp"
+    },
+    {
+      "name": "velox_space_play_button_height",
+      "value": "52vp"
+    },
+    {
+      "name": "velox_space_icon_button",
+      "value": "44vp"
+    },
+    {
+      "name": "velox_space_quality_menu_width",
+      "value": "310vp"
+    },
+    {
+      "name": "velox_space_max_content_width",
+      "value": "1400vp"
+    },
+    {
+      "name": "velox_space_wide_threshold",
+      "value": "900vp"
+    },
+    {
+      "name": "velox_space_ambient_overscan",
+      "value": "90vp"
+    },
+    {
+      "name": "velox_font_display_phone",
+      "value": "30fp"
+    },
+    {
+      "name": "velox_font_display_pad",
+      "value": "34fp"
+    },
+    {
+      "name": "velox_font_title_large",
+      "value": "32fp"
+    },
+    {
+      "name": "velox_font_placeholder_title",
+      "value": "32fp"
+    },
+    {
+      "name": "velox_font_section_title",
+      "value": "17fp"
+    },
+    {
+      "name": "velox_font_row_title_pad",
+      "value": "17fp"
+    },
+    {
+      "name": "velox_font_episode_title_pad",
+      "value": "17fp"
+    },
+    {
+      "name": "velox_font_button",
+      "value": "16fp"
+    },
+    {
+      "name": "velox_font_episode_title",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_row_title",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_quality_title",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_poster_title",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_body",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_synopsis",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_meta",
+      "value": "15fp"
+    },
+    {
+      "name": "velox_font_panel_header",
+      "value": "14fp"
+    },
+    {
+      "name": "velox_font_spec",
+      "value": "14fp"
+    },
+    {
+      "name": "velox_font_caption_strong",
+      "value": "13fp"
+    },
+    {
+      "name": "velox_font_caption",
+      "value": "13fp"
+    },
+    {
+      "name": "velox_font_quality_detail",
+      "value": "13fp"
+    },
+    {
+      "name": "velox_font_episode_status",
+      "value": "13fp"
+    },
+    {
+      "name": "velox_font_tiny_medium",
+      "value": "12fp"
+    },
+    {
+      "name": "velox_font_tiny",
+      "value": "12fp"
+    },
+    {
+      "name": "velox_font_tab",
+      "value": "11fp"
+    }
+  ]
+}

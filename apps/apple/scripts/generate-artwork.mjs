@@ -7,7 +7,7 @@ import { execFileSync } from 'node:child_process';
 import vm from 'node:vm';
 
 const root = path.resolve(import.meta.dirname, '../../..');
-const html = fs.readFileSync(path.join(root, 'docs/prototype/ui.html'), 'utf8');
+const html = fs.readFileSync(path.join(root, 'design/ui.html'), 'utf8');
 const script = html.match(/<script>([\s\S]*)<\/script>/)[1];
 const start = script.indexOf('const W=1600');
 const end = script.indexOf('\nlet css=');

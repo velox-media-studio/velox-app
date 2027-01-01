@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Screenshots the device screen of docs/prototype/ui.html at a given hash using
+// Screenshots the device screen of design/ui.html at a given hash using
 // headless Chrome + CDP. Usage: node ui-prototype-shot.mjs <hash> <out.png>
 import { spawn } from 'node:child_process';
 import { writeFileSync, mkdtempSync, rmSync } from 'node:fs';
@@ -14,7 +14,7 @@ if (!hash || !out) {
 const chrome = process.env.CHROME || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const port = 9300 + Math.floor(Math.random() * 500);
 const profile = mkdtempSync(join(tmpdir(), 'velox-chrome-'));
-const proto = resolve(new URL('../docs/prototype/ui.html', import.meta.url).pathname);
+const proto = resolve(new URL('../design/ui.html', import.meta.url).pathname);
 const child = spawn(chrome, [
   '--headless=new', '--disable-gpu', '--hide-scrollbars', '--no-first-run',
   '--no-default-browser-check', '--allow-file-access-from-files',
