@@ -281,7 +281,15 @@ fn parse_version(
         .iter()
         .filter_map(|stream| parse_track(stream, &id))
         .collect();
+    let disc = str_field(value, "VideoType")
+        .is_some_and(|kind| !kind.eq_ignore_ascii_case("VideoFile"))
+        || container.as_deref().is_some_and(|name| {
+            ["iso", "bluray", "bdmv", "dvd"]
+                .iter()
+                .any(|disc| name.eq_ignore_ascii_case(disc))
+        });
     Some(MediaVersion {
+        disc,
         id,
         name: str_field(value, "Name"),
         container,

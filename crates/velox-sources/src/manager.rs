@@ -1,3 +1,4 @@
+use crate::media_server::{MediaServerFileSystem, ServerProblem};
 use std::fmt;
 use std::path::PathBuf;
 use std::sync::atomic::Ordering;
@@ -6,6 +7,7 @@ use std::time::Duration;
 
 use tokio_util::sync::CancellationToken;
 use velox_model::library::Source;
+use velox_model::library::SourceKind;
 use velox_protocol::{CertificateInfo, MediaSource};
 use velox_storage::VeloxDatabase;
 
@@ -468,10 +470,133 @@ impl SourceManager {
         matches!(self.inner.secrets.load(reference).await, Ok(None))
     }
 
+    /// Ends a removed source's login: asks the server to, without waiting for
+    /// it, and forgets the session here.
+    async fn forget_session(&self, source: &Source) {
+        let sessions = self.inner.session_store(source.id);
+        let Ok(Some(session)) = sessions.secrets.load(&sessions.reference).await else {
+            return;
+        };
+        let options = SourceOptions::from_json_str(&source.options);
+        let spec = self
+            .inner
+            .server_spec(
+                source.kind,
+                source.address.clone(),
+                options.username.unwrap_or_default(),
+                Secret::new(""),
+                options.trusted_cert_fingerprints,
+                None,
+            )
+            .await;
+        if let Ok(spec) = spec {
+            let server = MediaServerFileSystem::new(spec);
+            self.inner.handle.spawn(async move {
+                let logout = server.end_session(&session);
+                let _ = tokio::time::timeout(Duration::from_secs(5), logout).await;
+            });
+        }
+        if sessions.secrets.delete(&sessions.reference).await.is_err() {
+            tracing::warn!("login session of a removed source was not deleted");
+        }
+    }
+
+    /// The name media servers list this device under, such as "iPad".
+    pub fn set_device_name(&self, name: &str) {
+        let name = name.trim();
+        *self
+            .inner
+            .device_name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+            (!name.is_empty()).then(|| name.to_string());
+    }
+
+    /// What more there is to say about a media server source that failed.
+    pub fn server_problem(&self, source_id: u64) -> Option<ServerProblem> {
+        let changed = self
+            .inner
+            .server_problems
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .get(&source_id)
+            .cloned();
+        changed.or_else(|| {
+            let shared = self.inner.runtime_existing(source_id)?.shared()?;
+            shared.server.as_ref()?.problem()
+        })
+    }
+
+    /// The server behind a media server source, for library and progress work.
+    pub async fn media_server(
+        &self,
+        source_id: u64,
+    ) -> Result<Option<MediaServerFileSystem>, SourceError> {
+        let (_, shared) = self.inner.acquire_fs(source_id).await?;
+        Ok(shared.server.clone())
+    }
+
+    fn live_server(&self, source_id: u64) -> Option<MediaServerFileSystem> {
+        self.inner
+            .runtime_existing(source_id)?
+            .shared()?
+            .server
+            .clone()
+    }
+
+    /// The name of a server entry already seen. `None` for other sources,
+    /// whose paths end in their names.
+    pub fn known_name(&self, source_id: u64, path: &str) -> Option<String> {
+        self.live_server(source_id)?.known_name(path)
+    }
+
+    /// Keeps a name read from a listing of a server source.
+    pub fn note_name(&self, source_id: u64, path: &str, name: &str) {
+        if let Some(server) = self.live_server(source_id) {
+            server.note_name(path, name);
+        }
+    }
+
+    /// Asks a server for the name of `path`, so that `known_name` has it.
+    /// Does nothing for other sources. A failure only costs the name.
+    pub async fn load_name(&self, source_id: u64, path: &str) {
+        if let Ok(Some(server)) = self.media_server(source_id).await {
+            let _ = velox_protocol::FileSystem::stat(&server, path).await;
+        }
+    }
+
+    /// A server video and its subtitle files, asking for that item only.
+    /// `None` when the source is not a media server.
+    pub async fn companion_entries(
+        &self,
+        source_id: u64,
+        path: &str,
+    ) -> Result<Option<Vec<velox_protocol::DirEntry>>, SourceError> {
+        let (_, shared) = self.inner.acquire_fs(source_id).await?;
+        let Some(server) = &shared.server else {
+            return Ok(None);
+        };
+        server
+            .companions(path)
+            .await
+            .map(Some)
+            .map_err(|error| self.map_protocol_for_source(source_id, error))
+    }
+
     async fn remove(&self, source_id: u64, synced: bool) -> Result<(), SourceError> {
         let runtime = self.inner.runtime_entry(source_id);
         let lifecycle_guard = runtime.lifecycle.lock().await;
         let previously_removed = runtime.removed.load(Ordering::SeqCst);
+        // Taken before the connection goes, to stop it keeping a session.
+        let live = runtime.shared().and_then(|shared| shared.server.clone());
+        if let Some(server) = &live {
+            server.retire();
+        }
+        let server_source = crate::db_async::get_source(Arc::clone(&self.inner.db), source_id)
+            .await
+            .ok()
+            .flatten()
+            .filter(|source| matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby));
         runtime.reset_connection(Some(true), |state| {
             state.clear_connecting();
         });
@@ -481,6 +606,11 @@ impl SourceManager {
         } else {
             crate::db_async::remove_source(db, source_id).await
         };
+        if matches!(removed, Ok(Some(_))) {
+            if let Some(source) = &server_source {
+                self.forget_session(source).await;
+            }
+        }
         let removed = match removed {
             Ok(Some(removed)) => removed,
             Ok(None) => return Err(SourceError::NotFound),
@@ -560,7 +690,12 @@ impl SourceManager {
         };
         if let Some(kept) = kept {
             let shows =
-                holding.is_none_or(|name| kept.entries.iter().any(|entry| entry.name == name));
+                // Server entries are named by title; their paths end in what is meant.
+                holding.is_none_or(|name| {
+                    kept.entries
+                        .iter()
+                        .any(|entry| entry.path.rsplit('/').next() == Some(name))
+                });
             if shows && !kept.truncated {
                 return Ok(kept.entries);
             }
@@ -616,6 +751,9 @@ impl SourceManager {
         source_id: u64,
     ) -> Result<crate::FolderSuggestions, SourceError> {
         let (_runtime, shared) = self.inner.acquire_fs(source_id).await?;
+        if let Some(server) = &shared.server {
+            return Ok(crate::suggest::server_libraries(server).await);
+        }
         let is_smb_server =
             shared.kind == velox_model::library::SourceKind::Smb && shared.parsed.share.is_none();
         let fs = self.file_system(source_id);

@@ -1,6 +1,7 @@
 //! Source connection layer: address canonicalization, credentials, options,
 //! draft connections, connection management, online status, folder browsing,
-//! folder suggestions and summaries for local, WebDAV and SMB sources.
+//! folder suggestions and summaries for local, WebDAV, SMB, Jellyfin and Emby
+//! sources.
 
 pub mod address;
 pub mod backend;
@@ -12,6 +13,7 @@ mod db_async;
 pub mod error;
 pub mod local;
 pub mod manager;
+pub mod media_server;
 pub mod notify;
 pub mod options;
 pub mod secret;
@@ -32,6 +34,10 @@ pub use error::{AddressErrorCode, SourceError};
 pub use local::{LocalRoot, LocalRootGuard, LocalRoots, PathLocalRoots};
 pub use manager::{
     ConnectionUpdate, LocalFile, SourceManager, SourceManagerConfig, SourceState, SourceStatusInfo,
+};
+pub use media_server::{
+    image_path, is_disc_path, video_path, MediaServerFileSystem, ServerImage, ServerLibrary,
+    ServerProblem,
 };
 pub use notify::{SourceStatusListener, StatusNotifier};
 pub use options::{LoginMethod, SourceOptions};

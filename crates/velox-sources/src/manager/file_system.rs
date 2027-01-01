@@ -1,3 +1,4 @@
+use crate::media_server::ServerProblem;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
@@ -31,6 +32,11 @@ pub(crate) fn source_to_protocol(error: SourceError) -> ProtocolError {
         SourceError::NotAServer => ProtocolError::NotSupportedServer("not a server".into()),
         SourceError::Unsupported => ProtocolError::Unsupported("unsupported".into()),
         SourceError::Cancelled => ProtocolError::Interrupted("cancelled".into()),
+        SourceError::Server(ServerProblem::TimedOut) => {
+            ProtocolError::Timeout(std::time::Duration::from_secs(20))
+        }
+        SourceError::Server(ServerProblem::AccountDisabled) => ProtocolError::Unauthorized,
+        SourceError::Server(_) => ProtocolError::Unsupported("server".into()),
         SourceError::SourceRemoved => ProtocolError::Interrupted("source removed".into()),
         SourceError::KeychainLocked => ProtocolError::KeychainLocked,
         SourceError::KeychainUnavailable => ProtocolError::KeychainUnavailable,

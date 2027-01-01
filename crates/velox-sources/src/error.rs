@@ -1,3 +1,4 @@
+use crate::media_server::ServerProblem;
 use std::fmt;
 
 use velox_protocol::CertificateInfo;
@@ -44,6 +45,8 @@ pub enum SourceError {
     },
     SourceRemoved,
     Cancelled,
+    /// A media server said more than the other cases can.
+    Server(crate::media_server::ServerProblem),
     Storage(String),
     Other,
 }
@@ -81,6 +84,13 @@ impl SourceError {
             SourceError::AlreadyExists { .. } => "already_exists",
             SourceError::SourceRemoved => "source_removed",
             SourceError::Cancelled => "cancelled",
+            SourceError::Server(problem) => match problem {
+                ServerProblem::AddressChanged { .. } => "address_changed",
+                ServerProblem::TooOld { .. } => "server_too_old",
+                ServerProblem::AccountDisabled => "account_disabled",
+                ServerProblem::TimedOut => "timed_out",
+                ServerProblem::DifferentServer => "different_server",
+            },
             SourceError::Storage(_) => "storage",
             SourceError::Other => "other",
         }
@@ -114,6 +124,11 @@ impl fmt::Display for SourceError {
                 "keychain_unavailable" => write!(f, "credential store is unavailable"),
                 "source_removed" => write!(f, "source was removed"),
                 "cancelled" => write!(f, "operation cancelled"),
+                "address_changed" => write!(f, "server is at another address"),
+                "server_too_old" => write!(f, "server version is too old"),
+                "account_disabled" => write!(f, "account is disabled"),
+                "timed_out" => write!(f, "server did not answer in time"),
+                "different_server" => write!(f, "a different server answers at this address"),
                 _ => write!(f, "source operation failed"),
             },
         }

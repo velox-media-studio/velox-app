@@ -10,6 +10,8 @@ pub enum LoginMethod {
     Digest,
     SmbGuest,
     SmbCredentials,
+    /// A Jellyfin or Emby account.
+    ServerPassword,
     Local,
 }
 
@@ -21,6 +23,7 @@ impl LoginMethod {
             LoginMethod::Digest => "digest",
             LoginMethod::SmbGuest => "smb_guest",
             LoginMethod::SmbCredentials => "smb_credentials",
+            Self::ServerPassword => "server_password",
             LoginMethod::Local => "local",
         }
     }
@@ -32,6 +35,7 @@ impl LoginMethod {
             "digest" => Some(LoginMethod::Digest),
             "smb_guest" => Some(LoginMethod::SmbGuest),
             "smb_credentials" => Some(LoginMethod::SmbCredentials),
+            "server_password" => Some(LoginMethod::ServerPassword),
             "local" => Some(LoginMethod::Local),
             _ => None,
         }

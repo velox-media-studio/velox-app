@@ -30,6 +30,20 @@ where
     Err(SourceError::Storage("database is busy".into()))
 }
 
+/// The random string this installation's device ids are made from.
+pub(crate) async fn install_id(db: Arc<VeloxDatabase>) -> Result<String, SourceError> {
+    const KEY: &str = "media_server.install_id";
+    let made = uuid::Uuid::new_v4().simple().to_string();
+    run_blocking(db, move |db| {
+        if let Some(kept) = db.get_setting(KEY)? {
+            return Ok(kept);
+        }
+        db.set_setting(KEY, &made)?;
+        Ok(made.clone())
+    })
+    .await
+}
+
 pub(crate) async fn get_source(
     db: Arc<VeloxDatabase>,
     source_id: u64,

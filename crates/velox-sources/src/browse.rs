@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use tokio::sync::mpsc;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
+use velox_model::library::SourceKind;
 use velox_model::library::{
     AttachmentKind, BrowsedEntry, FolderFile, FolderKind, LibraryFolderRule, PlayState,
 };
@@ -501,6 +502,14 @@ fn record_for_search(
 ) {
     let path = path.to_string();
     tokio::task::spawn_blocking(move || {
+        // Search shows and matches paths, and a server's are made of ids.
+        let server = matches!(
+            db.get_source(source_id),
+            Ok(Some(source)) if matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby)
+        );
+        if server {
+            return;
+        }
         let entries: Vec<BrowsedEntry> = raw.iter().filter_map(browsed_entry).collect();
         if let Err(error) = db.record_browsed_folder(source_id, &path, &entries, complete) {
             tracing::warn!(%error, "browsed folder was not recorded for search");
