@@ -237,7 +237,9 @@ final class SourcesSession {
     func show(_ key: String, _ kind: ToastMessage.Kind = .problem) { toast = ToastMessage(strings(key), kind: kind) }
 
     private func act(
-        _ message: String, _ kind: ToastMessage.Kind = .success, _ work: @escaping () async throws -> Void, undo: (() async throws -> Void)? = nil) {
+        _ message: String, kind: ToastMessage.Kind = .success, _ work: @escaping () async throws -> Void,
+        undo: (() async throws -> Void)? = nil
+    ) {
         Task {
             do {
                 try await work()
@@ -275,7 +277,7 @@ final class SourcesSession {
 
     func rescan(_ folder: FolderRef) {
         let client = client
-        act(strings("toast.scan"), .progress, { try await client.startScan(folder) })
+        act(strings("toast.scan"), kind: .progress, { try await client.startScan(folder) })
     }
 
     func setWatched(_ watched: Bool, entry: FolderEntry, in folder: FolderRef) {
