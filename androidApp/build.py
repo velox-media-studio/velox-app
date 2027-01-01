@@ -54,7 +54,18 @@ KOTLIN_VERSION = "2.5.0"
 BUILD_TOOLS_VERSION = "37.0.0"
 COMPILE_SDK = 37
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
-RELEASE_RESOURCE_CONFIGS = "en,zh-rCN"
+def _load_release_resource_configs(locales_path: Path = REPO_ROOT / "i18n" / "locales.json") -> str:
+    try:
+        data = json.loads(locales_path.read_text(encoding="utf-8"))
+        configs = [loc["androidConfig"] for loc in data.get("locales", []) if loc.get("androidConfig")]
+        if configs:
+            return ",".join(configs)
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    return "en,zh-rCN"
+
+
+RELEASE_RESOURCE_CONFIGS = _load_release_resource_configs()
 
 ALLOWED_HOSTS = frozenset({"dl.google.com", "repo1.maven.org"})
 REPOS = {

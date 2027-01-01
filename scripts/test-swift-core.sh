@@ -30,7 +30,7 @@ SWIFT_JOBS=()
 [[ -z "${VELOX_SWIFT_JOBS:-}" ]] || SWIFT_JOBS=(--jobs "$VELOX_SWIFT_JOBS")
 
 cd "$ROOT"
-"$TIMEOUT" -k 30 2400 cargo build --locked -p velox-ffi ${CARGO_JOBS[@]+"${CARGO_JOBS[@]}"}
+"$TIMEOUT" -k 30 2400 cargo build --locked -p velox-ffi --lib ${CARGO_JOBS[@]+"${CARGO_JOBS[@]}"}
 LIB_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/debug"
 [[ -f "$LIB_DIR/libvelox_ffi.$EXT" ]] || {
     echo "error: $LIB_DIR/libvelox_ffi.$EXT was not built" >&2
@@ -41,8 +41,8 @@ LIB_DIR="${CARGO_TARGET_DIR:-$ROOT/target}/debug"
 OUT="$ROOT/iosApp/.core-test"
 rm -rf "$OUT/generated"
 mkdir -p "$OUT/swift" "$OUT/ffi"
-"$TIMEOUT" -k 30 1200 cargo run --locked -p velox-ffi ${CARGO_JOBS[@]+"${CARGO_JOBS[@]}"} \
-    --bin uniffi-bindgen -- generate \
+"$TIMEOUT" -k 30 1200 cargo run --locked -p uniffi-bindgen ${CARGO_JOBS[@]+"${CARGO_JOBS[@]}"} \
+    -- generate \
     --library "$LIB_DIR/libvelox_ffi.$EXT" --language swift --out-dir "$OUT/generated"
 cp "$OUT/generated/velox_ffi.swift" "$OUT/swift/"
 cp "$OUT/generated/velox_ffiFFI.h" "$OUT/ffi/"

@@ -1,0 +1,36 @@
+Velox Player plays your own video files. It comes with no movies or shows: you bring what you watch.
+
+WHEREVER YOUR FILES ARE
+• Files on your iPhone or iPad
+• Shared folders on a NAS or computer (SMB)
+• WebDAV servers
+Devices on your local network show up by themselves, or you can type an address.
+
+A LIBRARY OF YOUR OWN
+• Pick folders and Velox sorts them into movies and shows
+• Posters and summaries are added for you
+• Or skip all that and browse by folder
+• Search across your library
+
+PICK UP WHERE YOU LEFT OFF
+• Remembers your place in each video
+• Remembers the audio track and subtitles you chose
+• Plays the next episode when one ends
+
+PLAYBACK
+• MKV, MP4, MOV, AVI and other common formats
+• Built-in and external subtitles, two at once if you like
+• Nudge subtitles or sound when they are out of step
+• Playback speed, chapters, A-B loop, frame by frame, sleep timer
+• Fit, fill or stretch, aspect ratio, rotation, picture adjustments, deinterlacing
+• Watch upright on iPhone
+• Tells you when the network is slow or gone, and resumes when it is back
+
+PRIVACY
+• No account
+• No ads, no analytics
+• NAS passwords are kept in the system keychain
+
+Velox is open source.
+
+Movie and show information and images come from TMDB. This product uses the TMDB API but is not endorsed or certified by TMDB.

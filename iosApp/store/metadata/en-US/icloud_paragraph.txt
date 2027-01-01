@@ -1,0 +1,2 @@
+ICLOUD SYNC
+Sources, watch progress and playback settings follow you between your devices through your own iCloud. Passwords go in iCloud Keychain. You can turn it off at any time.

@@ -6,16 +6,12 @@ license.workspace = true
 
 [lib]
 name = "velox_ffi"
-crate-type = ["cdylib", "staticlib", "rlib"]
-
-[[bin]]
-name = "uniffi-bindgen"
-path = "src/bin/uniffi-bindgen.rs"
+crate-type = ["cdylib", "rlib"]
 
 [dependencies]
 thiserror.workspace = true
 tokio.workspace = true
-uniffi = { workspace = true, features = ["cli", "tokio"] }
+uniffi = { workspace = true, features = ["tokio"] }
 velox-metadata = { path = "../velox-metadata" }
 velox-model = { path = "../velox-model" }
 velox-player = { path = "../velox-player" }
@@ -31,7 +27,7 @@ velox-sources = { path = "../velox-sources" }
 [dev-dependencies]
 velox-test-support = { path = "../velox-test-support" }
 rusqlite.workspace = true
-base64 = "0.22"
+base64.workspace = true
 libc = "0.2"
 libloading = "0.8"
 md-5 = "0.11"

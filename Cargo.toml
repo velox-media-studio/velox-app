@@ -16,6 +16,7 @@ members = [
     "crates/velox-ffi",
     "crates/velox-mediaserver",
     "crates/velox-preview",
+    "crates/uniffi-bindgen",
 ]
 
 [workspace.package]
@@ -24,6 +25,7 @@ edition = "2021"
 license = "MPL-2.0"
 
 [workspace.dependencies]
+base64 = "0.23"
 bytes = "1.9"
 quick-xml = { version = "0.37", features = ["serialize"] }
 regex = "1.11"
@@ -41,14 +43,28 @@ uniffi = "0.28"
 url = "2.5"
 uuid = { version = "1.11", features = ["v4"] }
 
-[profile.release]
-opt-level = "z"
-lto = "thin"
-codegen-units = 1
-strip = "symbols"
+[profile.dev]
+debug = "line-tables-only"
+
+# Optimize third-party dependencies once (cached across builds) and drop their
+# debuginfo so dev/test builds link faster, stay smaller, and run CPU-heavy
+# tests (regex, pinyin, serde, crypto, image) much faster.
+[profile.dev.package."*"]
+debug = false
+opt-level = 2
 
 [profile.dev.package.libsqlite3-sys]
 opt-level = 3
+
+# bad_files runs tens of thousands of probe mutations/truncations in dev tests;
+# velox-probe is small, so opt-level = 1 cuts test time by >10x at tiny build cost.
+[profile.dev.package.velox-probe]
+opt-level = 1
+
+[profile.release]
+opt-level = "z"
+lto = "thin"
+strip = "symbols"
 
 [profile.release.package.libsqlite3-sys]
 opt-level = 3
