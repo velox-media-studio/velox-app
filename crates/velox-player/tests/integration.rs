@@ -52,8 +52,29 @@ fn platform_defaults_cover_all_platforms() {
         Some("Noto Sans CJK SC")
     );
 
+    let tvos = platform_defaults(PlayerPlatform::Tvos);
+    assert_eq!(tvos.get("gpu-api").map(String::as_str), Some("vulkan"));
+    assert_eq!(
+        tvos.get("gpu-context").map(String::as_str),
+        Some("moltenvk")
+    );
+    assert_eq!(tvos.get("hwdec").map(String::as_str), Some("videotoolbox"));
+    assert_eq!(tvos.get("ao").map(String::as_str), Some("audiounit"));
+
     let windows = platform_defaults(PlayerPlatform::Windows);
     assert_eq!(windows.get("gpu-api").map(String::as_str), Some("d3d11"));
+    assert_eq!(
+        windows.get("gpu-context").map(String::as_str),
+        Some("d3d11")
+    );
+    assert_eq!(
+        windows.get("d3d11-output-mode").map(String::as_str),
+        Some("composition")
+    );
+    assert_eq!(
+        windows.get("d3d11-output-csp").map(String::as_str),
+        Some("auto")
+    );
     assert_eq!(windows.get("hwdec").map(String::as_str), Some("d3d11va"));
     assert_eq!(windows.get("ao").map(String::as_str), Some("wasapi"));
     assert_eq!(
@@ -66,16 +87,39 @@ fn platform_defaults_cover_all_platforms() {
     assert!(!linux.contains_key("ao"));
     assert!(!linux.contains_key("gpu-api"));
 
+    let wayland_opts = velox_player::linux_wayland_hdr_options();
+    assert!(wayland_opts.contains(&("gpu-context", "waylandvk", false)));
+    assert!(wayland_opts.contains(&("target-colorspace-hint", "yes", false)));
+    assert!(wayland_opts.contains(&("target-colorspace-hint-mode", "target", true)));
+
+    let x11_opts = velox_player::linux_x11_options();
+    assert!(x11_opts.contains(&("gpu-context", "x11vk", false)));
+
+    let ohos = platform_defaults(PlayerPlatform::HarmonyOs);
+    assert_eq!(ohos.get("gpu-api").map(String::as_str), Some("vulkan"));
+    assert_eq!(ohos.get("gpu-context").map(String::as_str), Some("ohos"));
+    assert_eq!(ohos.get("ao").map(String::as_str), Some("ohaudio"));
+
     for platform in [
         PlayerPlatform::Ios,
         PlayerPlatform::Macos,
+        PlayerPlatform::Tvos,
         PlayerPlatform::Android,
         PlayerPlatform::Windows,
         PlayerPlatform::Linux,
+        PlayerPlatform::HarmonyOs,
     ] {
         let cfg = PlayerConfig::for_platform(platform);
         let opts = cfg.to_mpv_options();
         assert_eq!(opts.get("vo").map(String::as_str), Some("gpu-next"));
+        assert_eq!(
+            opts.get("target-colorspace-hint").map(String::as_str),
+            Some("yes")
+        );
+        assert_eq!(
+            opts.get("hdr-compute-peak").map(String::as_str),
+            Some("yes")
+        );
         assert_eq!(opts.get("cache").map(String::as_str), Some("auto"));
         assert_eq!(opts.get("deinterlace").map(String::as_str), Some("auto"));
         let picture = crate::PictureSettings::default().properties();
