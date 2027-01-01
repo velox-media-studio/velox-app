@@ -9,8 +9,6 @@
 /* Begin PBXBuildFile section */
 		A10000000000000000000021 /* SampleAssets.xcassets in Resources */ = {isa = PBXBuildFile; fileRef = A10000000000000000000020 /* SampleAssets.xcassets */; settings = {ATTRIBUTES = (DevelopmentAssets, ); }; };
 		B20000000000000000000030 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
-		B20000000000000000000031 /* Libmpv.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; };
-		B20000000000000000000032 /* MoltenVK.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000022 /* MoltenVK.xcframework */; };
 		B20000000000000000000033 /* libVeloxCoreBindings.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* libVeloxCoreBindings.a */; };
 		B20000000000000000000034 /* libVeloxPlayer.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000005 /* libVeloxPlayer.a */; };
 		B20000000000000000000035 /* Libmpv.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
@@ -18,7 +16,6 @@
 		B20000000000000000000037 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
 		B20000000000000000000038 /* libVeloxCoreBindings.a in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000004 /* libVeloxCoreBindings.a */; };
 		B20000000000000000000039 /* VeloxCore.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000020 /* VeloxCore.xcframework */; };
-		B2000000000000000000003A /* Libmpv.xcframework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000021 /* Libmpv.xcframework */; };
 		B2000000000000000000003B /* SystemConfiguration.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B20000000000000000000026 /* SystemConfiguration.framework */; };
 /* End PBXBuildFile section */
 
@@ -117,8 +114,6 @@
 			buildActionMask = 2147483647;
 			files = (
 				B20000000000000000000030 /* VeloxCore.xcframework in Frameworks */,
-				B20000000000000000000031 /* Libmpv.xcframework in Frameworks */,
-				B20000000000000000000032 /* MoltenVK.xcframework in Frameworks */,
 				B20000000000000000000033 /* libVeloxCoreBindings.a in Frameworks */,
 				B20000000000000000000034 /* libVeloxPlayer.a in Frameworks */,
 				B2000000000000000000003B /* SystemConfiguration.framework in Frameworks */,
@@ -153,7 +148,6 @@
 			files = (
 				B20000000000000000000038 /* libVeloxCoreBindings.a in Frameworks */,
 				B20000000000000000000039 /* VeloxCore.xcframework in Frameworks */,
-				B2000000000000000000003A /* Libmpv.xcframework in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
