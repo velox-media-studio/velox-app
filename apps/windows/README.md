@@ -12,19 +12,22 @@ to the Rust core via `crates/velox-ffi` and rendering 4K HDR video with `libmpv`
 ## Architecture
 
 - **UI**: WinUI 3 (MIT), Fluent controls, Mica backdrop, native SMTC media
-  controls, file associations, and PerMonitorV2 DPI scaling.
+  controls, file associations, and PerMonitorV2 DPI scaling. Keep only the
+  minimal `App.xaml` + generated `Themes/VeloxTheme.generated.xaml` resource
+  dictionaries; build windows and views in pure C# (no `.sln` file and no
+  per-page `.xaml` + `.xaml.cs` split).
 - **Core bindings**: `velox-ffi` compiled as a Windows DLL (`x86_64-pc-windows-msvc`,
   `aarch64-pc-windows-msvc`) consumed via C# UniFFI bindings (`uniffi-bindgen-cs`)
   or thin C ABI interop.
 - **HDR video pipeline (`mpv 0.41+`, no mpv fork patch needed)**:
   1. Start `libmpv` with `--vo=gpu-next --gpu-context=d3d11 --d3d11-output-mode=composition --target-colorspace-hint=yes`.
   2. Read the DXGI swapchain pointer from mpv's `display-swapchain` property.
-  3. Bind `IDXGISwapChain*` directly to XAML `SwapChainPanel` via
+  3. Bind `IDXGISwapChain*` directly to WinUI 3 `SwapChainPanel` via
      `ISwapChainPanelNative::SetSwapChain` (see `Player/MpvSwapChainHost.cs`).
   4. On resize, update `d3d11-composition-size` in physical pixels; on display
      change, read `DisplayInformation.GetAdvancedColorInfo()` to track HDR
      capability.
-  5. Layer translucent XAML playback controls above the `SwapChainPanel` so DWM
+  5. Layer translucent WinUI 3 playback controls above the `SwapChainPanel` so DWM
      composites SDR UI cleanly over the 10-bit PQ HDR video surface.
 
 ## Requirements (Windows)

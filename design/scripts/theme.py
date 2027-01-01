@@ -33,11 +33,9 @@ APPLE_ACCENT_COLORSET = (
     REPO_ROOT / "apps" / "apple" / "Velox" / "Assets.xcassets" / "AccentColor.colorset" / "Contents.json"
 )
 
-ANDROID_THEME_ROOT = (
-    REPO_ROOT / "apps" / "android" / "src" / "main" / "java" / "io" / "github" / "veloxmediastudio" / "velox" / "ui" / "theme"
-)
+ANDROID_THEME_ROOT = REPO_ROOT / "apps" / "android" / "shared" / "kotlin" / "ui" / "theme"
 ANDROID_GENERATED_KT = ANDROID_THEME_ROOT / "ThemeTokens.generated.kt"
-ANDROID_RES_ROOT = REPO_ROOT / "apps" / "android" / "src" / "main" / "res"
+ANDROID_RES_ROOT = REPO_ROOT / "apps" / "android" / "shared" / "res"
 ANDROID_COLORS_LIGHT = ANDROID_RES_ROOT / "values" / "colors.xml"
 ANDROID_COLORS_DARK = ANDROID_RES_ROOT / "values-night" / "colors.xml"
 

@@ -1,8 +1,10 @@
 [package]
 name = "uniffi-bindgen"
+default-run = "uniffi-bindgen"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
 
 [dependencies]
 uniffi = { workspace = true, features = ["cli"] }
+uniffi-bindgen-kotlin-jni.workspace = true
