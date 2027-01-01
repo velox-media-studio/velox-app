@@ -302,6 +302,27 @@ pub struct SourceReadStats {
     pub slowest_ms: u64,
     pub reconnects: u64,
     pub reconnect_ms: u64,
+    /// Bytes per second while reads were outstanding; zero while unknown.
+    #[uniffi(default = 0)]
+    pub speed: u64,
+    /// Connections a file is being read over; zero for a source that only ever
+    /// uses one.
+    #[uniffi(default = 0)]
+    pub lanes: u32,
+    /// Bytes per second of each, the first connection first.
+    #[uniffi(default = [])]
+    pub lane_speeds: Vec<u64>,
+    /// Total speed before and after the last extra connection was tried.
+    #[uniffi(default = 0)]
+    pub trial_before: u64,
+    #[uniffi(default = 0)]
+    pub trial_after: u64,
+    /// Round trip to the server, measured while connecting.
+    #[uniffi(default = 0)]
+    pub rtt_ms: u64,
+    /// How long playback last waited for data, in milliseconds.
+    #[uniffi(default = 0)]
+    pub waited_ms: u64,
 }
 
 /// Subtitle rendering configuration.
@@ -939,6 +960,10 @@ pub struct FfiPlayerState {
     pub position_ms: u64,
     pub duration_ms: Option<u64>,
     pub buffered_ms: Option<u64>,
+    /// While waiting for data, how much of the wait is still to go, from 1
+    /// down to 0.
+    #[uniffi(default = None)]
+    pub refill: Option<f64>,
     pub paused: bool,
     pub seeking: bool,
     pub seekable: bool,
@@ -992,6 +1017,7 @@ impl From<PlayerState> for FfiPlayerState {
             position_ms: value.position_ms,
             duration_ms: value.duration_ms,
             buffered_ms: value.buffered_ms,
+            refill: value.refill,
             paused: value.paused,
             seeking: value.seeking,
             seekable: value.seekable,
@@ -1725,6 +1751,13 @@ impl FfiPlayerSession {
             slowest_ms: stats.slowest_ms,
             reconnects: stats.reconnects,
             reconnect_ms: stats.reconnect_ms,
+            speed: stats.speed,
+            lanes: stats.link.lanes,
+            lane_speeds: stats.link.lane_speeds[..stats.link.lanes as usize].to_vec(),
+            trial_before: stats.link.trial_before,
+            trial_after: stats.link.trial_after,
+            rtt_ms: stats.link.rtt_ms,
+            waited_ms: self.inner.last_wait_ms(),
         }
     }
 

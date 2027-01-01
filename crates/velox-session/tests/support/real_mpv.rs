@@ -283,6 +283,8 @@ impl RealMpvBridge {
         self.layer.store(layer, Ordering::SeqCst);
     }
 
+    /// Call before `initialize`: the player then draws through the render API,
+    /// so that `render_window` can show what a window of any size would.
     #[allow(dead_code)]
     pub fn draw_into_windows(&self) {
         self.windowed.store(true, Ordering::SeqCst);

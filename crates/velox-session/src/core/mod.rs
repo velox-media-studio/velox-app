@@ -15,6 +15,7 @@ pub(crate) mod order;
 mod player;
 mod progress;
 pub mod props;
+pub(crate) mod refill;
 mod sleep;
 pub(crate) mod subtitle_rules;
 mod subtitles;
@@ -87,6 +88,8 @@ pub struct SessionCore<R> {
     video: Dial<bool>,
     volume: f64,
     volume_sent: f64,
+    /// `cache-pause-wait` as last written, in milliseconds.
+    wait_sent: u64,
     adjust: Adjust,
     sleep: Sleep,
     order: QueueOrder<CoreItem<R>>,
@@ -157,6 +160,7 @@ impl<R: Clone> SessionCore<R> {
             video: Dial::new(true),
             volume: 100.0,
             volume_sent: 100.0,
+            wait_sent: refill::PLAIN_WAIT_MS,
             sleep: Sleep::default(),
             order,
             after: AfterPlayback::Next,

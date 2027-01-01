@@ -7,6 +7,9 @@ use crate::session::SessionError;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use velox_player::{MpvBridge, PlayerConfig, PlayerError, PropertyFormat, PropertyValue};
 
+/// What is buffered, as JSON.
+pub(crate) const CACHE_PROPERTY: &str = "demuxer-cache-state";
+
 pub(crate) enum PlayerMsg {
     Command {
         id: CommandId,
@@ -62,6 +65,7 @@ pub(crate) fn observe_properties(bridge: &Arc<dyn MpvBridge>) -> Result<(), Stri
         };
         bridge.observe_property(name, format)?;
     }
+    bridge.observe_property(CACHE_PROPERTY, PropertyFormat::String)?;
     bridge.observe_property(FENCE_PROPERTY, PropertyFormat::String)?;
     Ok(())
 }

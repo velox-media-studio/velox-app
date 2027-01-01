@@ -1,0 +1,17 @@
+[package]
+name = "velox-linux"
+version = "0.1.0"
+edition = "2021"
+license = "MPL-2.0"
+publish = false
+
+# Standalone workspace root so headless root-workspace CI (`cargo test --workspace`)
+# does not require GTK4/Libadwaita system headers until Linux desktop CI is enabled.
+[workspace]
+
+[dependencies]
+gtk4 = { version = "0.9", features = ["v4_14"] }
+libadwaita = { version = "0.7", features = ["v1_5"] }
+velox-core = { path = "../../crates/velox-core" }
+velox-player = { path = "../../crates/velox-player" }
+velox-session = { path = "../../crates/velox-session" }

@@ -1,0 +1,9 @@
+{
+  "app": {
+    "bundleName": "io.github.veloxmediastudio.velox",
+    "vendor": "velox-media-studio",
+    "versionCode": 1,
+    "versionName": "0.1.0",
+    "label": "Velox"
+  }
+}

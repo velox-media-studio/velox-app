@@ -16,9 +16,9 @@ cargo build -p velox-ffi --lib
 cargo run -p uniffi-bindgen -- generate \
     --library "${LIB}" \
     --language kotlin \
-    --out-dir "${ROOT_DIR}/androidApp/src/main/java"
+    --out-dir "${ROOT_DIR}/apps/android/src/main/java"
 
 cargo run -p uniffi-bindgen -- generate \
     --library "${LIB}" \
     --language swift \
-    --out-dir "${ROOT_DIR}/iosApp/Generated"
+    --out-dir "${ROOT_DIR}/apps/apple/Generated"

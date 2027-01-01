@@ -3,6 +3,7 @@
 //! [`Prop::parse`] runs outside the session lock, so large JSON values never
 //! hold it.
 
+use super::refill::CacheSample;
 use super::types::QueryKind;
 use velox_player::{
     parse_chapter_list, parse_display_size, parse_track_list, parse_video_params, Chapter,
@@ -24,6 +25,8 @@ pub enum Prop {
     /// Only read with a query; byte position the player has reached.
     StreamPos(Option<u64>),
     CacheEnd(Option<u64>),
+    /// What is buffered; put together by the shell, which knows the source.
+    Cache(CacheSample),
     ContainerFps(Option<f64>),
     Chapter(Option<u32>),
     Tracks(Vec<MediaTrack>),
@@ -112,7 +115,8 @@ impl Prop {
             Self::StreamPos(_) => 15,
             Self::DisplaySize(_) => 16,
             Self::FileRotation(_) => 17,
-            Self::GpuContext(_) => 18,
+            Self::Cache(_) => 18,
+            Self::GpuContext(_) => 19,
         }
     }
 
@@ -229,7 +233,8 @@ impl Mirror {
             | Prop::Seeking(_)
             | Prop::Position(_)
             | Prop::FileSize(_)
-            | Prop::StreamPos(_) => {}
+            | Prop::StreamPos(_)
+            | Prop::Cache(_) => {}
             Prop::Buffering(value) => self.buffering = value,
             Prop::Seekable(value) => self.seekable = value,
             Prop::Duration(value) => self.duration_ms = value,

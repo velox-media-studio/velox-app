@@ -1,5 +1,6 @@
 use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, ReadStats, SourceHealth};
 use crate::error::ProtocolError;
+use crate::link::Demand;
 use crate::lock;
 use crate::source::MediaSource;
 use bytes::Bytes;
@@ -406,6 +407,22 @@ impl LocalRangeProxy {
             total.add(buffer.stats());
         }
         total
+    }
+
+    /// How badly the data of a registered source is wanted. Only a source that
+    /// can read over several connections cares.
+    pub fn set_demand(&self, token: &str, demand: Demand) {
+        let entry = lock(&self.inner.registry).get(token).map(Arc::clone);
+        if let Some(entry) = entry {
+            entry.buffer.set_demand(demand);
+        }
+    }
+
+    /// What has been asked of one registered source, without starting
+    /// `slowest_ms` over.
+    pub fn speed(&self, token: &str) -> Option<(u64, u64)> {
+        let entry = lock(&self.inner.registry).get(token).map(Arc::clone);
+        entry.map(|entry| (entry.buffer.speed(), entry.buffer.content_length()))
     }
 
     /// Returns the current health state of a registered source.
