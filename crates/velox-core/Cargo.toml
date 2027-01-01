@@ -19,3 +19,7 @@ velox-scan = { path = "../velox-scan" }
 velox-session = { path = "../velox-session" }
 velox-sources = { path = "../velox-sources" }
 velox-storage = { path = "../velox-storage" }
+
+[dev-dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json.workspace = true

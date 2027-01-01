@@ -11,6 +11,7 @@ pub mod images;
 pub mod playback;
 pub mod quality;
 pub mod queue;
+pub mod rules;
 pub mod scan;
 pub mod sources;
 

@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "login": [
+    { "is_smb": true, "input": "WORKGROUP\\alice", "domain": "WORKGROUP", "username": "alice" },
+    { "is_smb": true, "input": "\\alice", "domain": null, "username": "alice" },
+    { "is_smb": true, "input": "WORKGROUP\\", "domain": null, "username": "WORKGROUP\\" },
+    { "is_smb": true, "input": "  bob  ", "domain": null, "username": "bob" },
+    { "is_smb": true, "input": "   ", "domain": null, "username": null },
+    { "is_smb": true, "input": "CORP\\sub\\user", "domain": "CORP", "username": "sub\\user" },
+    { "is_smb": false, "input": "WORKGROUP\\alice", "domain": null, "username": "WORKGROUP\\alice" },
+    { "is_smb": false, "input": "  alice@example.com  ", "domain": null, "username": "alice@example.com" }
+  ],
+  "host": [
+    { "address": "https://user@nas.example:8443/dav/movies", "host": "nas.example" },
+    { "address": "smb://192.168.1.20/share", "host": "192.168.1.20" },
+    { "address": "\\\\nas.local\\media", "host": "nas.local" },
+    { "address": "https://[fe80::1]:8443/dav", "host": "fe80::1" },
+    { "address": "smb://[2001:db8::1]/media", "host": "2001:db8::1" },
+    { "address": "2001:db8::1", "host": "2001:db8::1" },
+    { "address": "  http://a:b@media.home:8080/path  ", "host": "media.home" },
+    { "address": "nas.local:445", "host": "nas.local" },
+    { "address": "///server.lan/films", "host": "server.lan" }
+  ],
+  "grouped_fingerprint": [
+    { "input": "ab12:cd34:ef56:7890", "expected": "AB12 CD34 EF56 7890" },
+    { "input": "a1b2c3", "expected": "A1B2 C3" },
+    { "input": "00 ff 11 aa", "expected": "00FF 11AA" },
+    { "input": "", "expected": "" }
+  ],
+  "is_unencrypted": [
+    { "is_webdav": true, "address": "http://nas.local/dav", "expected": true },
+    { "is_webdav": true, "address": "  HTTP://nas.local/dav  ", "expected": true },
+    { "is_webdav": true, "address": "https://nas.local/dav", "expected": false },
+    { "is_webdav": false, "address": "http://nas.local", "expected": false }
+  ],
+  "folder_picks": [
+    {
+      "name": "parent absorbs picked child",
+      "ops": [
+        { "path": "/Movies/SciFi", "picked": true },
+        { "path": "/Movies", "picked": true }
+      ],
+      "expected": ["/Movies"]
+    },
+    {
+      "name": "covered child cannot be picked or dropped independently",
+      "ops": [
+        { "path": "/Movies", "picked": true },
+        { "path": "/Movies/Action", "picked": true },
+        { "path": "/Movies/Action", "picked": false }
+      ],
+      "expected": ["/Movies"]
+    },
+    {
+      "name": "sibling paths stay distinct and unpick works",
+      "ops": [
+        { "path": "/Movies", "picked": true },
+        { "path": "/Movies2", "picked": true },
+        { "path": "/Movies", "picked": false }
+      ],
+      "expected": ["/Movies2"]
+    },
+    {
+      "name": "empty root covers all descendants",
+      "ops": [
+        { "path": "Movies", "picked": true },
+        { "path": "TV/Drama", "picked": true },
+        { "path": "", "picked": true }
+      ],
+      "expected": [""]
+    }
+  ]
+}

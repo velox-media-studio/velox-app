@@ -13,7 +13,7 @@ nonisolated enum MpvSwiftBridge {
     }
 
     #if DEBUG
-    struct RawScreenshot: Sendable {
+    nonisolated struct RawScreenshot: Sendable {
         let width: Int
         let height: Int
         let stride: Int
