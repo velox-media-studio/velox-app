@@ -446,4 +446,10 @@
     <string name="player_sub_backing_black">黑</string>
     <string name="player_sub_style_fixed">这条字幕自带样式，这里只能调大小和位置。</string>
     <string name="player_sub_style_remembered">选过一次，整部剧都记住。</string>
+    <string name="player_crop_bars">裁切黑边</string>
+    <string name="player_crop_bars_note">自动去掉画面自带的上下或左右黑边</string>
+    <string name="player_crop_bars_finding">正在检测黑边…</string>
+    <string name="player_crop_bars_found">已裁切黑边</string>
+    <string name="player_crop_bars_none">未检测到黑边</string>
+    <string name="player_add_audio">加载外挂音轨</string>
 </resources>

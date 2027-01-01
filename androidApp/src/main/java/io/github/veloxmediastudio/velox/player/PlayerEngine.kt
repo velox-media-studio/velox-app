@@ -95,8 +95,11 @@ data class PlayerUiState(
     val muted: Boolean = false,
     val videoWidth: Int = 0,
     val videoHeight: Int = 0,
+    val videoDisplayWidth: Int = 0,
+    val videoDisplayHeight: Int = 0,
     val videoRotation: Int = 0,
     val videoHdr: HdrFormat = HdrFormat.Sdr,
+    val barsStatus: BlackBarsStatus = BlackBarsStatus.Unknown,
     val picture: PictureSettings = PictureSettings(),
     val sound: SoundChoice = SoundChoice(),
     val subtitleStyle: SubtitleChoice = SubtitleChoice(),
@@ -120,6 +123,8 @@ data class PlayerUiState(
     val isPlaying: Boolean get() = status == FfiPlaybackStatus.PLAYING && !paused
     val isLoading: Boolean get() = status == FfiPlaybackStatus.LOADING || status == FfiPlaybackStatus.BUFFERING
     val isEnded: Boolean get() = status == FfiPlaybackStatus.ENDED
+    val effectiveVideoWidth: Int get() = if (videoDisplayWidth > 0) videoDisplayWidth else videoWidth
+    val effectiveVideoHeight: Int get() = if (videoDisplayHeight > 0) videoDisplayHeight else videoHeight
     val hasAtmos: Boolean
         get() = audioTracks.firstOrNull { it.id == activeAudioTrackId }
             ?.let { PlayerTrackFormatter.saysAtmos(it.profile, it.title) } == true
@@ -169,7 +174,12 @@ class PlayerController(
     private val pendingPreviewMs = AtomicLong(-1L)
     private val soundGate = SendGate()
     private val subtitleGate = SendGate()
-    @Volatile private var subtitleMinLift: Int = 0
+    @Volatile private var currentPlacement = FfiSubtitlePlacement(
+        belowPicture = false,
+        scalePercent = 100u,
+        pictureOnTop = false,
+        minLift = 0.0,
+    )
 
     private val openGate = PlayerOpenGate()
     private val pauseRules = SystemPauseRules()
@@ -275,8 +285,11 @@ class PlayerController(
                     muted = state.isMuted,
                     videoWidth = state.video.width.toInt(),
                     videoHeight = state.video.height.toInt(),
+                    videoDisplayWidth = state.video.displayWidth.toInt(),
+                    videoDisplayHeight = state.video.displayHeight.toInt(),
                     videoRotation = state.video.rotation,
                     videoHdr = state.video.hdr.toModel(),
+                    barsStatus = BlackBarsStatus.fromFfi(state.bars),
                     picture = PictureSettings.fromFfi(state.picture),
                     audioDelayMs = state.audioDelayMs,
                     subtitleDelayMs = state.subtitleDelayMs,
@@ -341,7 +354,7 @@ class PlayerController(
         )
         val restoredSound = soundStore.load()
         val restoredSubStyle = subtitleStore.load()
-        subtitleMinLift = 0
+        currentPlacement = FfiSubtitlePlacement(false, 100u, false, 0.0)
         _uiState.value = PlayerUiState(
             title = target.displayTitle,
             status = FfiPlaybackStatus.LOADING,
@@ -372,7 +385,7 @@ class PlayerController(
             if (!restoredSound.isDefault) {
                 runCatching { activeSession.setSound(restoredSound.toFfi()) }
             }
-            runCatching { activeSession.setSubtitleStyle(restoredSubStyle.toFfi(minLift = subtitleMinLift)) }
+            runCatching { activeSession.setSubtitleStyle(restoredSubStyle.toFfi()) }
 
             val startAt = if (target.startMs > 0L) {
                 FfiStartAt.Position(target.startMs.toULong())
@@ -545,6 +558,18 @@ class PlayerController(
         }
     }
 
+    fun addExternalAudioUri(uri: Uri) {
+        controlExecutor.execute {
+            val active = session ?: return@execute
+            runCatching {
+                val pfd = appContext.contentResolver.openFileDescriptor(uri, "r") ?: return@execute
+                val fd = pfd.detachFd()
+                val name = uri.lastPathSegment?.substringAfterLast('/')
+                active.addAudioFd(fd, name, null, null)
+            }
+        }
+    }
+
     fun setPicture(next: PictureSettings) {
         _uiState.update { it.copy(picture = next) }
         pictureStore.saveGeneral(next.general)
@@ -608,14 +633,22 @@ class PlayerController(
         setPicture(cur.copy(general = cur.general.copy(hardwareDecoding = enabled)))
     }
 
+    fun setCropBars(enabled: Boolean) {
+        val cur = _uiState.value.picture
+        if (cur.general.cropBars == enabled) return
+        setPicture(cur.copy(general = cur.general.copy(cropBars = enabled)))
+    }
+
     fun setSubtitlePlacement(belowPicture: Boolean, scalePercent: Int = 100, pictureOnTop: Boolean = false) {
-        val placement = FfiSubtitlePlacement(
+        val next = currentPlacement.copy(
             belowPicture = belowPicture,
             scalePercent = scalePercent.coerceIn(50, 400).toUInt(),
             pictureOnTop = pictureOnTop,
         )
+        if (next == currentPlacement) return
+        currentPlacement = next
         controlExecutor.execute {
-            runCatching { session?.setSubtitlePlacement(placement) }
+            runCatching { session?.setSubtitlePlacement(next) }
         }
     }
 
@@ -661,14 +694,14 @@ class PlayerController(
             when (val answer = subtitleGate.changed(System.currentTimeMillis())) {
                 SendGate.Answer.Send -> {
                     val latest = _uiState.value.subtitleStyle
-                    runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = subtitleMinLift)) }
+                    runCatching { session?.setSubtitleStyle(latest.toFfi()) }
                 }
                 is SendGate.Answer.Wait -> {
                     controlExecutor.schedule(
                         {
                             subtitleGate.due(System.currentTimeMillis())
                             val latest = _uiState.value.subtitleStyle
-                            runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = subtitleMinLift)) }
+                            runCatching { session?.setSubtitleStyle(latest.toFfi()) }
                         },
                         answer.delayMs,
                         TimeUnit.MILLISECONDS,
@@ -679,13 +712,13 @@ class PlayerController(
         }
     }
 
-    fun setSubtitleMinLift(minLiftPercent: Int) {
-        val clamped = minLiftPercent.coerceIn(0, 100)
-        if (clamped == subtitleMinLift) return
-        subtitleMinLift = clamped
+    fun setSubtitleMinLift(minLiftPercent: Double) {
+        val clamped = minLiftPercent.coerceIn(0.0, 100.0)
+        val next = currentPlacement.copy(minLift = clamped)
+        if (next == currentPlacement) return
+        currentPlacement = next
         controlExecutor.execute {
-            val latest = _uiState.value.subtitleStyle
-            runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = clamped)) }
+            runCatching { session?.setSubtitlePlacement(next) }
         }
     }
 
