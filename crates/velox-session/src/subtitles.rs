@@ -344,8 +344,39 @@ pub(crate) fn normalize_language_preference(value: &str) -> String {
     }
     // Strip region/encoding suffixes such as zh_CN.UTF-8 or en-US.
     let base = trimmed.split(['.', '@']).next().unwrap_or(trimmed);
-    if let Some(code) = language_alias(base) {
+    let lower = base.to_ascii_lowercase();
+    let mut subtags = lower.split(['-', '_']);
+    let primary = subtags.next().unwrap_or_default();
+    // Systems name Chinese as language, script and region. The script decides,
+    // and the region stands for it when there is none.
+    if matches!(primary, "zh" | "chi" | "zho" | "cmn" | "yue") {
+        let rest: Vec<&str> = subtags.collect();
+        let has = |names: &[&str]| rest.iter().any(|part| names.contains(part));
+        if has(&["hans"]) {
+            return "zh-hans".into();
+        }
+        if has(&["hant"]) {
+            return "zh-hant".into();
+        }
+        if has(&["cn", "sg"]) {
+            return "zh-hans".into();
+        }
+        if has(&["tw", "hk", "mo"]) {
+            return "zh-hant".into();
+        }
+    }
+    // Not file name tags: `hi` there means hearing impaired.
+    match primary {
+        "id" | "ind" => return "id".into(),
+        "hi" | "hin" => return "hi".into(),
+        _ => {}
+    }
+    if let Some(code) = language_alias(base).or_else(|| language_alias(primary)) {
         return code.to_lowercase();
+    }
+    // A two or three letter code is a language: its region is not another one.
+    if matches!(primary.len(), 2 | 3) && primary.bytes().all(|b| b.is_ascii_alphabetic()) {
+        return primary.to_string();
     }
     for part in base.split(['-', '_']) {
         if let Some(code) = language_alias(part) {
