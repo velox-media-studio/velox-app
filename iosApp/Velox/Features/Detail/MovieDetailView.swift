@@ -29,7 +29,7 @@ struct MovieDetailScreen: View {
         browse: any LibraryBrowseClient,
         initiallyShowQuality: Bool,
         zoomNamespace: Namespace.ID,
-        moreActions: LibraryMoreActions = [],
+        moreActions: LibraryMoreActions = LibraryMoreActions(),
         onPlay: @escaping (PlayerContext) -> Void
     ) {
         self.movieId = movieId
@@ -972,16 +972,15 @@ struct MovieDetailLoadedView: View {
         }
         .frame(maxWidth: isCompact ? .infinity : nil)
 
-        if moreActions.contains(.rematch) || moreActions.contains(.showInSource) || selectedVersion != nil {
+        if moreActions.rematch != nil || moreActions.showInSource != nil || selectedVersion != nil {
             LibraryMoreMenu(
-                supported: moreActions,
                 hasFileInfo: selectedVersion != nil,
                 palette: palette,
                 fillWidth: isCompact,
                 minWidth: isCompact ? nil : 52,
-                onRematch: {},
+                onRematch: moreActions.rematch,
                 onFileInfo: onOpenFileInfo,
-                onShowInSource: {}
+                onShowInSource: moreActions.showInSource
             )
             .frame(maxWidth: isCompact ? .infinity : nil)
         }

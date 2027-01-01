@@ -24,6 +24,29 @@ final class SettingsUITests: XCTestCase {
         element.tap()
     }
 
+    @MainActor
+    func testAboutOpensTheLicenseOfAComponent() {
+        let app = launch(["-uiCase", "settings", "-uiAppearance", "light", "-uiPrefs", "velox.uitest.settings"])
+        tap(app.buttons["settingsGear"].firstMatch)
+        let licenses = app.buttons["settingsLicenses"]
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 20))
+        for _ in 0..<4 where !licenses.isHittable { app.swipeUp() }
+        tap(licenses)
+        tap(app.buttons["license-mpv"])
+        XCTAssertTrue(app.buttons["licenseLGPL"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Copyright'"))
+            .firstMatch.waitForExistence(timeout: 8))
+    }
+
+    @MainActor
+    func testTheMovieMenuLeavesOutWhatIsNotMadeYet() {
+        let app = launch(["-uiPage", "detail", "-uiCase", "default"])
+        tap(app.buttons["moreButton"])
+        XCTAssertTrue(app.buttons["文件信息"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["改匹配"].exists)
+        XCTAssertFalse(app.buttons["在文件源里显示"].exists)
+    }
+
     /// From the library through settings to one source.
     @MainActor
     private func openSource() -> XCUIApplication {

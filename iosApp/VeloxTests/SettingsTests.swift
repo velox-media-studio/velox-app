@@ -304,3 +304,29 @@ struct SourceDetailTests {
         #expect(model.source == nil)
     }
 }
+
+@Test func licenseListNamesEveryComponentWithItsText() {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
+        .deletingLastPathComponent().appending(path: "Velox/Licenses.json")
+    let list = LicenseList.load(from: file)
+    let playback = list.group("playback").map(\.name)
+    for name in ["mpv", "FFmpeg", "libplacebo", "FriBidi", "MoltenVK"] {
+        #expect(playback.contains(name))
+    }
+    #expect(list.group("core").count > 100)
+    for component in list.components {
+        #expect(!component.texts.isEmpty, "\(component.name)")
+        #expect(component.texts.allSatisfy(list.texts.indices.contains), "\(component.name)")
+        #expect(!list.paragraphs(component).isEmpty, "\(component.name)")
+    }
+    #expect(list.components.filter(\.isPlaybackLGPL).map(\.name) == ["mpv", "FFmpeg", "libplacebo", "FriBidi"])
+}
+
+@Test func aboutDocumentsFollowTheInterfaceLanguage() {
+    let chinese = Locale(identifier: "zh-Hans")
+    let english = Locale(identifier: "en")
+    #expect(AboutLinks.privacy(chinese).absoluteString.hasSuffix("/docs/PRIVACY.zh-CN.md"))
+    #expect(AboutLinks.privacy(english).absoluteString.hasSuffix("/docs/PRIVACY.md"))
+    #expect(AboutLinks.help(chinese).absoluteString.hasSuffix("/docs/SUPPORT.zh-CN.md"))
+    #expect(AboutLinks.help(english).absoluteString.hasSuffix("/docs/SUPPORT.md"))
+}

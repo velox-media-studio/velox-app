@@ -321,10 +321,10 @@ nonisolated struct PlayerContext: Hashable, Sendable {
     var showTitle: String? = nil
 }
 
-nonisolated struct LibraryMoreActions: OptionSet, Sendable {
-    let rawValue: Int
-    static let rematch = LibraryMoreActions(rawValue: 1 << 0)
-    static let showInSource = LibraryMoreActions(rawValue: 1 << 1)
+/// What the "more" menu of a detail page can do; an item without an action is left out.
+struct LibraryMoreActions {
+    var rematch: (() -> Void)? = nil
+    var showInSource: (() -> Void)? = nil
 }
 
 nonisolated enum CastCuration {
