@@ -482,9 +482,9 @@ fn rematched(
     let Some(before) = record.written.get("told") else {
         return Ok(false);
     };
-    Ok(["tmdb", "imdb"].iter().any(|key| {
-        !before[*key].is_null() && !now[*key].is_null() && before[*key] != now[*key]
-    }))
+    Ok(["tmdb", "imdb"]
+        .iter()
+        .any(|key| !before[*key].is_null() && !now[*key].is_null() && before[*key] != now[*key]))
 }
 
 struct Incoming<'a> {
@@ -559,8 +559,7 @@ fn merge_entry(
 
     // Lists are replaced only while they are as this server left them.
     let may_replace = |record: &Record, key: &str, current: &Value| {
-        is_empty_list(current)
-            || (!manual && (guess || record.written.get(key) == Some(current)))
+        is_empty_list(current) || (!manual && (guess || record.written.get(key) == Some(current)))
     };
     if genre_table(owner).is_some() && !incoming.genres.is_empty() {
         let before = read_genres(conn, owner, id)?;
@@ -1258,8 +1257,8 @@ fn revert_entry(
         })
         // `title` (a season's aside) and `sort_title` cannot be null.
         .filter(|(column, before)| {
-            let required = column == "sort_title"
-                || column == "title" && !matches!(owner, Owner::Season);
+            let required =
+                column == "sort_title" || column == "title" && !matches!(owner, Owner::Season);
             !(required && before.is_null())
         })
         .collect();
@@ -1350,8 +1349,9 @@ impl VeloxDatabase {
                     images,
                 } => {
                     let listed = episode_files(entries, item_id);
-                    let moved =
-                        apply_show(&tx, source_id, item_id, folder, scrape, images, &listed, now)?;
+                    let moved = apply_show(
+                        &tx, source_id, item_id, folder, scrape, images, &listed, now,
+                    )?;
                     report.moved_shows += u64::from(moved);
                 }
                 ServerEntry::Season {
@@ -1382,16 +1382,16 @@ impl VeloxDatabase {
                     files,
                 } => {
                     let applied = apply_episode(
-                    &tx,
-                    source_id,
-                    item_id,
-                    series_id,
-                    *season_number,
-                    episode_numbers,
-                    scrape,
-                    images,
-                    files,
-                    now,
+                        &tx,
+                        source_id,
+                        item_id,
+                        series_id,
+                        *season_number,
+                        episode_numbers,
+                        scrape,
+                        images,
+                        files,
+                        now,
                     )?;
                     report.skipped_episodes += u64::from(!applied);
                 }
@@ -1529,7 +1529,10 @@ mod tests {
         for tenths in 1..=100u32 {
             let exact = f64::from(tenths) / 10.0;
             let off = f64::from_bits(exact.to_bits() + 1);
-            assert!(same_value(&Value::from(exact), &Value::from(off)), "{exact}");
+            assert!(
+                same_value(&Value::from(exact), &Value::from(off)),
+                "{exact}"
+            );
             let other = Value::from(exact + 0.1);
             assert!(!same_value(&Value::from(exact), &other), "{exact}");
         }

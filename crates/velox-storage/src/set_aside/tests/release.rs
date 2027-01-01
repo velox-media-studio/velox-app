@@ -148,3 +148,47 @@ fn a_pre_release_library_is_carried_before_it_is_upgraded() {
     assert_eq!(folder.set_aside().len(), 1);
     assert_eq!(number(&path, "PRAGMA user_version"), 2);
 }
+
+/// What the first start after an update costs the owner of a large library.
+#[test]
+#[ignore = "a timing, run with --release --nocapture"]
+fn upgrading_a_large_released_library() {
+    let folder = Folder::new();
+    let path = folder.database();
+    let mut connection = Connection::open(&path).unwrap();
+    connection
+        .pragma_update(None, "journal_mode", "WAL")
+        .unwrap();
+    schema::migrate_to_v1(&mut connection).unwrap();
+    connection.execute_batch(super::carry::LARGE).unwrap();
+    // The released build had worked off its search queue.
+    connection
+        .execute_batch("DELETE FROM search_dirty")
+        .unwrap();
+    drop(connection);
+    let before = folder.0.join("before.sqlite");
+    fs::copy(&path, &before).unwrap();
+
+    let started = std::time::Instant::now();
+    let mut connection = Connection::open(&path).unwrap();
+    schema::migrate(&mut connection).unwrap();
+    drop(connection);
+    let upgrade = started.elapsed();
+    assert_eq!(
+        super::carry::rows(&path, &before),
+        super::carry::rows(&before, &before)
+    );
+    let size = fs::metadata(&path).unwrap().len();
+
+    for what in ["first", "second"] {
+        let started = std::time::Instant::now();
+        drop(VeloxDatabase::open(&path).unwrap());
+        println!("{what} open: {} ms", started.elapsed().as_millis());
+    }
+    assert!(folder.set_aside().is_empty());
+    println!(
+        "upgraded {} MB in {} ms",
+        size / 1_000_000,
+        upgrade.as_millis()
+    );
+}

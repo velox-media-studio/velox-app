@@ -437,10 +437,7 @@ impl Import<'_> {
 
     async fn write(&mut self, entries: Vec<ServerEntry>) -> Result<(), Stop> {
         let source_id = self.source_id;
-        let report = blocking(self.db, move |db| {
-            db.apply_server_page(source_id, &entries)
-        })
-        .await?;
+        let report = blocking(self.db, move |db| db.apply_server_page(source_id, &entries)).await?;
         self.report.skipped_episodes += report.skipped_episodes;
         self.report.moved_shows += report.moved_shows;
         Ok(())

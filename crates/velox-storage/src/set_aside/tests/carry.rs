@@ -342,13 +342,16 @@ fn stops_midway() {
     set_aside_if_stale(Path::new(&path)).unwrap();
 }
 
+/// Makes one kind of old database at a path.
+type Build = fn(&Path);
+
 #[test]
 fn an_app_stopped_at_any_step_loses_nothing() {
     let steps = [
         "locked", "tables", "copying", "copied", "built", "keeping", "kept", "replaced",
     ];
     // Each kind of old database, and what carrying alone makes it.
-    let kinds: [(&str, fn(&Path), i32); 3] = [
+    let kinds: [(&str, Build, i32); 3] = [
         (
             "development version 2",
             |path| earlier(path, EARLIER[0].1, LIBRARY),
@@ -407,7 +410,7 @@ fn an_app_stopped_at_any_step_loses_nothing() {
 }
 
 /// 10,000 movies and 9,000 episodes, with what a scan and matching store.
-const LARGE: &str = "
+pub(super) const LARGE: &str = "
     INSERT INTO sources (kind, name, address, created_at_epoch_sec)
         VALUES ('webdav', 'One', 'a', 1);
     CREATE TEMP TABLE n AS WITH RECURSIVE c(i) AS

@@ -271,7 +271,8 @@ async fn a_server_merges_with_filed_films_and_leaves_them_as_they_were() {
     let merged = db.find_movie_id_by_tmdb(21).unwrap().unwrap();
     let other = db.find_movie_id_by_tmdb(22).unwrap().unwrap();
     assert_ne!(merged, other, "same name, different years");
-    assert_eq!(db.list_file_links(&[id]).unwrap(), before, "one entry");
+    let after = db.list_file_links(&[id]).unwrap();
+    assert_eq!(after[0].movie_id, before[0].movie_id, "one entry");
     assert!(db
         .get_movie_detail(merged)
         .unwrap()

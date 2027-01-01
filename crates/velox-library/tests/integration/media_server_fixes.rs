@@ -9,7 +9,7 @@ use velox_model::library::{
     LibraryFile, MovieDetail, SearchFile, SearchQuery, SearchScope, SourceInput, SourceKind,
 };
 use velox_storage::{CustomFilm, VeloxDatabase};
-use velox_test_support::{FakeFs, fdir};
+use velox_test_support::{fdir, FakeFs};
 
 use crate::common::{
     add_movie_folder, create_source, memory_db, nfo_bytes, pipeline_options, root_folders,
@@ -39,7 +39,10 @@ async fn folder_source(db: &Arc<VeloxDatabase>, files: &[(&str, u64)]) -> (u64, 
     add_movie_folder(&fs, "Films", files);
     root_folders(&fs, &["Films"]);
     scan(db, &fs, source).await;
-    assert!(!movies_of(db, source).is_empty(), "the folder's films are filed");
+    assert!(
+        !movies_of(db, source).is_empty(),
+        "the folder's films are filed"
+    );
     (source, fs)
 }
 
@@ -70,7 +73,11 @@ fn film(db: &VeloxDatabase, id: u64) -> MovieDetail {
 }
 
 fn people(detail: &MovieDetail) -> Vec<String> {
-    detail.people.iter().map(|c| c.person.name.clone()).collect()
+    detail
+        .people
+        .iter()
+        .map(|c| c.person.name.clone())
+        .collect()
 }
 
 fn set(app: &App, id: &str, key: &str, value: Value) {
@@ -131,12 +138,19 @@ async fn ratings_are_updated_and_restored_whatever_their_digits() {
             }
         };
         let db = memory_db();
-        let names: Vec<String> = (1..=100).map(|n| format!("Film {n} (2001).mkv")).collect();
+        // Numbered names would read as the episodes of a show.
+        let title = |n: u32| {
+            let letter = |i: u32| char::from(b'a' + i as u8);
+            format!("Tale qu{}{}o", letter(n / 26), letter(n % 26))
+        };
+        let names: Vec<String> = (1..=100)
+            .map(|n| format!("{} (2001).mkv", title(n)))
+            .collect();
         let files: Vec<(&str, u64)> = names.iter().map(|name| (name.as_str(), 5_000)).collect();
         let (local, _) = folder_source(&db, &files).await;
         let items = (1..=100)
             .map(|n| {
-                let mut item = movie(&format!("m{n}"), &format!("Film {n}"), 2001, None);
+                let mut item = movie(&format!("m{n}"), &title(n), 2001, None);
                 item["CommunityRating"] = json!(rating(n));
                 item
             })
@@ -144,7 +158,12 @@ async fn ratings_are_updated_and_restored_whatever_their_digits() {
         let app = jellyfin(Arc::clone(&db), items).await;
         app.import(true).await;
         for n in 1..=100 {
-            set(&app, &format!("m{n}"), "CommunityRating", json!(rating(101 - n)));
+            set(
+                &app,
+                &format!("m{n}"),
+                "CommunityRating",
+                json!(rating(101 - n)),
+            );
         }
         app.import(true).await;
         let mut found: Vec<f64> = movies_of(&db, local)
@@ -161,7 +180,11 @@ async fn ratings_are_updated_and_restored_whatever_their_digits() {
             .into_iter()
             .filter(|id| film(&db, *id).movie.rating.is_some())
             .collect();
-        assert!(kept.is_empty(), "round {round}: {} not restored", kept.len());
+        assert!(
+            kept.is_empty(),
+            "round {round}: {} not restored",
+            kept.len()
+        );
     }
 }
 
@@ -169,7 +192,12 @@ fn identify(app: &App, id: &str, name: &str, year: u32, tmdb: u64) {
     set(app, id, "Name", json!(name));
     set(app, id, "ProductionYear", json!(year));
     set(app, id, "ProviderIds", json!({"Tmdb": tmdb.to_string()}));
-    set(app, id, "Overview", json!(format!("Server text for {name}")));
+    set(
+        app,
+        id,
+        "Overview",
+        json!(format!("Server text for {name}")),
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -181,7 +209,10 @@ async fn a_new_match_on_the_server_updates_its_own_entry_in_place() {
     app.import(true).await;
     assert_eq!(movies_of(&app.db, app.source), [id]);
     let movie = film(&app.db, id).movie;
-    assert_eq!((movie.title.as_str(), movie.tmdb_id), ("Right Film", Some(12)));
+    assert_eq!(
+        (movie.title.as_str(), movie.tmdb_id),
+        ("Right Film", Some(12))
+    );
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -230,7 +261,12 @@ fn episodes_of(db: &VeloxDatabase, source: u64) -> Vec<(u32, u32)> {
         .list_file_links(&ids)
         .unwrap()
         .iter()
-        .flat_map(|link| link.episodes.iter().map(|e| e.episode_id).collect::<Vec<_>>())
+        .flat_map(|link| {
+            link.episodes
+                .iter()
+                .map(|e| e.episode_id)
+                .collect::<Vec<_>>()
+        })
         .map(|id| {
             let episode = db.get_episode(id).unwrap().unwrap();
             (episode.season_number, episode.episode_number)
@@ -483,7 +519,11 @@ async fn show_folder(db: &Arc<VeloxDatabase>) -> u64 {
     fs.set_folder("Shio no Koe", vec![fdir("Shio no Koe", "Season 1")]);
     root_folders(&fs, &["Shio no Koe"]);
     scan(db, &fs, source).await;
-    assert_eq!(episodes_of(db, source).len(), 2, "the folder's episodes are filed");
+    assert_eq!(
+        episodes_of(db, source).len(),
+        2,
+        "the folder's episodes are filed"
+    );
     source
 }
 
@@ -508,13 +548,22 @@ async fn the_same_files_are_the_same_show_and_episodes_in_either_order() {
                 .list_file_links(&ids)
                 .unwrap()
                 .iter()
-                .flat_map(|link| link.episodes.iter().map(|e| e.episode_id).collect::<Vec<_>>())
+                .flat_map(|link| {
+                    link.episodes
+                        .iter()
+                        .map(|e| e.episode_id)
+                        .collect::<Vec<_>>()
+                })
                 .collect();
             episodes.sort_unstable();
             episodes
         };
         assert_eq!(links(local).len(), 2, "server first: {server_first}");
-        assert_eq!(links(local), links(app.source), "server first: {server_first}");
+        assert_eq!(
+            links(local),
+            links(app.source),
+            "server first: {server_first}"
+        );
         let show = db.get_episode(links(local)[0]).unwrap().unwrap().show_id;
         let seasons = db.get_show_detail(show).unwrap().unwrap().seasons;
         assert_eq!(seasons.len(), 1, "server first: {server_first}");

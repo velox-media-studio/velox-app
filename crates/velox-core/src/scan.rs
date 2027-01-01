@@ -569,6 +569,9 @@ mod running_tests {
         assert!(running(false).covers(None, false), "a folder source");
         assert!(!running(false).covers(None, true), "a server");
         assert!(running(true).covers(None, true), "already a full import");
-        assert!(!running(true).covers(Some("Films"), false), "another folder");
+        assert!(
+            !running(true).covers(Some("Films"), false),
+            "another folder"
+        );
     }
 }
