@@ -125,6 +125,8 @@ final class PlaybackRecorder {
         }
         line.speed = speed
         let times = frames.drain()
+        (line.screenPotentialEDR, line.screenCurrentEDR) = screenEDR(model)
+        let screenShowsHdr = model.screenShowsHdr
         let speed = speed
         let file = URL.cachesDirectory.appending(path: "playback-record.jsonl")
 
@@ -157,6 +159,16 @@ final class PlaybackRecorder {
             for name in PlaybackRecordRules.properties {
                 line.player[name] = try? session.getPropertyString(name: name)
             }
+            let details = session.playbackDetails()
+            line.hdrTag = PlaybackRecordRules.hdrTag(
+                sourceIsHdr: details.badges.contains {
+                    switch $0 {
+                    case .dolbyVision, .hdr10Plus, .hdr10, .hlg: true
+                    default: false
+                    }
+                },
+                outputIsHdr: details.video?.outputIsHdr,
+                screenShowsHdr: screenShowsHdr)
             Self.writing.async { [line] in
                 var line = line
                 let fps = ["container-fps", "estimated-vf-fps"]
@@ -176,6 +188,18 @@ final class PlaybackRecorder {
         return model.layerHost.ownerView?.window?.screen.maximumFramesPerSecond ?? 0
         #else
         return model.layerHost.ownerView?.window?.screen?.maximumFramesPerSecond ?? 0
+        #endif
+    }
+
+    private func screenEDR(_ model: PlayerModel) -> (potential: Double?, current: Double?) {
+        #if os(iOS)
+        let screen = model.layerHost.ownerView?.window?.screen
+        return (screen.map { Double($0.potentialEDRHeadroom) }, screen.map { Double($0.currentEDRHeadroom) })
+        #else
+        let screen = model.layerHost.ownerView?.window?.screen
+        return (
+            screen.map { Double($0.maximumPotentialExtendedDynamicRangeColorComponentValue) },
+            screen.map { Double($0.maximumExtendedDynamicRangeColorComponentValue) })
         #endif
     }
 
