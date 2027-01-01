@@ -8,9 +8,9 @@ pub mod mpv_log;
 pub mod state;
 
 pub use adjust::{
-    placed_properties, AbLoop, AudioDetails, Deinterlace, FilterCommand, PictureSettings,
-    PlaybackDetails, SoundSettings, SubtitleBackground, SubtitlePlacement, SubtitleStyle,
-    VideoDetails, VideoFit, EQUALIZER_BANDS,
+    needs_light_rendering, placed_properties, AbLoop, AudioDetails, Deinterlace, FilterCommand,
+    PictureSettings, PlaybackDetails, SoundSettings, SubtitleBackground, SubtitlePlacement,
+    SubtitleStyle, VideoDetails, VideoFit, EQUALIZER_BANDS, LIGHT_RENDERING,
 };
 pub use bridge::{
     EndFileReason, MpvBridge, PlayerError, PlayerEvent, PlayerListener, PropertyFormat,

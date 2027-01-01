@@ -1,7 +1,7 @@
 //! Picture, sound, and subtitle settings, how they map to the player, and what
 //! the information panel reads back.
 
-use crate::config::SubtitleFont;
+use crate::config::{PlayerPlatform, SubtitleFont};
 use crate::state::{derive_video_info, parse_track_list, parse_video_params, HdrType, TrackType};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -595,6 +595,70 @@ impl PlaybackDetails {
             audio,
             container: text("file-format"),
             file_size: positive("file-size"),
+        }
+    }
+}
+
+/// What is written for a video too large to render the usual way: the cheap
+/// scalers, and none of the steps that cost a pass or memory of their own.
+pub const LIGHT_RENDERING: [(&str, &str); 8] = [
+    ("scale", "bilinear"),
+    ("dscale", "bilinear"),
+    ("cscale", "bilinear"),
+    ("correct-downscaling", "no"),
+    ("linear-downscaling", "no"),
+    ("sigmoid-upscaling", "no"),
+    ("dither", "no"),
+    ("hdr-compute-peak", "no"),
+];
+
+/// Whether a video needs [`LIGHT_RENDERING`]: it has more pixels a second
+/// than the platform renders well. An unknown frame rate counts as 60.
+pub fn needs_light_rendering(
+    platform: PlayerPlatform,
+    width: u32,
+    height: u32,
+    fps: Option<f64>,
+) -> bool {
+    let limit_fps = match platform {
+        PlayerPlatform::Macos | PlayerPlatform::Windows | PlayerPlatform::Linux => 120.0,
+        PlayerPlatform::Ios
+        | PlayerPlatform::Tvos
+        | PlayerPlatform::Android
+        | PlayerPlatform::HarmonyOs => 60.0,
+    };
+    let fps = fps
+        .filter(|fps| fps.is_finite() && *fps > 0.0)
+        .unwrap_or(60.0);
+    f64::from(width) * f64::from(height) * fps > 4096.0 * 2160.0 * limit_fps
+}
+
+#[cfg(test)]
+mod light_rendering_tests {
+    use super::{needs_light_rendering, PlayerPlatform};
+
+    #[test]
+    fn only_more_pixels_a_second_than_the_platform_limit_count() {
+        use PlayerPlatform::*;
+        for platform in [Ios, Tvos, Android, HarmonyOs] {
+            let needs = |w, h, fps| needs_light_rendering(platform, w, h, fps);
+            assert!(!needs(4096, 2160, Some(60.0)), "{platform:?}");
+            assert!(!needs(3840, 2160, Some(60.0)), "{platform:?}");
+            assert!(needs(4096, 2160, Some(61.0)), "{platform:?}");
+            assert!(needs(3840, 2160, Some(120.0)), "{platform:?}");
+            assert!(needs(7680, 4320, Some(24.0)), "{platform:?}");
+            // An unknown rate counts as 60.
+            assert!(!needs(4096, 2160, None), "{platform:?}");
+            assert!(needs(7680, 4320, None), "{platform:?}");
+        }
+        for platform in [Macos, Windows, Linux] {
+            let needs = |w, h, fps| needs_light_rendering(platform, w, h, fps);
+            assert!(!needs(4096, 2160, Some(120.0)), "{platform:?}");
+            assert!(needs(4096, 2160, Some(121.0)), "{platform:?}");
+            assert!(!needs(7680, 4320, Some(24.0)), "{platform:?}");
+            assert!(needs(7680, 4320, Some(120.0)), "{platform:?}");
+            assert!(!needs(4096, 2160, None), "{platform:?}");
+            assert!(needs(7680, 4320, None), "{platform:?}");
         }
     }
 }

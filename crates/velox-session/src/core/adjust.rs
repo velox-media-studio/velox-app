@@ -10,9 +10,9 @@ use super::player::Sent;
 use super::track_match::language_of;
 use super::*;
 use velox_player::{
-    config::subtitle_font, config::SubtitleFont, placed_properties, selected_subtitle,
-    HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitlePlacement, SubtitleStyle,
-    TrackType, VideoFit,
+    config::subtitle_font, config::SubtitleFont, needs_light_rendering, placed_properties,
+    selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitlePlacement,
+    SubtitleStyle, TrackType, VideoFit, LIGHT_RENDERING,
 };
 use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
@@ -54,6 +54,11 @@ pub(super) struct Adjust {
     loop_sent: [String; 2],
     /// Whether the player reads ahead for an embedded subtitle.
     reading_ahead: bool,
+    /// Light rendering was written for a file the player may still hold.
+    light_held: bool,
+    /// `hdr-compute-peak` changed in the config while light rendering was
+    /// held, and has yet to be written.
+    peak_owed: bool,
     next_send: u64,
     waiting: bool,
     jump_check: Option<u64>,
@@ -83,6 +88,8 @@ impl Adjust {
             stale: false,
             loop_sent: ["no".into(), "no".into()],
             reading_ahead: false,
+            light_held: false,
+            peak_owed: false,
             next_send: 0,
             waiting: false,
             jump_check: None,
@@ -368,9 +375,62 @@ impl<R: Clone> SessionCore<R> {
             self.adjust.jump_check = None;
             self.on_player_jump();
         }
+        self.sync_light_rendering();
         self.sync_loop();
         self.sync_read_ahead();
         self.sync_settings();
+    }
+
+    /// Writes [`LIGHT_RENDERING`] once for a load whose video is too large, as
+    /// soon as its tracks are known. Written as file-local options, so the
+    /// player takes them back when the file ends.
+    fn sync_light_rendering(&mut self) {
+        let platform = self.config.platform;
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        // Before the full answer the tracks may be those of the load before.
+        if attempt.light || attempt.phase != Phase::Loaded || !attempt.ready || attempt.unloaded {
+            return;
+        }
+        let large = attempt.mirror.tracks.iter().any(|track| {
+            track.track_type == TrackType::Video
+                && track.is_selected
+                && !track.is_album_art
+                && track
+                    .width
+                    .zip(track.height)
+                    .is_some_and(|(width, height)| {
+                        needs_light_rendering(platform, width, height, track.fps)
+                    })
+        });
+        if !large {
+            return;
+        }
+        attempt.light = true;
+        self.adjust.light_held = true;
+        for (name, value) in LIGHT_RENDERING {
+            self.set_property(&format!("file-local-options/{name}"), value.into());
+        }
+    }
+
+    /// Whether a changed config value has to wait: when the file ends the
+    /// player puts `hdr-compute-peak` back to what it was before the file,
+    /// which would undo a write made now.
+    pub(super) fn hold_for_light_rendering(&mut self, name: &str) -> bool {
+        let held = name == "hdr-compute-peak" && self.adjust.light_held;
+        self.adjust.peak_owed |= held;
+        held
+    }
+
+    /// A file has loaded, so what the one before held has been put back.
+    pub(super) fn release_light_rendering(&mut self) {
+        self.adjust.light_held = false;
+        if std::mem::take(&mut self.adjust.peak_owed) {
+            if let Some(value) = self.config.to_mpv_options().remove("hdr-compute-peak") {
+                self.set_property("hdr-compute-peak", value);
+            }
+        }
     }
 
     /// The player only knows the lines of an embedded subtitle that it has

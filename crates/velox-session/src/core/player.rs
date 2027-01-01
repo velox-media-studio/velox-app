@@ -469,7 +469,12 @@ impl<R: Clone> SessionCore<R> {
             seek.check_at = Some(self.now + SEEK_CHECK_MS);
         }
         self.player_file = PlayerFile::Loaded;
-        let Some(params) = attempt.loaded_with.take() else {
+        let params = attempt.loaded_with.take();
+        self.release_light_rendering();
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
+        let Some(params) = params else {
             return;
         };
         // Per-file load options replaced what was written while loading. A

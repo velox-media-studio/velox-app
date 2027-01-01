@@ -217,6 +217,8 @@ pub(super) struct Attempt<R> {
     pub mirror: Mirror,
     /// The full query of the loaded file was answered.
     pub ready: bool,
+    /// Light rendering has been written for this load.
+    pub light: bool,
     pub seek: Option<PendingSeek>,
     /// A seek asked for before we knew whether the file can seek.
     pub held_seek: Option<(SeekTarget, velox_player::SeekMode)>,
@@ -269,6 +271,7 @@ impl<R> Attempt<R> {
             loaded_with: None,
             mirror: Mirror::default(),
             ready: false,
+            light: false,
             seek: None,
             held_seek: None,
             end_bytes: None,
