@@ -14,7 +14,6 @@ use super::types::{
     FfiFolderSuggestions, FfiSourceDraft, FfiSourceInfo,
 };
 
-/// A connection in progress.
 /// More about why a media server attempt or source failed.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiServerFailure {
@@ -50,6 +49,7 @@ pub fn server_path_is_disc(path: String) -> bool {
     velox_core::is_disc_path(&path)
 }
 
+/// A connection in progress.
 #[derive(uniffi::Object)]
 pub struct FfiConnectAttempt {
     inner: CoreConnectAttempt,

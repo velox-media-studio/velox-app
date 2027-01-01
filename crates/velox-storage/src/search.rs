@@ -725,7 +725,8 @@ impl Search<'_> {
             .conn
             .prepare_cached(
                 "SELECT e.source_id, s.name, s.available, e.folder, e.name, e.is_dir,
-                        f.id, COALESCE(f.size_bytes, e.size_bytes), COALESCE(f.in_library, 0)
+                        f.id, COALESCE(f.size_bytes, e.size_bytes), COALESCE(f.in_library, 0),
+                        CASE WHEN f.display_name != '' THEN f.locator END
                  FROM search_entries e
                  CROSS JOIN sources s ON s.id = e.source_id
                  LEFT JOIN files f ON f.id = e.file_id
@@ -748,6 +749,7 @@ impl Search<'_> {
                         file_id: row.get::<_, Option<i64>>(6)?.map(|v| v as u64),
                         size_bytes: row.get::<_, i64>(7)?.max(0) as u64,
                         owner: None,
+                        open_path: row.get(9)?,
                     },
                     row.get::<_, bool>(8)?,
                 ))

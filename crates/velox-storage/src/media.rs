@@ -466,6 +466,14 @@ fn save_images_on(
     replace_images_on(conn, owner, images, now)
 }
 
+fn server_wrote(conn: &Connection, owner_type: &str, id: u64) -> Result<bool, StorageError> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT EXISTS (SELECT 1 FROM server_items WHERE owner_type = ?1 AND owner_id = ?2)",
+        )?
+        .query_row(params![owner_type, id as i64], |row| row.get(0))?)
+}
+
 fn external_ids_compatible(
     existing_tmdb: Option<u64>,
     existing_imdb: Option<&str>,
@@ -917,7 +925,9 @@ fn find_named_show(
     }
     let mut stmt = conn.prepare(
         "SELECT id, year FROM shows
-         WHERE title_search = ?1 AND tmdb_id IS NULL AND imdb_id IS NULL
+         WHERE title_search = ?1
+           AND ((tmdb_id IS NULL AND imdb_id IS NULL)
+             OR id IN (SELECT owner_id FROM server_items WHERE owner_type = 'show'))
          LIMIT 2",
     )?;
     let found = stmt
@@ -1044,6 +1054,14 @@ fn update_movie_from_scrape_if_allowed(
         (false, MatchOrigin::Auto) => !(!new_has_external && old_has_external),
         (false, MatchOrigin::Manual) => true,
     };
+    // A server's details outrank what file names alone say, and a local NFO or
+    // metadata service outranks them.
+    let allowed = match origin {
+        MatchOrigin::Auto if !manual && server_wrote(conn, "movie", movie_id)? => {
+            new_has_external || non_empty(scrape.overview.as_deref()).is_some()
+        }
+        _ => allowed,
+    };
     if !allowed {
         return Ok(false);
     }
@@ -1169,6 +1187,14 @@ fn update_show_from_scrape_if_allowed(
         (false, MatchOrigin::Auto) => !(!new_has_external && old_has_external),
         (false, MatchOrigin::Manual) => true,
     };
+    // A server's details outrank what file names alone say, and a local NFO or
+    // metadata service outranks them.
+    let allowed = match origin {
+        MatchOrigin::Auto if !manual && server_wrote(conn, "show", show_id)? => {
+            new_has_external || non_empty(scrape.overview.as_deref()).is_some()
+        }
+        _ => allowed,
+    };
     if !allowed {
         return Ok(false);
     }
@@ -1269,6 +1295,9 @@ mod access;
 mod complete;
 mod completion;
 mod detail;
+mod server;
+pub(crate) use server::revert_server_metadata;
+pub use server::{ServerEntry, ServerFile, ServerImageRef, ServerPlayed};
 mod write;
 
 pub(crate) use write::{

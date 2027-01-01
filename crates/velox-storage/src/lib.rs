@@ -37,6 +37,8 @@ mod wal;
 mod wall_filter;
 mod watched_paths;
 
+pub use media::{ServerEntry, ServerFile, ServerImageRef, ServerPlayed};
+
 pub use group_apply::{GroupApply, GroupLinkWrite, ShowByName};
 pub use image_cache::{CacheTarget, CachedFile};
 pub use media_info::{MediaInfoResult, MediaInfoTarget};

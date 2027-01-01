@@ -30,8 +30,8 @@ impl VeloxDatabase {
                 let has_atmos = row.get::<_, i64>(15)? != 0;
                 Ok(FileDetail {
                     available: file.missing_since_epoch_sec.is_none() && source_available,
-                    folder: folder_of_locator(&file.locator).to_string(),
-                    file_name: file_name_of_locator(&file.locator).to_string(),
+                    folder: folder_of_locator(file.shown_path()).to_string(),
+                    file_name: file_name_of_locator(file.shown_path()).to_string(),
                     resolution: resolution_bucket(file.metadata.width, file.metadata.height),
                     bit_rate_bps: effective_bit_rate(
                         file.metadata.size_bytes,
@@ -119,8 +119,8 @@ impl VeloxDatabase {
                     has_atmos,
                     part,
                 ) = row?;
-                let folder = folder_of_locator(&file.locator).to_string();
-                let file_name = file_name_of_locator(&file.locator).to_string();
+                let folder = folder_of_locator(file.shown_path()).to_string();
+                let file_name = file_name_of_locator(file.shown_path()).to_string();
                 let resolution = resolution_bucket(file.metadata.width, file.metadata.height);
                 let bit_rate_bps = effective_bit_rate(
                     file.metadata.size_bytes,
@@ -293,7 +293,9 @@ impl VeloxDatabase {
         let mut files_by_episode: HashMap<u64, Vec<EpisodeFile>> = HashMap::new();
         {
             let mut stmt = conn.prepare(
-                "SELECT ef.episode_id, lf.id, lf.locator, lf.duration_ms, s.name, s.available,
+                "SELECT ef.episode_id, lf.id,
+                        CASE WHEN lf.display_name != '' THEN lf.display_name ELSE lf.locator END,
+                        lf.duration_ms, s.name, s.available,
                         lf.width, lf.height, lf.hdr_format, lf.bit_rate_bps, lf.size_bytes,
                         ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec,
                         lf.source_id, lf.has_atmos

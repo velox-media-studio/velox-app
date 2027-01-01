@@ -221,16 +221,34 @@ pub(crate) fn flush_search_keys(conn: &Connection) -> Result<(), StorageError> {
     }
     {
         let mut stmt = tx.prepare_cached(
-            "SELECT f.id, f.source_id, f.locator, f.size_bytes FROM search_dirty d
-             CROSS JOIN files f ON f.id = d.id WHERE d.kind = ?1",
+            // A media server's paths are made of ids: its files are indexed by
+            // display name alone, and its folders not at all.
+            "SELECT f.id, f.source_id, f.locator, f.size_bytes, f.display_name,
+                    s.kind IN ('jellyfin', 'emby')
+             FROM search_dirty d
+             CROSS JOIN files f ON f.id = d.id
+             CROSS JOIN sources s ON s.id = f.source_id WHERE d.kind = ?1",
         )?;
-        let rows: Vec<(i64, i64, String, i64)> = stmt
+        let rows: Vec<(i64, i64, String, i64, String, bool)> = stmt
             .query_map([FILES], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                ))
             })?
             .collect::<Result<_, _>>()?;
         let mut entries = Entries::new(&tx);
-        for (id, source_id, locator, size) in rows {
+        for (id, source_id, locator, size, display_name, server) in rows {
+            if server {
+                if !display_name.is_empty() {
+                    entries.insert(source_id, &display_name, false, size, Some(id), false)?;
+                }
+                continue;
+            }
             entries.insert(source_id, &locator, false, size, Some(id), false)?;
             entries.ensure_folders(source_id, folder_of_locator(&locator), false)?;
         }

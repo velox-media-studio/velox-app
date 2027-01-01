@@ -348,6 +348,14 @@ pub(crate) async fn prepare(
         Some(file_id) => Some(file_id),
         None => file_record(core, source_id, &locator, &media, facts).await,
     };
+    // Only a media server knows a name other than the path.
+    if let Some(name) = core.manager.known_name(source_id, &locator) {
+        let (db, path) = (Arc::clone(&core.db), locator.clone());
+        let _ = tokio::task::spawn_blocking(move || {
+            db.set_display_name_if_empty(source_id, &path, &name)
+        })
+        .await;
+    }
     // Badges of a file that has been played go by its header, not its name.
     let mut media = media;
     match &mut media {

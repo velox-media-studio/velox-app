@@ -1,4 +1,4 @@
-//! Carries the library of a pre-release database into a new version 1 one.
+//! Carries the library of a pre-release database into a new one of its version.
 //!
 //! The new database is built beside the old one and takes its name only once it
 //! is complete and checked. The old one is copied, not moved, to the name it is
@@ -32,7 +32,10 @@ pub(super) fn carry(path: &Path, lock: Connection, kept: &Path) -> Result<(), St
     remove_unfinished(path);
     reached("locked");
     let building = with_suffix(path, BUILDING);
-    let reference = reference().map_err(text)?;
+    let version: i64 = lock
+        .query_row("PRAGMA user_version", [], |row| row.get(0))
+        .map_err(text)?;
+    let reference = reference(version).map_err(text)?;
     let objects = objects(&reference).map_err(text)?;
     // Such a table has to be rebuilt its own way, not copied.
     if let Some(object) = objects.iter().find(|o| is_virtual(&o.sql)) {
@@ -93,9 +96,13 @@ fn sync(path: &Path) -> Result<(), String> {
 }
 
 /// An empty database built the way a new library is.
-fn reference() -> Result<Connection, StorageError> {
+fn reference(version: i64) -> Result<Connection, StorageError> {
     let mut connection = Connection::open_in_memory()?;
-    schema::migrate_to_v1(&mut connection)?;
+    if version == 1 {
+        schema::migrate_to_v1(&mut connection)?;
+    } else {
+        schema::migrate(&mut connection)?;
+    }
     Ok(connection)
 }
 
@@ -295,12 +302,14 @@ fn finish(
                 .map_err(|error| format!("{}: {error}", object.name))?;
         }
     }
-    transaction
-        .pragma_update(None, "user_version", 1)
-        .map_err(text)?;
-    transaction
-        .pragma_update(None, "application_id", schema::RELEASED_V1_FINGERPRINT)
-        .map_err(text)?;
+    for pragma in ["user_version", "application_id"] {
+        let value: i64 = reference
+            .query_row(&format!("PRAGMA {pragma}"), [], |row| row.get(0))
+            .map_err(text)?;
+        transaction
+            .pragma_update(None, pragma, value)
+            .map_err(text)?;
+    }
     transaction.commit().map_err(text)?;
 
     let dangling = connection

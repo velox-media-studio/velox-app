@@ -176,22 +176,83 @@ New:
 Source states are the existing ones: `Online`, `Offline`, `WrongPassword`,
 `CertificateUntrusted`, `CertificateChanged`, `KeychainUnavailable`.
 
-## For the library and progress work
+## Library import
 
-- Scanning a server source still returns `UnsupportedSourceKind`. This is where
-  library import goes: list items through `velox-mediaserver`, not by walking
-  the filesystem.
-- Store each file with the locator in the table above. Use
-  `velox_sources::media_server::video_path` so that both sides agree.
-- Write the poster path to `images.source_path` and the image tag to
-  `images.source_etag`.
-- Playing a server file already creates a `files` row and saves local progress.
-  Its locator is ids, so any list that shows file names must take the title from
-  the library instead.
-- Browsing a server source records nothing for search. Search has to come from
-  the library entries.
+Scanning a Jellyfin or Emby source imports its items. It lists them through the
+API, one library at a time, and never walks the filesystem. The app calls the
+same scan interface and reads the same scan state as for other sources.
+
+### What is imported
+
+| Library | Imported |
+|---|---|
+| Movies | movies |
+| Shows | series, seasons, episodes (each kind listed for the whole library) |
+| Mixed (no type) | both |
+| Home videos and other video libraries | nothing |
+
+Discs, episodes without a file and episodes without a number are skipped. Pages
+hold 200 items; a page that times out is asked again at half the size.
+
+### Storage (schema version 2)
+
+- `files.display_name`: `Title (Year).mkv` for server files, empty otherwise.
+  Every file name shown or searched comes from it. Ids are never shown.
+- `server_items`: which library item each server item became, with the values
+  the entry had before this server wrote to it and the values it wrote.
+- `server_play_states`: the playback state last seen on the server.
+
+Server files have `probed = 1`: their media information and tracks come from the
+server. Posters and backdrops are `images` rows with `source_path` and
+`source_etag`.
+
+Version 2 is not released. It has its own fingerprint, so that a database made
+by an earlier development build is carried into a new one.
+
+### Merging
+
+An item joins the entry with the same TMDB or IMDb id, otherwise the same title
+and year. Without a year, the rules for files named by hand apply.
+
+Whose details count: the user's manual choice, then a local NFO, then the
+server, then the file name. So a server:
+
+- replaces details of an entry only known by its file names;
+- otherwise fills empty fields only, and may later update what it wrote itself;
+- never changes which item a manually matched file belongs to.
+
+With two servers, the first one to fill a field keeps it. Server images rank
+below local images and TMDB images.
+
+Removing a server source restores every value it wrote that is still unchanged,
+and removes its images.
+
+### Missing items and refreshing
+
+The first scan and a scan the user starts list everything. An automatic scan
+asks for items saved since the last import, less 10 minutes, then lists ids only
+to find deletions.
+
+Files are marked missing only after a library was listed to the end with no
+skipped entry. A library that suddenly lists nothing marks nothing, as for
+folders.
+
+Cancelling or losing the connection keeps what was imported. The next scan does
+it all again and finishes.
+
+### Playback state
+
+The first time a file is imported, the server's watched flag and position are
+copied to local progress. If both sides have them, the newer one wins; a local
+state without a time loses. Nothing is written to the server. Progress of server
+files never goes to iCloud.
+
+## For the progress work
+
+- `server_play_states` has the last state seen on the server and a flag for a
+  local change not yet sent. Import never sets or clears the flag.
+- A change of playback state does not change an item's save date, so the
+  incremental listing above does not see it.
 - `SourceManager::media_server(source_id)` gives the server of a source. Make
   every API call through `MediaServerFileSystem::request`, which signs in again
-  when the token is rejected. Server progress does not go to iCloud.
-- Where the core shows or matches a file by name it asks
-  `velox_core::names::file_name`. A stored display name plugs in there.
+  when the token is rejected.

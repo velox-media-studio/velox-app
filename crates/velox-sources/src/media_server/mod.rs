@@ -32,7 +32,10 @@ use crate::secret::{Secret, SecretService};
 use paths::{
     decode_id, display_name, encode_id, entry, item_entries, parse_leaf, subtitle_files, Leaf,
 };
-pub use paths::{image_path, is_disc_path, video_path, ServerImage};
+pub use paths::{
+    image_path, is_disc_path, library_folder, library_versions, video_path, LibraryVersion,
+    ServerImage,
+};
 
 const PAGE_SIZE: u32 = 200;
 const MAX_KNOWN_ENTRIES: usize = 20_000;
