@@ -32,6 +32,7 @@ APPLE_GENERATED_SWIFT = APPLE_DESIGN_ROOT / "ThemeTokens.generated.swift"
 APPLE_ACCENT_COLORSET = (
     REPO_ROOT / "apps" / "apple" / "Velox" / "Assets.xcassets" / "AccentColor.colorset" / "Contents.json"
 )
+APPLE_LAUNCH_COLORSET = APPLE_ACCENT_COLORSET.parent.parent / "LaunchBackground.colorset" / "Contents.json"
 
 ANDROID_THEME_ROOT = REPO_ROOT / "apps" / "android" / "shared" / "kotlin" / "ui" / "theme"
 ANDROID_GENERATED_KT = ANDROID_THEME_ROOT / "ThemeTokens.generated.kt"
@@ -680,6 +681,30 @@ def render_apple_accent_colorset(tokens: dict[str, Any]) -> str:
     return json.dumps(payload, indent=2) + "\n"
 
 
+def render_apple_launch_colorset(tokens: dict[str, Any]) -> str:
+    """The colour behind the launch screen's mark: the page background."""
+
+    def entry(mode: str) -> dict[str, Any]:
+        c = tokens["modes"][mode]["colors"]["background"]
+        obj: dict[str, Any] = {}
+        if mode == "dark":
+            obj["appearances"] = [{"appearance": "luminosity", "value": "dark"}]
+        obj["color"] = {
+            "color-space": "srgb",
+            "components": {
+                "alpha": f"{c.a:.3f}",
+                "blue": f"0x{c.b:02X}",
+                "green": f"0x{c.g:02X}",
+                "red": f"0x{c.r:02X}",
+            },
+        }
+        obj["idiom"] = "universal"
+        return obj
+
+    payload = {"colors": [entry("light"), entry("dark")], "info": {"author": "xcode", "version": 1}}
+    return json.dumps(payload, indent=2) + "\n"
+
+
 # ----------------------------- Android emitters -----------------------------
 
 def render_android_kt(tokens: dict[str, Any]) -> str:
@@ -1201,6 +1226,7 @@ def expected_generated_files(
         prototype_html_path: render_prototype_html(tokens, current_html, prototype_html_path),
         APPLE_GENERATED_SWIFT: render_apple_swift(tokens),
         APPLE_ACCENT_COLORSET: render_apple_accent_colorset(tokens),
+        APPLE_LAUNCH_COLORSET: render_apple_launch_colorset(tokens),
         ANDROID_GENERATED_KT: render_android_kt(tokens),
         ANDROID_COLORS_LIGHT: render_android_colors_xml(light["background"]),
         ANDROID_COLORS_DARK: render_android_colors_xml(dark["background"]),

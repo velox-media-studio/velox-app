@@ -83,6 +83,9 @@ class ThemeColorAndValidationTests(unittest.TestCase):
         accent = json.loads(theme.render_apple_accent_colorset(tokens))
         self.assertEqual(accent["colors"][0]["color"]["components"]["red"], "0x8A")
         self.assertEqual(accent["colors"][1]["color"]["components"]["red"], "0xFF")
+        launch = json.loads(theme.render_apple_launch_colorset(tokens))
+        self.assertEqual(launch["colors"][0]["color"]["components"]["red"], "0xF5")
+        self.assertEqual(launch["colors"][1]["color"]["components"]["red"], "0x0A")
 
         # Android Kotlin + XML
         kt_src = theme.render_android_kt(tokens)

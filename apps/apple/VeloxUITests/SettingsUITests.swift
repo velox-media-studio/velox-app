@@ -154,6 +154,18 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
+    func testTheLaunchCoverGivesWayToTheFirstPage() {
+        var app = launch(["-uiCase", "nosources", "-launchCover"])
+        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+        app.terminate()
+        app = launch(["-uiCase", "default", "-launchCover"])
+        tap(app.buttons["settingsGear"].firstMatch)
+        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+    }
+
+    @MainActor
     func testFirstRunAddsAShareAndStartsScanning() {
         let app = launch(["-uiCase", "nosources", "-uiAppearance", "dark"])
         XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))

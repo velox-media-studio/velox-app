@@ -94,6 +94,7 @@ struct RootView: View {
                     .zIndex(20)
             }
         }
+        .modifier(LaunchCoverModifier(model: app, facts: launchFacts))
         .onChange(of: wantsFirstRun, initial: true) { updateFirstRun() }
         .onChange(of: layoutIsHeld) { updateFirstRun() }
         .onChange(of: selectedTab) { old, new in
@@ -173,6 +174,23 @@ struct RootView: View {
             return true
         }
         #endif
+    }
+
+    private var launchFacts: LaunchCover.Facts {
+        var facts = LaunchCover.Facts()
+        if let core = CoreBootstrap.host, case .failed = core.state { facts.coreFailed = true }
+        facts.playerPresented = app.playerPresented
+        switch selectedTab {
+        case .library, .category: break
+        case .sources, .source, .search, .settings: facts.startsElsewhere = true
+        }
+        #if !os(macOS)
+        if settingsOver != nil { facts.startsElsewhere = true }
+        #endif
+        facts.sourcesLoaded = app.sources.store.loaded
+        facts.firstRun = wantsFirstRun == true
+        facts.libraryAnswered = wantsFirstRun == false && app.library.phase != .loading
+        return facts
     }
 
     // MARK: First run
