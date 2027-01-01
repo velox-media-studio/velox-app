@@ -7036,67 +7036,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Das Passwort liegt nur im System-Schlüsselbund. Der Wiedergabefortschritt bleibt vorerst auf diesem Gerät und wird nicht auf den Server geschrieben."
+            "value": "Das Passwort liegt nur im System-Schlüsselbund. Wo du aufgehört hast und was du gesehen hast, wird mit dem Server synchronisiert."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The password is kept only in the system keychain. Watch progress stays on this device for now and is not written to the server."
+            "value": "The password is kept only in the system keychain. Where you stopped and what you have watched are synced with the server."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La contraseña se guarda solo en el llavero del sistema. Por ahora, el progreso de reproducción se queda en este dispositivo y no se escribe en el servidor."
+            "value": "La contraseña se guarda solo en el llavero del sistema. Dónde lo dejaste y lo que ya has visto se sincronizan con el servidor."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le mot de passe reste dans le trousseau du système. Pour l’instant, la progression reste sur cet appareil et n’est pas écrite sur le serveur."
+            "value": "Le mot de passe reste dans le trousseau du système. L’endroit où vous vous êtes arrêté et ce que vous avez vu sont synchronisés avec le serveur."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "La password resta solo nel portachiavi di sistema. Per ora i progressi restano su questo dispositivo e non vengono scritti sul server."
+            "value": "La password resta solo nel portachiavi di sistema. Il punto in cui ti sei fermato e ciò che hai visto vengono sincronizzati con il server."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "パスワードはシステムのキーチェーンにのみ保存されます。視聴の進み具合は今のところこのデバイスにだけ記録され、サーバには書き込まれません。"
+            "value": "パスワードはシステムのキーチェーンにのみ保存されます。どこまで見たか、見たかどうかはサーバと同期されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "암호는 시스템 키체인에만 보관됩니다. 시청 위치는 현재 이 기기에만 기록되며 서버에는 쓰지 않습니다."
+            "value": "암호는 시스템 키체인에만 보관됩니다. 어디까지 봤는지와 시청 여부는 서버와 동기화됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "A senha fica apenas nas chaves do sistema. Por enquanto, o progresso fica neste dispositivo e não é gravado no servidor."
+            "value": "A senha fica apenas nas chaves do sistema. Onde você parou e o que já assistiu são sincronizados com o servidor."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пароль хранится только в связке ключей системы. Прогресс просмотра пока остаётся на этом устройстве и не записывается на сервер."
+            "value": "Пароль хранится только в связке ключей системы. Место остановки и отметки о просмотре синхронизируются с сервером."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "密码只存在系统钥匙串里。观看进度目前只记在这台设备上，不会写回服务器。"
+            "value": "密码只存在系统钥匙串里。看到哪、看没看过会和服务器同步。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "密碼只存在系統鑰匙圈裡。觀看進度目前只記在這部裝置上，不會寫回伺服器。"
+            "value": "密碼只存在系統鑰匙圈裡。看到哪、看過沒有會和伺服器同步。"
           }
         }
       }

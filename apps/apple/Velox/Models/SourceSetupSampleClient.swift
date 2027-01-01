@@ -63,6 +63,10 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
         if sources.caseName.hasSuffix("server-moved") {
             return .addressChanged(address: "https://192.168.1.31:8920")
         }
+        return nil
+    }
+
+    func editFailure(source: UInt64) async -> ServerFailure? {
         guard let address = locked({ failedAddresses[source] }) else { return nil }
         return Self.failure(at: address)
     }
@@ -175,6 +179,7 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
         SampleOperation<Void>(delay: .milliseconds(700)) {
             let item = try await self.sources.sources().first { $0.id == source }
             guard let item else { throw SourceError.sourceRemoved }
+            self.locked { self.failedAddresses[source] = nil }
             let draft = SourceDraft(
                 kind: item.kind, address: update.address ?? item.displayAddress,
                 username: update.username ?? item.username,

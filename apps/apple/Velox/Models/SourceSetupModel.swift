@@ -324,7 +324,7 @@ final class SourceSetupModel {
                 self.isConnecting = false
                 self.finish(.saved(source, scanning: false))
             } catch {
-                let failure = await self?.client.serverFailure(source: source.id)
+                let failure = await self?.client.editFailure(source: source.id)
                 await self?.failedToConnect(error, draft: draft, generation: current, failure: failure)
             }
         }
@@ -695,6 +695,11 @@ final class SourceSetupModel {
         nearbyTask?.cancel()
         searchTimer?.cancel()
         searching = false
+    }
+
+    /// The libraries listed while picking them, by name.
+    var libraryEntries: [FolderEntry] {
+        folders.filter(\.isLibrary).map { FolderEntry(name: $0.name, path: $0.path, isFolder: true) }
     }
 
     private func finish(_ outcome: SetupOutcome) {

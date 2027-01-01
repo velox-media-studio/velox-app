@@ -767,7 +767,7 @@ struct MovieDetailLoadedView: View {
                 trackRows(.dark, divided: false)
             }
             PanelHeader(textKey: "detail.file")
-            PanelFileRow(version: selectedVersion, palette: .dark)
+            PanelFileRow(version: selectedVersion, title: detail.movie.title, palette: .dark)
         }
         .padding(8)
         .veloxGlass(cornerRadius: VeloxRadius.panel, level: .panel)
@@ -1439,6 +1439,8 @@ struct TrackRow: View {
 struct PanelFileRow: View {
     @Environment(AppModel.self) private var app: AppModel?
     let version: MovieVersion?
+    /// What a server file is called: its path is made of ids.
+    let title: String
     let palette: VeloxPalette
     @Environment(\.locale) private var locale
 
@@ -1461,7 +1463,7 @@ struct PanelFileRow: View {
 
     private var fileName: String {
         guard let version else { return "—" }
-        let shown = app?.sources.shownFile(version.file, title: version.sourceName)
+        let shown = app?.sources.shownFile(version.file, title: title)
         return shown?.name ?? MovieDetailScreen.fileName(version.file.locator)
     }
 

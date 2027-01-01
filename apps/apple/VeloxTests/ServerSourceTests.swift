@@ -29,6 +29,42 @@ private func defaults() -> UserDefaults {
         #expect(book.name(of: FolderRef(sourceId: 11, path: "p\(SourceNameBook.limit)")) != nil)
     }
 
+    @Test func aRemovedSourceLeavesNoNamesBehind() {
+        let store = defaults()
+        let book = SourceNameBook(defaults: store)
+        let server = { (id: UInt64) in
+            SourceItem(
+                id: id, kind: .jellyfin, name: "s", displayAddress: "a", username: nil,
+                state: .online, checkOnOpen: false)
+        }
+        book.note([server(1), server(11)])
+        for source in [UInt64(1), 11] {
+            book.learn([FolderEntry(name: "Shows", path: "7be204", isFolder: true)], source: source)
+        }
+        // A new launch, and source 1 is not in the list any more.
+        let later = SourceNameBook(defaults: store)
+        later.note([server(11)])
+        #expect(later.name(of: FolderRef(sourceId: 1, path: "7be204")) == nil)
+        #expect(later.name(of: FolderRef(sourceId: 11, path: "7be204")) == "Shows")
+        #expect(store.stringArray(forKey: "sources.servers") == ["11"])
+        #expect(store.stringArray(forKey: "sources.serverNameOrder") == ["11/7be204"])
+        later.note([])
+        #expect(store.stringArray(forKey: "sources.servers") == [])
+        #expect(store.dictionary(forKey: "sources.serverNames")?.isEmpty == true)
+    }
+
+    @Test func librariesKeepTheirNamesUntilTheServerAnswers() async {
+        let book = SourceNameBook(defaults: defaults())
+        book.learn([FolderEntry(name: "Kept", path: "0a1b", isFolder: true)], source: SampleSourcesClient.jellyfinID)
+        let sources = SampleSourcesClient(caseName: "default")
+        let model = SourceDetailModel(
+            id: SampleSourcesClient.jellyfinID, store: SourcesStore(client: sources),
+            setup: SampleSourceSetupClient(sources: sources), locale: Locale(identifier: "en"), names: book)
+        await model.store.reload()
+        #expect(model.folderName("0a1b") == "Kept")
+        #expect(model.folderName("9f9f") == SourceNameBook.unknown)
+    }
+
     @Test func theDeviceNameIsOnlyEverTheKindOfDevice() {
         #expect(["iPhone", "iPad", "Mac"].contains(DeviceName.generic))
     }
@@ -115,6 +151,34 @@ private func defaults() -> UserDefaults {
         let model = detail("settings-server-moved")
         await model.load()
         #expect(model.serverFailure == .addressChanged(address: "https://192.168.1.31:8920"))
+    }
+
+    @Test func aWrongPasswordAtTheNewAddressIsSaidAsSuch() async {
+        let model = detail("settings-server-moved")
+        await model.load()
+        model.editConnection()
+        guard let form = model.sheet else { return #expect(Bool(false), "no form") }
+        form.address = "192.168.1.22:8096"
+        form.password = "mistyped"
+        form.connect()
+        await form.connectTask?.value
+        #expect(form.problem == .wrongPassword)
+        form.discard()
+    }
+
+    @Test func aFailedEditSaysNothingAboutTheSavedSource() async {
+        let model = detail("settings")
+        await model.load()
+        model.editConnection()
+        guard let form = model.sheet else { return #expect(Bool(false), "no form") }
+        form.address = "192.168.1.40:8096"
+        form.password = "velox"
+        form.connect()
+        await form.connectTask?.value
+        #expect(form.problem != nil)
+        await model.load()
+        #expect(model.serverFailure == nil)
+        form.discard()
     }
 
     @Test func nothingIsOfferedToAddWithoutAUsableLibrary() async {

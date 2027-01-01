@@ -98,7 +98,7 @@
   "add_source.a.searching": "ネットワーク上のサーバーを検索中",
   "add_source.a.server": "メディアサーバー",
   "add_source.a.server.address": "サーバーのアドレス",
-  "add_source.a.server.note": "パスワードはシステムのキーチェーンにのみ保存されます。視聴の進み具合は今のところこのデバイスにだけ記録され、サーバには書き込まれません。",
+  "add_source.a.server.note": "パスワードはシステムのキーチェーンにのみ保存されます。どこまで見たか、見たかどうかはサーバと同期されます。",
   "add_source.a.server.password.optional": "空欄でもかまいません",
   "add_source.a.server.text": "Jellyfin、Emby",
   "add_source.a.share": "ネットワーク共有",

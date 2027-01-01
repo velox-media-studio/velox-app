@@ -157,6 +157,13 @@ final class SourcesSession {
         store.state.source(source)?.kind.isMediaServer ?? names.isServer(source)
     }
 
+    /// Keeps the names of the libraries seen while adding a server or changing
+    /// its libraries, for when it cannot be reached.
+    func learnLibraries(of setup: SourceSetupModel, _ outcome: SetupOutcome) {
+        guard case .saved(let source, _) = outcome, source.kind.isMediaServer else { return }
+        names.learn(setup.libraryEntries, source: source.id)
+    }
+
     /// What a folder is called. The path of a server folder is never shown.
     func displayName(of folder: FolderRef) -> String {
         if folder.isRoot { return store.state.source(folder.sourceId).map(strings.sourceName) ?? "" }

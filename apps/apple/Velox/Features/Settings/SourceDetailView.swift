@@ -26,7 +26,8 @@ struct SourceDetailView: View {
         .task {
             guard model == nil, let setup = app.sources.setupClient else { return }
             app.sources.store.start()
-            let model = SourceDetailModel(id: id, store: app.sources.store, setup: setup, locale: app.locale)
+            let model = SourceDetailModel(id: id, store: app.sources.store, setup: setup, locale: app.locale,
+                names: app.sources.names)
             self.model = model
             await model.load()
             guard let action = SettingsStart.initial.action else { return }
@@ -231,7 +232,10 @@ private struct SourceDetailContent: View {
         Button {
             model.editConnection()
         } label: {
-            SettingsRow(title: strings(key)) { SettingsValue(text: value) }
+            let address = key == "address"
+            SettingsRow(title: strings(key), shortTitle: address) {
+                SettingsValue(text: value, singleLine: address)
+            }
         }
         .buttonStyle(.plain)
         .accessibilityIdentifier("source-\(key)")

@@ -113,6 +113,7 @@ struct AddSourceSheet: View {
         }
         .onChange(of: model.outcome) { _, outcome in
             guard let outcome else { return }
+            session.learnLibraries(of: model, outcome)
             if let onFinish { onFinish(outcome) } else { session.finishAdding(outcome) }
         }
         .onChange(of: model.page) { focus = nil }

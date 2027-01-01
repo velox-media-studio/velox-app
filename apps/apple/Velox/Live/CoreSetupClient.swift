@@ -54,6 +54,10 @@ nonisolated final class CoreSourceSetupClient: SourceSetupClient {
         (try? await host.openServices())?.sources.serverFailure(sourceId: source).map(ServerFailure.init)
     }
 
+    func editFailure(source: UInt64) async -> ServerFailure? {
+        (try? await host.openServices())?.sources.editFailure(sourceId: source).map(ServerFailure.init)
+    }
+
     func rename(source: UInt64, name: String) async throws {
         let services = try await host.openServices()
         try await coreCall { try await services.sources.rename(sourceId: source, name: name) }

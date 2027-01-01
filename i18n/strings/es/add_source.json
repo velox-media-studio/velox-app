@@ -98,7 +98,7 @@
   "add_source.a.searching": "Buscando servidores en tu red",
   "add_source.a.server": "Servidor multimedia",
   "add_source.a.server.address": "Dirección del servidor",
-  "add_source.a.server.note": "La contraseña se guarda solo en el llavero del sistema. Por ahora, el progreso de reproducción se queda en este dispositivo y no se escribe en el servidor.",
+  "add_source.a.server.note": "La contraseña se guarda solo en el llavero del sistema. Dónde lo dejaste y lo que ya has visto se sincronizan con el servidor.",
   "add_source.a.server.password.optional": "Puede dejarse vacía",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Recurso compartido en red",

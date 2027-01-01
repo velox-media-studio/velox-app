@@ -48,11 +48,27 @@ final class SourceNameBook {
 
     func isServer(_ source: UInt64) -> Bool { servers.contains(String(source)) }
 
+    /// Takes the whole list of sources: what was kept for a server that is no
+    /// longer in it is dropped.
     func note(_ sources: [SourceItem]) {
         let found = Set(sources.filter(\.kind.isMediaServer).map { String($0.id) })
-        guard !found.isSubset(of: servers) else { return }
-        servers.formUnion(found)
+        guard found != servers else { return }
+        let gone = servers.subtracting(sources.map { String($0.id) })
+        let updated = servers.union(found).subtracting(gone)
+        if !gone.isEmpty { forget(gone) }
+        guard updated != servers else { return }
+        servers = updated
         defaults.set(Array(servers), forKey: "sources.servers")
+    }
+
+    private func forget(_ sources: Set<String>) {
+        let kept = order.filter { key in !sources.contains(String(key.prefix { $0 != "/" })) }
+        guard kept.count != order.count else { return }
+        let dropped = Set(order).subtracting(kept)
+        dropped.forEach { names[$0] = nil }
+        order = kept
+        defaults.set(names, forKey: "sources.serverNames")
+        defaults.set(order, forKey: "sources.serverNameOrder")
     }
 
     private func key(_ folder: FolderRef) -> String { "\(folder.sourceId)/\(folder.path)" }

@@ -98,7 +98,7 @@
   "add_source.a.searching": "Ricerca di server sulla rete",
   "add_source.a.server": "Server multimediale",
   "add_source.a.server.address": "Indirizzo del server",
-  "add_source.a.server.note": "La password resta solo nel portachiavi di sistema. Per ora i progressi restano su questo dispositivo e non vengono scritti sul server.",
+  "add_source.a.server.note": "La password resta solo nel portachiavi di sistema. Il punto in cui ti sei fermato e ciò che hai visto vengono sincronizzati con il server.",
   "add_source.a.server.password.optional": "Può restare vuota",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Condivisione di rete",

@@ -98,7 +98,7 @@
   "add_source.a.searching": "Procurando servidores na sua rede",
   "add_source.a.server": "Servidor de mídia",
   "add_source.a.server.address": "Endereço do servidor",
-  "add_source.a.server.note": "A senha fica apenas nas chaves do sistema. Por enquanto, o progresso fica neste dispositivo e não é gravado no servidor.",
+  "add_source.a.server.note": "A senha fica apenas nas chaves do sistema. Onde você parou e o que já assistiu são sincronizados com o servidor.",
   "add_source.a.server.password.optional": "Pode ficar em branco",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Compartilhamento de rede",

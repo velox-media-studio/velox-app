@@ -143,6 +143,7 @@ extension ConnectAttempt {
 
 extension SourceSetupClient {
     nonisolated func serverFailure(source: UInt64) async -> ServerFailure? { nil }
+    nonisolated func editFailure(source: UInt64) async -> ServerFailure? { nil }
     nonisolated func setDeviceName(_ name: String) async {}
     nonisolated func localNetworkDenied() async -> Bool { false }
 }
@@ -164,6 +165,9 @@ nonisolated protocol SourceSetupClient: Sendable {
 
     /// Why a saved media server could not be used.
     func serverFailure(source: UInt64) async -> ServerFailure?
+    /// Why the last `updateConnection` of a source failed. Says nothing about
+    /// the saved source.
+    func editFailure(source: UInt64) async -> ServerFailure?
 
     func rename(source: UInt64, name: String) async throws
     /// Verifies and then saves a new address or login. Cancelling while it

@@ -49,6 +49,8 @@ final class SourceDetailModel {
     let store: SourcesStore
     let setup: any SourceSetupClient
     let strings: SettingsStrings
+    /// Library names kept from before, shown until the server answers.
+    @ObservationIgnored private let names: SourceNameBook?
 
     /// `nil` until read.
     private(set) var rules: [LibraryFolderRule]?
@@ -69,7 +71,8 @@ final class SourceDetailModel {
 
     @ObservationIgnored private(set) var task: Task<Void, Never>?
 
-    init(id: UInt64, store: SourcesStore, setup: any SourceSetupClient, locale: Locale) {
+    init(id: UInt64, store: SourcesStore, setup: any SourceSetupClient, locale: Locale, names: SourceNameBook? = nil) {
+        self.names = names
         self.id = id
         self.store = store
         self.setup = setup
@@ -93,13 +96,15 @@ final class SourceDetailModel {
         serverFailure = await setup.serverFailure(source: id)
         if let found = try? await setup.suggestFolders(source: id).result() {
             libraryNames = Dictionary(found.items.map { ($0.path, $0.name) }, uniquingKeysWith: { first, _ in first })
+            names?.learn(found.items.map { FolderEntry(name: $0.name, path: $0.path, isFolder: true) }, source: id)
         }
     }
 
     /// What a folder or library in the media library is called.
     func folderName(_ path: String) -> String {
         guard isServer, !path.isEmpty else { return strings.folderName(path) }
-        return libraryNames[path] ?? SourceNameBook.unknown
+        return libraryNames[path] ?? names?.name(of: FolderRef(sourceId: id, path: path))
+            ?? SourceNameBook.unknown
     }
 
     private func perform(_ work: @escaping @MainActor () async -> Void) {

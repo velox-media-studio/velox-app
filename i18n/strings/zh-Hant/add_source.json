@@ -98,7 +98,7 @@
   "add_source.a.searching": "正在搜尋區域網路中的伺服器",
   "add_source.a.server": "媒體伺服器",
   "add_source.a.server.address": "伺服器位址",
-  "add_source.a.server.note": "密碼只存在系統鑰匙圈裡。觀看進度目前只記在這部裝置上，不會寫回伺服器。",
+  "add_source.a.server.note": "密碼只存在系統鑰匙圈裡。看到哪、看過沒有會和伺服器同步。",
   "add_source.a.server.password.optional": "可以不填",
   "add_source.a.server.text": "Jellyfin、Emby",
   "add_source.a.share": "網路共享",

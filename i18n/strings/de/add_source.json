@@ -98,7 +98,7 @@
   "add_source.a.searching": "Suche nach Servern im Netzwerk",
   "add_source.a.server": "Medienserver",
   "add_source.a.server.address": "Serveradresse",
-  "add_source.a.server.note": "Das Passwort liegt nur im System-Schlüsselbund. Der Wiedergabefortschritt bleibt vorerst auf diesem Gerät und wird nicht auf den Server geschrieben.",
+  "add_source.a.server.note": "Das Passwort liegt nur im System-Schlüsselbund. Wo du aufgehört hast und was du gesehen hast, wird mit dem Server synchronisiert.",
   "add_source.a.server.password.optional": "Kann leer bleiben",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Netzwerkfreigabe",

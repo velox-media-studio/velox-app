@@ -98,7 +98,7 @@
   "add_source.a.searching": "正在找局域网里的服务器",
   "add_source.a.server": "媒体服务器",
   "add_source.a.server.address": "服务器地址",
-  "add_source.a.server.note": "密码只存在系统钥匙串里。观看进度目前只记在这台设备上，不会写回服务器。",
+  "add_source.a.server.note": "密码只存在系统钥匙串里。看到哪、看没看过会和服务器同步。",
   "add_source.a.server.password.optional": "可以不填",
   "add_source.a.server.text": "Jellyfin、Emby",
   "add_source.a.share": "网络共享",
