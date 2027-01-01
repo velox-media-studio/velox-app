@@ -97,6 +97,7 @@ pub struct ServerSpec {
     pub sessions: Option<SessionStore>,
     /// The server this source was added from, once it is known.
     pub server_id: Option<String>,
+    pub request_timeout: Duration,
 }
 
 /// Source options that tell one account of one server from another.
@@ -235,6 +236,7 @@ impl Inner {
             device_name: self.spec.device_name.clone(),
             device_id,
             pinned_cert_sha256: self.spec.trusted_cert_fingerprints.last().cloned(),
+            request_timeout: self.spec.request_timeout,
             ..ClientOptions::default()
         }
     }
@@ -709,6 +711,7 @@ impl MediaServerFileSystem {
         let mut spec = spec;
         let trusted = spec.trusted_cert_fingerprints.clone();
         let probe_fs = Self::new(ServerSpec {
+            request_timeout: ClientOptions::default().request_timeout,
             address: typed_address.to_string(),
             password: spec.password.clone(),
             username: spec.username.clone(),

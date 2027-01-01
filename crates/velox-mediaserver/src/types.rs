@@ -476,6 +476,9 @@ pub struct MediaVersion {
     /// A disc image or disc folder, which cannot be streamed as one file.
     #[serde(default)]
     pub disc: bool,
+    /// The file's name on the server's disk. Its folders are never kept.
+    #[serde(default)]
+    pub file_name: Option<String>,
 }
 
 /// A browse-able media item.
@@ -628,6 +631,8 @@ pub enum QueryDetail {
     Browse,
     /// Everything a library import stores.
     Library,
+    /// The same without cast and crew.
+    LibraryNoPeople,
     /// Little more than the id, to find what was removed.
     IdsOnly,
 }

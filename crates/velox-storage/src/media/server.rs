@@ -44,6 +44,18 @@ pub struct ServerFile {
     pub size_bytes: u64,
     pub probe: FileProbe,
     pub played: Option<ServerPlayed>,
+    /// The file's name on the server's disk, empty when it does not say.
+    pub source_name: String,
+}
+
+/// What a page could not bring up to date by itself.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct ServerPageReport {
+    /// Episodes dropped because their series is not in the library.
+    pub skipped_episodes: u64,
+    /// Series that now belong to another entry, whose other episodes have to
+    /// be listed again.
+    pub moved_shows: u64,
 }
 
 /// One listed item. The images of the scrapes are ignored; `images` holds them.
@@ -55,8 +67,11 @@ pub enum ServerEntry {
         images: Vec<ServerImageRef>,
         files: Vec<ServerFile>,
     },
+    /// A series without an episode in the same page only updates an entry.
     Show {
         item_id: String,
+        /// The folder its episodes' files are under.
+        folder: String,
         scrape: ShowScrape,
         images: Vec<ServerImageRef>,
     },
@@ -360,7 +375,122 @@ fn number(value: Option<u64>) -> Value {
     value.map_or(Value::Null, |v| Value::from(v as i64))
 }
 
+/// Equal, allowing for the last digit a number loses on its way through JSON.
+fn same_value(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Number(a), Value::Number(b)) => {
+            (a.as_f64().unwrap_or_default() - b.as_f64().unwrap_or_default()).abs() < 1e-6
+        }
+        _ => a == b,
+    }
+}
+
+fn genre_table(owner: Owner) -> Option<(&'static str, &'static str)> {
+    match owner {
+        Owner::Movie => Some(("movie_genres", "movie_id")),
+        Owner::Show => Some(("show_genres", "show_id")),
+        Owner::Season | Owner::Episode => None,
+    }
+}
+
+fn read_genres(conn: &Connection, owner: Owner, id: u64) -> Result<Value, StorageError> {
+    let Some((table, column)) = genre_table(owner) else {
+        return Ok(Value::Array(Vec::new()));
+    };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT genre FROM {table} WHERE {column} = ?1 ORDER BY genre"
+    ))?;
+    let genres = stmt
+        .query_map(params![id as i64], |row| row.get::<_, String>(0))?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Value::from(genres))
+}
+
+fn write_genres(
+    conn: &Connection,
+    owner: Owner,
+    id: u64,
+    genres: &[String],
+) -> Result<(), StorageError> {
+    match owner {
+        Owner::Movie => replace_movie_genres(conn, id, genres),
+        Owner::Show => replace_show_genres(conn, id, genres),
+        Owner::Season | Owner::Episode => Ok(()),
+    }
+}
+
+/// `[name, role, department, character, order]` of each credit.
+fn read_credits(conn: &Connection, owner: Owner, id: u64) -> Result<Value, StorageError> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT p.name, c.role, c.department, c.character_name, c.ordering
+         FROM credits c JOIN people p ON p.id = c.person_id
+         WHERE c.media_type = ?1 AND c.media_id = ?2
+         ORDER BY c.ordering, p.name, c.role, c.character_name",
+    )?;
+    let credits = stmt
+        .query_map(params![owner.name(), id as i64], |row| {
+            Ok(Value::from(vec![
+                Value::from(row.get::<_, String>(0)?),
+                Value::from(row.get::<_, String>(1)?),
+                Value::from(row.get::<_, String>(2)?),
+                Value::from(row.get::<_, String>(3)?),
+                Value::from(row.get::<_, i64>(4)?),
+            ]))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(Value::from(credits))
+}
+
+fn stored_credits(value: &Value) -> Vec<CreditInput> {
+    let text = |value: &Value| value.as_str().unwrap_or_default().to_string();
+    value
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|credit| CreditInput {
+            name: text(&credit[0]),
+            tmdb_id: None,
+            role: text(&credit[1]),
+            department: Some(text(&credit[2])),
+            character: Some(text(&credit[3])),
+            order: credit[4].as_i64().unwrap_or_default(),
+        })
+        .collect()
+}
+
+fn is_empty_list(value: &Value) -> bool {
+    value.as_array().is_none_or(Vec::is_empty)
+}
+
+/// The ids an item carried when it was last written to an entry.
+fn told(tmdb_id: Option<u64>, imdb_id: Option<&str>) -> Value {
+    serde_json::json!({ "tmdb": number(tmdb_id), "imdb": text(imdb_id) })
+}
+
+/// Whether the server identifies the item as something else than before.
+fn rematched(
+    conn: &Connection,
+    source_id: u64,
+    item_id: &str,
+    owner: Owner,
+    id: u64,
+    now: &Value,
+) -> Result<bool, StorageError> {
+    let Some(record) = load_record(conn, source_id, item_id, owner, id)? else {
+        return Ok(false);
+    };
+    let Some(before) = record.written.get("told") else {
+        return Ok(false);
+    };
+    Ok(["tmdb", "imdb"].iter().any(|key| {
+        !before[*key].is_null() && !now[*key].is_null() && before[*key] != now[*key]
+    }))
+}
+
 struct Incoming<'a> {
+    /// The entry was made for this item, so all it says is the server's.
+    created: bool,
+    ids: Option<Value>,
     fields: Vec<(&'static str, Value)>,
     genres: &'a [String],
     people: &'a [CreditInput],
@@ -397,10 +527,17 @@ fn merge_entry(
         }
         has_ids |= matches!(column, "tmdb_id" | "imdb_id");
         let old = current.get(column).cloned().unwrap_or(Value::Null);
-        if old == value {
+        if same_value(&old, &value) {
+            if incoming.created {
+                record.prior.entry(column).or_insert(old);
+                record.written.insert(column.to_string(), value);
+            }
             continue;
         }
-        let ours = record.written.get(column) == Some(&old);
+        let ours = record
+            .written
+            .get(column)
+            .is_some_and(|written| same_value(written, &old));
         if is_blank(Some(&old)) || (!manual && (ours || guess)) {
             record.prior.entry(column).or_insert(old);
             record.written.insert(column.to_string(), value.clone());
@@ -420,38 +557,35 @@ fn merge_entry(
     }
     set_columns(conn, owner, id, &changes)?;
 
-    let may_replace =
-        |record: &Record, key: &str| !manual && (guess || record.written.contains_key(key));
-    let genre_table = match owner {
-        Owner::Movie => Some(("movie_genres", "movie_id")),
-        Owner::Show => Some(("show_genres", "show_id")),
-        Owner::Season | Owner::Episode => None,
+    // Lists are replaced only while they are as this server left them.
+    let may_replace = |record: &Record, key: &str, current: &Value| {
+        is_empty_list(current)
+            || (!manual && (guess || record.written.get(key) == Some(current)))
     };
-    if let Some((table, column)) = genre_table {
-        let present: bool = conn.query_row(
-            &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE {column} = ?1)"),
-            params![id as i64],
-            |row| row.get(0),
-        )?;
-        if !incoming.genres.is_empty() && (!present || may_replace(&record, "genres")) {
-            if owner == Owner::Movie {
-                replace_movie_genres(conn, id, incoming.genres)?;
-            } else {
-                replace_show_genres(conn, id, incoming.genres)?;
+    if genre_table(owner).is_some() && !incoming.genres.is_empty() {
+        let before = read_genres(conn, owner, id)?;
+        if may_replace(&record, "genres", &before) {
+            write_genres(conn, owner, id, incoming.genres)?;
+            let after = read_genres(conn, owner, id)?;
+            if after != before || incoming.created {
+                record.prior.entry("genres").or_insert(before);
+                record.written.insert("genres".to_string(), after);
             }
-            record.written.insert("genres".to_string(), true.into());
         }
     }
     if !incoming.people.is_empty() {
-        let present: bool = conn.query_row(
-            "SELECT EXISTS (SELECT 1 FROM credits WHERE media_type = ?1 AND media_id = ?2)",
-            params![owner.name(), id as i64],
-            |row| row.get(0),
-        )?;
-        if !present || may_replace(&record, "credits") {
+        let before = read_credits(conn, owner, id)?;
+        if may_replace(&record, "credits", &before) {
             replace_credits_on(conn, owner.name(), id, incoming.people)?;
-            record.written.insert("credits".to_string(), true.into());
+            let after = read_credits(conn, owner, id)?;
+            if after != before || incoming.created {
+                record.prior.entry("credits").or_insert(before);
+                record.written.insert("credits".to_string(), after);
+            }
         }
+    }
+    if let Some(ids) = incoming.ids {
+        record.written.insert("told".to_string(), ids);
     }
     write_images(conn, source_id, owner, id, incoming.images, now)?;
     save_record(conn, source_id, item_id, owner, id, record)
@@ -527,6 +661,8 @@ struct Written {
     auto: Vec<u64>,
     /// A file the user linked by hand.
     manual: Option<u64>,
+    /// Every file of the item.
+    all: Vec<u64>,
 }
 
 fn write_files(
@@ -539,6 +675,7 @@ fn write_files(
     let mut written = Written {
         auto: Vec::new(),
         manual: None,
+        all: Vec::new(),
     };
     for file in files {
         let folder = folder_of_locator(&file.locator);
@@ -546,11 +683,12 @@ fn write_files(
         let (id, state): (i64, String) = tx.query_row(
             "INSERT INTO files (
                 source_id, locator, folder, size_bytes, first_seen_at_epoch_sec,
-                seen_in_scan, probed, in_library, display_name
-             ) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, ?7)
+                seen_in_scan, probed, in_library, display_name, server_file_name
+             ) VALUES (?1, ?2, ?3, ?4, ?5, 1, 0, ?6, ?7, ?8)
              ON CONFLICT (source_id, locator) DO UPDATE SET
                 size_bytes = excluded.size_bytes, in_library = excluded.in_library,
                 display_name = excluded.display_name, missing_since_epoch_sec = NULL,
+                server_file_name = excluded.server_file_name,
                 seen_in_scan = 1
              RETURNING id, match_state",
             params![
@@ -561,12 +699,14 @@ fn write_files(
                 now,
                 included,
                 file.display_name,
+                file.source_name,
             ],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         let id = id as u64;
         apply_probe_on(tx, id, &file.probe)?;
         write_played(tx, id, file, now)?;
+        written.all.push(id);
         match state.as_str() {
             "manual" => written.manual = Some(id),
             "ignored" => {}
@@ -663,6 +803,72 @@ fn describes(
     Ok(same_title || same_id)
 }
 
+/// Whether an entry holds files other than an item's own.
+fn holds_other_files(
+    conn: &Connection,
+    owner: Owner,
+    id: u64,
+    mine: &dyn Fn(u64, u64, &str) -> bool,
+) -> Result<bool, StorageError> {
+    let mut stmt = conn.prepare(&format!(
+        "SELECT f.id, f.source_id, f.locator FROM {}",
+        owner.files_join()
+    ))?;
+    let mut rows = stmt.query(params![id as i64])?;
+    while let Some(row) = rows.next()? {
+        let (file, source): (i64, i64) = (row.get(0)?, row.get(1)?);
+        if !mine(file as u64, source as u64, &row.get::<_, String>(2)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Every item belongs to one entry of its kind: takes back what it wrote to
+/// any other.
+fn settle(
+    conn: &Connection,
+    source_id: u64,
+    item_id: &str,
+    owner: Owner,
+    keep: Option<u64>,
+) -> Result<(), StorageError> {
+    let others: Vec<(i64, String, String)> = {
+        let mut stmt = conn.prepare_cached(
+            "SELECT owner_id, prior, written FROM server_items
+             WHERE source_id = ?1 AND item_id = ?2 AND owner_type = ?3 AND owner_id IS NOT ?4",
+        )?;
+        let rows = stmt
+            .query_map(
+                params![
+                    source_id as i64,
+                    item_id,
+                    owner.name(),
+                    keep.map(|id| id as i64)
+                ],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            )?
+            .collect::<Result<_, _>>()?;
+        rows
+    };
+    for (id, prior, written) in others {
+        revert_entry(conn, owner, id as u64, &prior, &written)?;
+        conn.execute(
+            "DELETE FROM server_items
+             WHERE source_id = ?1 AND item_id = ?2 AND owner_type = ?3 AND owner_id = ?4",
+            params![source_id as i64, item_id, owner.name(), id],
+        )?;
+        // Pictures go with the last item of this source on the entry.
+        conn.execute(
+            "DELETE FROM images WHERE owner_type = ?1 AND owner_id = ?2 AND source_id = ?3
+               AND NOT EXISTS (SELECT 1 FROM server_items
+                   WHERE source_id = ?3 AND owner_type = ?1 AND owner_id = ?2)",
+            params![owner.name(), id, source_id as i64],
+        )?;
+    }
+    Ok(())
+}
+
 fn apply_movie(
     tx: &Transaction<'_>,
     source_id: u64,
@@ -673,6 +879,8 @@ fn apply_movie(
     now: i64,
 ) -> Result<(), StorageError> {
     let written = write_files(tx, source_id, files, now)?;
+    let ids = told(scrape.tmdb_id, scrape.imdb_id.as_deref());
+    let mut created = false;
     let id = if let Some(file_id) = written.manual {
         let linked: Option<i64> = tx
             .query_row(
@@ -685,18 +893,29 @@ fn apply_movie(
             Some(id) if describes(tx, Owner::Movie, id as u64, &scrape.title, scrape.tmdb_id)? => {
                 id as u64
             }
-            _ => return Ok(()),
+            _ => return settle(tx, source_id, item_id, Owner::Movie, None),
         }
     } else if written.auto.is_empty() {
         return Ok(());
     } else {
         let found = match known_entry(tx, source_id, item_id, Owner::Movie)? {
-            Some(id) => Some(id),
+            Some(old) if rematched(tx, source_id, item_id, Owner::Movie, old, &ids)? => {
+                let named =
+                    find_movie_by_external_ids(tx, scrape.tmdb_id, scrape.imdb_id.as_deref())?;
+                let mine = |file: u64, _: u64, _: &str| written.all.contains(&file);
+                match named {
+                    Some(named) => Some(named),
+                    None if holds_other_files(tx, Owner::Movie, old, &mine)? => None,
+                    None => Some(old),
+                }
+            }
+            Some(old) => Some(old),
             None => find_movie_identity(tx, scrape, &written.auto, MatchOrigin::Auto)?,
         };
         match found {
             Some(id) => id,
             None => {
+                created = true;
                 let bare = MovieScrape {
                     original_title: None,
                     overview: None,
@@ -713,6 +932,7 @@ fn apply_movie(
             }
         }
     };
+    settle(tx, source_id, item_id, Owner::Movie, Some(id))?;
     // Merged before linking, so a new entry still counts as unclaimed.
     merge_entry(
         tx,
@@ -721,6 +941,8 @@ fn apply_movie(
         Owner::Movie,
         id,
         Incoming {
+            created,
+            ids: Some(ids),
             fields: vec![
                 ("title", text(Some(&scrape.title))),
                 ("original_title", text(scrape.original_title.as_deref())),
@@ -753,26 +975,78 @@ fn apply_movie(
     Ok(())
 }
 
+/// The files of a series' episodes in this page.
+fn episode_files<'a>(entries: &'a [ServerEntry], series: &str) -> Vec<&'a ServerFile> {
+    entries
+        .iter()
+        .filter_map(|entry| match entry {
+            ServerEntry::Episode {
+                series_id, files, ..
+            } if series_id == series => Some(files),
+            _ => None,
+        })
+        .flatten()
+        .collect()
+}
+
+/// Returns whether the series now belongs to another entry than before.
+#[allow(clippy::too_many_arguments)]
 fn apply_show(
     tx: &Transaction<'_>,
     source_id: u64,
     item_id: &str,
+    folder: &str,
     scrape: &ShowScrape,
     images: &[ServerImageRef],
+    episodes: &[&ServerFile],
     now: i64,
-) -> Result<(), StorageError> {
-    let found = match known_entry(tx, source_id, item_id, Owner::Show)? {
-        Some(id) => Some(id),
-        None => find_named_show(
-            tx,
-            scrape,
-            crate::ShowByName { season_year: None },
-            &[],
-            MatchOrigin::Auto,
-        )?,
+) -> Result<bool, StorageError> {
+    let known = known_entry(tx, source_id, item_id, Owner::Show)?;
+    // A series without a single episode stays out of the library.
+    if known.is_none() && episodes.is_empty() {
+        return Ok(false);
+    }
+    let ids = told(scrape.tmdb_id, scrape.imdb_id.as_deref());
+    let found = match known {
+        Some(old) if rematched(tx, source_id, item_id, Owner::Show, old, &ids)? => {
+            let named = find_show_by_external_ids(tx, scrape.tmdb_id, scrape.imdb_id.as_deref())?;
+            let prefix = format!("{folder}/");
+            let mine = |_: u64, source: u64, locator: &str| {
+                source == source_id && locator.starts_with(&prefix)
+            };
+            match named {
+                Some(named) => Some(named),
+                None if holds_other_files(tx, Owner::Show, old, &mine)? => None,
+                None => Some(old),
+            }
+        }
+        Some(old) => Some(old),
+        None => {
+            let mut same = Vec::new();
+            for file in episodes {
+                same.extend(same_file::elsewhere(
+                    tx,
+                    file.size_bytes,
+                    &file.source_name,
+                )?);
+            }
+            match find_show_by_external_ids(tx, scrape.tmdb_id, scrape.imdb_id.as_deref())? {
+                Some(id) => Some(id),
+                None => match same_file::show_holding(tx, &same)? {
+                    Some(id) => Some(id),
+                    None => find_named_show(
+                        tx,
+                        scrape,
+                        crate::ShowByName { season_year: None },
+                        &[],
+                        MatchOrigin::Auto,
+                    )?,
+                },
+            }
+        }
     };
-    let id = match found {
-        Some(id) => id,
+    let (id, created) = match found {
+        Some(id) => (id, false),
         None => {
             let bare = ShowScrape {
                 original_title: None,
@@ -785,9 +1059,10 @@ fn apply_show(
                 images: Vec::new(),
                 ..scrape.clone()
             };
-            insert_show(tx, &bare, MatchOrigin::Auto, now)?
+            (insert_show(tx, &bare, MatchOrigin::Auto, now)?, true)
         }
     };
+    settle(tx, source_id, item_id, Owner::Show, Some(id))?;
     merge_entry(
         tx,
         source_id,
@@ -795,6 +1070,8 @@ fn apply_show(
         Owner::Show,
         id,
         Incoming {
+            created,
+            ids: Some(ids),
             fields: vec![
                 ("title", text(Some(&scrape.title))),
                 ("original_title", text(scrape.original_title.as_deref())),
@@ -816,9 +1093,11 @@ fn apply_show(
             images,
         },
         now,
-    )
+    )?;
+    Ok(known.is_some_and(|old| old != id))
 }
 
+/// Returns `false` if the series is not in the library.
 #[allow(clippy::too_many_arguments)]
 fn apply_episode(
     tx: &Transaction<'_>,
@@ -831,9 +1110,9 @@ fn apply_episode(
     images: &[ServerImageRef],
     files: &[ServerFile],
     now: i64,
-) -> Result<(), StorageError> {
+) -> Result<bool, StorageError> {
     let Some(show_id) = known_entry(tx, source_id, series_id, Owner::Show)? else {
-        return Ok(());
+        return Ok(false);
     };
     let written = write_files(tx, source_id, files, now)?;
     let ids = if let Some(file_id) = written.manual {
@@ -849,12 +1128,25 @@ fn apply_episode(
             .collect::<Result<Vec<_>, _>>()?;
         ids.into_iter().map(|id| id as u64).collect()
     } else if written.auto.is_empty() {
-        Vec::new()
+        return Ok(true);
     } else {
-        ensure_episode_placeholders(tx, show_id, season_number, episode_numbers, now)?
+        // A folder source may already number this very file its own way.
+        let mut same = Vec::new();
+        for file_id in &written.auto {
+            same = same_file::episodes(tx, *file_id, show_id)?;
+            if !same.is_empty() {
+                break;
+            }
+        }
+        if same.is_empty() {
+            same = ensure_episode_placeholders(tx, show_id, season_number, episode_numbers, now)?;
+        }
+        same
     };
-    let Some(&first) = ids.first() else {
-        return Ok(());
+    let first = ids.first().copied();
+    settle(tx, source_id, item_id, Owner::Episode, first)?;
+    let Some(first) = first else {
+        return Ok(true);
     };
     merge_entry(
         tx,
@@ -863,6 +1155,8 @@ fn apply_episode(
         Owner::Episode,
         first,
         Incoming {
+            created: false,
+            ids: None,
             fields: vec![
                 ("title", text(Some(&scrape.title))),
                 ("original_title", text(scrape.original_title.as_deref())),
@@ -881,7 +1175,7 @@ fn apply_episode(
         let target = FileTarget::Episodes(ids);
         apply_links_in_tx(tx, &written.auto, &target, MatchOrigin::Auto)?;
     }
-    Ok(())
+    Ok(true)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -906,6 +1200,13 @@ fn apply_season(
             |row| row.get(0),
         )
         .optional()?;
+    settle(
+        conn,
+        source_id,
+        item_id,
+        Owner::Season,
+        season.map(|id| id as u64),
+    )?;
     let Some(season) = season else {
         return Ok(());
     };
@@ -916,6 +1217,8 @@ fn apply_season(
         Owner::Season,
         season as u64,
         Incoming {
+            created: false,
+            ids: None,
             fields: vec![("title", text(title)), ("overview", text(overview))],
             genres: &[],
             people: &[],
@@ -923,6 +1226,55 @@ fn apply_season(
         },
         now,
     )
+}
+
+/// Puts back what was there before an item wrote an entry, as far as the entry
+/// is still as written. An entry the user matched is left alone.
+fn revert_entry(
+    conn: &Connection,
+    owner: Owner,
+    id: u64,
+    prior: &str,
+    written: &str,
+) -> Result<(), StorageError> {
+    let prior: Map<String, Value> = serde_json::from_str(prior).unwrap_or_default();
+    let written: Map<String, Value> = serde_json::from_str(written).unwrap_or_default();
+    let Some(current) = read_row(conn, owner, id)? else {
+        return Ok(());
+    };
+    if current.get("match_status").and_then(Value::as_str) == Some("manual") {
+        return Ok(());
+    }
+    let changes: Vec<(String, Value)> = written
+        .iter()
+        .filter(|(column, value)| {
+            current
+                .get(*column)
+                .is_some_and(|current| same_value(current, value))
+        })
+        .map(|(column, _)| {
+            let before = prior.get(column).cloned().unwrap_or(Value::Null);
+            (column.clone(), before)
+        })
+        .filter(|(column, before)| !column.ends_with("title") || !before.is_null())
+        .collect();
+    set_columns(conn, owner, id, &changes)?;
+    if let Some(genres) = written.get("genres") {
+        if read_genres(conn, owner, id)? == *genres {
+            let before: Vec<String> = prior
+                .get("genres")
+                .and_then(|value| serde_json::from_value(value.clone()).ok())
+                .unwrap_or_default();
+            write_genres(conn, owner, id, &before)?;
+        }
+    }
+    if let Some(credits) = written.get("credits") {
+        if read_credits(conn, owner, id)? == *credits {
+            let before = prior.get("credits").map(stored_credits).unwrap_or_default();
+            replace_credits_on(conn, owner.name(), id, &before)?;
+        }
+    }
+    Ok(())
 }
 
 /// Puts back what was there before the server wrote it, keeping manual entries.
@@ -949,35 +1301,7 @@ pub(crate) fn revert_server_metadata(
             "season" => Owner::Season,
             _ => Owner::Episode,
         };
-        let id = id as u64;
-        let prior: Map<String, Value> = serde_json::from_str(&prior).unwrap_or_default();
-        let written: Map<String, Value> = serde_json::from_str(&written).unwrap_or_default();
-        let Some(current) = read_row(conn, owner, id)? else {
-            continue;
-        };
-        if current.get("match_status").and_then(Value::as_str) == Some("manual") {
-            continue;
-        }
-        let changes: Vec<(String, Value)> = written
-            .iter()
-            .filter(|(column, value)| current.get(*column) == Some(*value))
-            .map(|(column, _)| {
-                let before = prior.get(column).cloned().unwrap_or(Value::Null);
-                (column.clone(), before)
-            })
-            .filter(|(column, before)| column != "title" || !before.is_null())
-            .collect();
-        set_columns(conn, owner, id, &changes)?;
-        if written.contains_key("genres") {
-            match owner {
-                Owner::Movie => replace_movie_genres(conn, id, &[])?,
-                Owner::Show => replace_show_genres(conn, id, &[])?,
-                Owner::Season | Owner::Episode => {}
-            }
-        }
-        if written.contains_key("credits") {
-            replace_credits_on(conn, owner.name(), id, &[])?;
-        }
+        revert_entry(conn, owner, id as u64, &prior, &written)?;
     }
     conn.execute(
         "DELETE FROM server_items WHERE source_id = ?1",
@@ -997,9 +1321,10 @@ impl VeloxDatabase {
         &self,
         source_id: u64,
         entries: &[ServerEntry],
-    ) -> Result<(), StorageError> {
+    ) -> Result<ServerPageReport, StorageError> {
+        let mut report = ServerPageReport::default();
         if entries.is_empty() {
-            return Ok(());
+            return Ok(report);
         }
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
@@ -1015,9 +1340,15 @@ impl VeloxDatabase {
                 } => apply_movie(&tx, source_id, item_id, scrape, images, files, now)?,
                 ServerEntry::Show {
                     item_id,
+                    folder,
                     scrape,
                     images,
-                } => apply_show(&tx, source_id, item_id, scrape, images, now)?,
+                } => {
+                    let listed = episode_files(entries, item_id);
+                    let moved =
+                        apply_show(&tx, source_id, item_id, folder, scrape, images, &listed, now)?;
+                    report.moved_shows += u64::from(moved);
+                }
                 ServerEntry::Season {
                     item_id,
                     series_id,
@@ -1044,7 +1375,8 @@ impl VeloxDatabase {
                     scrape,
                     images,
                     files,
-                } => apply_episode(
+                } => {
+                    let applied = apply_episode(
                     &tx,
                     source_id,
                     item_id,
@@ -1055,12 +1387,14 @@ impl VeloxDatabase {
                     images,
                     files,
                     now,
-                )?,
+                    )?;
+                    report.skipped_episodes += u64::from(!applied);
+                }
             }
         }
         bump_revision(&tx)?;
         tx.commit()?;
-        Ok(())
+        Ok(report)
     }
 
     /// Marks the files of a library as missing unless `keep` says otherwise.

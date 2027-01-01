@@ -2,6 +2,7 @@
 //! is made up.
 
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -20,17 +21,22 @@ use crate::common::{
 use crate::fake_server::{FakeReply, FakeResponse, RecordedRequest, TestServer};
 
 #[derive(Default)]
-struct State {
+pub(crate) struct State {
     product: &'static str,
     version: &'static str,
-    items: Vec<Value>,
+    pub(crate) items: Vec<Value>,
     /// Cut the connection for pages starting here or later.
     drop_from: Option<usize>,
     /// Items a changed-since query returns.
-    changed: Vec<String>,
+    pub(crate) changed: Vec<String>,
+    /// Changes the list once the first page of movies has been sent.
+    pub(crate) delete_mid_list: Option<String>,
+    pub(crate) add_mid_list: Option<Value>,
+    /// Pages larger than this answer after the client has given up.
+    pub(crate) slow_over: Option<usize>,
 }
 
-fn movie(id: &str, name: &str, year: u32, tmdb: Option<u64>) -> Value {
+pub(crate) fn movie(id: &str, name: &str, year: u32, tmdb: Option<u64>) -> Value {
     let ids = tmdb.map_or(json!({}), |id| json!({"Tmdb": id.to_string()}));
     json!({
         "Id": id, "Name": name, "Type": "Movie", "ProductionYear": year, "Parent": "films",
@@ -47,7 +53,7 @@ fn movie(id: &str, name: &str, year: u32, tmdb: Option<u64>) -> Value {
     })
 }
 
-fn show_items() -> Vec<Value> {
+pub(crate) fn show_items() -> Vec<Value> {
     let episode = |id: &str, number: u32, end: Option<u32>, location: &str| {
         json!({"Id": id, "Name": format!("Part {number}"), "Type": "Episode", "Parent": "shows",
                "SeriesId": "s1", "SeasonId": "se1", "ParentIndexNumber": 1,
@@ -66,7 +72,7 @@ fn show_items() -> Vec<Value> {
     ]
 }
 
-fn answer(state: &State, request: &RecordedRequest) -> FakeReply {
+fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
     let path = request.path.trim_start_matches("/emby");
     let ok = |value| FakeReply::Response(FakeResponse::json(200, value));
     match path {
@@ -90,13 +96,13 @@ fn answer(state: &State, request: &RecordedRequest) -> FakeReply {
                     .find(|(key, _)| key.eq_ignore_ascii_case(name));
                 found.map(|(_, value)| value.as_str())
             };
-            let parent = param("parentId").unwrap_or_default();
-            let kinds = param("includeItemTypes").unwrap_or_default();
+            let parent = param("parentId").unwrap_or_default().to_string();
+            let kinds = param("includeItemTypes").unwrap_or_default().to_string();
             let since = param("minDateLastSaved").is_some();
             let items: Vec<&Value> = state
                 .items
                 .iter()
-                .filter(|item| item["Parent"] == parent)
+                .filter(|item| item["Parent"] == parent.as_str())
                 .filter(|item| kinds.contains(item["Type"].as_str().unwrap()))
                 .filter(|item| !since || state.changed.iter().any(|id| item["Id"] == id.as_str()))
                 .collect();
@@ -106,24 +112,36 @@ fn answer(state: &State, request: &RecordedRequest) -> FakeReply {
                 return FakeReply::Disconnect;
             }
             let total = items.len();
-            let page: Vec<&Value> = items.into_iter().skip(start).take(limit).collect();
-            ok(json!({"Items": page, "TotalRecordCount": total}))
+            let page: Vec<Value> = items.into_iter().skip(start).take(limit).cloned().collect();
+            let body = json!({"Items": page, "TotalRecordCount": total});
+            if state.slow_over.is_some_and(|over| limit > over) {
+                return FakeReply::Delay(Duration::from_secs(3), FakeResponse::json(200, body));
+            }
+            if kinds == "Movie" && start == 0 && total > limit {
+                if let Some(id) = state.delete_mid_list.take() {
+                    state.items.retain(|item| item["Id"] != id.as_str());
+                }
+                if let Some(item) = state.add_mid_list.take() {
+                    state.items.push(item);
+                }
+            }
+            ok(body)
         }
         _ => FakeReply::Response(FakeResponse::empty(404)),
     }
 }
 
-struct App {
-    db: Arc<VeloxDatabase>,
+pub(crate) struct App {
+    pub(crate) db: Arc<VeloxDatabase>,
     manager: Arc<SourceManager>,
-    pipeline: Arc<LibraryPipeline>,
-    state: Arc<Mutex<State>>,
-    server: TestServer,
-    source: u64,
+    pub(crate) pipeline: Arc<LibraryPipeline>,
+    pub(crate) state: Arc<Mutex<State>>,
+    pub(crate) server: TestServer,
+    pub(crate) source: u64,
 }
 
 impl App {
-    async fn add(kind: SourceKind, db: Arc<VeloxDatabase>, items: Vec<Value>) -> Self {
+    pub(crate) async fn add(kind: SourceKind, db: Arc<VeloxDatabase>, items: Vec<Value>) -> Self {
         let (product, version) = match kind {
             SourceKind::Emby => ("Emby Server", "4.8.8.0"),
             _ => ("Jellyfin Server", "10.10.0"),
@@ -136,14 +154,17 @@ impl App {
         }));
         let shared = Arc::clone(&state);
         let server = TestServer::start(Arc::new(move |request| {
-            answer(&shared.lock().unwrap(), request)
+            answer(&mut shared.lock().unwrap(), request)
         }))
         .await;
         let manager = SourceManager::new_with_real_clock(
             Arc::clone(&db),
             MemorySecretStore::new(),
             Arc::new(PathLocalRoots),
-            SourceManagerConfig::default(),
+            SourceManagerConfig {
+                server_request_timeout: Duration::from_secs(1),
+                ..SourceManagerConfig::default()
+            },
         );
         let draft = Draft::new(kind, server.base_url())
             .with_username("viewer")
@@ -165,7 +186,7 @@ impl App {
         }
     }
 
-    async fn import(&self, full: bool) -> RunReport {
+    pub(crate) async fn import(&self, full: bool) -> RunReport {
         let server = self
             .manager
             .media_server(self.source)
@@ -185,7 +206,7 @@ impl App {
             .unwrap()
     }
 
-    fn files(&self) -> Vec<LibraryFile> {
+    pub(crate) fn files(&self) -> Vec<LibraryFile> {
         self.db.list_library_files_for_source(self.source).unwrap()
     }
 }

@@ -726,15 +726,20 @@ impl Search<'_> {
             .prepare_cached(
                 "SELECT e.source_id, s.name, s.available, e.folder, e.name, e.is_dir,
                         f.id, COALESCE(f.size_bytes, e.size_bytes), COALESCE(f.in_library, 0),
-                        CASE WHEN f.display_name != '' THEN f.locator END
+                        CASE WHEN s.kind IN ('jellyfin', 'emby') THEN f.locator END
                  FROM search_entries e
                  CROSS JOIN sources s ON s.id = e.source_id
                  LEFT JOIN files f ON f.id = e.file_id
                  WHERE e.id = ?1",
             )?
             .query_row([entry_id], |row| {
-                let folder: String = row.get(3)?;
+                let mut folder: String = row.get(3)?;
                 let name: String = row.get(4)?;
+                let open_path: Option<String> = row.get(9)?;
+                // Ids stay out of what is shown.
+                if open_path.is_some() {
+                    folder.clear();
+                }
                 Ok((
                     SearchFile {
                         source_id: row.get::<_, i64>(0)? as u64,
@@ -749,7 +754,7 @@ impl Search<'_> {
                         file_id: row.get::<_, Option<i64>>(6)?.map(|v| v as u64),
                         size_bytes: row.get::<_, i64>(7)?.max(0) as u64,
                         owner: None,
-                        open_path: row.get(9)?,
+                        open_path,
                     },
                     row.get::<_, bool>(8)?,
                 ))

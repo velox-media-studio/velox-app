@@ -366,6 +366,7 @@ impl ManagerInner {
             install_id,
             sessions,
             server_id: None,
+            request_timeout: self.config.server_request_timeout,
         })
     }
 

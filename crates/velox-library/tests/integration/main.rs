@@ -14,6 +14,7 @@ mod kill_resume;
 mod lifecycle_and_follow;
 mod media_info;
 mod media_server;
+mod media_server_fixes;
 mod names_only;
 mod nfo_and_completion_edges;
 mod nfo_and_status;

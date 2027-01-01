@@ -1183,10 +1183,14 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
     }
     let (fields, extras) = match query.detail {
         QueryDetail::Browse => (LIST_FIELDS, true),
-        QueryDetail::Library => (LIBRARY_FIELDS, true),
+        QueryDetail::Library | QueryDetail::LibraryNoPeople => (LIBRARY_FIELDS, true),
         QueryDetail::IdsOnly => ("", false),
     };
-    pairs.push(("fields".to_string(), fields.to_string()));
+    let fields = match query.detail {
+        QueryDetail::LibraryNoPeople => fields.replace("People,", ""),
+        _ => fields.to_string(),
+    };
+    pairs.push(("fields".to_string(), fields));
     pairs.push(("enableUserData".to_string(), extras.to_string()));
     pairs.push(("enableImages".to_string(), extras.to_string()));
     let _ = backend;

@@ -706,6 +706,9 @@ fn find_movie_identity(
             }
         }
     }
+    if let Some(id) = same_file::movie(conn, file_ids)? {
+        return Ok(Some(id));
+    }
     let key = normalize_search(&scrape.title);
     if !key.is_empty() {
         let mut stmt = conn.prepare(
@@ -730,6 +733,47 @@ fn find_movie_identity(
             ) {
                 return Ok(Some(id as u64));
             }
+        }
+    }
+    find_movie_by_original_title(conn, scrape)
+}
+
+/// The film of the same year whose title is this one's original title, or the
+/// other way round.
+fn find_movie_by_original_title(
+    conn: &Connection,
+    scrape: &MovieScrape,
+) -> Result<Option<u64>, StorageError> {
+    let Some(year) = scrape.year else {
+        return Ok(None);
+    };
+    let title = title_search_text(&scrape.title);
+    let original = non_empty(scrape.original_title.as_deref()).map(title_search_text);
+    let mut stmt = conn.prepare(
+        "SELECT id, tmdb_id, imdb_id FROM movies
+         WHERE year = ?1
+           AND ((?2 != '' AND original_search = ?2) OR (?3 != '' AND title_search = ?3))
+         ORDER BY id ASC",
+    )?;
+    let rows = stmt.query_map(
+        params![i64::from(year), title, original.unwrap_or_default()],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<i64>>(1)?,
+                row.get::<_, Option<String>>(2)?,
+            ))
+        },
+    )?;
+    for row in rows {
+        let (id, tmdb, imdb) = row?;
+        if external_ids_compatible(
+            tmdb.map(|v| v.max(0) as u64),
+            imdb.as_deref(),
+            scrape.tmdb_id,
+            scrape.imdb_id.as_deref(),
+        ) {
+            return Ok(Some(id as u64));
         }
     }
     Ok(None)
@@ -799,6 +843,9 @@ fn find_show_identity(
                 return Ok(Some(show_id as u64));
             }
         }
+    }
+    if let Some(id) = same_file::show(conn, file_ids)? {
+        return Ok(Some(id));
     }
     let key = normalize_search(&scrape.title);
     if !key.is_empty() {
@@ -1295,9 +1342,11 @@ mod access;
 mod complete;
 mod completion;
 mod detail;
+mod same_file;
 mod server;
+pub(crate) use same_file::episodes as same_file_episodes;
 pub(crate) use server::revert_server_metadata;
-pub use server::{ServerEntry, ServerFile, ServerImageRef, ServerPlayed};
+pub use server::{ServerEntry, ServerFile, ServerImageRef, ServerPageReport, ServerPlayed};
 mod write;
 
 pub(crate) use write::{

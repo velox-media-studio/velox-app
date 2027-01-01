@@ -17,11 +17,15 @@ pub(crate) const RELEASED_V1_FINGERPRINT: i32 = 1120885151;
 
 /// The fingerprint of version 2, which is not released: while it may change, a
 /// database built from other statements is carried into a new one.
-pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = -671774611;
+pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = 145827714;
 
 const MIGRATION_V2: &str = r#"
 -- `Title (Year).mkv` for a media server file, whose path is made of ids.
 ALTER TABLE files ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+-- The name, without folders, of a media server's file on its own disk, which
+-- tells when a folder source holds the same file.
+ALTER TABLE files ADD COLUMN server_file_name TEXT NOT NULL DEFAULT '';
+CREATE INDEX idx_files_size ON files(size_bytes);
 
 -- What each server item became in the library, with the values the entry had
 -- before this server wrote to it and the values it wrote, both JSON.

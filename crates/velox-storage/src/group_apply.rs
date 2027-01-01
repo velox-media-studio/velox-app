@@ -253,9 +253,12 @@ impl VeloxDatabase {
                     let now = input.now;
                     let mut changes = Vec::new();
                     for (file_id, season, episodes) in entries {
-                        let ids = crate::links::ensure_episode_placeholders(
-                            &tx, *show_id, *season, episodes, now,
-                        )?;
+                        let mut ids = crate::media::same_file_episodes(&tx, *file_id, *show_id)?;
+                        if ids.is_empty() {
+                            ids = crate::links::ensure_episode_placeholders(
+                                &tx, *show_id, *season, episodes, now,
+                            )?;
+                        }
                         changes.push((*file_id, FileTarget::Episodes(ids)));
                     }
                     let outcome =

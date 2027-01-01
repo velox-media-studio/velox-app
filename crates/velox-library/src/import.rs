@@ -1,7 +1,7 @@
 //! Imports the libraries of a media server, in place of scanning folders.
 
 use crate::LibraryError;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::{SystemTime, UNIX_EPOCH};
 use tokio_util::sync::CancellationToken;
@@ -17,14 +17,19 @@ use velox_model::HdrFormat;
 use velox_protocol::ProtocolError;
 use velox_scan::ScanOutcome;
 use velox_sources::media_server::{
-    image_path, library_folder, library_versions, MediaServerFileSystem, ServerImage,
+    image_path, library_folder, library_versions, video_path, MediaServerFileSystem, ServerImage,
 };
-use velox_storage::{ServerEntry, ServerFile, ServerImageRef, ServerPlayed, VeloxDatabase};
+use velox_storage::{
+    ServerEntry, ServerFile, ServerImageRef, ServerPageReport, ServerPlayed, VeloxDatabase,
+};
 
 const PAGE_SIZE: u32 = 200;
+/// Lists of ids alone are cheap for the server.
+const IDS_PAGE_SIZE: u32 = 1000;
 const MIN_PAGE_SIZE: u32 = 25;
-/// How far before the last import an incremental one asks again.
-const OVERLAP_SEC: i64 = 600;
+/// How far before the last import an incremental one asks again. A day, so
+/// that a difference between the two clocks loses nothing.
+const OVERLAP_SEC: i64 = 24 * 3600;
 const MAX_ACTORS: usize = 30;
 const MAX_EPISODES_IN_FILE: u32 = 20;
 
@@ -60,6 +65,12 @@ struct Import<'a> {
     summary: ImportSummary,
     listed: u64,
     expected: u64,
+    /// Series waiting for their first episode, which says where they belong.
+    held: HashMap<String, ServerEntry>,
+    /// What the pages of this pass could not bring up to date.
+    report: ServerPageReport,
+    /// The last library was not listed to the end.
+    incomplete: bool,
 }
 
 /// What one complete pass over a library has seen.
@@ -67,6 +78,8 @@ struct Import<'a> {
 struct Seen {
     locators: HashSet<String>,
     items: HashSet<String>,
+    /// Listed items that were not imported; their files are still there.
+    unimported: HashSet<String>,
     playable: u64,
     skipped: bool,
 }
@@ -97,6 +110,9 @@ pub(crate) async fn import(
         },
         listed: 0,
         expected: 0,
+        held: HashMap::new(),
+        report: ServerPageReport::default(),
+        incomplete: false,
     };
     match import.run(scope, full).await {
         Ok(()) => {
@@ -167,17 +183,73 @@ impl Import<'_> {
         let key = format!("server_import.{}.{folder}", self.source_id);
         let read = key.clone();
         let last = blocking(self.db, move |db| db.get_setting(&read)).await?;
-        let since = last
+        let mut since = last
             .and_then(|text| text.parse::<i64>().ok())
             .filter(|_| !full)
             .map(|at| at - OVERLAP_SEC);
-        let started = now_epoch_sec();
-        let mut seen = Seen::default();
-        // Episodes before seasons: a season is described once it has episodes.
-        for kind in kinds_of(library.collection_type) {
-            self.list(library, *kind, since, QueryDetail::Library, &mut seen)
+        loop {
+            let started = now_epoch_sec();
+            let counts = (
+                self.summary.movies,
+                self.summary.shows,
+                self.summary.episodes,
+                self.summary.files_seen,
+                self.listed,
+                self.expected,
+            );
+            self.held.clear();
+            self.report = ServerPageReport::default();
+            let mut seen = Seen::default();
+            // Episodes before seasons: a season is described once it has them.
+            for kind in kinds_of(library.collection_type) {
+                let detail = match kind {
+                    MediaKind::Movie | MediaKind::Series => QueryDetail::Library,
+                    _ => QueryDetail::LibraryNoPeople,
+                };
+                self.list(library, *kind, since, detail, &mut seen).await?;
+            }
+            // Series without a new episode only update what is there.
+            let rest: Vec<ServerEntry> = self.held.drain().map(|(_, show)| show).collect();
+            self.write(rest).await?;
+            if since.is_some() && self.report != ServerPageReport::default() {
+                // Only a full listing has the episodes this one left behind.
+                (
+                    self.summary.movies,
+                    self.summary.shows,
+                    self.summary.episodes,
+                    self.summary.files_seen,
+                    self.listed,
+                    self.expected,
+                ) = counts;
+                since = None;
+                continue;
+            }
+            if self.report.skipped_episodes > 0 {
+                tracing::warn!(
+                    source_id = self.source_id,
+                    episodes = self.report.skipped_episodes,
+                    "episodes without a series were not imported"
+                );
+            }
+            self.finish(library, folder, since, seen).await?;
+            if !self.incomplete {
+                blocking(self.db, move |db| {
+                    db.set_setting(&key, &started.to_string())
+                })
                 .await?;
+            }
+            return Ok(());
         }
+    }
+
+    /// Marks what is gone, once a library was listed to the end.
+    async fn finish(
+        &mut self,
+        library: &Library,
+        folder: &str,
+        since: Option<i64>,
+        seen: Seen,
+    ) -> Result<(), Stop> {
         let mut present = Seen::default();
         if since.is_some() {
             for kind in kinds_of(library.collection_type) {
@@ -187,39 +259,32 @@ impl Import<'_> {
                 }
             }
         }
-        let complete = !seen.skipped && !present.skipped;
+        self.incomplete = seen.skipped || present.skipped;
         // A server that suddenly lists nothing is not believed.
         let listed = if since.is_some() {
             present.items.len() as u64
         } else {
             seen.playable
         };
-        if complete && listed > 0 {
+        if !self.incomplete && listed > 0 {
             let (source_id, folder) = (self.source_id, folder.to_string());
             let incremental = since.is_some();
-            let present: HashSet<String> = present
-                .items
-                .iter()
-                .map(|id| library_folder(&[id]))
-                .collect();
-            let changed: HashSet<String> =
-                seen.items.iter().map(|id| library_folder(&[id])).collect();
+            let encoded = |ids: &HashSet<String>| -> HashSet<String> {
+                ids.iter().map(|id| library_folder(&[id])).collect()
+            };
+            let present = encoded(&present.items);
+            let changed = encoded(&seen.items);
+            let unimported = encoded(&seen.unimported);
             let locators = seen.locators;
             self.summary.files_marked_missing += blocking(self.db, move |db| {
                 db.mark_server_files_missing(source_id, &folder, &|locator| {
-                    if !incremental {
-                        return locators.contains(locator);
-                    }
                     let item = item_of(locator);
-                    present.contains(item)
-                        && (!changed.contains(item) || locators.contains(locator))
+                    let kept = locators.contains(locator) || unimported.contains(item);
+                    if !incremental {
+                        return kept;
+                    }
+                    present.contains(item) && (!changed.contains(item) || kept)
                 })
-            })
-            .await?;
-        }
-        if complete {
-            blocking(self.db, move |db| {
-                db.set_setting(&key, &started.to_string())
             })
             .await?;
         }
@@ -236,8 +301,15 @@ impl Import<'_> {
         seen: &mut Seen,
     ) -> Result<(), Stop> {
         let mut start = 0u32;
-        let mut limit = PAGE_SIZE;
-        let mut first = true;
+        let mut limit = if detail == QueryDetail::IdsOnly {
+            IDS_PAGE_SIZE
+        } else {
+            PAGE_SIZE
+        };
+        // The total the first page announced, and what has been listed.
+        let mut total = None;
+        let mut ids = HashSet::new();
+        let mut last: Option<String> = None;
         loop {
             let query = ItemQuery {
                 parent_id: Some(library.id.clone()),
@@ -265,32 +337,49 @@ impl Import<'_> {
             };
             let got = page.items.len() as u32 + page.skipped;
             seen.skipped |= page.skipped > 0;
-            if detail == QueryDetail::IdsOnly {
-                seen.items
-                    .extend(page.items.into_iter().map(|item| item.id));
-            } else {
-                if first {
-                    self.expected += u64::from(page.total.unwrap_or(0));
+            if last.is_none() {
+                total = page.total;
+                if detail != QueryDetail::IdsOnly {
+                    self.expected += u64::from(total.unwrap_or(0));
                 }
-                self.apply(library, page.items, seen).await?;
-                self.listed += u64::from(got);
+            }
+            seen.skipped |= page.total != total;
+            let mut items = page.items;
+            // Pages overlap by one item. If it is not where it was, something
+            // before it left the list, and an item slipped past unseen even
+            // when as many were added.
+            if let Some(last) = &last {
+                if items.first().is_some_and(|item| &item.id == last) {
+                    items.remove(0);
+                } else {
+                    seen.skipped = true;
+                }
+            }
+            if let Some(item) = items.last() {
+                last = Some(item.id.clone());
+            }
+            ids.extend(items.iter().map(|item| item.id.clone()));
+            if detail == QueryDetail::IdsOnly {
+                seen.items.extend(items.into_iter().map(|item| item.id));
+            } else {
+                self.listed += items.len() as u64;
+                self.apply(library, items, seen).await?;
                 (self.publish)(
                     self.listed,
                     self.expected.max(self.listed),
                     self.summary.movies + self.summary.shows,
                 );
             }
-            first = false;
-            start += got;
+            let end = start + got;
             let ended = match page.total {
-                Some(total) => start >= total,
+                Some(total) => end >= total,
                 None => got < limit,
             };
-            if got == 0 || ended {
-                // Fewer items than announced means the list moved under us.
-                seen.skipped |= page.total.is_some_and(|total| start < total);
+            if got <= 1 || ended {
+                seen.skipped |= total.is_some_and(|total| ids.len() != total as usize);
                 return Ok(());
             }
+            start = end - 1;
         }
     }
 
@@ -304,6 +393,7 @@ impl Import<'_> {
         for item in items {
             seen.items.insert(item.id.clone());
             let Some(entry) = entry_of(&library.id, &item) else {
+                seen.unimported.insert(item.id.clone());
                 continue;
             };
             let files: &[ServerFile] = match &entry {
@@ -311,13 +401,19 @@ impl Import<'_> {
                     self.summary.movies += 1;
                     files
                 }
-                ServerEntry::Episode { files, .. } => {
+                ServerEntry::Episode {
+                    series_id, files, ..
+                } => {
+                    if let Some(show) = self.held.remove(series_id) {
+                        self.summary.shows += 1;
+                        entries.push(show);
+                    }
                     self.summary.episodes += 1;
                     files
                 }
-                ServerEntry::Show { .. } => {
-                    self.summary.shows += 1;
-                    &[]
+                ServerEntry::Show { item_id, .. } => {
+                    self.held.insert(item_id.clone(), entry);
+                    continue;
                 }
                 ServerEntry::Season { .. } => &[],
             };
@@ -325,10 +421,28 @@ impl Import<'_> {
             seen.playable += files.len() as u64;
             seen.locators
                 .extend(files.iter().map(|file| file.locator.clone()));
+            // A disc is not imported, but may have been played from the folder.
+            if let Some((folder, _)) = files.first().and_then(|f| f.locator.rsplit_once('/')) {
+                seen.locators.extend(
+                    item.versions
+                        .iter()
+                        .filter(|version| version.disc)
+                        .map(|version| video_path(folder, &item.id, version)),
+                );
+            }
             entries.push(entry);
         }
+        self.write(entries).await
+    }
+
+    async fn write(&mut self, entries: Vec<ServerEntry>) -> Result<(), Stop> {
         let source_id = self.source_id;
-        blocking(self.db, move |db| db.apply_server_page(source_id, &entries)).await?;
+        let report = blocking(self.db, move |db| {
+            db.apply_server_page(source_id, &entries)
+        })
+        .await?;
+        self.report.skipped_episodes += report.skipped_episodes;
+        self.report.moved_shows += report.moved_shows;
         Ok(())
     }
 }
@@ -384,6 +498,7 @@ fn entry_of(library_id: &str, item: &MediaItem) -> Option<ServerEntry> {
             let path = library_folder(&[library_id, &item.id]);
             Some(ServerEntry::Show {
                 item_id: item.id.clone(),
+                folder: path.clone(),
                 scrape: ShowScrape {
                     title: item.name.clone(),
                     original_title: item.original_title.clone(),
@@ -526,6 +641,7 @@ fn files_of(folder: &str, item: &MediaItem) -> Vec<ServerFile> {
             size_bytes: version.version.size_bytes.unwrap_or(0),
             locator: version.path,
             display_name: version.name,
+            source_name: version.version.file_name.clone().unwrap_or_default(),
             // The server keeps one position per item; one file takes it.
             played: (index == 0).then_some(played),
         })

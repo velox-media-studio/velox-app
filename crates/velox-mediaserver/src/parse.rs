@@ -380,7 +380,16 @@ fn parse_version(
                 .iter()
                 .any(|disc| name.eq_ignore_ascii_case(disc))
         });
+    // Only the last part is kept; the server's folders are nobody's business.
+    let file_name = str_field(value, "Path").and_then(|path| {
+        path.rsplit(['/', '\\'])
+            .next()
+            .filter(|name| !name.is_empty())
+            .map(str::to_string)
+    });
+
     Some(MediaVersion {
+        file_name,
         disc,
         id,
         name: str_field(value, "Name"),

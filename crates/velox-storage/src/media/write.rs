@@ -229,14 +229,21 @@ pub(crate) fn write_show_match_in_tx(
                 season_ids.insert((show_id, entry.season_number), id);
                 id
             };
-            let ids = crate::links::ensure_episode_placeholders_in_season(
-                conn,
-                show_id,
-                entry.season_number,
-                season_id,
-                &entry.episode_numbers,
-                now,
-            )?;
+            // The same file under a server may number its episode otherwise.
+            let mut ids = match origin {
+                MatchOrigin::Auto => super::same_file_episodes(conn, entry.file_id, show_id)?,
+                MatchOrigin::Manual => Vec::new(),
+            };
+            if ids.is_empty() {
+                ids = crate::links::ensure_episode_placeholders_in_season(
+                    conn,
+                    show_id,
+                    entry.season_number,
+                    season_id,
+                    &entry.episode_numbers,
+                    now,
+                )?;
+            }
             FileTarget::Episodes(ids)
         } else {
             FileTarget::None
