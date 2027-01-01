@@ -3,10 +3,15 @@
 
 Commands:
   build.py debug   [--install [-s SERIAL]] [--offline] [--jobs N]
-  build.py release [--install [-s SERIAL]] [--offline] [--jobs N]
+  build.py release [--install [-s SERIAL]] [--offline] [--jobs N] [--without-core-libraries]
   build.py trial   [--install [-s SERIAL]] [--offline] [--jobs N]
   build.py test    [--offline] [--jobs N]
   build.py lock    [--cache-dir DIR]
+
+`release` and `trial` fail when a packaged ABI lacks a core library.
+`--without-core-libraries` is for checking that the release build compiles and
+shrinks where there are no native libraries; that APK cannot play and must not
+be shipped.
 
 Only `lock` talks to a Maven repository to resolve versions. Builds download
 only the exact, SHA-256-pinned files listed in dependencies.json.
@@ -2122,7 +2127,14 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
                       artifact_paths: dict[str, Path], runtime: dict, resources_dir: Path,
                       dex_dirs: list[Path], keystore: Path | None, signing: dict | None,
                       jobs: int, base_apk_override: Path | None = None,
-                      abis: tuple[str, ...] = ABIS) -> Path:
+                      abis: tuple[str, ...] = ABIS, without_core_libraries: bool = False) -> Path:
+    # Checked before the cache, so that an APK packaged without the libraries
+    # is not handed to a later build that asks for them.
+    if variant == "release":
+        if without_core_libraries:
+            log("WARNING: not checking for core libraries; this APK may be unable to play. Do not ship it.")
+        else:
+            require_core_libraries(collect_jni(runtime, variant, abis), abis)
     base_apk = base_apk_override or (resources_dir / "base.apk")
     lib_dex_key = apk_cache_key(variant, lock, base_apk, dex_dirs, keystore, signing, abis)
     dest = cache.root / "stages" / "apk" / lib_dex_key
@@ -2144,8 +2156,6 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
                     _zip_add_bytes(archive, name, dex.read_bytes(), zipfile.ZIP_DEFLATED)
                     existing.add(name)
             jni = collect_jni(runtime, variant, abis)
-            if variant == "release":
-                require_core_libraries(jni, abis)
             for name, path in sorted(jni.items()):
                 if name in existing:
                     continue
@@ -2186,7 +2196,7 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
 
 
 def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, install: bool,
-                  serial: str | None, trial: bool = False) -> Path:
+                  serial: str | None, trial: bool = False, without_core_libraries: bool = False) -> Path:
     require(not trial or variant == "release", "only a release build can be a trial build")
     abis = TRIAL_ABIS if trial else ABIS
     started = time.time()
@@ -2273,7 +2283,8 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
 
     apk_dir = package_apk_stage(cache, tools, lock, variant, artifact_paths, runtime,
                                 resources_dir, dex_dirs, signed_keystore, signing, jobs,
-                                base_apk_override=base_apk_override, abis=abis)
+                                base_apk_override=base_apk_override, abis=abis,
+                                without_core_libraries=without_core_libraries)
     out_apk = BUILD_ROOT / "outputs" / "apk" / variant / output_name
     publish_file_atomically(apk_dir / "androidApp.apk", out_apk)
     elapsed = time.time() - started
@@ -2447,6 +2458,10 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         add_common(p)
         p.add_argument("--install", action="store_true", help="install APK with adb after building")
         p.add_argument("-s", "--serial", default=None, help="adb device serial for --install")
+    sub.choices["release"].add_argument(
+        "--without-core-libraries", action="store_true",
+        help="package even when libmpv.so or libvelox_ffi.so is missing (compile checks only; never ship)",
+    )
     add_common(sub.add_parser("test", help="compile and run JVM unit tests"))
     add_common(sub.add_parser("check-tv", help="compile-check apps/android/tv Kotlin sources"))
     add_common(sub.add_parser("lock", help="resolve dependencies and rewrite dependencies.json"))
@@ -2468,7 +2483,8 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command in ("debug", "release", "trial"):
             trial = args.command == "trial"
             build_variant("release" if trial else args.command, cache, args.jobs, args.offline,
-                          getattr(args, "install", False), getattr(args, "serial", None), trial=trial)
+                          getattr(args, "install", False), getattr(args, "serial", None), trial=trial,
+                          without_core_libraries=getattr(args, "without_core_libraries", False))
         elif args.command == "test":
             tools = AndroidTools()
             run_tests(cache, tools, args.jobs, args.offline)

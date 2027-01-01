@@ -2,6 +2,7 @@
 """Unit tests for apps/android/build.py using only the Python standard library."""
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import json
@@ -448,6 +449,13 @@ class CoreLibraryTests(unittest.TestCase):
         build.require_core_libraries(files, build.TRIAL_ABIS)
         with self.assertRaisesRegex(build.BuildError, "lib/x86_64/libvelox_ffi.so"):
             build.require_core_libraries(files, ("arm64-v8a", "x86_64"))
+
+    def test_only_a_release_build_can_leave_the_libraries_out(self) -> None:
+        self.assertFalse(build.parse_args(["release"]).without_core_libraries)
+        self.assertTrue(build.parse_args(["release", "--without-core-libraries"]).without_core_libraries)
+        for command in ("trial", "debug"):
+            with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                build.parse_args([command, "--without-core-libraries"])
 
 
 if __name__ == "__main__":
