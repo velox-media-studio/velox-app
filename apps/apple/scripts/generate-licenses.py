@@ -40,7 +40,7 @@ NATIVE_FILES = {
     "xxhash": ("xxHash", ["LICENSE"]),
     "glslang": ("glslang", ["LICENSE.txt"]),
     "moltenvk-all": ("MoltenVK", ["LICENSE"]),
-    "spirv-cross": ("SPIRV-Cross", ["LICENSE"]),
+    "spirv-cross": ("SPIRV-Cross", ["LICENSES/MIT.txt"]),
 }
 
 
