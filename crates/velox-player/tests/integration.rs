@@ -116,9 +116,13 @@ fn platform_defaults_cover_all_platforms() {
             opts.get("target-colorspace-hint").map(String::as_str),
             Some("yes")
         );
+        let apple = matches!(
+            platform,
+            PlayerPlatform::Ios | PlayerPlatform::Macos | PlayerPlatform::Tvos
+        );
         assert_eq!(
             opts.get("hdr-compute-peak").map(String::as_str),
-            Some("yes")
+            Some(if apple { "no" } else { "yes" })
         );
         assert_eq!(opts.get("cache").map(String::as_str), Some("auto"));
         assert_eq!(opts.get("deinterlace").map(String::as_str), Some("auto"));
