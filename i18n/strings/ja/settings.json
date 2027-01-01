@@ -136,6 +136,10 @@
   "settings.t.toast.fixFirst": "先に上の問題を解決してください",
   "settings.t.toast.folderUsed": "そのフォルダはすでに別のソースとして登録されています。",
   "settings.t.toast.offline": "接続できません。ネットワークを確認してください",
+  "settings.t.tracks": "音声と字幕",
+  "settings.t.tracks.audio": "優先する音声",
+  "settings.t.tracks.original": "オリジナル",
+  "settings.t.tracks.subtitle": "優先する字幕",
   "settings.t.username": "ユーザー名",
   "settings.t.version": "バージョン",
   "settings.t.version.value": "{1}（{2}）"

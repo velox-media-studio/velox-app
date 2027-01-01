@@ -111,7 +111,8 @@ private struct SettingsPhoneView: View {
         SettingsPage(top: 7) {
             SettingsHeader(title: strings("title"), backLabel: strings("back"), back: close)
                 .padding(.bottom, 14)
-            SettingsGroup(top: 0) {
+            TracksSection(top: 0)
+            SettingsGroup {
                 Button {
                     showsSources = true
                 } label: {
@@ -284,7 +285,9 @@ private struct SettingsSplitView: View {
                         .padding(.bottom, 10)
                         .accessibilityAddTraits(.isHeader)
                     SettingsSourceList { source = $0 }
-                case .playback: PlaybackSection(top: 0)
+                case .playback:
+                    TracksSection(top: 0)
+                    PlaybackSection()
                 case .appearance: AppearanceSection(top: 0)
                 case .library: LibrarySection(top: 0)
                 case .about: AboutSection(top: 0) { showsLicenses = true }
@@ -295,6 +298,46 @@ private struct SettingsSplitView: View {
 }
 
 // MARK: - Sections
+
+struct TracksSection: View {
+    var top: CGFloat = 26
+    @Environment(AppModel.self) private var app
+
+    private var strings: SettingsStrings { SettingsStrings(locale: app.locale) }
+
+    var body: some View {
+        @Bindable var tracks = app.trackLanguages
+        SettingsGroup(title: strings("tracks"), top: top) {
+            row(
+                title: strings("tracks.audio"), unset: strings("tracks.original"),
+                choice: $tracks.audio, identifier: "settingsAudioLanguage")
+            row(
+                title: strings("tracks.subtitle"), unset: strings("appearance.system"),
+                choice: $tracks.subtitle, identifier: "settingsSubtitleLanguage")
+        }
+    }
+
+    private func row(
+        title: String, unset: String, choice: Binding<String?>, identifier: String
+    ) -> some View {
+        let value = choice.wrappedValue.map(TrackLanguagePreference.name) ?? unset
+        return Menu {
+            Picker(title, selection: choice) {
+                Text(verbatim: unset).tag(String?.none)
+                ForEach(TrackLanguagePreference.languages, id: \.code) { language in
+                    Text(verbatim: language.name).tag(String?.some(language.code))
+                }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            SettingsRow(title: title) { SettingsValue(text: value) }
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .accessibilityIdentifier(identifier)
+        .accessibilityValue(Text(verbatim: value))
+    }
+}
 
 struct PlaybackSection: View {
     var top: CGFloat = 26

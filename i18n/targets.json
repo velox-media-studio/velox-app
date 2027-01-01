@@ -8903,6 +8903,42 @@
         "positional": false
       }
     },
+    "settings.t.tracks": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.tracks",
+        "positional": false
+      }
+    },
+    "settings.t.tracks.audio": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.tracks.audio",
+        "positional": false
+      }
+    },
+    "settings.t.tracks.original": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.tracks.original",
+        "positional": false
+      }
+    },
+    "settings.t.tracks.subtitle": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.tracks.subtitle",
+        "positional": false
+      }
+    },
     "settings.t.username": {
       "domain": "settings",
       "args": [],

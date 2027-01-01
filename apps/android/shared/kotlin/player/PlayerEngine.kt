@@ -11,6 +11,7 @@ import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
+import android.os.LocaleList
 import android.os.PowerManager
 import android.os.SystemClock
 import android.view.Surface
@@ -981,10 +982,13 @@ class PlayerController(
         if (!MpvNativeHelper.ensureLoaded()) return null
         return try {
             val baseConfig = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
+            // Subtitles follow the system languages; sound keeps the file's own default.
+            val languages = LocaleList.getDefault().toLanguageTags().split(',').filter { it.isNotEmpty() }
+            val wanted = baseConfig.copy(subtitle = baseConfig.subtitle.copy(preferredLanguages = languages))
             val config = if (preferAudioPassthrough) {
-                baseConfig.copy(audioMode = FfiAudioOutputMode.PASSTHROUGH)
+                wanted.copy(audioMode = FfiAudioOutputMode.PASSTHROUGH)
             } else {
-                baseConfig
+                wanted
             }
             val cacheDir = File(appContext.cacheDir, "velox-player").apply { mkdirs() }.absolutePath
             val lib = coreHost?.gate?.waitForLibrary(2_000L)
