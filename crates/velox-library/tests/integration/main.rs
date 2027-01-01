@@ -23,6 +23,7 @@ mod own_films;
 mod perf;
 mod perf_rescan;
 mod progress_and_cancel;
+mod real_server;
 mod rematch;
 mod scenarios;
 mod second_run;

@@ -34,7 +34,8 @@ Names shown to the user are separate from paths. Never show a path.
   and `%25`.
 - A folder segment never contains `.`. A file segment always does.
 - Every version of an item is its own file. The version name is in the entry
-  name when there is more than one.
+  name when there is more than one. Emby lists only one version unless the
+  request's `Fields` also name `AlternateMediaSources`.
 - `<ext>` comes from the server's container. An unknown container becomes `mkv`,
   so the file is still listed.
 - `<n>` is only added when two subtitles would otherwise share a path.
@@ -50,6 +51,9 @@ address, user name and password. The password may be empty.
 
 - If the server is the other kind, the source is saved as what it really is.
   `FfiDraftConnection.kind()` says which.
+- Jellyfin is told apart by `ProductName` in `/System/Info/Public`. Emby sends
+  no such field: an answer with a server name and no product name is Emby.
+- There is no oldest Emby version. It is tested with 4.10.
 - The default source name is the server's name.
 - `FfiDraftInfo.unencrypted` is true for plain `http`.
 - Without a scheme, `https` is tried first. Without a port, the default ports
@@ -169,6 +173,9 @@ the server's image tag in `etag`.
 ## Known limitations
 
 - A film split into several files (`cd1`, `cd2`) plays its first part only.
+- On Emby each version is also an item of its own. The watched flag is shared,
+  but a position that another client reports under the id of a second version
+  stays with that id and is not read here.
 - No transcoding.
 
 ## What the app calls
@@ -406,7 +413,11 @@ What is unsent is sent first, for at most 3 seconds.
 
 ### Testing against a server
 
-`a_real_server_and_the_library_agree` in `velox-library` runs only with
-`VELOX_JELLYFIN_URL`, `VELOX_JELLYFIN_USER` and `VELOX_JELLYFIN_PASSWORD` set.
-It changes the watch state of the longest film: use a server that can be
-restored.
+The tests in `velox-library` named `a_real_jellyfin_server_...` and
+`a_real_emby_server_...` run only when `VELOX_JELLYFIN_URL`, `_USER` and
+`_PASSWORD`, or the same with `VELOX_EMBY_`, are set. The progress test changes
+the watch state of the longest film: use a server that can be restored.
+
+The tests that sign in, browse and import also need `VELOX_<KIND>_MEDIA`, the
+server's media folder on this disk, and its test media and users (see the top of
+`real_server.rs`).

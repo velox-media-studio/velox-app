@@ -5,8 +5,8 @@
 //! stored session. Plex is intentionally not implemented yet; the backend boundary keeps
 //! room for adding it later.
 //!
-//! Emby support is implemented from the published Emby API documentation and validated
-//! with a local fake server. It has not been verified against a real Emby server.
+//! Both families are tested against local fake servers and, when one is at hand,
+//! against a real server (see the media server design document).
 
 #![warn(missing_docs)]
 
