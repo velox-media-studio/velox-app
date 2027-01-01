@@ -12,7 +12,7 @@ import java.io.File
 
 /**
  * Verifies Android's pure Kotlin rules against the shared cross-platform golden
- * test vectors in `tests/vectors/*.json` (shared with Rust and Apple/Swift).
+ * test vectors in `tests/vectors/` (shared with Rust and Apple/Swift).
  */
 class GoldenVectorsTest {
     private fun readVector(name: String): Map<String, Any?> {
