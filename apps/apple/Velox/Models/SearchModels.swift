@@ -115,7 +115,11 @@ nonisolated struct SearchFile: Hashable, Identifiable, Sendable {
     var available: Bool
 
     var id: String { "\(sourceId)/\(isDirectory ? "d" : "f")/\(path)" }
-    var name: String { path.split(separator: "/").last.map(String.init) ?? path }
+    /// The names of the folders above and of the file, for sources whose
+    /// paths are ids.
+    var shownNames: [String]? = nil
+
+    var name: String { shownNames?.last ?? path.split(separator: "/").last.map(String.init) ?? path }
 }
 
 nonisolated struct SearchPerson: Hashable, Identifiable, Sendable {

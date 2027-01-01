@@ -41,6 +41,7 @@ final class FolderPageState {
 final class SourcesSession {
     let client: any SourcesClient
     let store: SourcesStore
+    let names: SourceNameBook
     let preferences: SourcePreferences
     let locale: Locale
     var strings: SourcesStrings { SourcesStrings(locale: locale) }
@@ -53,6 +54,8 @@ final class SourcesSession {
     @ObservationIgnored private var pages: [Int: FolderPageState] = [:]
     var showAll = false
     var toast: ToastMessage?
+    /// Why media servers could not be used, by source.
+    private(set) var serverFailures: [UInt64: ServerFailure] = [:]
     var picksFile = false
     var picksFolder = false
     /// The "add source" sheet, while it is open.
@@ -80,6 +83,8 @@ final class SourcesSession {
         self.preferences = preferences
         self.locale = locale
         store = SourcesStore(client: client)
+        names = SourceNameBook(defaults: preferences.defaults)
+        store.onSources = { [names] in names.note($0) }
         #if os(macOS)
         usesStack = false
         #else
@@ -144,15 +149,62 @@ final class SourcesSession {
         case .home: return strings("title")
         case .local: return strings.deviceName
         case .folder(let ref):
-            if !ref.isRoot { return ref.name }
-            return store.state.source(ref.sourceId).map(strings.sourceName) ?? ""
+            return displayName(of: ref)
         }
+    }
+
+    func isServer(_ source: UInt64) -> Bool {
+        store.state.source(source)?.kind.isMediaServer ?? names.isServer(source)
+    }
+
+    /// What a folder is called. The path of a server folder is never shown.
+    func displayName(of folder: FolderRef) -> String {
+        if folder.isRoot { return store.state.source(folder.sourceId).map(strings.sourceName) ?? "" }
+        guard isServer(folder.sourceId) else { return folder.name }
+        return names.name(of: folder) ?? SourceNameBook.unknown
+    }
+
+    /// The folder and those above it, the source left out.
+    private func chain(of folder: FolderRef) -> [FolderRef] {
+        var chain: [FolderRef] = []
+        var next = folder
+        while !next.isRoot, let parent = next.parent {
+            chain.insert(next, at: 0)
+            next = parent
+        }
+        return chain
+    }
+
+    /// Reads the folders above a server folder whose name is not known yet,
+    /// as after opening a deep folder from a pin.
+    func resolveNames(_ folder: FolderRef) async {
+        guard isServer(folder.sourceId) else { return }
+        for level in chain(of: folder) where names.name(of: level) == nil {
+            guard let parent = level.parent, await read(parent) != nil, names.name(of: level) != nil
+            else { return }
+        }
+    }
+
+    func kind(of source: UInt64) -> SourceKind? { store.state.source(source)?.kind }
+
+    func shownFile(_ file: LibraryFile, title: String) -> (name: String, folder: String) {
+        shownFile(source: file.sourceId, locator: file.locator, title: title)
+    }
+
+    /// The name and folder to show for a file the library knows by its path.
+    func shownFile(source: UInt64, locator: String, title: String) -> (name: String, folder: String) {
+        let parts = locator.split(separator: "/").map(String.init)
+        guard isServer(source) else {
+            return (parts.last ?? locator, parts.dropLast().joined(separator: " / "))
+        }
+        let folder = FolderRef(sourceId: source, path: parts.dropLast().joined(separator: "/"))
+        return (title, chain(of: folder).map { displayName(of: $0) }.joined(separator: " / "))
     }
 
     /// "Living room NAS / videos / movies".
     func location(of folder: FolderRef) -> String {
         let source = store.state.source(folder.sourceId).map(strings.sourceName) ?? ""
-        return ([source] + folder.components).joined(separator: " / ")
+        return ([source] + chain(of: folder).map { displayName(of: $0) }).joined(separator: " / ")
     }
 
     // MARK: Playing
@@ -168,7 +220,7 @@ final class SourcesSession {
     }
 
     func play(_ entry: FolderEntry, in model: FolderModel, resume: Bool) {
-        guard entry.isPlayable else { return show("toast.cannotPlay") }
+        guard entry.isPlayable else { return show(entry.isDisc ? "toast.disc" : "toast.cannotPlay") }
         guard !model.isOffline else { return show("toast.offline") }
         onPlay(SourcePlayRequest(folder: model.folder, file: entry, resume: resume))
     }
@@ -229,6 +281,7 @@ final class SourcesSession {
         } catch {
             return nil
         }
+        if let last, isServer(folder.sourceId) { names.learn(last.entries, source: folder.sourceId) }
         return last
     }
 
@@ -298,7 +351,7 @@ final class SourcesSession {
         Task {
             guard let snapshot = await read(folder) else { return show("toast.failed") }
             let fresh = snapshot.entries.filter { $0.isPlayable && !$0.isSeen }
-            act(strings("toast.allWatched", folder.name), {
+            act(strings("toast.allWatched", displayName(of: folder)), {
                 try await client.setWatched(true, entries: fresh, in: folder)
             }, undo: { try await client.setWatched(false, entries: fresh, in: folder) })
         }
@@ -319,6 +372,26 @@ final class SourcesSession {
     func canSwitchAccount(_ source: SourceItem?) -> Bool {
         guard setupClient != nil, let source else { return false }
         return SourceSetupRules.networkKinds.contains(source.kind)
+    }
+
+    func checkServer(_ source: UInt64) async {
+        guard isServer(source), let setupClient else { return }
+        serverFailures[source] = await setupClient.serverFailure(source: source)
+    }
+
+    /// Opens the sign-in form of a media server, at the new address when the
+    /// server has moved.
+    func signIn(for model: FolderModel) {
+        let id = model.folder.sourceId
+        guard let setupClient, let source = store.state.source(id) else { return }
+        let form = SourceSetupModel(client: setupClient)
+        form.edit(source, focusingUsername: true)
+        if case .addressChanged(let address) = serverFailures[id] { form.address = address }
+        loginChange = (form, { [weak self] in
+            self?.serverFailures[id] = nil
+            self?.retry(model)
+        })
+        addingSource = form
     }
 
     /// Opens the source's connection form at the user name, and reads the

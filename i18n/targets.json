@@ -10685,6 +10685,450 @@
         "key": "track.unknown",
         "positional": false
       }
+    },
+    "add_source.a.server": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.server",
+        "positional": false
+      }
+    },
+    "add_source.a.server.text": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.server.text",
+        "positional": false
+      }
+    },
+    "add_source.a.server.address": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.server.address",
+        "positional": false
+      }
+    },
+    "add_source.a.server.password.optional": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.server.password.optional",
+        "positional": false
+      }
+    },
+    "add_source.a.server.note": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.server.note",
+        "positional": false
+      }
+    },
+    "add_source.a.signIn": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.signIn",
+        "positional": false
+      }
+    },
+    "add_source.a.signingIn": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.signingIn",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.title": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.title",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.text": {
+      "domain": "add_source",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.text",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.locked": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.locked",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.none": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.none",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.start": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.start",
+        "positional": false
+      }
+    },
+    "add_source.a.libraries.start.one": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.libraries.start.one",
+        "positional": false
+      }
+    },
+    "add_source.a.count.movies": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.count.movies",
+        "positional": false
+      }
+    },
+    "add_source.a.count.movies.one": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.count.movies.one",
+        "positional": false
+      }
+    },
+    "add_source.a.count.shows": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.count.shows",
+        "positional": false
+      }
+    },
+    "add_source.a.count.shows.one": {
+      "domain": "add_source",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.count.shows.one",
+        "positional": false
+      }
+    },
+    "add_source.a.error.notAMediaServer": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.notAMediaServer",
+        "positional": false
+      }
+    },
+    "add_source.a.error.tooOld": {
+      "domain": "add_source",
+      "args": [
+        "s",
+        "s"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.tooOld",
+        "positional": true
+      }
+    },
+    "add_source.a.error.accountDisabled": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.accountDisabled",
+        "positional": false
+      }
+    },
+    "add_source.a.error.addressChanged": {
+      "domain": "add_source",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.addressChanged",
+        "positional": false
+      }
+    },
+    "add_source.a.error.useNewAddress": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.useNewAddress",
+        "positional": false
+      }
+    },
+    "add_source.a.error.timedOut": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.timedOut",
+        "positional": false
+      }
+    },
+    "add_source.a.error.differentServer": {
+      "domain": "add_source",
+      "args": [],
+      "apple": {
+        "table": "AddSource",
+        "key": "a.error.differentServer",
+        "positional": false
+      }
+    },
+    "sources.s.disc.note": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.disc.note",
+        "positional": false
+      }
+    },
+    "sources.s.toast.disc": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.toast.disc",
+        "positional": false
+      }
+    },
+    "sources.s.msg.moved": {
+      "domain": "sources",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.moved",
+        "positional": false
+      }
+    },
+    "sources.s.msg.moved.text": {
+      "domain": "sources",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.moved.text",
+        "positional": false
+      }
+    },
+    "sources.s.msg.disabled": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.disabled",
+        "positional": false
+      }
+    },
+    "sources.s.msg.disabled.text": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.disabled.text",
+        "positional": false
+      }
+    },
+    "sources.s.msg.signIn": {
+      "domain": "sources",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.signIn",
+        "positional": false
+      }
+    },
+    "sources.s.msg.signIn.text": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.msg.signIn.text",
+        "positional": false
+      }
+    },
+    "sources.s.signInAgain": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.signInAgain",
+        "positional": false
+      }
+    },
+    "settings.t.first.server": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.first.server",
+        "positional": false
+      }
+    },
+    "settings.t.first.server.text": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.first.server.text",
+        "positional": false
+      }
+    },
+    "settings.t.problem.server.moved": {
+      "domain": "settings",
+      "args": [
+        "s"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.moved",
+        "positional": false
+      }
+    },
+    "settings.t.problem.server.disabled": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.disabled",
+        "positional": false
+      }
+    },
+    "settings.t.problem.server.tooOld": {
+      "domain": "settings",
+      "args": [
+        "s",
+        "s"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.tooOld",
+        "positional": true
+      }
+    },
+    "settings.t.problem.server.different": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.different",
+        "positional": false
+      }
+    },
+    "settings.t.problem.server.signIn": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.signIn",
+        "positional": false
+      }
+    },
+    "settings.t.problem.server.offline": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.problem.server.offline",
+        "positional": false
+      }
+    },
+    "settings.t.fix.signIn": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.fix.signIn",
+        "positional": false
+      }
+    },
+    "settings.t.remove.server": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.remove.server",
+        "positional": false
+      }
+    },
+    "settings.t.libraries": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.libraries",
+        "positional": false
+      }
+    },
+    "settings.t.libraries.none": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.libraries.none",
+        "positional": false
+      }
+    },
+    "settings.t.libraries.change": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.libraries.change",
+        "positional": false
+      }
     }
   }
 }

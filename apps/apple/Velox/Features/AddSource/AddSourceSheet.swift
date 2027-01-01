@@ -189,8 +189,8 @@ struct AddSourceSheet: View {
     private var title: String {
         switch model.page {
         case .choose: strings("title")
-        case .form: model.editing == nil ? strings("share") : settings("connection.title")
-        case .folders: strings("folders.title")
+        case .form: model.editing != nil ? settings("connection.title") : strings(model.kind.isMediaServer ? "server" : "share")
+        case .folders: strings(model.picksLibraries ? "libraries.title" : "folders.title")
         case .browse: strings("folders.other")
         }
     }

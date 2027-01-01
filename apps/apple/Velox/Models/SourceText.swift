@@ -80,7 +80,7 @@ extension FolderEntry {
         return ["flac", "mp3", "m4a", "aac", "wav", "ogg", "opus"].contains { lower.hasSuffix("." + $0) }
     }
 
-    nonisolated var isPlayable: Bool { !isFolder && category == .video }
+    nonisolated var isPlayable: Bool { !isFolder && category == .video && !isDisc }
     nonisolated var isSeen: Bool { watched || progress?.watched == true }
 
     /// Where playback would continue, when the file is partly watched.

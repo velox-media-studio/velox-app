@@ -101,6 +101,9 @@ struct SourcesStrings {
         return [self("badge.subtitle")]
     }
 
+    /// The line under a file's name.
+    func note(_ entry: FolderEntry) -> String? { entry.isDisc ? self("disc.note") : entry.title }
+
     func size(_ entry: FolderEntry) -> String { entry.sizeBytes.map(SourceFormat.size) ?? "" }
 
     func duration(_ entry: FolderEntry) -> String {
@@ -119,7 +122,7 @@ struct SourcesStrings {
             ])
         }
         return joined([
-            entry.name, entry.title ?? "", size(entry), duration(entry), resume(entry),
+            entry.name, note(entry) ?? "", size(entry), duration(entry), resume(entry),
             entry.isSeen ? self("watched") : "",
             QualityBadgeRules.spoken(QualityBadgeRules.compact(entry.badges), locale: locale),
         ] + badges(entry, details: details))

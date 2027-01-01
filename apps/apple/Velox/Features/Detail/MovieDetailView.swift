@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct MovieDetailScreen: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let movieId: UInt64
     let initiallyShowQuality: Bool
     let zoomNamespace: Namespace.ID
@@ -112,8 +113,8 @@ struct MovieDetailScreen: View {
                     LibraryFileInfoSheet(
                         client: client,
                         fileId: version.file.id,
-                        fileName: Self.fileName(version.file.locator),
-                        folder: Self.parentPath(version.file.locator),
+                        fileName: app?.sources.shownFile(version.file, title: detail.movie.title).name ?? "",
+                        folder: app?.sources.shownFile(version.file, title: detail.movie.title).folder ?? "",
                         sourceName: version.sourceName,
                         metadata: version.file.metadata
                     )
@@ -235,10 +236,11 @@ struct MovieDetailScreen: View {
     }
 
     private func effectiveQualities(for version: MovieVersion) -> [MediaQuality] {
-        if version.qualities.isEmpty {
+        let offered = ServerQualityRules.offered(version.qualities, kind: app?.sources.kind(of: version.file.sourceId))
+        if offered.isEmpty {
             return [MediaQuality(id: "original", bitrateMbps: 0, labelKey: nil, directPlay: true)]
         }
-        return version.qualities
+        return offered
     }
 
     private func setWatched(_ watched: Bool) {
@@ -279,6 +281,7 @@ struct MovieDetailScreen: View {
 }
 
 struct MovieDetailLoadedView: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let detail: MovieDetail
     @Binding var showQuality: Bool
     @Binding var selectedVersionFileId: UInt64?
@@ -342,10 +345,11 @@ struct MovieDetailLoadedView: View {
 
     private var qualities: [MediaQuality] {
         guard let version = selectedVersion else { return [] }
-        if version.qualities.isEmpty {
+        let offered = ServerQualityRules.offered(version.qualities, kind: app?.sources.kind(of: version.file.sourceId))
+        if offered.isEmpty {
             return [MediaQuality(id: "original", bitrateMbps: 0, labelKey: nil, directPlay: true)]
         }
-        return version.qualities
+        return offered
     }
 
     private var selectedQuality: MediaQuality {
@@ -1319,6 +1323,7 @@ struct PanelHeader: View {
 }
 
 struct VersionRow: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let version: MovieVersion
     let selected: Bool
     let palette: VeloxPalette
@@ -1365,7 +1370,7 @@ struct VersionRow: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 if let title = QualityBadgeRules.plainTitle(
-                    version.badges, fileName: MovieDetailScreen.fileName(version.file.locator)
+                    version.badges, fileName: app?.sources.shownFile(version.file, title: "").name ?? ""
                 ) {
                     Text(verbatim: title)
                         .veloxFont(.rowTitle)
@@ -1426,6 +1431,7 @@ struct TrackRow: View {
 }
 
 struct PanelFileRow: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let version: MovieVersion?
     let palette: VeloxPalette
     @Environment(\.locale) private var locale
@@ -1448,13 +1454,15 @@ struct PanelFileRow: View {
     }
 
     private var fileName: String {
-        guard let locator = version?.file.locator else { return "—" }
-        return MovieDetailScreen.fileName(locator)
+        guard let version else { return "—" }
+        let shown = app?.sources.shownFile(version.file, title: version.sourceName)
+        return shown?.name ?? MovieDetailScreen.fileName(version.file.locator)
     }
 
     private var folderPath: String {
-        guard let locator = version?.file.locator else { return "—" }
-        let folder = MovieDetailScreen.parentPath(locator)
+        guard let version else { return "—" }
+        let folder = app?.sources.shownFile(version.file, title: "").folder
+            ?? MovieDetailScreen.parentPath(version.file.locator)
         return folder.isEmpty ? "—" : folder
     }
 }

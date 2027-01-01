@@ -2,7 +2,7 @@
 import SwiftUI
 
 struct FolderMessage {
-    enum Action: Hashable { case retry, up, showAll, switchAccount }
+    enum Action: Hashable { case retry, up, showAll, switchAccount, signIn }
 
     var icon: String
     var title: String
@@ -23,8 +23,25 @@ struct FolderMessage {
     init(error: SourceError, folder: FolderRef, source: SourceItem?, session: SourcesSession) {
         let strings = session.strings
         let name = source.map(strings.sourceName) ?? ""
-        let title = folder.isRoot ? name : folder.name
+        let title = session.displayName(of: folder)
+        let isServer = source?.kind.isMediaServer == true
+        if isServer, case .addressChanged(let address) = session.serverFailures[folder.sourceId] {
+            self.init(
+                icon: "arrow.left.arrow.right", title: strings("msg.moved", name),
+                text: strings("msg.moved.text", address), actions: [.signIn, .retry])
+            return
+        }
+        if isServer, case .accountDisabled = session.serverFailures[folder.sourceId] {
+            self.init(
+                icon: "lock", title: strings("msg.disabled"), text: strings("msg.disabled.text"),
+                actions: [.signIn, .retry])
+            return
+        }
         switch error {
+        case .wrongPassword where isServer:
+            self.init(
+                icon: "key", title: strings("msg.signIn", name), text: strings("msg.signIn.text"),
+                actions: [.signIn, .up])
         case .permissionDenied(let account):
             let text = account.map { strings("msg.denied.text", $0, title) }
                 ?? strings("msg.denied.textNoAccount", title)
@@ -123,6 +140,7 @@ struct FolderMessageView: View {
         case .up: strings("back")
         case .showAll: strings("showAll")
         case .switchAccount: strings("msg.denied.switch")
+        case .signIn: strings("signInAgain")
         }
     }
 }

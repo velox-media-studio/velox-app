@@ -68,10 +68,11 @@ private struct SourceDetailContent: View {
         SettingsPage(top: top, leading: leading, trailing: trailing) {
             if let source = model.source {
                 header(source)
-                if let problem = model.problem { banner(problem) }
+                if let problem = shownProblem { banner(problem) }
                 connection(source)
                 folders
-                scans(source)
+                // Servers keep their own catalogue; there is nothing to scan.
+                if !source.kind.isMediaServer { scans(source) }
                 SettingsGroup {
                     Button {
                         model.confirmingRemoval = true
@@ -99,7 +100,8 @@ private struct SourceDetailContent: View {
             Button(strings("cancel"), role: .cancel) {}
             Button(strings("remove.confirm"), role: .destructive) { model.remove() }
         } message: {
-            Text(verbatim: strings.removalText(items: model.source?.libraryItemCount ?? 0))
+            Text(verbatim: strings.removalText(
+                items: model.source?.libraryItemCount ?? 0, server: model.isServer))
         }
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.relocate(to: url) }
@@ -120,6 +122,12 @@ private struct SourceDetailContent: View {
             app.sources.leave(source: model.id)
             back()
         }
+    }
+
+    /// A server that moved may still count as online until the next request.
+    private var shownProblem: SourceProblem? {
+        if case .addressChanged = model.serverFailure { return model.problem ?? .offline }
+        return model.problem
     }
 
     private var danger: Color { Color(hex: palette.isLight ? 0xB3261E : 0xFF7A6B) }
@@ -144,14 +152,14 @@ private struct SourceDetailContent: View {
                     .font(.system(size: 17))
                     .foregroundStyle(palette.lampText)
                     .accessibilityHidden(true)
-                Text(verbatim: strings.problem(problem))
+                Text(verbatim: strings.problem(problem, server: model.isServer, failure: model.serverFailure))
                     .sourceFont(14)
                     .foregroundStyle(palette.text)
                     .fixedSize(horizontal: false, vertical: true)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .accessibilityIdentifier("sourceProblem")
             }
-            if let title = strings.fix(problem) {
+            if let title = strings.fix(problem, server: model.isServer, failure: model.serverFailure) {
                 Button {
                     fix(problem)
                 } label: {
@@ -177,6 +185,7 @@ private struct SourceDetailContent: View {
     }
 
     private func fix(_ problem: SourceProblem) {
+        if model.isServer, case .addressChanged = model.serverFailure { return model.editConnection() }
         switch problem {
         case .offline: model.reconnect()
         case .wrongPassword: model.editConnection()
@@ -203,6 +212,16 @@ private struct SourceDetailContent: View {
                 connectionRow("username", value: source.username ?? "")
                 connectionRow("password", value: "")
             }
+            if source.kind.isMediaServer {
+                Button {
+                    model.reconnect()
+                } label: {
+                    SettingsRow(title: strings("fix.reconnect"), tint: palette.lampText)
+                }
+                .buttonStyle(.plain)
+                .disabled(model.isReconnecting)
+                .accessibilityIdentifier("sourceReconnect")
+            }
         }
     }
 
@@ -217,22 +236,22 @@ private struct SourceDetailContent: View {
     }
 
     private var folders: some View {
-        SettingsGroup(title: strings("folders")) {
+        SettingsGroup(title: strings(model.isServer ? "libraries" : "folders")) {
             if let rules = model.rules {
                 let included = LibraryRules.included(rules)
                 if included.isEmpty {
-                    SettingsRow(title: strings("folders.none"))
+                    SettingsRow(title: strings(model.isServer ? "libraries.none" : "folders.none"))
                 }
                 ForEach(included, id: \.path) { rule in
-                    SettingsRow(title: strings.folderName(rule.path)) {
-                        SettingsValue(text: strings.folderRule(rule), arrow: false)
+                    SettingsRow(title: model.folderName(rule.path)) {
+                        SettingsValue(text: model.isServer ? "" : strings.folderRule(rule), arrow: false)
                     }
                     .accessibilityElement(children: .combine)
                 }
                 Button {
                     model.changeFolders()
                 } label: {
-                    SettingsRow(title: strings("folders.change"), tint: palette.lampText)
+                    SettingsRow(title: strings(model.isServer ? "libraries.change" : "folders.change"), tint: palette.lampText)
                 }
                 .buttonStyle(.plain)
                 .accessibilityIdentifier("sourceFolders")

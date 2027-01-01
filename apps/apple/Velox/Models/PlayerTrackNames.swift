@@ -7,6 +7,8 @@ enum PlayerTrackNames {
         var media: MediaTrack
         /// The name of the file an external track came from.
         var fileName: String?
+        /// The file name is made of server ids and is never shown.
+        var hidesFileName = false
         var hearingImpaired = false
     }
 
@@ -39,7 +41,8 @@ enum PlayerTrackNames {
         let media = track.media
         var name = TrackSummary.name(of: media, subtitle: true, locale: locale)
         // A file picked or found beside the film may say no language at all.
-        if media.isExternal, media.language == nil, plainTitle(track) == nil, let file = track.fileName {
+        if media.isExternal, !track.hidesFileName, media.language == nil, plainTitle(track) == nil,
+           let file = track.fileName {
             name = (file as NSString).lastPathComponent
         }
         var parts: [String] = [subtitleKind(track, locale: locale)]

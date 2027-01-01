@@ -53,6 +53,10 @@ final class SourceDetailModel {
     /// `nil` until read.
     private(set) var rules: [LibraryFolderRule]?
     var toast: ToastMessage?
+    /// Why a media server cannot be used, when the core knows.
+    private(set) var serverFailure: ServerFailure?
+    /// A media server's libraries by path: the paths are ids.
+    private(set) var libraryNames: [String: String] = [:]
     private(set) var isReconnecting = false
     /// Set once the source is gone; the page then closes.
     private(set) var removed = false
@@ -79,8 +83,21 @@ final class SourceDetailModel {
     var problem: SourceProblem? { source.flatMap(SourceProblem.init) }
     var checkOnOpen: Bool { pendingCheckOnOpen ?? source?.checkOnOpen ?? false }
 
+    var isServer: Bool { source?.kind.isMediaServer == true }
+
     func load() async {
         rules = try? await setup.libraryFolders(source: id)
+        guard isServer else { return }
+        serverFailure = await setup.serverFailure(source: id)
+        if let found = try? await setup.suggestFolders(source: id).result() {
+            libraryNames = Dictionary(found.items.map { ($0.path, $0.name) }, uniquingKeysWith: { first, _ in first })
+        }
+    }
+
+    /// What a folder or library in the media library is called.
+    func folderName(_ path: String) -> String {
+        guard isServer, !path.isEmpty else { return strings.folderName(path) }
+        return libraryNames[path] ?? SourceNameBook.unknown
     }
 
     private func perform(_ work: @escaping @MainActor () async -> Void) {
@@ -113,7 +130,8 @@ final class SourceDetailModel {
     func editConnection() {
         guard let source else { return }
         let model = SourceSetupModel(client: setup)
-        model.edit(source)
+        model.edit(source, focusingUsername: source.kind.isMediaServer && problem != nil)
+        if case .addressChanged(let address) = serverFailure { model.address = address }
         sheet = model
     }
 
@@ -134,8 +152,10 @@ final class SourceDetailModel {
             do {
                 try await client.reconnect(source: id)
                 await store.refresh()
+                serverFailure = nil
             } catch {
                 await store.refresh()
+                if isServer { serverFailure = await setup.serverFailure(source: id) }
                 fail("toast.offline")
             }
         }

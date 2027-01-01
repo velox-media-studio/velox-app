@@ -107,6 +107,11 @@ struct FirstRunView: View {
                         model.chooseNetworkShare()
                         adding = model
                     }
+                    choice("tv", "first.server", "first.server.text", wide: wide) {
+                        let model = SourceSetupModel(client: client)
+                        model.chooseMediaServer()
+                        adding = model
+                    }
                 }
             }
             Button {

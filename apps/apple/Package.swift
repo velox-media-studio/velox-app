@@ -115,6 +115,7 @@ var package = Package(
                 "QualityBadgeTests.swift",
                 "ScrubTests.swift",
                 "SearchTests.swift",
+                "ServerSourceTests.swift",
                 "SettingsTests.swift",
                 "SoundRuleTests.swift",
                 "SourcePlaybackTests.swift",

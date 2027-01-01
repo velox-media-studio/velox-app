@@ -62,6 +62,12 @@ struct FolderPageView: View {
             )
         }
         .onDisappear { model.disappear(viewer: viewer) }
+        .onChange(of: model.snapshot, initial: true) {
+            guard session.isServer(folder.sourceId), let entries = model.snapshot?.entries else { return }
+            session.names.learn(entries, source: folder.sourceId)
+        }
+        .task(id: session.isServer(folder.sourceId)) { await session.resolveNames(folder) }
+        .task(id: model.problem != nil || model.phase != .loading) { await session.checkServer(folder.sourceId) }
         .onChange(of: session.order) { model.settingsChanged(order: session.order, showAll: session.showAll) }
         .onChange(of: session.showAll) { model.settingsChanged(order: session.order, showAll: session.showAll) }
         .onChange(of: session.store.revision) { model.libraryChanged(session.store.revision) }
@@ -304,7 +310,11 @@ struct FolderPageView: View {
                 if !offline {
                     text.sourceFont(14)
                 } else {
-                    let title = Text(verbatim: strings("offline.title", source))
+                    let moved = session.serverFailures[folder.sourceId].flatMap { failure -> String? in
+                        if case .addressChanged = failure { return "msg.moved" }
+                        return nil
+                    }
+                    let title = Text(verbatim: strings(moved ?? "offline.title", source))
                         .fontWeight(.semibold)
                         .foregroundStyle(palette.text)
                     if layout == .phone || typeSize.isAccessibilitySize {
@@ -324,10 +334,13 @@ struct FolderPageView: View {
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier(offline ? "sourceOfflineBanner" : "sourceStaleBanner")
             Spacer(minLength: 0)
+            let signsIn = session.serverFailures[folder.sourceId].map {
+                if case .addressChanged = $0 { true } else { false }
+            } ?? false
             Button {
-                session.retry(model)
+                if signsIn { session.signIn(for: model) } else { session.retry(model) }
             } label: {
-                Text(verbatim: strings("retry"))
+                Text(verbatim: strings(signsIn ? "signInAgain" : "retry"))
                     .sourceFont(14, .semibold)
                     .foregroundStyle(palette.lampText)
                     .frame(minWidth: 44, minHeight: 44)
@@ -427,6 +440,7 @@ struct FolderPageView: View {
                 case .up: session.goUp()
                 case .showAll: session.showAll = true
                 case .switchAccount: session.switchAccount(for: model)
+                case .signIn: session.signIn(for: model)
                 }
             }
         } else if model.showsSkeleton {
