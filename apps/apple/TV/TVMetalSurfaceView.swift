@@ -78,7 +78,7 @@ public final class TVMetalLayerHost {
     }
 }
 
-final class TVMetalHostView: UIView {
+public final class TVMetalHostView: UIView {
     private var host: TVMetalLayerHost?
 
     override init(frame: CGRect) {
