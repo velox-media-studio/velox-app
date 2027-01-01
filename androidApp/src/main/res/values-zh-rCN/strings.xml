@@ -413,4 +413,10 @@
     <string name="settings_preview_cache">预览小图</string>
     <string name="settings_preview_clear_title">清空预览小图？</string>
     <string name="settings_preview_clear_text">拖动进度条时看的小图会在要用时重新取。</string>
+    <string name="player_turn_sideways">转成横屏</string>
+    <string name="player_turn_upright">转成竖屏</string>
+    <string name="player_upright_episode">第 %1$d 季第 %2$d 集</string>
+    <string name="player_upright_episode_range">第 %1$d 季第 %2$d–%3$d 集</string>
+    <string name="player_upright_special">特别篇第 %1$d 集</string>
+    <string name="player_upright_special_range">特别篇第 %1$d–%2$d 集</string>
 </resources>
