@@ -283,10 +283,22 @@ mod tests {
             "雾港.CUVA HDR.mkv",
             "雾港杜比视界.mkv",
             "雾港 全景声.mkv",
+            "雾港 8K 杜比视界.mkv",
+            "雾港.4320p.HDR.mkv",
+            "雾港.1440p.mkv",
         ] {
             let parsed = parse_folder("", &[name], FolderKind::Movie);
             assert_eq!(parsed[0].titles[0].text, "雾港", "{name}");
         }
+    }
+
+    #[test]
+    fn a_name_of_only_quality_words_keeps_a_title() {
+        let name = "8K 120FPS HDR Vivid®HDR 10+®杜比视界® 杜比全景声.mkv";
+        let parsed = parse_folder("", &[name], FolderKind::Movie);
+        let title = parsed[0].titles.first().map(|title| title.text.as_str());
+        eprintln!("title: {title:?}");
+        assert!(title.is_some_and(|title| !title.trim().is_empty()));
     }
 
     #[test]

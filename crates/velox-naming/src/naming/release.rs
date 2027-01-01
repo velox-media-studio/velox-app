@@ -65,7 +65,7 @@ fn find_release_technical(text: &str, skip_initial: bool) -> Option<usize> {
     static COMBINED: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &COMBINED,
-        r"(?i)(杜比视界|杜比全景声|全景声)|(?:^|[^A-Za-z0-9])(?:HDR[ ._-]?10[ ._-]?(?:\+|＋|PLUS)|HDR[ ._-]?Vivid|CUVA[ ._-]?HDR|(?:(?:HD|BD|FHD|UHD)[ ._-]?)?(?:2160p|4k|uhd|1080p|1080i|720p|576p|480p|360p)|(?:3840|2560|1920|1280)\s*[x×]\s*(?:2160|1440|1080|720)|REMUX|Blu-?Ray|BDRip|BRRip|WEB-?DL|WEBRip|HDTVRip|HDTV|DVDRip|HDRip|DVD|HEVC|H\.?265|x265|AV1|H\.?264|x264|AVC|VC-1|MPEG-2|XviD|DivX|VP9|TrueHD|Atmos|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3|[A-Z]{2,5}[ ._-]+(?i:WEB-?DL|WEBRip))(?:$|[^A-Za-z0-9])",
+        r"(?i)(杜比视界|杜比全景声|全景声)|(?:^|[^A-Za-z0-9])(?:HDR[ ._-]?10[ ._-]?(?:\+|＋|PLUS)|HDR[ ._-]?Vivid|CUVA[ ._-]?HDR|(?:(?:HD|BD|FHD|UHD)[ ._-]?)?(?:8k|4320p|2160p|4k|1440p|uhd|1080p|1080i|720p|576p|480p|360p)|(?:3840|2560|1920|1280)\s*[x×]\s*(?:2160|1440|1080|720)|REMUX|Blu-?Ray|BDRip|BRRip|WEB-?DL|WEBRip|HDTVRip|HDTV|DVDRip|HDRip|DVD|HEVC|H\.?265|x265|AV1|H\.?264|x264|AVC|VC-1|MPEG-2|XviD|DivX|VP9|TrueHD|Atmos|DTS[- .:]?HD(?:[- .]?MA)?|DTS[- .:]?X|DTS|E-?AC-?3|DDP|DD\+|AC-?3|FLAC|AAC|Opus|LPCM|PCM|MP3|[A-Z]{2,5}[ ._-]+(?i:WEB-?DL|WEBRip))(?:$|[^A-Za-z0-9])",
     );
     for cap in re.captures_iter(text) {
         let m = cap.get(0).unwrap();
