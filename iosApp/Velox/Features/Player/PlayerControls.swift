@@ -27,6 +27,14 @@ extension View {
     }
 }
 
+extension View {
+    /// A soft dark behind white marks that have no disc of their own, so that
+    /// they can be made out over a bright picture.
+    func playerLift(_ lifted: Bool = true) -> some View {
+        shadow(color: .black.opacity(lifted ? 0.55 : 0), radius: 3, y: 1)
+    }
+}
+
 struct PlayerPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
@@ -63,6 +71,7 @@ struct PlayerIconButton: View {
         Image(systemName: icon)
             .font(.system(size: size, weight: .medium))
             .foregroundStyle(.white)
+            .playerLift(!glass)
             .frame(width: diameter, height: diameter)
     }
 }
@@ -109,6 +118,7 @@ struct PlayerPlayButton: View {
                         .foregroundStyle(.white)
                 }
             }
+                .playerLift(!filled)
                 .frame(width: diameter, height: diameter)
                 .background {
                     // Waiting takes the disc away too: the line about the network sits there.
@@ -493,6 +503,7 @@ struct PlayerControls: View {
         } label: {
             label()
                 .foregroundStyle(.white.opacity(action.isEnabled ? 1 : 0.35))
+                .playerLift(layout != .phoneSideways)
                 .background(action.isOn ? Color.white.opacity(0.17) : .clear, in: shape)
                 .contentShape(shape)
         }
@@ -525,6 +536,7 @@ struct PlayerVolumeControl: View {
                 model.setVolume(share * 100)
             }
             .frame(width: 90)
+            .playerLift()
             .accessibilityIdentifier("playerVolume")
         }
     }

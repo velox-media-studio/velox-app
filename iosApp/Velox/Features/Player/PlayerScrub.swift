@@ -157,6 +157,15 @@ final class PlayerScrubState {
     }
 }
 
+extension PlayerModel {
+    /// A picture of the whole frame, without the bars cut from the film. The
+    /// player hands out whole frames.
+    fileprivate func cut(_ image: CGImage) -> CGImage {
+        guard picture.general.cropBars, case .found(let bars) = bars else { return image }
+        return image.cropping(to: bars.crop(width: image.width, height: image.height)) ?? image
+    }
+}
+
 /// A picture of the film in a box, turned as the viewer turned the picture.
 private struct PlayerFramePicture: View {
     let image: CGImage
@@ -237,7 +246,7 @@ struct PlayerScrubPreview: View {
         return VStack(spacing: 6) {
             if let image = model.preview.picture {
                 PlayerFramePicture(
-                    image: image, rotation: model.picture.shape.rotation,
+                    image: model.cut(image), rotation: model.picture.shape.rotation,
                     size: CGSize(width: width, height: device.pictureHeight))
                     .clipShape(RoundedRectangle(cornerRadius: 14))
                     .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.8), lineWidth: 1.5))
@@ -308,7 +317,7 @@ struct PlayerLandingPicture: View {
         let still = reduceMotion || landing.from.isEmpty
         let shown = grown || still ? rect : landing.from
         PlayerFramePicture(
-            image: landing.image, rotation: model.picture.shape.rotation, size: shown.size,
+            image: model.cut(landing.image), rotation: model.picture.shape.rotation, size: shown.size,
             stretched: model.picture.general.fit == .stretch)
             .clipShape(RoundedRectangle(cornerRadius: grown || still ? 0 : 14))
             .position(x: shown.midX, y: shown.midY)

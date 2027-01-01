@@ -295,6 +295,28 @@ struct PlayerValueRow: View {
 }
 
 /// A switch with a line under its name.
+/// The last row of a list of tracks, which picks a file to add to it.
+struct PlayerAddRow: View {
+    let title: String
+    let identifier: String
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack {
+                Text(verbatim: title).playerFont(15).foregroundStyle(VeloxPalette.dark.secondaryText)
+                Spacer()
+                Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(VeloxPalette.dark.dimText)
+            }
+            .padding(.horizontal, 14)
+            .frame(minHeight: 46)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PlayerPressStyle())
+        .accessibilityIdentifier(identifier)
+    }
+}
+
 struct PlayerToggleRow: View {
     let title: String
     let note: String

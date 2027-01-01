@@ -19,6 +19,10 @@ nonisolated enum PlayerPanelKind: Hashable {
     case speed
 }
 
+nonisolated enum PlayerPickedFile {
+    case subtitle, audio
+}
+
 struct PlayerHUD: Equatable {
     var icon: String
     var text: String
@@ -60,7 +64,12 @@ final class PlayerPageState {
     private(set) var hud: PlayerHUD?
     private(set) var toast: String?
     private(set) var ripple: PlayerRipple?
-    var pickingSubtitle = false
+    /// The system's file picker, and what it was opened for.
+    var picking = false
+    private(set) var pickingKind = PlayerPickedFile.subtitle
+    @ObservationIgnored var barsNotice = BarsNotice()
+    /// Where the file information card is, in the window.
+    @ObservationIgnored var infoFrame = CGRect.zero
     /// VoiceOver is on: the unlock button, once up, stays.
     var assistive = false {
         didSet { if locked, assistive != oldValue { revealUnlock() } }
@@ -127,6 +136,17 @@ final class PlayerPageState {
         show()
     }
 
+    func pick(_ kind: PlayerPickedFile) {
+        pickingKind = kind
+        picking = true
+    }
+
+    /// From the button in the panel: the card takes the panel's place.
+    func openInfo() {
+        infoOpen = true
+        show()
+    }
+
     func closePanel() {
         panel = nil
         show()
@@ -135,6 +155,7 @@ final class PlayerPageState {
     /// The next item of the list took over: what was said about the last one goes.
     func itemChanged() {
         clearHUD()
+        barsNotice.itemChanged()
         rippleTask?.cancel()
         ripple = nil
     }

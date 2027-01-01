@@ -50,20 +50,7 @@ struct PlayerSubtitlePanel: View {
             PlayerChoice(name: text("sub.off"), detail: "", chosen: chosen == nil) { select(nil) }
                 .accessibilityIdentifier("playerSubtitleOff")
             PlayerLine()
-            Button {
-                page.pickingSubtitle = true
-            } label: {
-                HStack {
-                    Text(verbatim: text("sub.add")).playerFont(15).foregroundStyle(VeloxPalette.dark.secondaryText)
-                    Spacer()
-                    Image(systemName: "plus").font(.system(size: 16)).foregroundStyle(VeloxPalette.dark.dimText)
-                }
-                .padding(.horizontal, 14)
-                .frame(minHeight: 46)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PlayerPressStyle())
-            .accessibilityIdentifier("playerAddSubtitle")
+            PlayerAddRow(title: text("sub.add"), identifier: "playerAddSubtitle") { page.pick(.subtitle) }
         }
     }
 

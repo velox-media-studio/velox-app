@@ -444,6 +444,27 @@ final class PlayerEngine: @unchecked Sendable {
         }
     }
 
+    /// Reading the file and waiting for the player both block, so neither is
+    /// done on the queue of the controls.
+    func addAudioFile(url: URL, completion: @escaping @Sendable (AudioFileProblem?) -> Void) {
+        controlQueue.async { [weak self] in
+            guard let self, let session = self.session else { return completion(.cannotOpen) }
+            DispatchQueue.global(qos: .userInitiated).async {
+                let fd = Darwin.open(url.path, O_RDONLY)
+                guard fd >= 0 else { return completion(.cannotOpen) }
+                do {
+                    // The session owns the descriptor from here, also when it refuses.
+                    try session.addAudioFd(fd: fd, filename: url.lastPathComponent, title: nil, lang: nil)
+                    completion(nil)
+                } catch VeloxFfiError.InvalidArgument {
+                    completion(.cannotOpen)
+                } catch {
+                    Task { completion(await AudioFileProblem.ofRefused(url)) }
+                }
+            }
+        }
+    }
+
     func setSubtitleDelay(_ milliseconds: Int64) {
         controlQueue.async { [weak self] in
             guard let self, let session = self.session else { return }
