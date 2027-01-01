@@ -32,8 +32,15 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 20))
         for _ in 0..<4 where !licenses.isHittable { app.swipeUp() }
         tap(licenses)
+        // The pages further into settings keep the tab bar away.
+        let tab = app.tabBars.buttons["媒体库"]
+        XCTAssertTrue(app.buttons["license-mpv"].waitForExistence(timeout: 8))
+        XCTAssertFalse(tab.exists && tab.isHittable, "tab bar over the list")
+        add(attachment("licenses"))
         tap(app.buttons["license-mpv"])
         XCTAssertTrue(app.buttons["licenseLGPL"].waitForExistence(timeout: 8))
+        XCTAssertFalse(tab.exists && tab.isHittable, "tab bar over the text")
+        add(attachment("license-text"))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Copyright'"))
             .firstMatch.waitForExistence(timeout: 8))
     }
@@ -45,6 +52,14 @@ final class SettingsUITests: XCTestCase {
         XCTAssertTrue(app.buttons["文件信息"].firstMatch.waitForExistence(timeout: 5))
         XCTAssertFalse(app.buttons["改匹配"].exists)
         XCTAssertFalse(app.buttons["在文件源里显示"].exists)
+    }
+
+    @MainActor
+    private func attachment(_ name: String) -> XCTAttachment {
+        let shot = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        shot.name = name
+        shot.lifetime = .keepAlways
+        return shot
     }
 
     /// From the library through settings to one source.
