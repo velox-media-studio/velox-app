@@ -242,6 +242,7 @@ impl Model {
                             watched: true,
                             last_played_at_epoch_sec: None,
                             updated_at_epoch_sec: now,
+                            from_device: None,
                         },
                     );
                 }
@@ -280,6 +281,7 @@ impl Model {
                 watched,
                 last_played_at_epoch_sec: Some(now),
                 updated_at_epoch_sec: now,
+                from_device: None,
             },
         );
     }
@@ -696,6 +698,7 @@ fn verify_all(db: &VeloxDatabase, model: &Model) {
                     watched: row.get::<_, i64>(3)? != 0,
                     last_played_at_epoch_sec: row.get(4)?,
                     updated_at_epoch_sec: row.get(5)?,
+                    from_device: None,
                 })
             })
             .expect("query play states");

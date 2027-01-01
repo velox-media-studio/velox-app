@@ -351,21 +351,26 @@ pub(super) fn apply_confirmed_move(
                         > (old_rank.0.unwrap_or(i64::MIN), old_rank.1)
                 }
             };
-            if new_wins {
-                conn.execute(
-                    "DELETE FROM play_states WHERE file_id = ?1",
-                    params![mv.old_file_id as i64],
-                )?;
-                conn.execute(
-                    "UPDATE play_states SET file_id = ?1 WHERE file_id = ?2",
-                    params![mv.old_file_id as i64, mv.new_file_id as i64],
-                )?;
-            } else {
-                conn.execute(
-                    "DELETE FROM play_states WHERE file_id = ?1",
-                    params![mv.new_file_id as i64],
-                )?;
-            }
+            // One file's state under another id: nothing the user did.
+            crate::sync::muted(conn, || {
+                if new_wins {
+                    conn.execute(
+                        "DELETE FROM play_states WHERE file_id = ?1",
+                        params![mv.old_file_id as i64],
+                    )?;
+                    conn.execute(
+                        "UPDATE play_states SET file_id = ?1 WHERE file_id = ?2",
+                        params![mv.old_file_id as i64, mv.new_file_id as i64],
+                    )?;
+                    crate::sync::move_queued_progress(conn, mv.new_file_id, mv.old_file_id)?;
+                } else {
+                    conn.execute(
+                        "DELETE FROM play_states WHERE file_id = ?1",
+                        params![mv.new_file_id as i64],
+                    )?;
+                }
+                Ok(())
+            })?;
         }
     }
     let folder = folder_of_locator(&new_locator);

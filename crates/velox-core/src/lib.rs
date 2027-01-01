@@ -248,6 +248,15 @@ impl VeloxCore {
         scan::request(self, source_id, path);
     }
 
+    pub fn forget_source(self: &Arc<Self>, source_id: u64) {
+        scan::forget(self, source_id);
+        self.events.forget(source_id);
+    }
+
+    pub fn notify_source_changed(&self, status: SourceStatusInfo) {
+        self.events.source_changed(status);
+    }
+
     pub fn sources(self: &Arc<Self>) -> CoreSources {
         CoreSources::new(Arc::clone(self))
     }

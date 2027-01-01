@@ -850,6 +850,7 @@ fn public_helpers_smoke() {
             position_ms: 123,
             duration_ms: None,
             completed: false,
+            urgent: false,
         })
         .unwrap();
     assert_eq!(store.resume_position(1), Some(123));

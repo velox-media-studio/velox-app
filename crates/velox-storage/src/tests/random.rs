@@ -59,6 +59,7 @@ fn apply_save(
             watched,
             last_played_at_epoch_sec: Some(now),
             updated_at_epoch_sec: now,
+            from_device: None,
         },
     );
 }
@@ -80,6 +81,7 @@ fn apply_mark(model: &mut BTreeMap<u64, PlayState>, file_ids: &[u64], watched: b
                         watched: true,
                         last_played_at_epoch_sec: None,
                         updated_at_epoch_sec: now,
+                        from_device: None,
                     },
                 );
             }
@@ -107,6 +109,7 @@ fn assert_play_states(db: &VeloxDatabase, model: &BTreeMap<u64, PlayState>) {
                 watched: row.get::<_, i64>(3)? != 0,
                 last_played_at_epoch_sec: row.get(4)?,
                 updated_at_epoch_sec: row.get(5)?,
+                from_device: None,
             })
         })
         .expect("query state");

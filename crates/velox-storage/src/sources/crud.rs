@@ -124,6 +124,22 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn remove_source(&self, source_id: u64) -> Result<Option<RemovedSource>, StorageError> {
+        self.remove_source_as(source_id, false)
+    }
+
+    /// Removes a source another device removed, without recording a change.
+    pub fn remove_synced_source(
+        &self,
+        source_id: u64,
+    ) -> Result<Option<RemovedSource>, StorageError> {
+        self.remove_source_as(source_id, true)
+    }
+
+    fn remove_source_as(
+        &self,
+        source_id: u64,
+        synced: bool,
+    ) -> Result<Option<RemovedSource>, StorageError> {
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
         let old_credential: Option<Option<String>> = tx
@@ -159,12 +175,20 @@ impl VeloxDatabase {
             "DELETE FROM images WHERE source_id = ?1",
             params![source_id as i64],
         )?;
-        tx.execute(
-            "UPDATE sources
-             SET removed_at_epoch_sec = ?1, credential_ref = NULL
-             WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
-            params![now, source_id as i64],
-        )?;
+        let mark = || -> Result<(), StorageError> {
+            tx.execute(
+                "UPDATE sources
+                 SET removed_at_epoch_sec = ?1, credential_ref = NULL
+                 WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
+                params![now, source_id as i64],
+            )?;
+            Ok(())
+        };
+        if synced {
+            crate::sync::muted(&tx, mark)?;
+        } else {
+            mark()?;
+        }
         bump_revision(&tx)?;
         tx.commit()?;
         Ok(Some(RemovedSource {
@@ -227,18 +251,22 @@ impl VeloxDatabase {
             }
             ids
         };
-        for movie_id in &orphan_movies {
-            tx.execute(
-                "DELETE FROM track_choices WHERE scope_id = ?1",
-                params![format!("movie:{movie_id}")],
-            )?;
-        }
-        for show_id in &orphan_shows {
-            tx.execute(
-                "DELETE FROM track_choices WHERE scope_id = ?1",
-                params![format!("show:{show_id}")],
-            )?;
-        }
+        // The titles may still be on other devices, so this is not recorded.
+        crate::sync::muted(&tx, || {
+            for movie_id in &orphan_movies {
+                tx.execute(
+                    "DELETE FROM track_choices WHERE scope_id = ?1",
+                    params![format!("movie:{movie_id}")],
+                )?;
+            }
+            for show_id in &orphan_shows {
+                tx.execute(
+                    "DELETE FROM track_choices WHERE scope_id = ?1",
+                    params![format!("show:{show_id}")],
+                )?;
+            }
+            Ok(())
+        })?;
         tx.execute(
             "DELETE FROM movies WHERE id IN (
                 SELECT m.id FROM movies m

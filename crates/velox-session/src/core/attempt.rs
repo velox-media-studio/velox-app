@@ -238,6 +238,8 @@ pub(super) struct Attempt<R> {
     pub unloaded: bool,
     pub last_save: u64,
     pub completed_saved: bool,
+    /// The position saved while paused, until another one is saved.
+    pub saved_at_rest: Option<u64>,
     /// The start position is where the user dragged to, so it gets saved.
     pub start_is_seek: bool,
     /// When the end of this file was confirmed.
@@ -279,6 +281,7 @@ impl<R> Attempt<R> {
             unloaded: false,
             last_save: 0,
             completed_saved: false,
+            saved_at_rest: None,
             start_is_seek: false,
             ended_at: 0,
             end_wait: None,

@@ -117,16 +117,21 @@ impl VeloxDatabase {
         let mut scope = Scope::default();
         scope.files.extend(files_of(&tx, change)?);
         undo::widen(&tx, &mut scope)?;
-        // Run it once to learn which titles it ends up in, then take that
-        // back and copy their rows before running it for real.
-        {
+        // What already waits to be synced is not part of this change.
+        let records = crate::sync::collect_waiting(&tx)?;
+        // Run it once to learn which titles and records it ends up in, then
+        // take that back and copy them before running it for real.
+        let written = {
             let dry = tx.savepoint()?;
             apply(&dry, change)?;
             undo::widen(&dry, &mut scope)?;
-        }
+            crate::sync::written_since(&dry, &records)?
+        };
         let before = undo::capture(&tx, scope)?;
+        let written = crate::sync::before_change(&tx, written)?;
         apply(&tx, change)?;
-        let undo = before.finish(&tx)?;
+        let mut undo = before.finish(&tx)?;
+        undo.records = crate::sync::after_change(&tx, written)?;
         bump_revision(&tx)?;
         tx.commit()?;
         Ok(undo)

@@ -12,6 +12,7 @@ mod platform;
 mod playback;
 mod queue;
 mod sources;
+mod sync;
 mod types;
 
 pub use errors::*;
@@ -20,6 +21,7 @@ pub use matching::*;
 pub use platform::*;
 pub use queue::*;
 pub use sources::FfiSources;
+pub use sync::*;
 pub use types::*;
 
 use std::sync::Arc;
@@ -39,6 +41,7 @@ pub struct FfiCore {
     library: Arc<FfiLibrary>,
     sources: Arc<FfiSources>,
     matching: Arc<FfiMatching>,
+    sync_hub: Arc<sync::SyncHub>,
 }
 
 impl FfiCore {
@@ -72,12 +75,14 @@ impl FfiCore {
             rescan_after,
         )
         .await?;
+        let sync_hub = Arc::new(sync::SyncHub::new(Arc::clone(inner.db())));
         Ok(Arc::new(Self {
             library: FfiLibrary::shared(Arc::clone(inner.db()), inner.runtime_handle().clone()),
             sources: Arc::new(FfiSources {
                 inner: inner.sources(),
             }),
             matching: FfiMatching::new(Arc::clone(&inner)),
+            sync_hub,
             inner,
         }))
     }
@@ -104,6 +109,13 @@ impl FfiCore {
 
     pub fn sources(&self) -> Arc<FfiSources> {
         Arc::clone(&self.sources)
+    }
+
+    pub fn sync(&self) -> Arc<FfiSync> {
+        Arc::new(FfiSync {
+            core: Arc::clone(&self.inner),
+            sync: Arc::clone(&self.sync_hub),
+        })
     }
 
     /// Tell the core when the app enters or leaves the foreground. Nothing
@@ -159,12 +171,14 @@ impl FfiCore {
     /// fail with `Closed`. Releasing the object does the same. Not called
     /// `close`, which Kotlin already has on every object to release it.
     pub fn shutdown(&self) {
+        self.sync_hub.stop();
         self.inner.shutdown();
     }
 }
 
 impl Drop for FfiCore {
     fn drop(&mut self) {
+        self.sync_hub.stop();
         self.inner.shutdown();
     }
 }

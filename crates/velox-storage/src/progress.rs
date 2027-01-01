@@ -3,7 +3,8 @@ use crate::{StorageError, VeloxDatabase};
 use rusqlite::{params, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use velox_model::library::{
-    ItemProgress, PlayState, ResumePosition, WatchedChange, WatchedFileState, WATCHED_PERCENT,
+    ItemProgress, PlayState, PlayedOn, ResumePosition, WatchedChange, WatchedFileState,
+    WATCHED_PERCENT,
 };
 
 fn parse_play_state_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlayState> {
@@ -18,7 +19,18 @@ fn parse_play_state_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<PlayState> 
         watched: watched != 0,
         last_played_at_epoch_sec: row.get(4)?,
         updated_at_epoch_sec: row.get(5)?,
+        from_device: played_on(row, 6)?,
     })
+}
+
+/// The device name and model in the two columns from `at`.
+pub(crate) fn played_on(row: &rusqlite::Row<'_>, at: usize) -> rusqlite::Result<Option<PlayedOn>> {
+    let name: Option<String> = row.get(at)?;
+    let model: Option<String> = row.get(at + 1)?;
+    Ok(name.map(|name| PlayedOn {
+        name,
+        model: model.unwrap_or_default(),
+    }))
 }
 
 fn parse_item_progress_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<ItemProgress> {
@@ -41,8 +53,10 @@ pub(crate) fn load_play_state(
 ) -> Result<Option<PlayState>, StorageError> {
     conn.query_row(
         "SELECT file_id, position_ms, duration_ms, watched,
-                last_played_at_epoch_sec, updated_at_epoch_sec
-         FROM play_states WHERE file_id = ?1",
+                last_played_at_epoch_sec, updated_at_epoch_sec, d.name, d.model
+         FROM play_states
+         LEFT JOIN sync_devices d ON d.device_id = play_states.from_device
+         WHERE file_id = ?1",
         params![file_id as i64],
         parse_play_state_row,
     )
@@ -291,7 +305,7 @@ pub(crate) fn resume_position_on(
     let recent: Option<PlayState> = if let Some(movie_id) = movie_id {
         conn.query_row(
             "SELECT ps.file_id, ps.position_ms, ps.duration_ms, ps.watched,
-                        ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
+                        ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec, NULL, NULL
                  FROM movie_files mf
                  JOIN play_states ps ON ps.file_id = mf.file_id
                  WHERE mf.movie_id = ?1
@@ -314,7 +328,7 @@ pub(crate) fn resume_position_on(
         if has_episodes {
             conn.query_row(
                 "SELECT ps.file_id, ps.position_ms, ps.duration_ms, ps.watched,
-                            ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec
+                            ps.last_played_at_epoch_sec, ps.updated_at_epoch_sec, NULL, NULL
                      FROM play_states ps
                      WHERE ps.file_id IN (
                            SELECT other.file_id
@@ -416,20 +430,47 @@ impl VeloxDatabase {
         completed: bool,
         now: i64,
     ) -> Result<bool, StorageError> {
+        self.write_play_state(file_id, position_ms, duration_ms, completed, now, false)
+    }
+
+    /// As [`Self::save_play_state`], for a position saved while the file keeps
+    /// playing. The sync hook is told that it can wait.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn save_playing_position(
+        &self,
+        file_id: u64,
+        position_ms: u64,
+        duration_ms: u64,
+        now: i64,
+    ) -> Result<bool, StorageError> {
+        self.write_play_state(file_id, position_ms, duration_ms, false, now, true)
+    }
+
+    fn write_play_state(
+        &self,
+        file_id: u64,
+        position_ms: u64,
+        duration_ms: u64,
+        completed: bool,
+        now: i64,
+        routine: bool,
+    ) -> Result<bool, StorageError> {
         let mut conn = self.write_conn()?;
+        // Read when the connection is let go of, so set while holding it.
+        self.sync_signal
+            .routine
+            .store(routine, std::sync::atomic::Ordering::Relaxed);
         let tx = conn.transaction()?;
         let old = load_play_state(&tx, file_id)?;
-        let sql = save_play_state_sql();
-        let changed = tx.execute(
-            &sql,
-            params![
-                file_id as i64,
-                position_ms.min(i64::MAX as u64) as i64,
-                duration_ms.min(i64::MAX as u64) as i64,
-                now,
-                completed as i64,
-            ],
-        )?;
+        // Saved every few seconds, so compiled once with its triggers.
+        let changed = tx.prepare_cached(&save_play_state_sql())?.execute(params![
+            file_id as i64,
+            position_ms.min(i64::MAX as u64) as i64,
+            duration_ms.min(i64::MAX as u64) as i64,
+            now,
+            completed as i64,
+        ])?;
         if changed == 0 {
             tx.commit()?;
             return Ok(false);

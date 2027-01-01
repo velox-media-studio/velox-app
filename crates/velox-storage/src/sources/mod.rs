@@ -234,9 +234,17 @@ pub(super) fn validate_source_address(kind: SourceKind, address: &str) -> Result
     Ok(())
 }
 
+pub(crate) fn validate_source_parts(
+    kind: SourceKind,
+    address: &str,
+    options: &str,
+) -> Result<(), StorageError> {
+    validate_source_address(kind, address)?;
+    validate_options(options)
+}
+
 pub(super) fn validate_source_input(input: &SourceInput) -> Result<(), StorageError> {
-    validate_source_address(input.kind, &input.address)?;
-    validate_options(&input.options)
+    validate_source_parts(input.kind, &input.address, &input.options)
 }
 
 pub(super) fn trim_scans(conn: &Connection, source_id: i64) -> rusqlite::Result<()> {
