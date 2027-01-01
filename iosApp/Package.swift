@@ -118,6 +118,7 @@ var package = Package(
                 "StatusBarClaimsTests.swift",
                 "SubtitleRuleTests.swift",
                 "SystemPauseTests.swift",
+                "ToastTests.swift",
                 "UprightLayoutTests.swift",
                 "WallRestTests.swift",
             ],

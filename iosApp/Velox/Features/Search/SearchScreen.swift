@@ -27,7 +27,7 @@ struct SearchScreen<Detail: View>: View {
     @Environment(\.locale) private var locale
     @Environment(AppModel.self) private var app
     @FocusState private var focused: Bool
-    @State private var toast: String?
+    @State private var toast: ToastMessage?
     @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = Self.isMac ? 38 : 46
     @ScaledMetric(relativeTo: .body) private var fieldText: CGFloat = Self.isMac ? 15 : 16
 
@@ -65,7 +65,7 @@ struct SearchScreen<Detail: View>: View {
                     }
                 }
         }
-        .veloxToast(message: $toast, palette: palette)
+        .veloxToast($toast, palette: palette)
         .task {
             for await update in updates() {
                 // Progress alone is not worth asking again; the end of a scan is.
@@ -270,7 +270,7 @@ struct SearchScreen<Detail: View>: View {
             if file.isDirectory {
                 actions.openFolder(FolderRef(sourceId: file.sourceId, path: file.path))
             } else {
-                Task { toast = await actions.play(file) }
+                Task { toast = await actions.play(file).map { ToastMessage($0, kind: .problem) } }
             }
         }
     }

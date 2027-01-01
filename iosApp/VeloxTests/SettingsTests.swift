@@ -284,7 +284,7 @@ struct SourceDetailTests {
             id: SampleSourcesClient.webdavID, store: store,
             setup: SampleSourceSetupClient(sources: sample), locale: zh.locale)
         model.rescan()
-        #expect(model.toast == "连不上，先检查网络")
+        #expect(model.toast?.text == "连不上，先检查网络")
         #expect(model.task == nil)
     }
 

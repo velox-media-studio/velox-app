@@ -136,43 +136,6 @@ struct OfflineNote: View {
     }
 }
 
-struct ToastBannerModifier: ViewModifier {
-    @Binding var message: String?
-    let palette: VeloxPalette
-
-    func body(content: Content) -> some View {
-        content
-            .overlay(alignment: .bottom) {
-                if let message {
-                    Text(verbatim: message)
-                        .veloxFont(.captionStrong)
-                        .foregroundStyle(Color(hex: 0xF3F1EC))
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 10)
-                        .background(Color(hex: 0x18181C).opacity(0.92), in: .veloxCapsule)
-                        .padding(.bottom, 96)
-                        .transition(.opacity)
-                        .accessibilityIdentifier("toast")
-                }
-            }
-            .onChange(of: message) { _, newValue in
-                guard let newValue else { return }
-                Task { @MainActor in
-                    try? await Task.sleep(for: .milliseconds(1900))
-                    if message == newValue {
-                        withAnimation(VeloxMotion.quick) { message = nil }
-                    }
-                }
-            }
-    }
-}
-
-extension View {
-    func veloxToast(message: Binding<String?>, palette: VeloxPalette) -> some View {
-        modifier(ToastBannerModifier(message: message, palette: palette))
-    }
-}
-
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
 

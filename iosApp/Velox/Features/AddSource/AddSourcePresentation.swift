@@ -24,10 +24,10 @@ extension SourcesSession {
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             do {
                 try await adder.addLocalFolder(url)
-                toast = SourceToast(message: strings("toast.scanning", url.lastPathComponent))
+                toast = ToastMessage(strings("toast.scanning", url.lastPathComponent), kind: .progress)
                 await store.refresh()
             } catch {
-                toast = SourceToast(message: strings("toast.failed"))
+                toast = ToastMessage(strings("toast.failed"), kind: .problem)
             }
         }
     }
