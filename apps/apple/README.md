@@ -145,8 +145,9 @@ The Debug build supports direct navigation for screenshots:
 
 `apps/apple/scripts/release-ios.sh archive` builds the App Store archive (team from
 `VELOX_TEAM`), `check` inspects it
-offline, and `upload --yes` sends it, signing with the account signed in to
-Xcode. The build number is the time of the archive. The app declares that it uses no non-exempt encryption,
+offline, and `upload --conf asc.conf --yes` sends it: signed by hand with the
+Apple Distribution identity of this Mac and sent with the API key, with no Xcode
+account. The build number is the time of the archive. The app declares that it uses no non-exempt encryption,
 which holds only while it is not offered in France.
 
 After `Cargo.lock` changes, run `python3 apps/apple/scripts/generate-licenses.py`.
