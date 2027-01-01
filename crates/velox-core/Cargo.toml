@@ -1,0 +1,21 @@
+[package]
+name = "velox-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+thiserror.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+tracing.workspace = true
+velox-library = { path = "../velox-library" }
+velox-metadata = { path = "../velox-metadata" }
+velox-model = { path = "../velox-model" }
+velox-naming = { path = "../velox-naming" }
+velox-player = { path = "../velox-player" }
+velox-protocol = { path = "../velox-protocol" }
+velox-scan = { path = "../velox-scan" }
+velox-session = { path = "../velox-session" }
+velox-sources = { path = "../velox-sources" }
+velox-storage = { path = "../velox-storage" }

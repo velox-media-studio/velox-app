@@ -102,6 +102,24 @@ pub struct FfiSourceInfo {
     pub check_on_open: bool,
 }
 
+impl From<velox_core::SourceInfo> for FfiSourceInfo {
+    fn from(value: velox_core::SourceInfo) -> Self {
+        Self {
+            id: value.id,
+            kind: value.kind.into(),
+            name: value.name,
+            display_address: value.display_address,
+            username: value.username,
+            state: value.state.into(),
+            last_connected_at_epoch_sec: value.last_connected_at_epoch_sec,
+            last_scan_at_epoch_sec: value.last_scan_at_epoch_sec,
+            last_scan_result: value.last_scan_result.map(Into::into),
+            library_item_count: value.library_item_count,
+            check_on_open: value.check_on_open,
+        }
+    }
+}
+
 /// What the user typed when adding a source.
 #[derive(Clone, uniffi::Record)]
 pub struct FfiSourceDraft {
@@ -126,6 +144,18 @@ pub struct FfiDraftInfo {
     pub existing_source_id: Option<u64>,
     pub suggested_name: Option<String>,
     pub username: Option<String>,
+}
+
+impl From<velox_core::DraftInfo> for FfiDraftInfo {
+    fn from(value: velox_core::DraftInfo) -> Self {
+        Self {
+            canonical_address: value.canonical_address,
+            unencrypted: value.unencrypted,
+            existing_source_id: value.existing_source_id,
+            suggested_name: value.suggested_name,
+            username: value.username,
+        }
+    }
 }
 
 /// Changes to a saved source's address or login. `None` leaves a value alone.
@@ -406,14 +436,13 @@ pub enum FfiMetadataStatus {
     KeyRejected,
 }
 
-impl From<velox_library::TmdbStatus> for FfiMetadataStatus {
-    fn from(value: velox_library::TmdbStatus) -> Self {
-        use velox_library::TmdbStatus as Status;
+impl From<velox_core::MetadataStatus> for FfiMetadataStatus {
+    fn from(value: velox_core::MetadataStatus) -> Self {
         match value {
-            Status::Ok => Self::Ok,
-            Status::Offline => Self::Offline,
-            Status::NotConfigured => Self::NotConfigured,
-            Status::KeyRejected => Self::KeyRejected,
+            velox_core::MetadataStatus::Ok => Self::Ok,
+            velox_core::MetadataStatus::Offline => Self::Offline,
+            velox_core::MetadataStatus::NotConfigured => Self::NotConfigured,
+            velox_core::MetadataStatus::KeyRejected => Self::KeyRejected,
         }
     }
 }
@@ -430,6 +459,21 @@ pub enum FfiScanFailure {
     SourceRemoved,
     Storage,
     Other,
+}
+
+impl From<velox_core::ScanFailure> for FfiScanFailure {
+    fn from(value: velox_core::ScanFailure) -> Self {
+        match value {
+            velox_core::ScanFailure::Offline => Self::Offline,
+            velox_core::ScanFailure::WrongPassword => Self::WrongPassword,
+            velox_core::ScanFailure::Certificate => Self::Certificate,
+            velox_core::ScanFailure::KeychainUnavailable => Self::KeychainUnavailable,
+            velox_core::ScanFailure::NotFound => Self::NotFound,
+            velox_core::ScanFailure::SourceRemoved => Self::SourceRemoved,
+            velox_core::ScanFailure::Storage => Self::Storage,
+            velox_core::ScanFailure::Other => Self::Other,
+        }
+    }
 }
 
 /// Where a scan is.
@@ -459,11 +503,45 @@ pub enum FfiScanPhase {
 }
 
 impl FfiScanPhase {
+    #[cfg(test)]
     pub(crate) fn is_final(&self) -> bool {
         matches!(
             self,
             Self::Completed { .. } | Self::Failed { .. } | Self::Cancelled
         )
+    }
+}
+
+impl From<velox_core::ScanPhase> for FfiScanPhase {
+    fn from(value: velox_core::ScanPhase) -> Self {
+        match value {
+            velox_core::ScanPhase::Queued => Self::Queued,
+            velox_core::ScanPhase::Listing => Self::Listing,
+            velox_core::ScanPhase::Identifying {
+                recognized,
+                files_done,
+                files_total,
+                listing_done,
+            } => Self::Identifying {
+                recognized,
+                files_done,
+                files_total,
+                listing_done,
+            },
+            velox_core::ScanPhase::Completed {
+                added,
+                unmatched,
+                metadata,
+            } => Self::Completed {
+                added,
+                unmatched,
+                metadata: metadata.into(),
+            },
+            velox_core::ScanPhase::Failed { reason } => Self::Failed {
+                reason: reason.into(),
+            },
+            velox_core::ScanPhase::Cancelled => Self::Cancelled,
+        }
     }
 }
 
@@ -474,6 +552,16 @@ pub struct FfiScanState {
     /// Scanned folder; `None` for the whole source.
     pub path: Option<String>,
     pub phase: FfiScanPhase,
+}
+
+impl From<velox_core::ScanState> for FfiScanState {
+    fn from(value: velox_core::ScanState) -> Self {
+        Self {
+            source_id: value.source_id,
+            path: value.path,
+            phase: value.phase.into(),
+        }
+    }
 }
 
 pub(crate) fn source_kind(kind: FfiSourceKind) -> model::SourceKind {

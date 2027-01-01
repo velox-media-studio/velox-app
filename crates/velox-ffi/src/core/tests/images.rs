@@ -207,8 +207,8 @@ async fn shown(core: &FfiCore, id: u64) -> (PathBuf, Vec<u8>) {
 /// Gives the film a picture at an image server, as identification would.
 async fn online_poster(core: &FfiCore, server: &TestServer) -> u64 {
     let movie = film(core).await.id;
-    core.shared
-        .db
+    core.inner
+        .db()
         .save_image(
             MediaRef::Movie(movie),
             &ImageInput {

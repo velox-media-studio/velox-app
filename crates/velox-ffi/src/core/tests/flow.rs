@@ -172,7 +172,7 @@ async fn scans_start_by_themselves_only_when_due_and_in_front() {
     };
     let core = app.open().await;
     until("online", || app.events.saw_state(&FfiSourceState::Online)).await;
-    scan::consider_auto(Arc::clone(&core.shared), source.id).await;
+    core.inner.consider_auto_scan(source.id).await;
     assert!(core.scan_states().is_empty());
     core.shutdown();
 
@@ -180,10 +180,10 @@ async fn scans_start_by_themselves_only_when_due_and_in_front() {
     let core = app.open_rescanning_after(Duration::ZERO).await;
     core.set_foreground(false);
     // Waits out a scan that may have started before going to the background.
-    until("idle", || core.shared.scans.is_idle()).await;
+    until("idle", || core.inner.is_scan_idle()).await;
     let before = app.events.finished_scans();
-    scan::consider_auto(Arc::clone(&core.shared), source.id).await;
-    assert!(core.shared.scans.is_idle());
+    core.inner.consider_auto_scan(source.id).await;
+    assert!(core.inner.is_scan_idle());
     assert_eq!(app.events.finished_scans(), before);
 
     core.set_foreground(true);
