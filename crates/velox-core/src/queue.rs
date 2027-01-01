@@ -21,6 +21,7 @@ use velox_storage::{
 };
 
 use crate::error::CoreSourceError;
+use crate::names::file_name;
 use crate::playback::{open_error, prepare, reconnect, resolve_error};
 use crate::track_memory::remembering;
 use crate::VeloxCore;
@@ -184,7 +185,7 @@ pub async fn queue_contents(
     let current = session.state().queue.and_then(|queue| queue.current_key);
     let worker = Arc::clone(core);
     core.run(async move {
-        tokio::task::spawn_blocking(move || describe(&worker.db, contents, current))
+        tokio::task::spawn_blocking(move || describe(&worker, contents, current))
             .await
             .map_err(|_| CoreSourceError::Other)?
             .map_err(|_| CoreSourceError::Storage)
@@ -394,10 +395,6 @@ struct Plan {
     file_id: Option<u64>,
 }
 
-fn file_name(path: &str) -> String {
-    path.rsplit('/').next().unwrap_or(path).to_string()
-}
-
 fn locator(path: &str) -> Result<String, CoreSourceError> {
     path_segments(path)
         .map(|segments| segments.join("/"))
@@ -504,7 +501,7 @@ fn plan_movie(
                     path: file.path.clone(),
                 },
             );
-            let name = file_name(&file.path);
+            let name = file_name(core, file.source_id, &file.path);
             entry.asked = Some(file.file_id);
             entry.plays = plays_beside(&started.folder, &name);
             entries.push(entry);
@@ -620,7 +617,7 @@ fn plan_file(
     );
     entry.asked = file_id;
     Ok(Plan {
-        titles: vec![file_name(&path)],
+        titles: vec![file_name(core, source_id, &path)],
         entries: vec![entry],
         start: 0,
         source_id,
@@ -657,20 +654,20 @@ impl Snapshots for FolderCursor {
 async fn videos_beside(
     listing: &mut impl Snapshots,
     current: &str,
-) -> Option<Vec<(String, Option<u64>)>> {
+) -> Option<Vec<(String, Option<u64>, String)>> {
     while let Some(snapshot) = listing.next_snapshot().await {
         let snapshot = snapshot.ok()?;
         if !snapshot.complete {
             continue;
         }
-        let mut videos: Vec<(String, Option<u64>)> = snapshot
+        let mut videos: Vec<(String, Option<u64>, String)> = snapshot
             .entries
             .into_iter()
             .filter(|entry| !entry.is_folder && entry.category == Some(FileCategory::Video))
-            .filter_map(|entry| Some((locator(&entry.path).ok()?, entry.file_id)))
+            .filter_map(|entry| Some((locator(&entry.path).ok()?, entry.file_id, entry.name)))
             .collect();
-        if videos.iter().any(|(path, _)| path == current) {
-            videos.sort_by_cached_key(|(path, _)| natural_sort_key(&file_name(path)));
+        if videos.iter().any(|(path, _, _)| path == current) {
+            videos.sort_by_cached_key(|(_, _, name)| natural_sort_key(name));
             return Some(videos);
         }
     }
@@ -694,11 +691,14 @@ async fn folder_items(
     let videos = videos_beside(&mut cursor, current).await?;
     let items = videos
         .into_iter()
-        .map(|(path, file_id)| {
+        .map(|(path, file_id, name)| {
+            core.manager.note_name(source_id, &path, &name);
+            let title = file_name(core, source_id, &path);
             if path == current {
-                return playing.clone();
+                let mut item = playing.clone();
+                item.title = title;
+                return item;
             }
-            let title = file_name(&path);
             let mut entry = Entry::new(core, Subject::File { source_id, path });
             entry.asked = file_id;
             queue_item(entry.subject.key(), title, Arc::new(entry))
@@ -739,10 +739,11 @@ fn complete_list(
 }
 
 fn describe(
-    db: &VeloxDatabase,
+    core: &VeloxCore,
     contents: QueueContents,
     current: Option<String>,
 ) -> Result<QueueContentsInfo, StorageError> {
+    let db: &VeloxDatabase = &core.db;
     let entries: Vec<Option<&Entry>> = contents
         .items
         .iter()
@@ -861,7 +862,7 @@ fn describe(
                     described.path = Some(path.clone());
                     described.file_id = record;
                     described.kind = QueueItemKind::File {
-                        name: file_name(path),
+                        name: file_name(core, *source_id, path),
                     };
                     described.watched = file.as_ref().is_some_and(|file| file.watched);
                     described.source_available = online.get(source_id).copied().unwrap_or(false);
@@ -969,7 +970,7 @@ mod tests {
         let paths: Vec<String> = videos
             .expect("the fresh listing")
             .into_iter()
-            .map(|(path, _)| path)
+            .map(|(path, _, _)| path)
             .collect();
         assert_eq!(paths, ["Clips/a2.mkv", "Clips/a10.mkv", "Clips/b.mkv"]);
     }

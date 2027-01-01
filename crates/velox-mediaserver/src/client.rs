@@ -1636,6 +1636,45 @@ impl MediaServer for ServerClient {
         })
     }
 
+    fn stream_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+    ) -> Result<RequestSpec, MediaServerError> {
+        let session = self.require_session()?;
+        let path = self.backend.stream_path(item_id, false)?;
+        let query = self.backend.finalize_query(vec![
+            ("static".to_string(), "true".to_string()),
+            ("mediaSourceId".to_string(), media_source_id.to_string()),
+            ("deviceId".to_string(), self.options.device_id.clone()),
+        ]);
+        Ok(RequestSpec {
+            url: endpoint_url(&self.base_url, &path, &query)?.to_string(),
+            headers: self
+                .backend
+                .auth_headers(&self.options, Some(&session), true),
+        })
+    }
+
+    fn subtitle_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+        stream_index: i32,
+        format: &str,
+    ) -> Result<RequestSpec, MediaServerError> {
+        let session = self.require_session()?;
+        let path =
+            self.backend
+                .subtitle_fallback_path(item_id, media_source_id, stream_index, format)?;
+        Ok(RequestSpec {
+            url: join_base_path(&self.base_url, &path)?.to_string(),
+            headers: self
+                .backend
+                .auth_headers(&self.options, Some(&session), true),
+        })
+    }
+
     async fn playback_plan(
         &self,
         request: PlaybackRequest,

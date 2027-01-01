@@ -1,3 +1,7 @@
+use crate::backend::BuiltFs;
+use crate::media_server::{MediaServerFileSystem, SERVER_ID_OPTION};
+use crate::options::LoginMethod;
+use crate::secret::Secret;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::Duration;
@@ -83,6 +87,8 @@ impl ManagerInner {
             },
             None => None,
         };
+        let is_server = matches!(source.kind, SourceKind::Jellyfin | SourceKind::Emby);
+        let mut server = None;
         let spec = BackendSpec {
             kind: source.kind,
             address: source.address.clone(),
@@ -97,7 +103,36 @@ impl ManagerInner {
             trusted_cert_fingerprints: options.trusted_cert_fingerprints.clone(),
             local_roots: Arc::clone(&self.local_roots),
         };
-        let built = match self.factory.build(&spec) {
+        let built = if is_server {
+            let mut spec = self
+                .server_spec(
+                    source.kind,
+                    source.address.clone(),
+                    spec.username.clone().unwrap_or_default(),
+                    spec.secret.clone().unwrap_or_else(|| Secret::new("")),
+                    spec.trusted_cert_fingerprints.clone(),
+                    Some(self.session_store(runtime.id)),
+                )
+                .await?;
+            spec.server_id = options
+                .extra
+                .get(SERVER_ID_OPTION)
+                .and_then(|value| value.as_str())
+                .map(str::to_string);
+            let fs = MediaServerFileSystem::new(spec);
+            server = Some(fs.clone());
+            Ok(BuiltFs {
+                fs: Arc::new(fs),
+                real_path: None,
+                guard: None,
+                encrypted: source.address.starts_with("https://"),
+                canonical_address: source.address.clone(),
+                login_method: Some(LoginMethod::ServerPassword),
+            })
+        } else {
+            self.factory.build(&spec)
+        };
+        let built = match built {
             Ok(built) => built,
             Err(error) => {
                 if source.kind == SourceKind::Local {
@@ -141,6 +176,7 @@ impl ManagerInner {
                 kind: source.kind,
                 generation,
                 credential_identity: credential_identity.clone(),
+                server: server.clone(),
             })
         };
         let guard = built.guard;

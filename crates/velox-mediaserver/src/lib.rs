@@ -156,6 +156,24 @@ pub trait MediaServer: Send + Sync {
         self.image_request(target_id, image_type, None, max_width, tag)
     }
 
+    /// Builds the request for the original file of one version, without asking
+    /// the server to prepare playback.
+    fn stream_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+    ) -> Result<RequestSpec, MediaServerError>;
+
+    /// Builds the request for one subtitle stream as a file in `format`
+    /// (`srt`, `ass`, `vtt`, `pgssub`, ...).
+    fn subtitle_request(
+        &self,
+        item_id: &str,
+        media_source_id: &str,
+        stream_index: i32,
+        format: &str,
+    ) -> Result<RequestSpec, MediaServerError>;
+
     /// Builds a direct-play or transcoded playback plan.
     async fn playback_plan(
         &self,

@@ -1,7 +1,9 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use crate::media_server::MediaServerFileSystem;
 use serde::{Deserialize, Serialize};
+use velox_mediaserver::CollectionKind;
 use velox_model::library::{AttachmentKind, BrowsedEntry, FolderKind};
 use velox_protocol::{DirEntry, EntryKind, FileSystem};
 
@@ -16,6 +18,48 @@ const CONCURRENT_LISTS: usize = 4;
 
 fn default_counts_known() -> bool {
     true
+}
+
+/// A server's libraries, offered in place of folders without walking them.
+pub(crate) async fn server_libraries(server: &MediaServerFileSystem) -> FolderSuggestions {
+    let Ok(libraries) = server.libraries().await else {
+        return FolderSuggestions::default();
+    };
+    let items = libraries
+        .into_iter()
+        .map(|library| {
+            let collection = library.collection;
+            let movies = library.movies.unwrap_or(0);
+            let shows = library.shows.unwrap_or(0);
+            let kind = match collection {
+                CollectionKind::Movies => Some(FolderKind::Movie),
+                CollectionKind::TvShows => Some(FolderKind::Show),
+                _ if library.is_locked() => None,
+                _ => Some(FolderKind::Auto),
+            };
+            SuggestedFolder {
+                kind,
+                selected: match collection {
+                    CollectionKind::Movies | CollectionKind::TvShows => true,
+                    CollectionKind::Unknown => movies + shows > 0,
+                    _ => false,
+                },
+                is_root: false,
+                locked: library.is_locked(),
+                subfolder_count: shows,
+                video_count: movies,
+                photo_count: 0,
+                counts_known: library.movies.is_some() || library.shows.is_some(),
+                path: library.path,
+                name: library.name,
+            }
+        })
+        .collect();
+    FolderSuggestions {
+        items,
+        complete: true,
+        listed: Vec::new(),
+    }
 }
 
 /// One folder suggested during add-source setup.
