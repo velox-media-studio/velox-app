@@ -29,28 +29,38 @@ use velox_model::library::WATCHED_PERCENT;
 /// SQL fragment defining `show_state AS MATERIALIZED (show_id, watched,
 /// last_played_at_epoch_sec)` for shows that have any playback state.
 pub(crate) fn show_state_cte(show_filter: Option<u64>) -> String {
-    let filter = match show_filter {
-        Some(id) => format!("WHERE ef.show_id = {id}"),
-        None => String::new(),
-    };
-    show_state_cte_with_filter(filter)
+    show_state_cte_with_filter(show_filter.map(|id| format!("ef.show_id = {id}")))
 }
 
 pub(crate) fn show_state_cte_for_ids(ids: &[u64]) -> String {
     let filter = if ids.is_empty() {
-        "WHERE 0".to_string()
+        "0".to_string()
     } else {
         let list = ids
             .iter()
             .map(|id| id.to_string())
             .collect::<Vec<_>>()
             .join(", ");
-        format!("WHERE ef.show_id IN ({list})")
+        format!("ef.show_id IN ({list})")
     };
-    show_state_cte_with_filter(filter)
+    show_state_cte_with_filter(Some(filter))
 }
 
-fn show_state_cte_with_filter(filter: String) -> String {
+fn show_state_cte_with_filter(filter: Option<String>) -> String {
+    // `CROSS JOIN` fixes which table is the outer loop. For a few shows, their
+    // files are walked and each play state is found by its key. The other way
+    // round, SQLite may look `episode_files` up by show for every play state,
+    // which reads all files of those shows once per play state.
+    let played = match filter {
+        Some(condition) => format!(
+            "FROM episode_files ef
+        CROSS JOIN play_states ps ON ps.file_id = ef.file_id
+        WHERE {condition}"
+        ),
+        None => "FROM play_states ps
+        CROSS JOIN episode_files ef ON ef.file_id = ps.file_id"
+            .to_string(),
+    };
     format!(
         r#"show_state AS MATERIALIZED (
     WITH played_episodes AS MATERIALIZED (
@@ -64,9 +74,7 @@ fn show_state_cte_with_filter(filter: String) -> String {
                 THEN 1 ELSE 0
             END) AS watched,
             MAX(ps.last_played_at_epoch_sec) AS last_played
-        FROM play_states ps
-        CROSS JOIN episode_files ef ON ef.file_id = ps.file_id
-        {filter}
+        {played}
         GROUP BY ef.show_id, ef.episode_id
     ),
     played_shows AS MATERIALIZED (

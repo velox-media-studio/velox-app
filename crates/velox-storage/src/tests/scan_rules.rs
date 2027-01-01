@@ -11,7 +11,7 @@ fn revision(db: &VeloxDatabase) -> u64 {
         .query_row(
             "SELECT revision FROM library_revision WHERE id = 0",
             [],
-            |row| row.get(0),
+            |row| row.get::<_, i64>(0).map(|v| v as u64),
         )
         .expect("revision")
 }

@@ -612,10 +612,16 @@ fn parse_response(xml: &[u8]) -> Result<RawResponse, ()> {
                 }
             }
             Ok(Event::Text(e)) => {
-                let raw = std::str::from_utf8(e.as_ref()).map_err(|_| ())?;
-                let decoded = unescape_predefined(raw);
+                // Entity references arrive as separate `GeneralRef` events.
+                let raw = e.decode().map_err(|_| ())?;
                 if capture_href || capture != Capture::None {
-                    capture_text.push_str(&decoded);
+                    capture_text.push_str(&raw);
+                }
+            }
+            Ok(Event::GeneralRef(e)) => {
+                let reference = format!("&{};", e.decode().map_err(|_| ())?);
+                if capture_href || capture != Capture::None {
+                    capture_text.push_str(&unescape_predefined(&reference));
                 }
             }
             Ok(Event::CData(e)) => {
@@ -1319,5 +1325,57 @@ mod tests {
             run_assembler(&conflict, "http://example.test/dav/"),
             Err(ProtocolError::InvalidResponse(_))
         ));
+    }
+}
+
+#[cfg(test)]
+mod xml_entity_tests {
+    use super::*;
+
+    fn parse(xml: &str) -> RawResponse {
+        parse_response(xml.as_bytes()).expect("response should parse")
+    }
+
+    #[test]
+    fn href_entities_and_numeric_references_are_decoded() {
+        let xml = r##"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/Alpha &amp; Beta &#20013;/&#x4E2D;&lt;.mkv&amp;&amp;</d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"##;
+        assert_eq!(parse(xml).href, "/dav/Alpha & Beta 中/中<.mkv&&");
+    }
+
+    #[test]
+    fn href_cdata_is_taken_literally() {
+        let xml = r##"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href><![CDATA[/dav/Raw &amp; <x>/]]></d:href><d:propstat><d:prop><d:resourcetype/></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"##;
+        assert_eq!(parse(xml).href, "/dav/Raw &amp; <x>/");
+    }
+
+    #[test]
+    fn displayname_and_etag_entities_do_not_break_the_entry() {
+        let xml = r##"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/folder/</d:href><d:propstat><d:prop><d:displayname>Alpha &amp; Beta &#20013;</d:displayname><d:resourcetype><d:collection/></d:resourcetype><d:getetag>&quot;e&#x4E2D;&quot;</d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"##;
+        let response = parse(xml);
+        assert_eq!(response.href, "/dav/folder/");
+        assert!(response.has_200_propstat);
+        assert_eq!(response.props.kind, Some(EntryKind::Directory));
+        assert_eq!(response.props.etag.as_deref(), Some("\"e中\""));
+    }
+
+    #[test]
+    fn etag_cdata_is_taken_literally() {
+        let xml = r##"<?xml version="1.0"?><d:multistatus xmlns:d="DAV:"><d:response><d:href>/dav/file.mkv</d:href><d:propstat><d:prop><d:resourcetype/><d:getetag><![CDATA["c&d"]]></d:getetag></d:prop><d:status>HTTP/1.1 200 OK</d:status></d:propstat></d:response></d:multistatus>"##;
+        assert_eq!(parse(xml).props.etag.as_deref(), Some("\"c&d\""));
+    }
+
+    #[test]
+    fn line_breaks_around_values_are_ignored() {
+        let xml = "<?xml version=\"1.0\"?>\r\n<d:multistatus xmlns:d=\"DAV:\">\r\n <d:response>\r\n  \
+                   <d:href>\r\n   /dav/A &amp; &#20013;.mkv\r\n  </d:href>\r\n  <d:propstat>\r\n   \
+                   <d:prop>\r\n    <d:resourcetype/>\r\n    <d:getcontentlength>\n 42\n </d:getcontentlength>\n    \
+                   <d:getetag>\n <![CDATA[\"e\"]]>\n </d:getetag>\n   </d:prop>\r\n   \
+                   <d:status>\r\n    HTTP/1.1 200 OK\r\n   </d:status>\r\n  </d:propstat>\r\n </d:response>\r\n\
+                   </d:multistatus>";
+        let response = parse(xml);
+        assert_eq!(response.href, "/dav/A & 中.mkv");
+        assert!(response.has_200_propstat);
+        assert_eq!(response.props.size, Some(42));
+        assert_eq!(response.props.etag.as_deref(), Some("\"e\""));
     }
 }
