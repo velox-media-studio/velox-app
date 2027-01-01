@@ -113,7 +113,12 @@ impl World {
             ..CoreOptions::default()
         };
         Self {
-            core: SessionCore::new(PlayerConfig::default(), options),
+            // The same on every host: on Apple platforms the subtitle size
+            // follows the language of the track.
+            core: SessionCore::new(
+                PlayerConfig::for_platform(velox_player::PlayerPlatform::Linux),
+                options,
+            ),
             now: 1_000,
             faults,
             player: FakePlayer::new(),

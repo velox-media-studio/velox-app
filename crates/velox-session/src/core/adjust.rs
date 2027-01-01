@@ -7,10 +7,12 @@
 
 use super::attempt::Phase;
 use super::player::Sent;
+use super::track_match::language_of;
 use super::*;
 use velox_player::{
-    placed_properties, selected_subtitle, HwDecodeMode, PictureSettings, SeekMode, SoundSettings,
-    SubtitlePlacement, SubtitleStyle, TrackType, VideoFit,
+    config::subtitle_font, config::SubtitleFont, placed_properties, selected_subtitle,
+    HwDecodeMode, PictureSettings, SeekMode, SoundSettings, SubtitlePlacement, SubtitleStyle,
+    TrackType, VideoFit,
 };
 use velox_preview::bars::{BarsReport, CropRect, FoundBars};
 
@@ -64,8 +66,9 @@ impl Adjust {
         let picture = PictureSettings::default();
         let style = SubtitleStyle::default();
         let placement = SubtitlePlacement::default();
-        let font = &config.subtitle.font_family;
-        let sent = placed_properties(&picture, &style, placement, font, false)
+        // What the player was created with.
+        let font = SubtitleFont::named(config.subtitle.font_family.clone());
+        let sent = placed_properties(&picture, &style, placement, &font, false)
             .into_iter()
             .chain([("video-crop", String::new())])
             .collect();
@@ -445,6 +448,32 @@ impl<R: Clone> SessionCore<R> {
         })
     }
 
+    /// The font for the shown subtitle where the user chose none.
+    fn default_subtitle_font(&self) -> SubtitleFont {
+        let track = self.attempt.as_ref().and_then(|attempt| {
+            let tracks = &attempt.mirror.tracks;
+            let shown = selected_subtitle(tracks)?;
+            tracks
+                .iter()
+                .find(|track| track.track_type == TrackType::Subtitle && track.id == shown)
+        });
+        let language =
+            track.and_then(|track| language_of(track.lang.as_deref(), track.title.as_deref()));
+        let mut font = subtitle_font(
+            self.config.platform,
+            &self.config.subtitle,
+            language.as_deref(),
+        );
+        // Styled subtitles name their own fonts and sizes, which the factor of
+        // a font they do not use must not change.
+        let styled =
+            track.is_some_and(|track| matches!(track.codec.as_deref(), Some("ass" | "ssa")));
+        if styled && !self.config.subtitle.ass_override {
+            font.scale = 1.0;
+        }
+        font
+    }
+
     /// The part of the picture to keep of the file in the player.
     fn crop_rect(&self) -> Option<CropRect> {
         let attempt = self.attempt.as_ref()?;
@@ -477,7 +506,7 @@ impl<R: Clone> SessionCore<R> {
     /// beside the people in a picture cut shorter, also when it is moved below
     /// the picture. Filled text is sized by the window already, and subtitles
     /// made of pictures are left as they are.
-    fn cut_text_scale(&self, graphic: bool) -> Option<String> {
+    fn cut_text_scale(&self, graphic: bool, font: &SubtitleFont) -> Option<String> {
         let adjust = &self.adjust;
         if graphic || adjust.picture.fit == VideoFit::Fill {
             return None;
@@ -492,6 +521,7 @@ impl<R: Clone> SessionCore<R> {
         let factor = cut_factor(rect, params.width, params.height, turn);
         let percent =
             f64::from(adjust.style.size_percent) * f64::from(adjust.placement.scale_percent);
+        let factor = factor * adjust.style.font_scale(font);
         Some(format!("{:.2}", percent / 10_000.0 * factor))
     }
 
@@ -551,14 +581,14 @@ impl<R: Clone> SessionCore<R> {
 
     fn sync_settings(&mut self) {
         let graphic = self.shows_graphic_subtitle();
-        let text_scale = self.cut_text_scale(graphic);
+        let font = self.default_subtitle_font();
+        let text_scale = self.cut_text_scale(graphic, &font);
         let adjust = &self.adjust;
-        let font = &self.config.subtitle.font_family;
         let properties = placed_properties(
             &adjust.picture,
             &adjust.style,
             adjust.placement,
-            font,
+            &font,
             graphic,
         );
         let changed: Vec<_> = properties

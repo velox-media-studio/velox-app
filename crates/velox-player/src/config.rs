@@ -73,10 +73,75 @@ pub struct SubtitleConfig {
     pub preferred_languages: Vec<String>,
 }
 
+/// The default subtitle font on Apple platforms, made for Chinese, Japanese,
+/// and Korean text.
+const APPLE_CJK_FONT: &str = "PingFang SC";
+/// The default on Apple platforms for every other language. PingFang lacks
+/// some accented letters or draws them its own way, and the font the system
+/// puts in their place does not match the size of the letters beside them.
+const APPLE_LATIN_FONT: &str = "Helvetica Neue";
+/// `sub-scale` factor that draws capitals in [`APPLE_LATIN_FONT`] as tall as in
+/// [`APPLE_CJK_FONT`], measured in pictures drawn by the player.
+const APPLE_LATIN_SCALE: f64 = 0.83;
+
+/// The font of text subtitles, and what `sub-scale` is multiplied by so that
+/// the text keeps its size in that font.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubtitleFont {
+    pub family: String,
+    pub scale: f64,
+}
+
+impl SubtitleFont {
+    /// A font used at its own size.
+    pub fn named(family: impl Into<String>) -> Self {
+        Self {
+            family: family.into(),
+            scale: 1.0,
+        }
+    }
+}
+
+/// The subtitle font to use where the user chose none. `language` is that of
+/// the shown subtitle; without one the first preferred language stands for it.
+///
+/// Only Apple platforms choose by language, and only while the configured font
+/// is their default: another one is a choice and stays as it is.
+pub fn subtitle_font(
+    platform: PlayerPlatform,
+    subtitle: &SubtitleConfig,
+    language: Option<&str>,
+) -> SubtitleFont {
+    let configured = SubtitleFont::named(subtitle.font_family.clone());
+    let apple = matches!(
+        platform,
+        PlayerPlatform::Ios | PlayerPlatform::Macos | PlayerPlatform::Tvos
+    );
+    if !apple || subtitle.font_family != APPLE_CJK_FONT {
+        return configured;
+    }
+    let preferred = subtitle.preferred_languages.first().map(String::as_str);
+    let Some(language) = language.or(preferred) else {
+        return configured;
+    };
+    let primary = language
+        .split(['-', '_', '.', '@'])
+        .next()
+        .unwrap_or_default();
+    let cjk = ["zh", "chi", "zho", "cmn", "yue", "ja", "jpn", "ko", "kor"];
+    if cjk.iter().any(|code| primary.eq_ignore_ascii_case(code)) {
+        return configured;
+    }
+    SubtitleFont {
+        family: APPLE_LATIN_FONT.to_string(),
+        scale: APPLE_LATIN_SCALE,
+    }
+}
+
 impl Default for SubtitleConfig {
     fn default() -> Self {
         Self {
-            font_family: "PingFang SC".to_string(),
+            font_family: APPLE_CJK_FONT.to_string(),
             font_size: 46,
             ass_override: false,
             preferred_languages: Vec::new(),

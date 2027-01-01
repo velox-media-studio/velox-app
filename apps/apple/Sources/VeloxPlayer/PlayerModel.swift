@@ -165,6 +165,13 @@ public final class PlayerModel {
     private var activeScopeStarted = false
     private var didDispatchOpen = false
     private var currentFileId: UInt64?
+    /// Where positions of files opened on their own are kept.
+    @ObservationIgnored public var positionStore = FilePositionStore()
+    /// What the position of the open file is kept under; nil for a library file.
+    private var positionKey: String?
+    /// The player has said where it is, so there is a position to keep.
+    private var positionHeard = false
+    private var positionSavedAt = 0.0
 
     private init() {
         // On a Mac an app counts as in the background while it is hidden.
@@ -175,7 +182,10 @@ public final class PlayerModel {
         #endif
         // Kept for the life of the app, like this model.
         _ = NotificationCenter.default.addObserver(forName: leftScreen, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scrubCancelled() }
+            MainActor.assumeIsolated {
+                self?.scrubCancelled()
+                self?.saveFilePosition()
+            }
         }
         observePreviewConditions()
         #if os(iOS)
@@ -193,6 +203,7 @@ public final class PlayerModel {
             failOpen("Only local files are supported.")
             return
         }
+        leaveFilePosition()
         systemEvent(.mediaChanged)
         openTask?.cancel()
         releaseSecurityScope()
@@ -234,10 +245,11 @@ public final class PlayerModel {
                 try await self.waitForCloudDownload(url: url, generation: currentGeneration)
                 guard self.generation == currentGeneration, !Task.isCancelled else { return }
                 self.isDownloading = false
-                try await self.runOnFileQueue {
+                let size = try await self.runOnFileQueue {
                     try Self.validateLocalFile(url: url)
                 }
                 guard self.generation == currentGeneration else { return }
+                if fileId == nil, let size { self.positionKey = FilePositionRules.key(path: url.path, size: size) }
                 self.dispatchOpen(url: url, generation: currentGeneration, startAtMs: startAtMs, paused: paused)
             } catch is CancellationError {
                 guard self.generation == currentGeneration else { return }
@@ -276,6 +288,7 @@ public final class PlayerModel {
     /// Plays a target with the list around it. Connecting can take long;
     /// `close` and every later open make this one have no effect.
     public func open(_ request: PlayRequest, paused: Bool = false) {
+        leaveFilePosition()
         systemEvent(.mediaChanged)
         openTask?.cancel()
         openTask = nil
@@ -409,8 +422,12 @@ public final class PlayerModel {
         let startAt: FfiStartAt
         if let startAtMs {
             startAt = .position(positionMs: startAtMs)
+        } else if currentFileId != nil {
+            startAt = .resume
+        } else if let kept = positionKey.flatMap({ positionStore.position(for: $0) }) {
+            startAt = .position(positionMs: kept)
         } else {
-            startAt = currentFileId == nil ? .beginning : .resume
+            startAt = .beginning
         }
         engine.open(
             path: url.path, title: displayTitle, startAt: startAt, paused: paused, fileId: currentFileId,
@@ -441,6 +458,7 @@ public final class PlayerModel {
     /// mpv session and metal layer stay alive for the next open.
     /// `completion` runs once playback has stopped and progress is saved.
     public func close(then completion: (@MainActor () -> Void)? = nil) {
+        leaveFilePosition()
         systemEvent(.mediaChanged)
         sourceOpens.close()
         forgetSource()
@@ -485,6 +503,7 @@ public final class PlayerModel {
     }
 
     public func cancelDownload() {
+        leaveFilePosition()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -505,6 +524,7 @@ public final class PlayerModel {
     public func shutdown(completion: (@Sendable () -> Void)? = nil) {
         sourceOpens.close()
         forgetSource()
+        leaveFilePosition()
         openTask?.cancel()
         openTask = nil
         generation &+= 1
@@ -550,6 +570,7 @@ public final class PlayerModel {
                         self.debugCallbackCount += 1
                         self.position.positionMs = positionMs
                         self.position.bufferedMs = bufferedMs
+                        self.saveFilePositionIfDue()
                     }
                 }
             }
@@ -620,7 +641,9 @@ public final class PlayerModel {
             || values.ubiquitousItemDownloadingStatus == .downloaded
     }
 
-    private nonisolated static func validateLocalFile(url: URL) throws {
+    /// The size of the file, read while there is access to it; nil when it
+    /// cannot be read, which does not stop the file from playing.
+    private nonisolated static func validateLocalFile(url: URL) throws -> UInt64? {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
@@ -628,6 +651,47 @@ public final class PlayerModel {
         }
         guard fileManager.isReadableFile(atPath: url.path) else {
             throw OpenFailure.permissionDenied
+        }
+        return FilePositionRules.size(of: url)
+    }
+
+    // MARK: - The position of a file opened on its own
+
+    /// Keeps where the open file is. Not while it opens or reloads, when the
+    /// position may still be zero, nor while the seek bar is dragged.
+    private func saveFilePosition() {
+        guard let positionKey, positionHeard, !position.isScrubbing, status != .loading, status != .idle
+        else { return }
+        positionSavedAt = ProcessInfo.processInfo.systemUptime
+        positionStore.record(
+            positionMs: position.positionMs, durationMs: durationMs, ended: status == .ended,
+            for: positionKey)
+    }
+
+    private func saveFilePositionIfDue() {
+        guard status == .playing,
+              ProcessInfo.processInfo.systemUptime - positionSavedAt >= FilePositionRules.saveSeconds
+        else { return }
+        saveFilePosition()
+    }
+
+    /// Called before another file, or none, takes this one's place.
+    private func leaveFilePosition() {
+        saveFilePosition()
+        positionKey = nil
+        positionHeard = false
+    }
+
+    private func followFilePosition(wasPaused: Bool, was: PlayerPlaybackStatus) {
+        guard positionKey != nil else { return }
+        if !positionHeard {
+            guard status == .playing || status == .paused else { return }
+            positionHeard = true
+            positionSavedAt = ProcessInfo.processInfo.systemUptime
+        } else if paused && !wasPaused || status != was && (status == .ended || status == .error) {
+            saveFilePosition()
+        } else {
+            saveFilePositionIfDue()
         }
     }
 
@@ -672,6 +736,7 @@ public final class PlayerModel {
             pendingSeekTargetMs = nil
             debugSeekCompletions += 1
         }
+        let (wasPaused, was) = (paused, status)
         status = snapshot.status
         connection = snapshot.connection
         // Not at the end of the film: a drag to the far right gets there and
@@ -725,6 +790,7 @@ public final class PlayerModel {
         }
         position.positionMs = snapshot.positionMs
         position.bufferedMs = snapshot.bufferedMs
+        followFilePosition(wasPaused: wasPaused, was: was)
         holdIfStoppedBySystem()
         // Last: closing takes all of the above away again.
         if closing { onCloseRequested?() }
@@ -875,7 +941,9 @@ public final class PlayerModel {
             }
         } else if let url = currentURL {
             let title = displayTitle
-            open(url: url, title: title, fileId: currentFileId)
+            // A file without an id goes on where it failed.
+            let last = currentFileId == nil && positionHeard ? position.positionMs : nil
+            open(url: url, title: title, startAtMs: last, fileId: currentFileId)
         }
     }
 

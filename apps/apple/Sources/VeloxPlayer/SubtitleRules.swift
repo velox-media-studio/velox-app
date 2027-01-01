@@ -101,8 +101,10 @@ public enum SubtitleLift {
     public static let uprightGap = 22.0
 
     /// The player's own margin under text subtitles, in 720 lines. It grows
-    /// with their size.
-    static let marginLines = 34.0
+    /// with their size, a little less than in proportion. This is the Latin
+    /// default font's at large sizes, the smallest; the CJK font's is about
+    /// 34, which ends a little higher.
+    static let marginLines = 27.0
 
     /// Where the picture is seen on a page that is not held upright. `fitted` is
     /// its size when it fits the window; filling or stretched it covers the

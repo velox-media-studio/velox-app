@@ -358,16 +358,14 @@ struct RootView: View {
                 Text(verbatim: app.sources.strings("sources"))
             }
             .tabPlacement(.sidebarOnly)
-            // A tab of the top bar. The sidebar has it at its foot instead of
-            // in a row, and the bar of a narrow window leaves it to the gear.
-            if isPad {
-                Tab(value: AppTab.settings) {
-                    SettingsScreen().modifier(pageTint)
-                } label: {
-                    Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
-                }
-                .tabPlacement(sizeClass == .compact ? .sidebarOnly : .automatic)
-                .defaultVisibility(.hidden, for: .sidebar)
+            // The last tab of the top bar. The sidebar has it at its foot instead
+            // of in a row, and the bar of a narrow window leaves it to the gear.
+            // Hiding it for the sidebar also takes it off the top bar, so that
+            // is only said while the sidebar shows.
+            if isPad && sidebarShown {
+                settingsTab.defaultVisibility(.hidden, for: .sidebar)
+            } else if isPad {
+                settingsTab
             }
         }
         .tabViewSidebarBottomBar {
@@ -398,6 +396,15 @@ struct RootView: View {
     #endif
 
     #if !os(macOS)
+    private var settingsTab: some TabContent<AppTab> {
+        Tab(value: AppTab.settings) {
+            SettingsScreen().modifier(pageTint)
+        } label: {
+            Label { Text(verbatim: settingsTitle) } icon: { Image(systemName: "gearshape") }
+        }
+        .tabPlacement(sizeClass == .compact ? .sidebarOnly : .pinned)
+    }
+
     private var isPad: Bool { UIDevice.current.userInterfaceIdiom == .pad }
 
     /// Measures the whole window: the keyboard and the bars take nothing off it.
