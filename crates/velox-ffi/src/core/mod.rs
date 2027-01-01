@@ -7,6 +7,7 @@ mod cursor;
 mod errors;
 mod events;
 mod images;
+mod matching;
 mod platform;
 mod playback;
 mod queue;
@@ -15,6 +16,7 @@ mod types;
 
 pub use errors::*;
 pub use events::FfiCoreListener;
+pub use matching::*;
 pub use platform::*;
 pub use queue::*;
 pub use sources::FfiSources;
@@ -36,6 +38,7 @@ pub struct FfiCore {
     pub(crate) inner: Arc<VeloxCore>,
     library: Arc<FfiLibrary>,
     sources: Arc<FfiSources>,
+    matching: Arc<FfiMatching>,
 }
 
 impl FfiCore {
@@ -74,6 +77,7 @@ impl FfiCore {
             sources: Arc::new(FfiSources {
                 inner: inner.sources(),
             }),
+            matching: FfiMatching::new(Arc::clone(&inner)),
             inner,
         }))
     }

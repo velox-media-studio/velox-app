@@ -143,3 +143,15 @@ The Debug build supports direct navigation for screenshots:
 - `node scripts/generate-artwork.mjs` regenerates the Debug-only 1600×1000 artwork and title logos from `docs/prototype/ui.html` into `DebugAssets/SampleAssets.xcassets`.
 - `scripts/screenshots.sh` builds and captures all requested screenshots into `/private/tmp/velox-apple-ui-2`, including side-by-side prototype comparisons, UI-test screenshot attachments exported with `xcrun xcresulttool export attachments`, and macOS Debug window snapshots. It creates temporary `velox-ui-*` simulators, rotates devices with real interface orientation in UI tests, and deletes the simulators afterwards.
 - Both scripts above live in `iosApp/`.
+
+## Releasing
+
+`iosApp/scripts/release-ios.sh archive` builds the App Store archive (team from
+`VELOX_TEAM`, TMDB key from `Config/Local.xcconfig`), `check` inspects it
+offline, and `upload --conf asc.conf --yes` sends it. The build number is the
+time of the archive. The app declares that it uses no non-exempt encryption,
+which holds only while it is not offered in France.
+
+After `Cargo.lock` changes, run `python3 iosApp/scripts/generate-licenses.py`.
+After `mpv.lock` changes, import the playback library's licenses again with its
+`--import-native` option.

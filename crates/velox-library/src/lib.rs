@@ -8,6 +8,7 @@ mod pipeline;
 mod plan;
 mod playing;
 mod progress;
+mod rematch;
 mod report;
 mod resolve;
 mod sidecars;
@@ -21,6 +22,11 @@ pub use images::{
 pub use media_info::{MediaInfoFiles, MediaInfoReader, ScanActivity};
 pub use pipeline::LibraryPipeline;
 pub use playing::{Playing, PlayingSource};
+pub use rematch::{
+    apply_custom, apply_movie, apply_show, check_key, current_match, episode_table, is_poster_path,
+    restore_auto, search, split, Candidate, CurrentFile, CurrentMatch, EditError, EpisodeEdit,
+    EpisodeRow, EpisodeTable, KeyCheck, RematchError, RowProblem, SearchOutcome,
+};
 pub use report::{file_report_value, write_file_report_json};
 pub use sidecars::sync_local_artwork;
 pub use types::{

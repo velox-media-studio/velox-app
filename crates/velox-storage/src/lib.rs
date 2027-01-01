@@ -17,6 +17,7 @@ mod playlist;
 mod progress;
 mod quality;
 mod readings;
+mod rematch;
 mod review;
 mod schema;
 mod search;
@@ -40,6 +41,9 @@ pub use image_cache::{CacheTarget, CachedFile};
 pub use media_info::{MediaInfoResult, MediaInfoTarget};
 pub use playlist::{
     choose_playlist_file, FileProfile, PlaylistEpisode, PlaylistFile, PlaylistMovie, PlaylistShow,
+};
+pub use rematch::{
+    CustomCover, CustomFilm, ManualDecision, ManualMatch, MatchedFile, Rematch, RematchUndo,
 };
 pub use search::SearchTicket;
 pub use sort::natural_sort_key;

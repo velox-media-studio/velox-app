@@ -6,9 +6,13 @@ import SwiftUI
 /// the app's own process may set `flatGlass` itself.
 enum ScreenshotMode {
     static var flatGlass: Bool = {
+        #if DEBUG
         let process = ProcessInfo.processInfo
         return process.arguments.contains("-flatGlass") || process.arguments.contains("-snapshot")
             || process.environment["VELOX_FLAT_GLASS"] == "1"
+        #else
+        return false
+        #endif
     }()
 }
 

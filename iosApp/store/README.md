@@ -7,6 +7,7 @@ Texts and answers for App Store Connect, and `../scripts/store.py`, which sends 
 | `metadata/<locale>/*.txt` | One field a file. `subtitle.alternates.txt` holds a second choice |
 | `metadata/<locale>/icloud_paragraph.txt` | Added to the description only with `--with-icloud` |
 | `categories.json`, `age_rating.json` | Categories and the answer to every age rating question |
+| `availability.json` | Territories not sold in (by code), and whether new ones are added. The price is always free |
 | `review_notes.txt` | Notes for App Review; two links are still placeholders |
 
 ```sh

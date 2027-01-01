@@ -1,0 +1,4 @@
+{
+  "excluded": ["CHN", "FRA"],
+  "new_territories": true
+}

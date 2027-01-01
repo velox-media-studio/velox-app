@@ -124,6 +124,8 @@ CREATE TABLE IF NOT EXISTS files (
     linked INTEGER NOT NULL DEFAULT 0,
     match_state TEXT NOT NULL DEFAULT 'pending',
     in_library INTEGER NOT NULL DEFAULT 0,
+    -- When the user last decided what this file is, or took that back.
+    match_changed_at_ms INTEGER,
     UNIQUE(source_id, locator)
 );
 CREATE INDEX IF NOT EXISTS idx_files_folder ON files(source_id, folder, locator);
@@ -435,6 +437,15 @@ BEGIN
         EXISTS (SELECT 1 FROM movie_files WHERE file_id = OLD.file_id)
         OR EXISTS (SELECT 1 FROM episode_files WHERE file_id = OLD.file_id)
     WHERE id = OLD.file_id;
+END;
+
+CREATE TRIGGER IF NOT EXISTS trg_files_match_changed
+AFTER UPDATE OF match_state ON files
+WHEN NEW.match_state = 'manual' OR OLD.match_state = 'manual'
+BEGIN
+    UPDATE files
+    SET match_changed_at_ms = CAST((julianday('now') - 2440587.5) * 86400000 AS INTEGER)
+    WHERE id = NEW.id;
 END;
 
 CREATE TRIGGER IF NOT EXISTS trg_files_delete_cleanup

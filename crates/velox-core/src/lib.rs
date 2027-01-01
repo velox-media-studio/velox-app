@@ -85,6 +85,8 @@ pub struct VeloxCore {
     closed: AtomicBool,
     foreground: AtomicBool,
     language: String,
+    /// Where metadata comes from; a key and a language are added to it.
+    tmdb_defaults: Mutex<TmdbConfig>,
 }
 
 impl VeloxCore {
@@ -170,6 +172,7 @@ impl VeloxCore {
                     closed: AtomicBool::new(false),
                     foreground: AtomicBool::new(true),
                     language: config.language,
+                    tmdb_defaults: Mutex::new(TmdbConfig::default()),
                 }))
             })
             .await
@@ -217,6 +220,32 @@ impl VeloxCore {
 
     pub fn runtime_handle(&self) -> &Handle {
         &self.handle
+    }
+
+    pub fn shutdown_token(&self) -> CancellationToken {
+        self.shutdown.clone()
+    }
+
+    pub fn language(&self) -> &str {
+        &self.language
+    }
+
+    pub fn tmdb_defaults(&self) -> TmdbConfig {
+        self.tmdb_defaults
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+    }
+
+    pub fn set_tmdb_defaults(&self, config: TmdbConfig) {
+        *self
+            .tmdb_defaults
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = config;
+    }
+
+    pub fn request_scan(self: &Arc<Self>, source_id: u64, path: Option<String>) {
+        scan::request(self, source_id, path);
     }
 
     pub fn sources(self: &Arc<Self>) -> CoreSources {
@@ -297,7 +326,7 @@ impl VeloxCore {
                 let config = TmdbConfig {
                     credential,
                     language: self.language.clone(),
-                    ..TmdbConfig::default()
+                    ..self.tmdb_defaults()
                 };
                 Some(
                     TmdbClient::new(config).map_err(|_| CoreError::InvalidArgument {

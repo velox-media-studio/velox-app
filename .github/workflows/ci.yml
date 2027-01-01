@@ -59,7 +59,7 @@ jobs:
           apple=false
           swift_core=false
 
-          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|iosApp/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
           if echo "$changed" | grep -qE '^(iosApp/|i18n/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
@@ -104,6 +104,9 @@ jobs:
           install -m 0755 "/tmp/cargo-deny-${version}-aarch64-unknown-linux-musl/cargo-deny" "$HOME/.cargo/bin/cargo-deny"
       - name: Check dependency licenses
         run: cargo deny check licenses
+
+      - name: Check the app's license list
+        run: python3 iosApp/scripts/generate-licenses.py --check
 
   test:
     name: Test (ubuntu-24.04-arm)

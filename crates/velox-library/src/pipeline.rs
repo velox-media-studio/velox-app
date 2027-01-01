@@ -335,7 +335,8 @@ impl LibraryPipeline {
         *guard = client;
     }
 
-    fn current_tmdb(&self) -> Option<TmdbClient> {
+    /// The metadata client in use, for requests the user waits for.
+    pub fn current_tmdb(&self) -> Option<TmdbClient> {
         match self.tmdb.read() {
             Ok(guard) => guard.clone(),
             Err(poisoned) => poisoned.into_inner().clone(),
