@@ -105,7 +105,6 @@
   "library.lib.title": "Bibliothèque",
   "library.lib.toast.failed": "Impossible de charger. Réessayez plus tard.",
   "library.lib.unk.message": "{1} contient {2} vidéos dont le nom de fichier ne correspond à aucun titre. Elles restent lisibles ; retrouvez-les par nom dans Sources.",
-  "library.lib.unk.nokey": "Cette version ne peut pas rechercher les titres en ligne : les vidéos sans fichier d’informations associé restent donc non reconnues pour le moment.",
   "library.lib.unk.open": "Ouvrir Sources",
   "library.lib.unk.title": "Analyse terminée, aucun titre reconnu"
 }

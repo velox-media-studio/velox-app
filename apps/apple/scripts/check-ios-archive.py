@@ -46,6 +46,17 @@ def apple_languages(locales):
     return [entry["apple"] for entry in entries]
 
 
+def tmdb_images(app):
+    """Loose files and asset catalog entries of the app that are named after TMDB."""
+    names = {p.name for p in app.rglob("*") if "tmdb" in p.name.lower()}
+    for catalog in app.rglob("Assets.car"):
+        for asset in json.loads(run("xcrun", "assetutil", "--info", str(catalog))):
+            name = asset.get("Name", "")
+            if "tmdb" in name.lower():
+                names.add(name)
+    return sorted(names)
+
+
 def ungated_reads():
     """Places where a release build would read launch arguments or the environment."""
     found = []
@@ -70,7 +81,6 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=pathlib.Path)
     parser.add_argument("--bundle-id", required=True)
-    parser.add_argument("--without-tmdb", action="store_true")
     args = parser.parse_args()
     apps = list((args.archive / "Products/Applications").glob("*.app"))
     if len(apps) != 1:
@@ -111,8 +121,10 @@ def main():
         report(bool(usage) and not missing, f"permission texts in {language}", ", ".join(missing or usage))
 
     report(info.get("VeloxPlaybackRecord") == "NO", "playback record is off")
-    has_key = bool(info.get("VeloxTMDBKey", "").strip())
-    report(has_key != args.without_tmdb, "TMDB key " + ("left out" if args.without_tmdb else "present"))
+    # This release looks nothing up online: no key for it, and none of its art.
+    report("VeloxTMDBKey" not in info, "no TMDB key field")
+    images = tmdb_images(app)
+    report(not images, "no TMDB images", ", ".join(images))
     report((app / "Licenses.json").is_file(), "license list")
 
     binaries = [app / info["CFBundleExecutable"]] + [f / f.stem for f in frameworks]

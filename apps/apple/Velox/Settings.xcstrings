@@ -859,67 +859,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Poster und Standbilder werden bei Bedarf erneut heruntergeladen."
+            "value": "Poster und Standbilder werden bei Bedarf neu eingelesen."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Posters and stills are downloaded again when needed."
+            "value": "Posters and stills are read again when needed."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Los pósteres y fotogramas se descargarán de nuevo cuando se necesiten."
+            "value": "Los pósteres y fotogramas se volverán a leer cuando se necesiten."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les affiches et images seront téléchargées à nouveau si besoin."
+            "value": "Les affiches et images seront relues si besoin."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Locandine e fotogrammi verranno scaricati di nuovo quando necessario."
+            "value": "Locandine e fotogrammi verranno letti di nuovo quando necessario."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ポスターや場面写真は必要に応じて再ダウンロードされます。"
+            "value": "ポスターや場面写真は必要に応じて再読み込みされます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "포스터와 스틸컷은 필요할 때 다시 다운로드됩니다."
+            "value": "포스터와 스틸컷은 필요할 때 다시 읽어 옵니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pôsteres e imagens são baixados novamente quando necessário."
+            "value": "Pôsteres e imagens são lidos novamente quando necessário."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Постеры и кадры будут загружены заново при необходимости."
+            "value": "Постеры и кадры будут прочитаны заново при необходимости."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "海报和剧照会在要用时重新下载。"
+            "value": "海报和剧照会在要用时重新读取。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "海報與劇照會在需要時重新下載。"
+            "value": "海報與劇照會在需要時重新讀取。"
           }
         }
       }
@@ -1995,67 +1995,67 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wähle eine Quelle aus, und Poster sowie Beschreibungen werden automatisch geladen. Keine Anmeldung, und dein Verlauf bleibt auf %@."
+            "value": "Wähle eine Quelle aus, und deine Videos werden automatisch in Filme und Serien sortiert. Keine Anmeldung, und dein Verlauf bleibt auf %@."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pick a source and posters and summaries fill in by themselves. No sign-up, and your history stays on %@."
+            "value": "Pick a source and your videos are sorted into movies and shows by themselves. No sign-up, and your history stays on %@."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Elige una fuente y los pósteres y sinopsis se rellenarán solos. Sin registro, y tu historial permanece en %@."
+            "value": "Elige una fuente y los videos se organizarán solos en películas y series. Sin registro, y tu historial permanece en %@."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Choisissez une source : les affiches et résumés se remplissent automatiquement. Sans inscription, et votre historique reste sur %@."
+            "value": "Choisissez une source : vos vidéos se classent automatiquement en films et séries. Sans inscription, et votre historique reste sur %@."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Scegli una sorgente e locandine e trame si compileranno automaticamente. Nessun account richiesto e la cronologia resta su %@."
+            "value": "Scegli una sorgente e i video verranno organizzati automaticamente in film e serie. Nessun account richiesto e la cronologia resta su %@."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "ソースを選ぶだけで、ポスターやあらすじが自動で取得されます。アカウント登録は不要で、視聴履歴は%@にのみ保存されます。"
+            "value": "ソースを選ぶだけで、動画が映画とドラマに自動で整理されます。アカウント登録は不要で、視聴履歴は%@にのみ保存されます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "소스를 선택하면 포스터와 줄거리가 자동으로 채워집니다. 회원가입이 필요 없으며 시청 기록은 %@에 보관됩니다."
+            "value": "소스를 선택하면 동영상이 영화와 시리즈로 자동 정리됩니다. 회원가입이 필요 없으며 시청 기록은 %@에 보관됩니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Escolha uma fonte e os pôsteres e sinopses serão preenchidos automaticamente. Sem cadastro, e seu histórico fica salvo em %@."
+            "value": "Escolha uma fonte e os vídeos serão organizados automaticamente em filmes e séries. Sem cadastro, e seu histórico fica salvo em %@."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Выберите источник — постеры и описания подтянутся сами. Без регистрации, а история просмотров хранится только на %@."
+            "value": "Выберите источник — видео сами разложатся по фильмам и сериалам. Без регистрации, а история просмотров хранится только на %@."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "选一个来源，海报和简介会自动补齐。不用注册，记录都留在%@ 上。"
+            "value": "选一个来源，片子会自动整理成电影和剧集。不用注册，记录都留在%@ 上。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "選擇來源後，海報與簡介會自動補齊。無須註冊帳號，觀看紀錄僅儲存在%@上。"
+            "value": "選擇來源後，影片會自動整理成電影與影集。無須註冊帳號，觀看紀錄僅儲存在%@上。"
           }
         }
       }
@@ -7949,148 +7949,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "設定"
-          }
-        }
-      }
-    },
-    "t.tmdb": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Filmdaten von TMDB"
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Movie data from TMDB"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Datos de películas de TMDB"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Données cinéma fournies par TMDB"
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dati dei film da TMDB"
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "作品データ提供：TMDB"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "영화 정보 제공: TMDB"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dados de filmes do TMDB"
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Данные о фильмах предоставлены TMDB"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "影片资料来自 TMDB"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "影片資料由 TMDB 提供"
-          }
-        }
-      }
-    },
-    "t.tmdb.notice": {
-      "extractionState": "manual",
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Dieses Produkt nutzt die TMDB-API, wird jedoch weder von TMDB unterstützt noch zertifiziert."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "This product uses the TMDB API but is not endorsed or certified by TMDB."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este producto utiliza la API de TMDB, pero no está avalado ni certificado por TMDB."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ce produit utilise l’API TMDB mais n’est ni approuvé ni certifié par TMDB."
-          }
-        },
-        "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Questo prodotto utilizza l’API di TMDB ma non è approvato né certificato da TMDB."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "この製品は TMDB API を使用していますが、TMDB による推奨または認定は受けていません。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이 제품은 TMDB API를 사용하지만 TMDB의 보증이나 인증을 받지 않았습니다."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Este produto usa a API do TMDB, mas não é endossado nem certificado pelo TMDB."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Этот продукт использует TMDB API, но не одобрен и не сертифицирован TMDB."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本产品使用 TMDB 接口，但未获其认可或认证"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "本產品使用 TMDB API，但未經 TMDB 認可或認證。"
           }
         }
       }
