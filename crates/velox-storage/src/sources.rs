@@ -229,9 +229,17 @@ fn validate_source_address(kind: SourceKind, address: &str) -> Result<(), Storag
     Ok(())
 }
 
+pub(crate) fn validate_source_parts(
+    kind: SourceKind,
+    address: &str,
+    options: &str,
+) -> Result<(), StorageError> {
+    validate_source_address(kind, address)?;
+    validate_options(options)
+}
+
 fn validate_source_input(input: &SourceInput) -> Result<(), StorageError> {
-    validate_source_address(input.kind, &input.address)?;
-    validate_options(&input.options)
+    validate_source_parts(input.kind, &input.address, &input.options)
 }
 
 fn trim_scans(conn: &Connection, source_id: i64) -> rusqlite::Result<()> {
@@ -639,6 +647,22 @@ impl VeloxDatabase {
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn remove_source(&self, source_id: u64) -> Result<Option<RemovedSource>, StorageError> {
+        self.remove_source_as(source_id, false)
+    }
+
+    /// Removes a source another device removed, without recording a change.
+    pub fn remove_synced_source(
+        &self,
+        source_id: u64,
+    ) -> Result<Option<RemovedSource>, StorageError> {
+        self.remove_source_as(source_id, true)
+    }
+
+    fn remove_source_as(
+        &self,
+        source_id: u64,
+        synced: bool,
+    ) -> Result<Option<RemovedSource>, StorageError> {
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
         let old_credential: Option<Option<String>> = tx
@@ -674,12 +698,20 @@ impl VeloxDatabase {
             "DELETE FROM images WHERE source_id = ?1",
             params![source_id as i64],
         )?;
-        tx.execute(
-            "UPDATE sources
-             SET removed_at_epoch_sec = ?1, credential_ref = NULL
-             WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
-            params![now, source_id as i64],
-        )?;
+        let mark = || -> Result<(), StorageError> {
+            tx.execute(
+                "UPDATE sources
+                 SET removed_at_epoch_sec = ?1, credential_ref = NULL
+                 WHERE id = ?2 AND removed_at_epoch_sec IS NULL",
+                params![now, source_id as i64],
+            )?;
+            Ok(())
+        };
+        if synced {
+            crate::sync::muted(&tx, mark)?;
+        } else {
+            mark()?;
+        }
         bump_revision(&tx)?;
         tx.commit()?;
         Ok(Some(RemovedSource {
@@ -742,18 +774,22 @@ impl VeloxDatabase {
             }
             ids
         };
-        for movie_id in &orphan_movies {
-            tx.execute(
-                "DELETE FROM track_choices WHERE scope_id = ?1",
-                params![format!("movie:{movie_id}")],
-            )?;
-        }
-        for show_id in &orphan_shows {
-            tx.execute(
-                "DELETE FROM track_choices WHERE scope_id = ?1",
-                params![format!("show:{show_id}")],
-            )?;
-        }
+        // The titles may still be on other devices, so this is not recorded.
+        crate::sync::muted(&tx, || {
+            for movie_id in &orphan_movies {
+                tx.execute(
+                    "DELETE FROM track_choices WHERE scope_id = ?1",
+                    params![format!("movie:{movie_id}")],
+                )?;
+            }
+            for show_id in &orphan_shows {
+                tx.execute(
+                    "DELETE FROM track_choices WHERE scope_id = ?1",
+                    params![format!("show:{show_id}")],
+                )?;
+            }
+            Ok(())
+        })?;
         tx.execute(
             "DELETE FROM movies WHERE id IN (
                 SELECT m.id FROM movies m
@@ -2282,21 +2318,26 @@ fn apply_confirmed_move(
                         > (old_rank.0.unwrap_or(i64::MIN), old_rank.1)
                 }
             };
-            if new_wins {
-                conn.execute(
-                    "DELETE FROM play_states WHERE file_id = ?1",
-                    params![mv.old_file_id as i64],
-                )?;
-                conn.execute(
-                    "UPDATE play_states SET file_id = ?1 WHERE file_id = ?2",
-                    params![mv.old_file_id as i64, mv.new_file_id as i64],
-                )?;
-            } else {
-                conn.execute(
-                    "DELETE FROM play_states WHERE file_id = ?1",
-                    params![mv.new_file_id as i64],
-                )?;
-            }
+            // One file's state under another id: nothing the user did.
+            crate::sync::muted(conn, || {
+                if new_wins {
+                    conn.execute(
+                        "DELETE FROM play_states WHERE file_id = ?1",
+                        params![mv.old_file_id as i64],
+                    )?;
+                    conn.execute(
+                        "UPDATE play_states SET file_id = ?1 WHERE file_id = ?2",
+                        params![mv.old_file_id as i64, mv.new_file_id as i64],
+                    )?;
+                    crate::sync::move_queued_progress(conn, mv.new_file_id, mv.old_file_id)?;
+                } else {
+                    conn.execute(
+                        "DELETE FROM play_states WHERE file_id = ?1",
+                        params![mv.new_file_id as i64],
+                    )?;
+                }
+                Ok(())
+            })?;
         }
     }
     let folder = folder_of_locator(&new_locator);

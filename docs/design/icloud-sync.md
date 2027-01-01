@@ -1,7 +1,7 @@
 # Sync between devices
 
-Status: design and interface. The interface is declared in
-`crates/velox-ffi/src/core/sync.rs`; it is not implemented yet.
+Status: implemented in `crates/velox-storage/src/sync/` and
+`crates/velox-ffi/src/core/sync.rs`.
 
 Sources, watch progress and playback settings follow the user between their
 Apple devices. The work is split:
@@ -44,8 +44,10 @@ in a new `sources.uuid` column. Local folder sources are not synced.
  "folders":[{"path":"", "included":false, "kind":"auto", "t":0},
             {"path":"films", "included":true, "kind":"movie", "t":0}],
  "pinned":[{"path":"films/new", "order":0, "t":0}],
- "replaced_by":null}
+ "password":true, "replaced_by":null}
 ```
+
+`password` says whether the source signs in with one.
 
 `options` is the stored source options as they are, unknown ones included. It
 never holds a password. It does hold trusted certificate fingerprints, so a
@@ -55,6 +57,9 @@ certificate trusted on one device is trusted on the others.
 copies of the same source (§3.4).
 
 A source of a type this version does not know is stored, not created.
+
+Media servers (`jellyfin`, `emby`, `plex`) sync like any source, but nothing
+played from them does: the server keeps that progress itself, and it wins.
 
 ### 1.2 `progress`
 
@@ -75,6 +80,8 @@ and is not synced. Recognised titles in local folders are.
  "position_ms":60000, "duration_ms":1200000, "watched":false,
  "played_at_ms":1700000000000}
 ```
+
+`span` is added when the played file holds more than one episode: how many.
 
 `file` is the file that was actually played, so a device that has not
 recognised it yet can still match it by source and path. `file.source` is null
@@ -116,7 +123,16 @@ thing, so it stays small when sync is never used. Records are built when the
 app asks what to send, and before anything received is merged.
 
 Building a record compares the new content with the stored one. If they are
-equal, nothing is queued to send and the stored time stays.
+equal, nothing is queued to send, the stored time stays and the rows take that
+time. Choosing the same track again is the one exception: it counts as a change,
+so that it beats an older choice made elsewhere.
+
+A change is stamped with the later of now and one millisecond after the record
+it replaces. A device whose clock is behind therefore still wins with a change
+it made after seeing another device's.
+
+Files that appeared since the last look are found by their id, which only
+grows, so scanning costs nothing extra.
 
 Covered writes:
 
@@ -159,7 +175,8 @@ one. Progress is one unit; its fields are not mixed.
 The app passes the time the store recorded for each record. If `modified_ms` is
 more than five minutes after it, the store's time is used instead. Every device
 reading that record computes the same value, and the sender adopts it when told
-the record was saved.
+the record was saved. A device whose own write comes back with the time limited
+this way takes that time too.
 
 ### 3.3 Joining for the first time
 
@@ -183,7 +200,9 @@ different uuids are one source. The smaller uuid stays.
   under the new one with the times they had.
 
 The result depends only on the two records, so two devices doing this at once
-agree.
+agree. The joined record is stamped one millisecond after the newer copy, and
+the retired one after itself, so that each replaces what the store holds.
+Progress and choices already received under either uuid follow the row.
 
 A removed source is not joined with anything. Adding the same address again
 revives the local row and its uuid. A device that never had the source gets a
@@ -205,7 +224,13 @@ that can bring a removed item back.
 - Changed: the row is updated. A changed address or login drops the open
   connection and the cached listings, as an edit on this device does.
 - Removed: the source manager's ordinary removal runs: scans stop, the
-  connection closes, the local password is deleted. Progress stays.
+  connection closes, the local password is deleted. Progress stays. A removal
+  that did not get done is done at the next fetch.
+
+Screens are told as for a change made on this device: the library revision
+moves and added or changed sources report their status. The app gets the ids of
+added, changed and removed sources, and starts scanning new ones as it does
+those the user adds, once they have their password.
 
 ### 4.2 Progress
 
@@ -215,6 +240,15 @@ unwatched record also clears the watched mark of the title's other files, and a
 deleted record removes the progress of all of them. A record only overwrites
 local progress that is older than it.
 
+The state remembers which device it came from, until this device plays the file
+itself. A single file's progress, folder listings and the continue watching row
+carry that device's name and model.
+
+A file being played is not disturbed. The player reads the saved position only
+when it opens a file, so nothing received makes it pause or seek. A position
+saved on pause is not written again until it moves, so closing a player that
+was left paused does not pass an old position off as the newest.
+
 The existing rule for resuming across versions still applies: when two files of
 a title differ in length by more than a minute, the other one's position is not
 used. A position in a file of several episodes is only useful in a file with
@@ -222,11 +256,11 @@ the same episodes; `watched` applies anywhere.
 
 ### 4.3 Progress that arrives before its file
 
-This is normal on a new device. The record waits. Triggers on new files, new
-matches and changed TMDB ids note the file, but only while something is
-waiting. When the write connection is released, as search keys are computed
-now, one set-based statement joins the noted files to the waiting records, by
-title key and by source and path, and keeps the latest per file. It never
+This is normal on a new device. The record waits. New files are found when the
+write connection is released, as search keys are computed, but only while
+something is waiting; triggers on new matches and changed TMDB ids note files
+the same way. One set-based statement then joins them to the waiting records,
+by title key and by source and path, and keeps the latest per file. It never
 replaces newer local progress.
 
 ## 5. Switches
@@ -247,6 +281,9 @@ received (waiting progress, unknown kinds), keeps deletions, and queues
 everything local again. The app must discard its saved sync engine state at the
 same time, so that it fetches from the start. When the store's copy is deleted,
 the app also turns sync off on every device.
+
+Whether passwords sync is a switch of the app's alone; the core does not know
+of it.
 
 ## 7. Passwords
 
@@ -277,22 +314,17 @@ Sending:
    the new tag. No longer on the store: `missing_on_server`.
 
 Receiving: `received` with batches of at most 400. Then, once the first fetch
-is done, `fetch_completed`. The returned outcome counts sources added and
-removed, progress applied and waiting, and sources that need a password.
+is done, `fetch_completed`. The returned outcome lists the ids of the sources
+added, changed, removed and needing a password, and counts progress applied and
+waiting.
 
 Notification: `on_pending_changes` is sent at once, except while playing, when
 progress alone is announced at most once a minute. Pause, closing the file and
 reaching the end announce it at once. `flush` does the same, for an app going
-to the background.
+to the background. Setting a listener announces once, whether or not anything
+waits. Until a listener is set nothing is watched.
 
 The rest of the interface: `set_device`, `switches` / `set_switches`,
 `reset_server_state`, `summary`, `source_credentials`, `set_setting` /
 `settings`, `expired_deletions` / `forget_records`. The listener also reports
 settings changed elsewhere and changes to the credential list.
-
-## 9. Open questions
-
-1. **A slow clock.** With "later wins" alone, a device whose clock is behind
-   can make a change after seeing another device's and still lose. Proposal:
-   stamp a local change with `max(now, time of the record it replaces + 1)`.
-   Not assumed above.

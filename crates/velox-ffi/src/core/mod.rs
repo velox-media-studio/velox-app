@@ -62,6 +62,7 @@ pub(crate) struct CoreShared {
     pub(crate) handle: Handle,
     pub(crate) events: Arc<EventHub>,
     pub(crate) scans: ScanQueue,
+    pub(crate) sync: sync::SyncHub,
     pub(crate) images: ImageLoader,
     pub(crate) media_info: MediaInfoReader,
     /// Fires when the core closes.
@@ -111,6 +112,7 @@ impl CoreShared {
             return;
         }
         self.events.stop();
+        self.sync.stop();
         self.db.set_revision_listener(None);
         let scanning = !self.scans.is_idle();
         self.scans.cancel_all();
@@ -299,6 +301,7 @@ impl FfiCore {
                     images,
                     media_info,
                     pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
+                    sync: sync::SyncHub::new(Arc::clone(&db)),
                     db,
                     manager,
                     handle: build_handle,

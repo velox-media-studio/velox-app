@@ -52,6 +52,7 @@ fn the_next_item_resumes_only_between_one_minute_and_ninety_percent() {
                 position_ms: saved,
                 duration_ms: Some(90_000),
                 completed: false,
+                urgent: false,
             },
         );
         world.open_queue(&[("a", LOCAL_30S), ("b", PROXY_90S)], StartAt::Beginning);

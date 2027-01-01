@@ -96,6 +96,30 @@ fn progress_on_pause_seek_completion_and_not_while_dragging() {
 }
 
 #[test]
+fn a_position_saved_on_pause_is_not_written_again_until_it_moves() {
+    let env = test_env();
+    open_local_ready(
+        &env,
+        "film.mkv",
+        OpenRequest {
+            file_id: Some(3),
+            title: None,
+            start_at: StartAt::Beginning,
+            paused: false,
+        },
+    );
+    set_duration(&env, 100.0);
+    set_time_pos(&env, 4.0);
+    env.session.pause().unwrap();
+    assert!(env.store.wait_len(1, Duration::from_secs(1)));
+    assert!(env.store.saves()[0].urgent);
+    env.session.flush().unwrap();
+    env.session.close().unwrap();
+    env.session.test_wait_player_quiet();
+    assert_eq!(env.store.len(), 1);
+}
+
+#[test]
 fn progress_on_switch_stop_flush_end_and_error() {
     let env = test_env();
     open_local_ready(
@@ -603,6 +627,7 @@ fn completed_progress_restarts_from_beginning_pending_and_persisted() {
             position_ms: 99_000,
             duration_ms: Some(100_000),
             completed: true,
+            urgent: false,
         })
         .unwrap();
     assert_eq!(store2.inner.resume_position(41), None);

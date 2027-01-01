@@ -53,6 +53,7 @@ impl<R: Clone> SessionCore<R> {
     /// Saves the position of the current file. `leaving` also accepts the
     /// target of an unfinished seek, because no later chance may come.
     pub(super) fn save_progress(&mut self, leaving: bool) {
+        let paused = self.paused.want;
         let Some(attempt) = self.attempt.as_mut() else {
             return;
         };
@@ -75,13 +76,21 @@ impl<R: Clone> SessionCore<R> {
         {
             return;
         }
+        let position_ms = attempt.position_ms();
+        // Writing the same paused position again would pass it off as newer
+        // than what another device may have played in the meantime.
+        if paused && !completed && attempt.saved_at_rest == Some(position_ms) {
+            return;
+        }
+        attempt.saved_at_rest = (paused && !completed).then_some(position_ms);
         attempt.completed_saved = completed;
         attempt.last_save = self.now;
         let sample = ProgressSample {
             file_id,
-            position_ms: attempt.position_ms(),
+            position_ms,
             duration_ms: attempt.mirror.duration_ms,
             completed,
+            urgent: leaving || completed || paused,
         };
         self.submit(sample);
     }

@@ -11,6 +11,9 @@ pub struct ProgressSample {
     pub duration_ms: Option<u64>,
     /// True when playback reached the ended state.
     pub completed: bool,
+    /// Saved because playback paused, stopped or finished, not as one of the
+    /// periodic saves while playing.
+    pub urgent: bool,
 }
 
 /// Persistence contract for resume positions.

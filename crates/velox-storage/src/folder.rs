@@ -32,12 +32,14 @@ pub(crate) const FOLDER_FILES_SQL: &str = "WITH folder_files AS (
            ff.duration_ms,
            ff.probed, ff.width, ff.height, ff.hdr_format, ff.has_hdr10_plus,
            ff.best_audio, ff.best_audio_channels, ff.frame_rate_milli,
-           ff.audio_channels
+           ff.audio_channels,
+           d.name, d.model
     FROM folder_files ff
     LEFT JOIN movie_files mf ON mf.file_id = ff.id
     LEFT JOIN movies m ON m.id = mf.movie_id
     LEFT JOIN first_episode fe ON fe.file_id = ff.id AND fe.rn = 1
     LEFT JOIN play_states ps ON ps.file_id = ff.id
+    LEFT JOIN sync_devices d ON d.device_id = ps.from_device
     ORDER BY ff.locator ASC";
 
 impl VeloxDatabase {
@@ -71,6 +73,7 @@ impl VeloxDatabase {
             let updated: Option<i64> = row.get(10)?;
             let file_duration: Option<i64> = row.get(11)?;
             let duration_ms = duration.or(file_duration).map(|value| value.max(0) as u64);
+            let from_device = crate::progress::played_on(row, 21)?;
             let progress = match (position, duration, watched, updated) {
                 (Some(position), Some(duration), Some(watched), Some(updated)) => Some(PlayState {
                     file_id: file_id as u64,
@@ -79,6 +82,7 @@ impl VeloxDatabase {
                     watched: watched != 0,
                     last_played_at_epoch_sec: last_played,
                     updated_at_epoch_sec: updated,
+                    from_device,
                 }),
                 _ => None,
             };

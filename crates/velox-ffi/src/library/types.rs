@@ -474,6 +474,32 @@ impl From<model::ImageRecord> for FfiImageRecord {
     }
 }
 
+/// The other device a playback position came from.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiPlayedOn {
+    /// What the user calls the device.
+    pub name: String,
+    pub model: String,
+}
+
+impl From<model::PlayedOn> for FfiPlayedOn {
+    fn from(value: model::PlayedOn) -> Self {
+        Self {
+            name: value.name,
+            model: value.model,
+        }
+    }
+}
+
+impl From<FfiPlayedOn> for model::PlayedOn {
+    fn from(value: FfiPlayedOn) -> Self {
+        Self {
+            name: value.name,
+            model: value.model,
+        }
+    }
+}
+
 /// Playback state for one file.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
 pub struct FfiPlayState {
@@ -483,6 +509,10 @@ pub struct FfiPlayState {
     pub watched: bool,
     pub last_played_at_epoch_sec: Option<i64>,
     pub updated_at_epoch_sec: i64,
+    /// Where this position comes from, when it was synced from another device
+    /// and this one has not played the file since.
+    #[uniffi(default = None)]
+    pub from_device: Option<FfiPlayedOn>,
 }
 
 impl From<model::PlayState> for FfiPlayState {
@@ -494,6 +524,7 @@ impl From<model::PlayState> for FfiPlayState {
             watched: value.watched,
             last_played_at_epoch_sec: value.last_played_at_epoch_sec,
             updated_at_epoch_sec: value.updated_at_epoch_sec,
+            from_device: value.from_device.map(Into::into),
         }
     }
 }
@@ -507,6 +538,7 @@ impl From<FfiPlayState> for model::PlayState {
             watched: value.watched,
             last_played_at_epoch_sec: value.last_played_at_epoch_sec,
             updated_at_epoch_sec: value.updated_at_epoch_sec,
+            from_device: value.from_device.map(Into::into),
         }
     }
 }
@@ -1100,6 +1132,9 @@ pub struct FfiContinueWatchingItem {
     /// Number of the episode finished just before `episode`.
     #[uniffi(default = None)]
     pub previous_episode_number: Option<u32>,
+    /// The device the title was last played on, when it was not this one.
+    #[uniffi(default = None)]
+    pub from_device: Option<FfiPlayedOn>,
 }
 
 impl From<model::ContinueWatchingItem> for FfiContinueWatchingItem {
@@ -1122,6 +1157,7 @@ impl From<model::ContinueWatchingItem> for FfiContinueWatchingItem {
             action: value.action.into(),
             previous_season_number: value.previous_season_number,
             previous_episode_number: value.previous_episode_number,
+            from_device: value.from_device.map(Into::into),
         }
     }
 }

@@ -231,6 +231,7 @@ fn queue_auto_next_resume_rule_and_finished_at_end() {
             position_ms: 120_000,
             duration_ms: Some(300_000),
             completed: false,
+            urgent: false,
         })
         .unwrap();
     env.store
@@ -240,6 +241,7 @@ fn queue_auto_next_resume_rule_and_finished_at_end() {
             position_ms: 95_000,
             duration_ms: Some(100_000),
             completed: false,
+            urgent: false,
         })
         .unwrap();
     env.session

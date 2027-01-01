@@ -910,6 +910,54 @@ fn load_ids(
     crate::library::load_library_items_by_ids(conn, &keys)
 }
 
+/// Names the device each item was last played on, when it was not this one.
+/// The state may be that of another version of the title.
+fn fill_played_on(
+    conn: &rusqlite::Connection,
+    items: &mut [ContinueWatchingItem],
+) -> Result<(), StorageError> {
+    let ids: Vec<u64> = items.iter().map(|item| item.file_id).collect();
+    let ids = serde_json::to_string(&ids).map_err(|e| StorageError::InvalidData(e.to_string()))?;
+    let mut statement = conn.prepare_cached(
+        "WITH item (id) AS (
+             SELECT value FROM json_each(?1) WHERE EXISTS (SELECT 1 FROM sync_devices)
+         ), version (item_id, file_id) AS (
+             SELECT id, id FROM item
+             UNION
+             SELECT i.id, other.file_id FROM item i
+             JOIN movie_files mf ON mf.file_id = i.id
+             JOIN movie_files other ON other.movie_id = mf.movie_id
+                  AND COALESCE(other.part, 0) = COALESCE(mf.part, 0)
+             UNION
+             SELECT i.id, other.file_id FROM item i
+             JOIN episode_files ef ON ef.file_id = i.id
+             JOIN episode_files other ON other.episode_id = ef.episode_id
+         ), latest AS (
+             SELECT v.item_id, ps.from_device,
+                    ROW_NUMBER() OVER (
+                        PARTITION BY v.item_id
+                        ORDER BY ps.last_played_at_epoch_sec DESC, ps.changed_ms DESC) AS n
+             FROM version v JOIN play_states ps ON ps.file_id = v.file_id
+         )
+         SELECT l.item_id, d.name, d.model FROM latest l
+         JOIN sync_devices d ON d.device_id = l.from_device
+         WHERE l.n = 1",
+    )?;
+    let rows = statement.query_map([ids], |row| {
+        Ok((
+            row.get::<_, i64>(0)? as u64,
+            crate::progress::played_on(row, 1)?,
+        ))
+    })?;
+    for row in rows {
+        let (file_id, device) = row?;
+        for item in items.iter_mut().filter(|item| item.file_id == file_id) {
+            item.from_device.clone_from(&device);
+        }
+    }
+    Ok(())
+}
+
 impl VeloxDatabase {
     /// Returns continue-watching entries ordered by most recent activity.
     ///
@@ -1000,6 +1048,7 @@ impl VeloxDatabase {
                         position_ms: action.start_ms,
                         duration_ms,
                         last_activity_at_epoch_sec: activity,
+                        from_device: None,
                         poster: None,
                         backdrop: None,
                         logo: None,
@@ -1061,6 +1110,7 @@ impl VeloxDatabase {
                         position_ms: action.start_ms,
                         duration_ms,
                         last_activity_at_epoch_sec: activity,
+                        from_device: None,
                         poster: None,
                         backdrop: None,
                         logo: None,
@@ -1137,6 +1187,7 @@ impl VeloxDatabase {
                             position_ms,
                             duration_ms,
                             last_activity_at_epoch_sec,
+                            from_device: None,
                             poster: None,
                             backdrop: None,
                             logo: None,
@@ -1200,6 +1251,7 @@ impl VeloxDatabase {
                 .get(&(MediaRef::File(item.file_id), ImageKind::PauseFrame))
                 .cloned();
         }
+        fill_played_on(&conn, &mut items)?;
         Ok(items)
     }
 

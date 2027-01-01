@@ -2,13 +2,20 @@
 //! store such as iCloud. The core decides what to send, merges what arrives and
 //! writes it into the database; it never talks to the store itself.
 //!
-//! See `docs/design/icloud-sync.md`. Nothing here is implemented yet: every
-//! operation fails.
+//! See `docs/design/icloud-sync.md`.
 
 use std::sync::Arc;
 
-use super::CoreShared;
-use crate::library::FfiLibraryError;
+use velox_storage::{
+    SentRecord, StoredRecord, SyncDevice, SyncOutcome, SyncRecord, SyncSwitches, VeloxDatabase,
+};
+
+use super::{scan, CoreShared};
+use crate::library::{map_storage_error, FfiLibraryError};
+
+mod notify;
+
+pub(crate) use notify::SyncHub;
 
 /// One record as it should be saved in the store.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -57,11 +64,16 @@ pub struct FfiSentRecord {
     pub server_modified_ms: i64,
 }
 
-/// What applying records did.
+/// What applying records did. The sources have already been added, changed
+/// or removed; the app treats new ones as it does those the user adds.
 #[derive(Debug, Clone, Default, uniffi::Record)]
 pub struct FfiSyncOutcome {
-    pub sources_added: u32,
-    pub sources_removed: u32,
+    /// Ids of sources that are new here, or back after being removed.
+    pub sources_added: Vec<u64>,
+    /// Ids of sources removed on another device, and now here.
+    pub sources_removed: Vec<u64>,
+    /// Ids of sources whose settings or folders changed.
+    pub sources_changed: Vec<u64>,
     /// Titles and files whose progress was written.
     pub progress_applied: u32,
     /// Progress kept until its file is found.
@@ -129,55 +141,252 @@ pub trait FfiSyncListener: Send + Sync {
     fn on_credentials_changed(&self);
 }
 
+impl From<SyncRecord> for FfiSyncRecord {
+    fn from(value: SyncRecord) -> Self {
+        Self {
+            name: value.name,
+            kind: value.kind,
+            content: value.content,
+            modified_ms: value.modified_ms,
+            device_id: value.device_id,
+            deleted: value.deleted,
+            server_tag: value.server_tag,
+            revision: value.revision,
+        }
+    }
+}
+
+impl From<FfiStoredRecord> for StoredRecord {
+    fn from(value: FfiStoredRecord) -> Self {
+        Self {
+            name: value.name,
+            kind: value.kind,
+            content: value.content,
+            modified_ms: value.modified_ms,
+            device_id: value.device_id,
+            deleted: value.deleted,
+            server_tag: value.server_tag,
+            server_modified_ms: value.server_modified_ms,
+        }
+    }
+}
+
+impl From<FfiSentRecord> for SentRecord {
+    fn from(value: FfiSentRecord) -> Self {
+        Self {
+            name: value.name,
+            revision: value.revision,
+            server_tag: value.server_tag,
+            server_modified_ms: value.server_modified_ms,
+        }
+    }
+}
+
+impl From<SyncSwitches> for FfiSyncSwitches {
+    fn from(value: SyncSwitches) -> Self {
+        Self {
+            sources: value.sources,
+            progress: value.progress,
+            settings: value.settings,
+        }
+    }
+}
+
+impl From<FfiSyncSwitches> for SyncSwitches {
+    fn from(value: FfiSyncSwitches) -> Self {
+        Self {
+            sources: value.sources,
+            progress: value.progress,
+            settings: value.settings,
+        }
+    }
+}
+
+impl From<SyncDevice> for FfiSyncDevice {
+    fn from(value: SyncDevice) -> Self {
+        Self {
+            device_id: value.device_id,
+            name: value.name,
+            model: value.model,
+            last_sync_ms: value.last_sync_ms,
+            this_device: value.this_device,
+        }
+    }
+}
+
+/// Runs `work` on the core runtime; the caller's thread only waits.
+async fn on_core<T: Send + 'static>(
+    core: &Arc<CoreShared>,
+    work: impl std::future::Future<Output = Result<T, FfiLibraryError>> + Send + 'static,
+) -> Result<T, FfiLibraryError> {
+    let closed = || FfiLibraryError::Storage {
+        detail: "the core is closed".into(),
+    };
+    if core.is_closed() {
+        return Err(closed());
+    }
+    match core.handle.spawn(work).await {
+        Ok(result) => result,
+        Err(_) if core.is_closed() => Err(closed()),
+        Err(error) => Err(FfiLibraryError::Storage {
+            detail: format!("sync task failed: {error}"),
+        }),
+    }
+}
+
+async fn database<T: Send + 'static>(
+    core: &Arc<CoreShared>,
+    work: impl FnOnce(&VeloxDatabase) -> Result<T, velox_storage::StorageError> + Send + 'static,
+) -> Result<T, FfiLibraryError> {
+    let db = Arc::clone(&core.db);
+    tokio::task::spawn_blocking(move || work(&db))
+        .await
+        .map_err(|error| FfiLibraryError::Storage {
+            detail: format!("database task failed: {error}"),
+        })?
+        .map_err(map_storage_error)
+}
+
+/// Removes sources the way the user would.
+async fn remove_sources(core: &Arc<CoreShared>, ids: &[u64]) {
+    let mut removed = false;
+    for &id in ids {
+        match core.manager.remove_synced_source(id).await {
+            Ok(()) => {
+                scan::forget(core, id);
+                core.events.forget(id);
+                removed = true;
+            }
+            // Asked for again at the next fetch.
+            Err(error) => tracing::warn!(id, %error, "a removed source was not removed"),
+        }
+    }
+    if removed {
+        // A leftover file is cleaned up later.
+        let _ = core.images.remove_unused().await;
+    }
+}
+
+/// Does what applying records leaves to the core and tells whoever listens,
+/// as after a change made here.
+async fn applied(
+    core: &Arc<CoreShared>,
+    outcome: SyncOutcome,
+) -> Result<FfiSyncOutcome, FfiLibraryError> {
+    remove_sources(core, &outcome.sources_removed).await;
+    for &id in &outcome.sources_changed {
+        core.manager.source_updated(id).await;
+    }
+    for &id in outcome.sources_added.iter().chain(&outcome.sources_changed) {
+        if let Ok(Some(status)) = core.manager.source_status(id).await {
+            core.events.source_changed(status.into());
+        }
+    }
+    let password_needed = credentials(core)
+        .await?
+        .into_iter()
+        .filter(|one| one.password_needed)
+        .map(|one| one.source_id)
+        .collect();
+    core.sync.settings_changed(outcome.settings_changed);
+    core.sync.credentials_may_have_changed();
+    announce_pending(core).await?;
+    Ok(FfiSyncOutcome {
+        sources_added: outcome.sources_added,
+        sources_removed: outcome.sources_removed,
+        sources_changed: outcome.sources_changed,
+        progress_applied: outcome.progress_applied,
+        progress_waiting: outcome.progress_waiting,
+        password_needed,
+    })
+}
+
+async fn announce_pending(core: &Arc<CoreShared>) -> Result<(), FfiLibraryError> {
+    if database(core, VeloxDatabase::sync_has_pending).await? {
+        core.sync.announce();
+    }
+    Ok(())
+}
+
+async fn credentials(core: &Arc<CoreShared>) -> Result<Vec<FfiSyncedCredential>, FfiLibraryError> {
+    let synced = database(core, VeloxDatabase::sync_credentials).await?;
+    let mut credentials = Vec::with_capacity(synced.len());
+    for one in synced {
+        let password_needed = match &one.credential_ref {
+            Some(reference) => core.manager.password_missing(reference).await,
+            None => false,
+        };
+        credentials.push(FfiSyncedCredential {
+            source_id: one.source_id,
+            uuid: one.uuid,
+            credential_ref: one.credential_ref,
+            password_needed,
+        });
+    }
+    Ok(credentials)
+}
+
 /// Operations for syncing.
 #[derive(uniffi::Object)]
 pub struct FfiSync {
     pub(crate) core: Arc<CoreShared>,
 }
 
-impl FfiSync {
-    fn missing<T>(&self) -> Result<T, FfiLibraryError> {
-        let detail = if self.core.is_closed() {
-            "the core is closed"
-        } else {
-            "sync is not implemented yet"
-        };
-        Err(FfiLibraryError::Storage {
-            detail: detail.into(),
-        })
-    }
-}
-
 #[uniffi::export]
 impl FfiSync {
     /// Replaces the listener; `None` removes it.
     pub fn set_listener(&self, listener: Option<Box<dyn FfiSyncListener>>) {
-        drop(listener);
+        self.core.sync.set_listener(listener);
+        if self.core.sync.is_listening() && !self.core.is_closed() {
+            // A removal the app never got to hear of is carried out now.
+            let core = Arc::clone(&self.core);
+            self.core.handle.spawn(async move {
+                if let Ok(ids) = database(&core, VeloxDatabase::sync_pending_removals).await {
+                    remove_sources(&core, &ids).await;
+                }
+            });
+        }
     }
 
     /// Names this device in its record.
     pub async fn set_device(&self, name: String, model: String) -> Result<(), FfiLibraryError> {
-        let _ = (name, model);
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, move |db| db.sync_set_device(&name, &model)).await?;
+            announce_pending(&core).await
+        })
+        .await
     }
 
     /// Names of the records waiting to be sent. Records of a kind that is
     /// switched off are left out.
     pub async fn pending_record_names(&self) -> Result<Vec<String>, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, VeloxDatabase::sync_pending_names).await
+        })
+        .await
     }
 
     /// One record as it should be saved now; `None` if there is none by that
     /// name.
     pub async fn record(&self, name: String) -> Result<Option<FfiSyncRecord>, FfiLibraryError> {
-        let _ = name;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let record = database(&core, move |db| db.sync_record(&name)).await?;
+            Ok(record.map(Into::into))
+        })
+        .await
     }
 
     /// The store saved these.
     pub async fn sent(&self, records: Vec<FfiSentRecord>) -> Result<(), FfiLibraryError> {
-        let _ = records;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let records: Vec<SentRecord> = records.into_iter().map(Into::into).collect();
+            database(&core, move |db| db.sync_sent(&records)).await
+        })
+        .await
     }
 
     /// The store refused a save because it has this copy instead. The two are
@@ -186,8 +395,7 @@ impl FfiSync {
         &self,
         stored: FfiStoredRecord,
     ) -> Result<FfiSyncOutcome, FfiLibraryError> {
-        let _ = stored;
-        self.missing()
+        self.received(vec![stored]).await
     }
 
     /// Records fetched from the store, at most 400 at a time. Receiving one
@@ -196,30 +404,52 @@ impl FfiSync {
         &self,
         records: Vec<FfiStoredRecord>,
     ) -> Result<FfiSyncOutcome, FfiLibraryError> {
-        let _ = records;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let records: Vec<StoredRecord> = records.into_iter().map(Into::into).collect();
+            let outcome = database(&core, move |db| db.sync_receive(records)).await?;
+            applied(&core, outcome).await
+        })
+        .await
     }
 
     /// The store no longer has records that were saved or fetched before. Local
     /// content stays; their tags are forgotten.
     pub async fn missing_on_server(&self, names: Vec<String>) -> Result<(), FfiLibraryError> {
-        let _ = names;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, move |db| db.sync_missing_on_server(&names)).await?;
+            announce_pending(&core).await
+        })
+        .await
     }
 
     /// A fetch has finished. The first one ends joining, during which settings
     /// in the store beat local ones.
     pub async fn fetch_completed(&self) -> Result<(), FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, VeloxDatabase::sync_fetch_completed).await?;
+            let removals = database(&core, VeloxDatabase::sync_pending_removals).await?;
+            remove_sources(&core, &removals).await;
+            announce_pending(&core).await
+        })
+        .await
     }
 
     /// Announces waiting changes now, for an app going to the background.
     pub async fn flush(&self) -> Result<(), FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move { announce_pending(&core).await }).await
     }
 
     pub async fn switches(&self) -> Result<FfiSyncSwitches, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let switches = database(&core, VeloxDatabase::sync_switches).await?;
+            Ok(switches.into())
+        })
+        .await
     }
 
     /// Turning a kind on applies what was received meanwhile and queues local
@@ -228,24 +458,43 @@ impl FfiSync {
         &self,
         switches: FfiSyncSwitches,
     ) -> Result<FfiSyncOutcome, FfiLibraryError> {
-        let _ = switches;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let outcome = database(&core, move |db| db.sync_set_switches(switches.into())).await?;
+            applied(&core, outcome).await
+        })
+        .await
     }
 
     /// Forgets what the store knows and queues everything local again; local
     /// content is not touched. For an account change, turning sync off and
     /// deleting the store's data. Discard the sync engine's saved state too.
     pub async fn reset_server_state(&self) -> Result<(), FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, VeloxDatabase::sync_reset).await?;
+            announce_pending(&core).await
+        })
+        .await
     }
 
     pub async fn summary(&self) -> Result<FfiSyncSummary, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let summary = database(&core, VeloxDatabase::sync_summary).await?;
+            Ok(FfiSyncSummary {
+                sources: summary.sources,
+                titles_with_progress: summary.titles_with_progress,
+                devices: summary.devices.into_iter().map(Into::into).collect(),
+            })
+        })
+        .await
     }
 
     /// Every synced source with its uuid and password reference.
     pub async fn source_credentials(&self) -> Result<Vec<FfiSyncedCredential>, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move { credentials(&core).await }).await
     }
 
     /// Stores a setting to be synced; `None` removes it.
@@ -254,22 +503,43 @@ impl FfiSync {
         name: String,
         value: Option<String>,
     ) -> Result<(), FfiLibraryError> {
-        let _ = (name, value);
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, move |db| {
+                db.sync_set_setting(&name, value.as_deref())
+            })
+            .await
+        })
+        .await
     }
 
     pub async fn settings(&self) -> Result<Vec<FfiSyncSetting>, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            let settings = database(&core, VeloxDatabase::sync_settings).await?;
+            Ok(settings
+                .into_iter()
+                .map(|(name, value)| FfiSyncSetting { name, value })
+                .collect())
+        })
+        .await
     }
 
     /// Names of deletions older than 180 days, to delete from the store.
     pub async fn expired_deletions(&self) -> Result<Vec<String>, FfiLibraryError> {
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, VeloxDatabase::sync_expired_deletions).await
+        })
+        .await
     }
 
     /// The app deleted these from the store.
     pub async fn forget_records(&self, names: Vec<String>) -> Result<(), FfiLibraryError> {
-        let _ = names;
-        self.missing()
+        let core = Arc::clone(&self.core);
+        on_core(&self.core, async move {
+            database(&core, move |db| db.sync_forget(&names)).await
+        })
+        .await
     }
 }

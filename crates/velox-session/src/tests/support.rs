@@ -420,6 +420,7 @@ impl RecordingStore {
                 position_ms,
                 duration_ms: Some(100_000),
                 completed: false,
+                urgent: false,
             })
             .unwrap();
     }

@@ -94,10 +94,18 @@ fn transfer_track_choices(
             )?;
         }
     }
-    conn.execute(
-        "DELETE FROM track_choices WHERE scope_id = ?1",
-        params![old_scope],
-    )?;
+    // Moving a choice is not the user dropping it: the title it was made for
+    // may still be on other devices.
+    crate::sync::muted(conn, || {
+        conn.execute(
+            "DELETE FROM track_choices WHERE scope_id = ?1",
+            params![old_scope],
+        )?;
+        Ok(())
+    })?;
+    if let Some(new_scope) = new_scope {
+        crate::sync::requeue_tracks(conn, new_scope)?;
+    }
     Ok(())
 }
 
