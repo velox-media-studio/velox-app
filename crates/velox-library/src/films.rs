@@ -196,6 +196,7 @@ fn film_group(base: &MatchGroup, mut files: Vec<GroupFile>) -> Option<MatchGroup
         episode_nfos: HashMap::new(),
         season_nfos: HashMap::new(),
         mixed_folder: base.mixed_folder,
+        sole_feature: base.sole_feature,
         parsed_seasons: Vec::new(),
         season_max_episodes: Vec::new(),
         max_running_number: None,

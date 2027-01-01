@@ -17,6 +17,9 @@ pub struct FfiCoreConfig {
     pub cache_dir: String,
     /// Preferred metadata language, for example `zh-CN` or `en-US`.
     pub language: String,
+    /// Without a metadata key, build the library from file and folder names.
+    #[uniffi(default = false)]
+    pub library_from_names: bool,
 }
 
 /// Connection state of a source.

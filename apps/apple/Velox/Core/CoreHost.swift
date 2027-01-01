@@ -159,7 +159,8 @@ final class CoreHost {
                 config: FfiCoreConfig(
                     databasePath: settings.databaseURL.path,
                     cacheDir: settings.cacheDirectory.path,
-                    language: settings.language
+                    language: settings.language,
+                    libraryFromNames: true
                 ),
                 secretStore: secrets,
                 localRoots: folders,
