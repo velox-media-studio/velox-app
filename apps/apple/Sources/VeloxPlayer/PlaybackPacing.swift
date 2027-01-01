@@ -134,6 +134,11 @@ nonisolated struct PlaybackRecordLine: Codable, Equatable, Sendable {
     var player: [String: String] = [:]
     var bitDepth: Int?
     var link: LinkRecord?
+    /// How far above plain white the screen can go and goes now; 1 is none.
+    var screenPotentialEDR: Double?
+    var screenCurrentEDR: Double?
+    /// The dynamic range badge: "none", "pending", "lit" or "converted".
+    var hdrTag: String?
 }
 
 /// How the data arrived since the line before: numbers and states only.
@@ -201,7 +206,20 @@ nonisolated enum PlaybackRecordRules {
         "mistimed-frame-count", "vo-delayed-frame-count", "avsync", "demuxer-cache-duration",
         "cache-speed", "paused-for-cache", "audio-codec-name", "audio-params/channel-count",
         "audio-params/samplerate", "sid", "current-tracks/sub/codec", "current-gpu-context",
+        "video-params/gamma", "video-params/primaries", "video-params/sig-peak",
+        "video-target-params/gamma", "video-target-params/primaries",
     ]
+
+    /// The badge as the player page draws it.
+    static func hdrTag(sourceIsHdr: Bool, outputIsHdr: Bool?, screenShowsHdr: Bool) -> String {
+        switch PlayerHdrTag.of(
+            sourceIsHdr: sourceIsHdr, outputIsHdr: outputIsHdr, screenShowsHdr: screenShowsHdr) {
+        case .lit: "lit"
+        case .converted: "converted"
+        case .pending: "pending"
+        case nil: "none"
+        }
+    }
 
     /// Bits per sample, from the name of a pixel format such as `yuv420p10` or
     /// `p010`.

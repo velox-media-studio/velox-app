@@ -161,8 +161,9 @@ nonisolated enum AppFolderRule {
 }
 
 nonisolated enum FirstRun {
-    /// The first-run page stands while there is no source.
-    static func wanted(sources: [SourceItem]) -> Bool {
-        sources.isEmpty
+    /// The first-run page stands while there is no source, until it has been
+    /// skipped: after that it never comes back.
+    static func wanted(sources: [SourceItem], skipped: Bool) -> Bool {
+        sources.isEmpty && !skipped
     }
 }

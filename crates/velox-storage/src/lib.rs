@@ -37,7 +37,7 @@ mod wal;
 mod wall_filter;
 mod watched_paths;
 
-pub use group_apply::{GroupApply, GroupLinkWrite};
+pub use group_apply::{GroupApply, GroupLinkWrite, ShowByName};
 pub use image_cache::{CacheTarget, CachedFile};
 pub use media_info::{MediaInfoResult, MediaInfoTarget};
 pub use playlist::{
@@ -223,10 +223,9 @@ static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
 impl VeloxDatabase {
     /// Opens or initializes the library database at `path`, applying migrations.
     ///
-    /// Before the first release, a database built from an older form of the
-    /// schema is replaced by a new one that takes over its rows. The old one is
-    /// renamed and kept beside it. If the rows cannot be taken over, the new
-    /// database starts empty.
+    /// A database made by a build from before the first release is replaced by a
+    /// new one that takes over its rows. The old one is renamed and kept beside
+    /// it. If the rows cannot be taken over, the new database starts empty.
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
     pub fn open(path: impl AsRef<Path>) -> Result<Self, StorageError> {
@@ -244,7 +243,7 @@ impl VeloxDatabase {
         };
 
         if !memory {
-            set_aside::set_aside_if_stale(path, schema::UNRELEASED)?;
+            set_aside::set_aside_if_stale(path)?;
         }
 
         let mut write = if let Some(uri) = &memory_uri {

@@ -1,3 +1,5 @@
+use crate::media_server::{MediaServerFileSystem, ServerProblem, ServerSpec, SessionStore};
+use crate::secret::Secret;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -34,6 +36,7 @@ pub(crate) struct SharedSource {
     pub kind: SourceKind,
     pub generation: u64,
     pub credential_identity: String,
+    pub server: Option<MediaServerFileSystem>,
 }
 
 pub(crate) struct RuntimeState {
@@ -278,6 +281,11 @@ pub(crate) struct ManagerInner {
     pub summary_cache: Arc<SummaryCache>,
     pub handle: tokio::runtime::Handle,
     dedicated_runtime: Mutex<Option<tokio::runtime::Runtime>>,
+    /// What media servers show this device as.
+    pub device_name: Mutex<Option<String>>,
+    pub install_id: tokio::sync::OnceCell<String>,
+    /// Why the last change of a server connection failed, by source.
+    pub server_problems: Mutex<HashMap<u64, ServerProblem>>,
 }
 
 impl ManagerInner {
@@ -321,7 +329,51 @@ impl ManagerInner {
             summary_cache: Arc::new(SummaryCache::new()),
             handle,
             dedicated_runtime: Mutex::new(dedicated_runtime),
+            device_name: Mutex::new(None),
+            install_id: tokio::sync::OnceCell::new(),
+            server_problems: Mutex::new(HashMap::new()),
         })
+    }
+
+    /// Everything needed to reach a server, without reaching it.
+    pub(crate) async fn server_spec(
+        &self,
+        kind: SourceKind,
+        address: String,
+        username: String,
+        password: Secret,
+        trusted: Vec<String>,
+        sessions: Option<SessionStore>,
+    ) -> Result<ServerSpec, SourceError> {
+        let install_id = self
+            .install_id
+            .get_or_try_init(|| crate::db_async::install_id(Arc::clone(&self.db)))
+            .await?
+            .clone();
+        let device_name = self
+            .device_name
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .clone()
+            .unwrap_or_else(|| "Velox".to_string());
+        Ok(ServerSpec {
+            kind,
+            address,
+            username,
+            password,
+            trusted_cert_fingerprints: trusted,
+            device_name,
+            install_id,
+            sessions,
+            server_id: None,
+        })
+    }
+
+    pub(crate) fn session_store(&self, source_id: u64) -> SessionStore {
+        SessionStore {
+            secrets: self.secrets.clone(),
+            reference: format!("velox.session.{source_id}"),
+        }
     }
 
     pub(crate) fn runtime_entry(self: &Arc<Self>, source_id: u64) -> Arc<SourceRuntime> {

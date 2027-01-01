@@ -335,6 +335,15 @@ impl LibraryPipeline {
         *guard = client;
     }
 
+    /// A library built from names is not missing a key, so it reports none.
+    fn reported_status(&self, status: TmdbStatus) -> TmdbStatus {
+        if self.options.library_from_names && status == TmdbStatus::NotConfigured {
+            TmdbStatus::Ok
+        } else {
+            status
+        }
+    }
+
     /// The metadata client in use, for requests the user waits for.
     pub fn current_tmdb(&self) -> Option<TmdbClient> {
         match self.tmdb.read() {
@@ -471,7 +480,7 @@ impl LibraryPipeline {
             files_in_review: 0,
             files_ignored: 0,
             skipped_groups: 0,
-            tmdb_status: status_without_client(&self.current_tmdb()),
+            tmdb_status: self.reported_status(status_without_client(&self.current_tmdb())),
             tmdb_requests: 0,
             elapsed: started.elapsed(),
         }
@@ -759,7 +768,11 @@ impl LibraryPipeline {
         let cutoff = now - 30 * 24 * 3600;
         let db_prune = Arc::clone(&self.db);
         let _ = tokio::task::spawn_blocking(move || db_prune.prune_tmdb_cache(cutoff)).await;
-        let tmdb_status = session.status();
+        let tmdb_status = if session.has_client() {
+            session.status()
+        } else {
+            self.reported_status(session.status())
+        };
         let tmdb_requests = session.request_count().saturating_sub(request_count_start);
         let stage = match scan_report.outcome {
             ScanOutcome::Completed => LibraryStage::Completed,

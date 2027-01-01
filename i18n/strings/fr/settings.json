@@ -43,6 +43,7 @@
   "settings.t.date.today": "Aujourd’hui {1}",
   "settings.t.date.yesterday": "Hier {1}",
   "settings.t.first.file": "Ouvrir un seul fichier",
+  "settings.t.first.skip": "Passer",
   "settings.t.first.local": "Sur {1}",
   "settings.t.first.local.text": "Choisir un dossier sur {1}",
   "settings.t.first.share": "Partage réseau",

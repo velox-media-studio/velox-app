@@ -2,8 +2,8 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-JNI_OUT="${ROOT_DIR}/apps/android/src/main/jniLibs"
-KT_OUT="${ROOT_DIR}/apps/android/src/main/java"
+JNI_OUT="${ROOT_DIR}/apps/android/shared/jniLibs"
+KT_OUT="${ROOT_DIR}/apps/android/shared/kotlin"
 
 mkdir -p "${JNI_OUT}" "${KT_OUT}"
 
@@ -23,7 +23,7 @@ else
     MPV_ZIP="${CACHE_ROOT}/mpv/${MPV_RELEASE}/libmpv-android.zip"
 fi
 echo "==> Extracting libmpv.so into ${JNI_OUT}..."
-python3 - "${MPV_ZIP}" "${ROOT_DIR}/apps/android/src/main" <<'PY'
+python3 - "${MPV_ZIP}" "${ROOT_DIR}/apps/android/shared" <<'PY'
 import os, sys, zipfile
 zip_path, dst_root = sys.argv[1], sys.argv[2]
 with zipfile.ZipFile(zip_path) as zf:
@@ -50,11 +50,10 @@ cargo ndk \
     -o "${JNI_OUT}" \
     build --release -p velox-ffi
 
-echo "==> Generating Kotlin UniFFI bindings..."
-cargo run -p uniffi-bindgen -- generate \
-    --library "${JNI_OUT}/arm64-v8a/libvelox_ffi.so" \
-    --language kotlin \
-    --out-dir "${KT_OUT}"
+echo "==> Generating Kotlin JNI UniFFI bindings (no JNA)..."
+rm -rf "${KT_OUT}/uniffi"
+cargo run -p uniffi-bindgen --bin uniffi-bindgen-kotlin-jni -- \
+    bindings src:velox-ffi "${KT_OUT}"
 
 echo "==> Building debug APK..."
 python3 "${ROOT_DIR}/apps/android/build.py" debug

@@ -119,7 +119,8 @@ pub fn webdav_auth_for(
         Some(LoginMethod::Anonymous)
         | Some(LoginMethod::Local)
         | Some(LoginMethod::SmbGuest)
-        | Some(LoginMethod::SmbCredentials) => Auth::None,
+        | Some(LoginMethod::SmbCredentials)
+        | Some(LoginMethod::ServerPassword) => Auth::None,
         None => {
             if username.is_empty() && password.is_empty() {
                 Auth::None

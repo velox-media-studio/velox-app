@@ -98,11 +98,12 @@ enum TrackSummary {
         guard track.kind == .subtitle else { return code }
         let rest = parts.dropFirst().map { $0.lowercased() }
         let title = track.title?.lowercased() ?? ""
+        if rest.contains("hans") { return "zh-Hans" }
         if rest.contains("hant") || rest.contains(where: { ["tw", "hk", "mo"].contains($0) })
             || title.contains("繁") || title.contains("cht") {
             return "zh-Hant"
         }
-        if rest.contains("hans") || rest.contains("cn") || title.contains("简") || title.contains("chs") {
+        if rest.contains("cn") || title.contains("简") || title.contains("chs") {
             return "zh-Hans"
         }
         return code

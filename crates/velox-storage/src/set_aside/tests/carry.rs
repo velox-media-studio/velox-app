@@ -93,7 +93,7 @@ fn earlier(path: &Path, change: &str, rows: &str) {
         .pragma_update(
             None,
             "application_id",
-            schema::fingerprint().wrapping_add(1),
+            schema::RELEASED_V1_FINGERPRINT.wrapping_add(1),
         )
         .unwrap();
 }
@@ -202,7 +202,7 @@ fn rows_are_carried_into_a_database_like_a_new_one() {
         let fresh = folder.0.join("fresh.sqlite");
         drop(VeloxDatabase::open(&fresh).unwrap());
 
-        set_aside_if_stale(&path, true).unwrap();
+        set_aside_if_stale(&path).unwrap();
 
         assert_eq!(shape(&path), shape(&fresh), "{what}");
         let expected = rows(&before, &path);
@@ -213,7 +213,7 @@ fn rows_are_carried_into_a_database_like_a_new_one() {
         assert!(expected["sources"].len() == 2 && expected["play_states"].len() == 2);
         assert_eq!(
             number(&path, "PRAGMA application_id"),
-            i64::from(schema::fingerprint())
+            i64::from(schema::RELEASED_V1_FINGERPRINT)
         );
         let kept = folder.set_aside();
         assert_eq!(kept.len(), 1, "{what}: {kept:?}");
@@ -231,7 +231,7 @@ fn rows_are_carried_into_a_database_like_a_new_one() {
 fn numbers_already_given_out_are_not_given_out_again() {
     let folder = Folder::new();
     earlier(&folder.database(), EARLIER[0].1, LIBRARY);
-    set_aside_if_stale(&folder.database(), true).unwrap();
+    set_aside_if_stale(&folder.database()).unwrap();
     let connection = Connection::open(folder.database()).unwrap();
     connection
         .execute_batch(
@@ -247,7 +247,7 @@ fn headers_are_read_again_only_when_files_gained_a_column() {
     for (change, expected) in [(EARLIER[0].1, [0, 2, 0]), (EARLIER[1].1, [1, 2, 0])] {
         let folder = Folder::new();
         earlier(&folder.database(), change, LIBRARY);
-        set_aside_if_stale(&folder.database(), true).unwrap();
+        set_aside_if_stale(&folder.database()).unwrap();
         let connection = Connection::open(folder.database()).unwrap();
         let found = query(
             &connection,
@@ -296,7 +296,7 @@ fn rows_that_cannot_be_carried_leave_an_empty_database() {
         let before = folder.0.join("before.sqlite");
         fs::copy(&path, &before).unwrap();
 
-        set_aside_if_stale(&path, true).unwrap();
+        set_aside_if_stale(&path).unwrap();
         assert!(!path.exists(), "{what}");
         VeloxDatabase::open(&path).unwrap();
 
@@ -328,7 +328,7 @@ fn the_schema_has_no_virtual_tables() {
 #[ignore = "stops the process"]
 fn stops_midway() {
     let path = std::env::var_os("VELOX_CARRY_DATABASE").unwrap();
-    set_aside_if_stale(Path::new(&path), true).unwrap();
+    set_aside_if_stale(Path::new(&path)).unwrap();
 }
 
 #[test]
@@ -354,14 +354,15 @@ fn an_app_stopped_at_any_step_loses_nothing() {
         assert_eq!(status.code(), Some(86), "{step}");
 
         // The name holds a whole database, the old or the new one.
-        let current = number(&path, "PRAGMA application_id") == i64::from(schema::fingerprint());
+        let current =
+            number(&path, "PRAGMA application_id") == i64::from(schema::RELEASED_V1_FINGERPRINT);
         assert_eq!(current, step == "replaced", "{step}");
         assert_eq!(rows(&path, &before), rows(&before, &path), "{step}");
 
         drop(VeloxDatabase::open(&path).unwrap());
         assert_eq!(
             number(&path, "PRAGMA application_id"),
-            i64::from(schema::fingerprint())
+            i64::from(schema::RELEASED_V1_FINGERPRINT)
         );
         assert_eq!(number(&path, "SELECT count(*) FROM sources"), 2, "{step}");
         assert_eq!(
@@ -420,7 +421,7 @@ fn carrying_a_large_library() {
     // Opening once computes the search keys, as using the library would have.
     Connection::open(&path)
         .unwrap()
-        .pragma_update(None, "application_id", schema::fingerprint())
+        .pragma_update(None, "application_id", schema::RELEASED_V1_FINGERPRINT)
         .unwrap();
     drop(VeloxDatabase::open(&path).unwrap());
     Connection::open(&path)
@@ -430,7 +431,7 @@ fn carrying_a_large_library() {
     let size = fs::metadata(&path).unwrap().len();
 
     let started = Instant::now();
-    set_aside_if_stale(&path, true).unwrap();
+    set_aside_if_stale(&path).unwrap();
     let taken = started.elapsed();
 
     assert_eq!(number(&path, "SELECT count(*) FROM files"), 19000);

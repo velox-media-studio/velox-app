@@ -33,31 +33,10 @@
 }
 # androidx.window loads vendor extension classes by reflection at runtime.
 -dontwarn androidx.window.**
-# JNA and UniFFI generated bindings
-# Keep core JNA runtime + reflection-accessed Structure/Library/Callback/PointerType
-# types while letting R8 shrink and minify unused UniFFI Kotlin DTOs/wrappers and
-# desktop-only com.sun.jna.win32 classes.
--dontwarn java.awt.**
--dontwarn com.sun.jna.win32.**
--keep class com.sun.jna.* { *; }
--keep class com.sun.jna.ptr.* { *; }
--keep class com.sun.jna.internal.* { *; }
--keep class * implements com.sun.jna.Library { *; }
--keep class * implements com.sun.jna.Callback { *; }
--keep class * implements com.sun.jna.CallbackProxy { *; }
--keep class * implements com.sun.jna.Structure$ByValue { *; }
--keep class * implements com.sun.jna.Structure$ByReference { *; }
--keep @com.sun.jna.Structure$FieldOrder class * {
-    <fields>;
-    <init>(...);
-    <methods>;
-}
--keep class * extends com.sun.jna.Structure {
-    <fields>;
-    <init>(...);
-    public <methods>;
-}
--keep class * extends com.sun.jna.PointerType { *; }
+# UniFFI Kotlin JNI bridge (native methods + JNI callback/lift targets).
+# Unused user-facing uniffi.velox_ffi.* DTOs/wrappers remain free for R8 to shrink.
+-keep class uniffi.* { *; }
+-keep class uniffi.velox_ffi.uniffi.** { *; }
 -keep class io.github.veloxmediastudio.velox.player.MpvNativeHelper {
     public static native <methods>;
 }

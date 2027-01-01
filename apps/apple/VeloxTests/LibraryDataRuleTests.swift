@@ -97,6 +97,8 @@ private actor Gauge {
         ]
         #expect(TrackSummary.subtitles(tracks, locale: chinese) == "简体中文、繁体中文、英文")
         #expect(TrackSummary.subtitles([subtitle("zh")], locale: english) == "Chinese")
+        #expect(TrackSummary.subtitles([subtitle("zh-Hans-TW")], locale: chinese) == "简体中文")
+        #expect(TrackSummary.subtitles([subtitle("zh-Hant-CN")], locale: chinese) == "繁体中文")
         #expect(TrackSummary.subtitles([audio("en")], locale: english) == nil)
     }
 
@@ -150,4 +152,12 @@ private actor Gauge {
         await work.value
         #expect(await gauge.done == 4)
     }
+}
+
+@Test func animationIsOfferedOnlyWhenThereIsSomeOrItIsChosen() {
+    var overview = LibraryOverview(hasSources: true)
+    #expect(overview.filterCategories(selected: .all) == [.all, .movie, .show])
+    #expect(overview.filterCategories(selected: .animation) == WallCategory.allCases)
+    overview.animationCount = 1
+    #expect(overview.filterCategories(selected: .all) == WallCategory.allCases)
 }

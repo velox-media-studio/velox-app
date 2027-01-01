@@ -30,6 +30,19 @@ via N-API and rendering 4K HDR video through an `XComponent` surface backed by
 
 ## Requirements
 
-- DevEco Studio / HarmonyOS NEXT SDK (API 12+)
-- Rust target `aarch64-unknown-linux-ohos` + OHOS NDK (`llvm`)
+- HarmonyOS Command Line Tools (`ohpm`, `hvigorw`, OHOS NDK `llvm` — no DevEco Studio required)
+- Rust target `aarch64-unknown-linux-ohos`
 - LGPL `libmpv.so` built for OHOS `arm64-v8a` (from `velox-mpv-builds`)
+
+## Build
+
+The native `XComponent` bridge is compiled directly with the OHOS NDK `clang++`
+(no CMake/Ninja layer) into `entry/libs/arm64-v8a/`, and headless `hvigorw`
+packages ArkTS and the staged `.so` libraries into a `.hap`:
+
+```bash
+cd apps/harmonyos
+ohpm install --all
+./build-native.sh --mode debug
+hvigorw assembleHap --mode module -p product=default -p buildMode=debug --no-daemon
+```

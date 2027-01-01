@@ -244,6 +244,12 @@ nonisolated struct LibraryOverview: Hashable, Sendable {
         [.movie, .show, .animation].filter { count($0) > 0 }
     }
 
+    /// The categories offered above the wall: animation only once there is
+    /// some, or while it is the one chosen.
+    func filterCategories(selected: WallCategory) -> [WallCategory] {
+        WallCategory.allCases.filter { $0 != .animation || animationCount > 0 || selected == .animation }
+    }
+
     func count(_ category: WallCategory) -> Int {
         switch category {
         case .all: allCount

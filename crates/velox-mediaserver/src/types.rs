@@ -449,6 +449,9 @@ pub struct MediaVersion {
     pub bitrate_bps: Option<u32>,
     /// All tracks in this version.
     pub tracks: Vec<MediaTrack>,
+    /// A disc image or disc folder, which cannot be streamed as one file.
+    #[serde(default)]
+    pub disc: bool,
 }
 
 /// A browse-able media item.

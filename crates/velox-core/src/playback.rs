@@ -238,6 +238,8 @@ pub(crate) enum Media {
         /// From the source root; empty at the root.
         folder: String,
         filename: String,
+        /// The last segment of the path.
+        segment: String,
         /// The record, once prepared.
         file_id: Option<u64>,
     },
@@ -259,9 +261,11 @@ impl Media {
                 source,
                 folder,
                 filename,
+                segment,
                 file_id,
             } => {
-                let companions = SourceCompanions::new(core, source_id, folder, filename.clone());
+                let companions =
+                    SourceCompanions::new(core, source_id, folder, filename.clone(), segment);
                 let images = core.images.clone();
                 let core = Arc::downgrade(core);
                 let mark: PlayingMark = Box::new(move || {
@@ -312,7 +316,7 @@ pub(crate) async fn prepare(
         problem: AddressErrorCode::InvalidPath,
     };
     let segments = path_segments(path).map_err(|_| invalid())?;
-    let filename = segments.last().ok_or_else(invalid)?.to_string();
+    let segment = segments.last().ok_or_else(invalid)?.to_string();
     let locator = segments.join("/");
 
     let (media, facts) = match core.manager.local_file(source_id, &locator).await? {
@@ -329,10 +333,12 @@ pub(crate) async fn prepare(
         None => {
             let source = core.manager.open_media(source_id, &locator).await?;
             let folder = segments[..segments.len() - 1].join("/");
+            core.manager.load_name(source_id, &locator).await;
             let stream = Media::Stream {
                 source,
                 folder,
-                filename,
+                filename: crate::names::file_name(core, source_id, &locator),
+                segment,
                 file_id: None,
             };
             (stream, None)

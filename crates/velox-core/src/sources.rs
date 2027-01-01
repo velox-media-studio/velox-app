@@ -5,6 +5,7 @@ use std::sync::Arc;
 use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 use velox_model::library::{LibraryFilter, LibraryQuery, ScanStatus, Source, SourceKind};
+use velox_sources::ServerProblem;
 use velox_sources::{
     ConnectionUpdate, Draft, DraftConnection, FolderQuery, FolderSelection, FolderSuggestions,
     SourceOptions, SourceState, SourceStatusInfo,
@@ -49,6 +50,7 @@ type ConnectOutcome = Option<Result<Arc<CoreDraftConnection>, CoreSourceError>>;
 
 /// A connection attempt in progress. Dropping it cancels the attempt.
 pub struct CoreConnectAttempt {
+    problem: Arc<std::sync::Mutex<Option<ServerProblem>>>,
     outcome: watch::Receiver<ConnectOutcome>,
     cancel: CancellationToken,
 }
@@ -58,6 +60,8 @@ impl CoreConnectAttempt {
         let cancel = core.shutdown.child_token();
         let (sender, outcome) = watch::channel(None);
         let token = cancel.clone();
+        let problem = Arc::new(std::sync::Mutex::new(None));
+        let found = Arc::clone(&problem);
         let handle = core.handle.clone();
         handle.spawn(async move {
             let result = core
@@ -70,10 +74,28 @@ impl CoreConnectAttempt {
                         connection: Arc::new(connection),
                     })
                 })
-                .map_err(CoreSourceError::from);
+                .map_err(|error| {
+                    if let velox_sources::SourceError::Server(problem) = &error {
+                        *found.lock().unwrap_or_else(|held| held.into_inner()) =
+                            Some(problem.clone());
+                    }
+                    CoreSourceError::from(error)
+                });
             sender.send_replace(Some(result));
         });
-        Self { outcome, cancel }
+        Self {
+            outcome,
+            cancel,
+            problem,
+        }
+    }
+
+    /// More about why a media server attempt failed, once `result` has.
+    pub fn server_failure(&self) -> Option<ServerProblem> {
+        self.problem
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .clone()
     }
 
     /// Waits for the connection. May be called again for the same answer.
@@ -105,6 +127,11 @@ pub struct CoreDraftConnection {
 }
 
 impl CoreDraftConnection {
+    /// What was found, which for a media server may not be what was asked for.
+    pub fn kind(&self) -> SourceKind {
+        self.connection.kind()
+    }
+
     pub fn info(&self) -> DraftInfo {
         DraftInfo {
             canonical_address: self.connection.canonical_address().to_string(),
@@ -191,6 +218,16 @@ impl CoreSources {
     }
 
     /// Starts connecting to a new source.
+    /// More about why a saved media server source failed.
+    pub fn server_failure(&self, source_id: u64) -> Option<ServerProblem> {
+        self.core.manager.server_problem(source_id)
+    }
+
+    /// The name media servers list this device under, such as "iPad".
+    pub fn set_device_name(&self, name: &str) {
+        self.core.manager.set_device_name(name);
+    }
+
     pub fn start_connect(&self, draft: Draft) -> CoreConnectAttempt {
         CoreConnectAttempt::start(Arc::clone(&self.core), draft)
     }
