@@ -81,8 +81,16 @@ final class GraphicsPreference {
     @ObservationIgnored var onChange: ((GraphicsChoice) -> Void)?
 
     /// Without Metal there is nothing to choose: MoltenVK is used, whatever
-    /// was chosen before.
-    let offersChoice: Bool
+    /// was chosen before. Finding out creates the Metal device, which costs
+    /// launch time, so it waits until something asks and is then remembered.
+    var offersChoice: Bool {
+        if let support { return support }
+        let found = supportsMetal()
+        support = found
+        return found
+    }
+    @ObservationIgnored private var support: Bool?
+    @ObservationIgnored private let supportsMetal: () -> Bool
 
     var choice: GraphicsChoice {
         didSet {
@@ -91,11 +99,17 @@ final class GraphicsPreference {
         }
     }
 
-    init(defaults: UserDefaults = .standard, supportsMetal: () -> Bool = MetalSupport.onThisDevice) {
+    init(defaults: UserDefaults = .standard, supportsMetal: @escaping () -> Bool = MetalSupport.onThisDevice) {
         self.defaults = defaults
-        offersChoice = supportsMetal()
-        let stored = defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init)
-        choice = offersChoice ? stored ?? .moltenvk : .moltenvk
+        self.supportsMetal = supportsMetal
+        // Only a stored Metal choice has to be checked at launch.
+        if defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init) == .metal {
+            let found = supportsMetal()
+            support = found
+            choice = found ? .metal : .moltenvk
+        } else {
+            choice = .moltenvk
+        }
     }
 }
 

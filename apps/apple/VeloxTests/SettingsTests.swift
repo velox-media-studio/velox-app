@@ -176,6 +176,22 @@ struct LibraryRuleTests {
         defaults.removePersistentDomain(forName: name)
     }
 
+    @Test @MainActor func metalIsNotLookedForUntilAskedUnlessItWasChosen() {
+        let name = "velox.tests.graphics.lazy"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        var checks = 0
+        let preference = GraphicsPreference(defaults: defaults) {
+            checks += 1
+            return true
+        }
+        #expect(checks == 0)
+        #expect(preference.offersChoice)
+        #expect(preference.offersChoice)
+        #expect(checks == 1)
+        defaults.removePersistentDomain(forName: name)
+    }
+
     @Test func twoStatusUpdatesBothApply() {
         var state = SourcesState(sources: [item(1), item(2)])
         state.apply(ScanState(sourceId: 1, phase: .completed(added: 3, unmatched: 0, metadata: .ok)))
