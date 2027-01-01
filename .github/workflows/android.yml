@@ -102,6 +102,8 @@ jobs:
             --out-dir apps/android/src/main/java
       - name: Android unit tests
         run: python3 apps/android/build.py test --jobs 4
+      - name: Android TV shell compile check
+        run: python3 apps/android/build.py check-tv --jobs 4
       - name: Android debug APK
         run: python3 apps/android/build.py debug --jobs 4
       - name: Android release APK

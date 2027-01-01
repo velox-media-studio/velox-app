@@ -105,7 +105,6 @@
   "library.lib.title": "Biblioteca",
   "library.lib.toast.failed": "No se pudo cargar. Inténtalo más tarde.",
   "library.lib.unk.message": "{1} tiene {2} videos cuyos nombres de archivo no coinciden con ningún título. Todos se pueden reproducir; búscalos por nombre en Fuentes.",
-  "library.lib.unk.nokey": "Esta compilación no puede buscar títulos en línea, así que los videos sin un archivo de información junto a ellos quedan sin reconocer por ahora.",
   "library.lib.unk.open": "Abrir Fuentes",
   "library.lib.unk.title": "Escaneo terminado, nada reconocido"
 }

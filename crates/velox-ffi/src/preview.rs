@@ -1,16 +1,21 @@
 //! Seek bar pictures for the apps. The frames are decoded by the playback
 //! library itself, so the platform brings only the listener.
 
+#[cfg(unix)]
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::Path;
+#[cfg(unix)]
 use std::sync::Arc;
 
+#[cfg(unix)]
 use velox_session::{
-    CFrameGrabberFactory, GrabOptions, PreviewCache, PreviewEvent, PreviewListener, PreviewPolicy,
-    PreviewSetup, UnavailableReason,
+    CFrameGrabberFactory, GrabOptions, PreviewEvent, PreviewListener, PreviewSetup,
 };
+use velox_session::{PreviewCache, PreviewPolicy, UnavailableReason};
 
-use crate::{panic_message, session_error, FfiPlayerSession, VeloxFfiError};
+#[cfg(unix)]
+use crate::panic_message;
+use crate::{session_error, FfiPlayerSession, VeloxFfiError};
 
 /// A picture for the seek bar.
 #[derive(Debug, Clone, uniffi::Record)]
@@ -59,8 +64,10 @@ pub trait FfiPreviewListener: Send + Sync {
     fn on_unavailable(&self, open_id: u64, reason: FfiPreviewUnavailable);
 }
 
+#[cfg(unix)]
 struct Adapter(Box<dyn FfiPreviewListener>);
 
+#[cfg(unix)]
 impl PreviewListener for Adapter {
     fn on_preview(&self, event: PreviewEvent) {
         let delivered = catch_unwind(AssertUnwindSafe(|| match event {
@@ -109,11 +116,17 @@ impl FfiPlayerSession {
         &self,
         listener: Option<Box<dyn FfiPreviewListener>>,
     ) -> Result<(), VeloxFfiError> {
+        #[cfg(unix)]
         let setup = listener.map(|listener| PreviewSetup {
             factory: Arc::new(CFrameGrabberFactory::new()),
             listener: Arc::new(Adapter(listener)),
             options: GrabOptions::default(),
         });
+        #[cfg(not(unix))]
+        let setup = {
+            let _ = listener;
+            None
+        };
         self.inner.set_preview(setup).map_err(session_error)
     }
 

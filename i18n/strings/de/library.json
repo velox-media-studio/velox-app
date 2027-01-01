@@ -105,7 +105,6 @@
   "library.lib.title": "Mediathek",
   "library.lib.toast.failed": "Laden fehlgeschlagen. Versuche es später erneut.",
   "library.lib.unk.message": "{1} enthält {2} Videos, deren Dateinamen keinem Titel zugeordnet werden konnten. Sie sind alle abspielbar – du findest sie nach Dateinamen unter „Quellen“.",
-  "library.lib.unk.nokey": "Dieser Build kann Titel nicht online abrufen. Videos ohne zugehörige Infodatei bleiben daher vorerst unerkannt.",
   "library.lib.unk.open": "Quellen öffnen",
   "library.lib.unk.title": "Scan abgeschlossen, nichts erkannt"
 }
