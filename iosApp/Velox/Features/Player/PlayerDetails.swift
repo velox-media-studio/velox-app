@@ -184,6 +184,7 @@ struct PlayerTagRow: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: output == .hdr)
+            .playerLift()
             .frame(minWidth: 44, alignment: .leading)
             .padding(.top, reach.top)
             .padding(.bottom, reach.bottom)

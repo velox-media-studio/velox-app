@@ -8,6 +8,8 @@ struct PlayerHUDLayer: View {
     let toastBottom: Double
     /// Set where messages go under the header instead of over the buttons.
     var toastTop: Double?
+    /// A panel at the side covers this much, and a message is centred in what is left.
+    var toastTrailing = 0.0
 
     var body: some View {
         ZStack {
@@ -41,6 +43,8 @@ struct PlayerHUDLayer: View {
                     .background(Color(hex: 0x18181C).opacity(0.9), in: Capsule())
                     .padding(toastTop == nil ? .bottom : .top, toastTop ?? toastBottom)
                     .frame(maxHeight: .infinity, alignment: toastTop == nil ? .bottom : .top)
+                    .frame(maxWidth: .infinity)
+                    .padding(.trailing, toastTrailing)
                     .transition(.opacity)
                     .accessibilityIdentifier("playerToast")
             }

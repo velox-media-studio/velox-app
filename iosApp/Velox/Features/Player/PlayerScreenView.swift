@@ -58,12 +58,11 @@ struct PlayerScreenView: View {
         // The page is dark whatever the system's appearance is.
         .environment(\.colorScheme, .dark)
         .playerSystemChrome(statusBarHidden: !controlsShown)
-        .fileImporter(isPresented: pickingSubtitle, allowedContentTypes: Self.subtitleTypes) { result in
+        .fileImporter(isPresented: picking, allowedContentTypes: pickedTypes) { result in
             guard case .success(let url) = result else { return }
-            model.addSubtitleFile(url) { added in
-                if !added { page.say(text("sub.addFailed")) }
-            }
+            add(url, as: page.pickingKind)
         }
+        .onChange(of: model.bars) { _, bars in page.sayIfNoBars(bars, locale: locale) }
         .modifier(PlayerSystemEvents(model: model, page: page, cannotPlay: text("audio.busy")))
         .onAppear(perform: appeared)
         .onChange(of: voiceOver, initial: true) { _, on in page.assistive = on }
@@ -92,11 +91,11 @@ struct PlayerScreenView: View {
         // Not on a change of rotation alone: turning the picture leaves the
         // phone as it is.
         .onChange(of: VideoSize(
-            item: model.queue?.currentKey, width: model.video.width, height: model.video.height)
+            item: model.queue?.currentKey, width: model.video.shape.width, height: model.video.shape.height)
         ) { _, _ in
             #if os(iOS)
             if let upright = PlayerTurning.isUpright(
-                width: model.video.width, height: model.video.height,
+                width: model.video.shape.width, height: model.video.shape.height,
                 rotation: model.video.rotation - Int32(model.picture.shape.rotation)) {
                 PlayerOrientation.shared.videoShape(isUpright: upright)
             }
@@ -114,6 +113,12 @@ struct PlayerScreenView: View {
         }
         #if DEBUG
         .task(id: model.durationMs == nil) { await holdScrubForScreenshot() }
+        // `-veloxAddAudio <path>` adds the file as if it had been picked.
+        .task(id: model.durationMs == nil) {
+            if model.durationMs != nil, let path = PlayerPageState.argumentValue("-veloxAddAudio") {
+                add(URL(fileURLWithPath: path), as: .audio)
+            }
+        }
         .task(id: model.durationMs == nil) {
             await sweepForDrawCount()
             await timePreviews()
@@ -136,8 +141,29 @@ struct PlayerScreenView: View {
     private static let subtitleTypes = ["srt", "ass", "ssa", "vtt", "sub", "sup"]
         .compactMap { UTType(filenameExtension: $0) }
 
-    private var pickingSubtitle: Binding<Bool> {
-        Binding(get: { page.pickingSubtitle }, set: { page.pickingSubtitle = $0 })
+    /// Videos too, for their sound; a file without any is said to have none.
+    private static let audioTypes: [UTType] = [.audio, .audiovisualContent]
+        + ["mka", "dts", "ac3", "eac3", "thd", "flac", "opus", "ogg"].compactMap { UTType(filenameExtension: $0) }
+
+    private var pickedTypes: [UTType] {
+        page.pickingKind == .audio ? Self.audioTypes : Self.subtitleTypes
+    }
+
+    private var picking: Binding<Bool> {
+        Binding(get: { page.picking }, set: { page.picking = $0 })
+    }
+
+    private func add(_ url: URL, as kind: PlayerPickedFile) {
+        switch kind {
+        case .subtitle:
+            model.addSubtitleFile(url) { added in
+                if !added { page.say(text("sub.addFailed")) }
+            }
+        case .audio:
+            model.addAudioFile(url) { problem in
+                if let problem { page.say(text(problem == .noSound ? "audio.add.noSound" : "audio.add.failed")) }
+            }
+        }
     }
 
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
@@ -244,6 +270,7 @@ struct PlayerScreenView: View {
         let stage = stageKey(kind, size: size, safe: safe)
         let tall = upright(kind, size: size, safe: safe, panelOpen: page.panel != nil)
         let side = page.panel != nil && tall == nil
+        let sideWidth: Double = if side, case .side(let width) = place.taken { width } else { 0 }
         let stalled = isStalled
         let words = UprightWords.of(model.currentItem, title: model.title, marked: model.hasMovingPicture, locale: locale)
         let frame = tall?.layer ?? CGRect(origin: .zero, size: size)
@@ -311,7 +338,8 @@ struct PlayerScreenView: View {
             }
             PlayerHUDLayer(
                 page: page, top: belowHeader ?? (kind == .phoneSideways ? 18 : max(54, safe.top + 8)),
-                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader)
+                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader,
+                toastTrailing: sideWidth)
             #if os(iOS)
             PlayerVolumeHost(levels: levels)
                 .frame(width: 1, height: 1)
@@ -320,6 +348,15 @@ struct PlayerScreenView: View {
         }
         .frame(width: size.width, height: size.height)
         .coordinateSpace(.named(playerSpace))
+        #if os(iOS)
+        // On the window, so that a finger on a button pinches too.
+        .background(PlayerPinchSurface(
+            accepts: { point in
+                page.panel == nil && !page.locked && !showsError && !(page.infoOpen && page.infoFrame.contains(point))
+            },
+            began: { page.scrub.cancelled(model: model) },
+            pinched: { page.setFit($0, model, locale: locale) }))
+        #endif
         .onChange(of: SubtitleHiding(
             hide: dragging || stalled || (page.infoOpen && infoLayout(kind).cardHidesSubtitles),
             status: model.status, connection: model.connection
@@ -384,7 +421,9 @@ struct PlayerScreenView: View {
         if kind == .phoneUpright, let tall {
             place = SubtitlePlace(
                 below: tall.subtitlesBelow, onTop: tall.pictureOnTop,
-                scale: UprightLayout.subtitleScale(pictureHeight: tall.picture.height, panelOpen: page.panel != nil))
+                // Of the whole frame: the player itself makes up for what is cut.
+                scale: UprightLayout.subtitleScale(
+                    pictureHeight: tall.picture.height * cutGrowth, panelOpen: page.panel != nil))
         }
         // Under the picture they are clear of the controls already.
         guard !place.below, chromeShown(upright: tall != nil), hasTransport(stalled: isStalled) else { return place }
@@ -400,9 +439,23 @@ struct PlayerScreenView: View {
         let codec = model.tracks.first { $0.type == .subtitle && $0.id == model.activeSubtitleTrackId }?.codec
         place.minLift = SubtitleLift.percent(
             window: size, picture: picture, controls: controls,
-            scale: Double(model.subtitleStyle.size) * Double(place.scale) / 10_000,
+            // The player draws text larger over a cut picture.
+            scale: Double(model.subtitleStyle.size) * Double(place.scale) / 10_000 * cutGrowth,
             styled: SubtitleRules.keepsOwnStyle(codec: codec))
         return place
+    }
+
+    /// The bars cut from what is on screen now.
+    private var cutBars: PictureBars? {
+        guard model.picture.general.cropBars, case .found(let bars) = model.bars else { return nil }
+        return bars
+    }
+
+    /// The whole frame's height for each point of the cut picture's. Filling
+    /// the window leaves text as it is.
+    private var cutGrowth: Double {
+        guard model.picture.general.fit != .fill else { return 1 }
+        return cutBars?.wholeHeight(rotation: model.picture.shape.rotation) ?? 1
     }
 
     /// How far up from the bottom edge subtitles have to stay.
@@ -565,8 +618,6 @@ struct PlayerScreenView: View {
                 page.flash(volumeHUD(value))
             case .revealUnlock:
                 page.revealUnlock()
-            case .pinch(let fit):
-                if !showsError { page.setFit(fit, model, locale: locale) }
             }
         }
     }
@@ -820,7 +871,8 @@ struct PlayerScreenView: View {
         levels.attach()
         StatusBarStyleStore.shared.playerStyle = .lightContent
         let video = model.video
-        let known = PlayerTurning.isUpright(width: video.width, height: video.height, rotation: video.rotation)
+        let known = PlayerTurning.isUpright(
+            width: video.shape.width, height: video.shape.height, rotation: video.rotation)
         PlayerOrientation.shared.playerOpened(videoIsUpright: known ?? app?.knownUpright)
         #endif
     }

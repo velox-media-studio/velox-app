@@ -1,6 +1,7 @@
 //! Errors crossing the native boundary. They never carry passwords or full
 //! addresses.
 
+use velox_core::{CoreError, CoreSourceError};
 use velox_sources::{AddressErrorCode, SourceError};
 
 /// Failure while opening or configuring the core.
@@ -15,6 +16,16 @@ pub enum FfiCoreError {
     /// The core was closed.
     #[error("core is closed")]
     Closed,
+}
+
+impl From<CoreError> for FfiCoreError {
+    fn from(value: CoreError) -> Self {
+        match value {
+            CoreError::Storage => Self::Storage,
+            CoreError::InvalidArgument { field } => Self::InvalidArgument { field },
+            CoreError::Closed => Self::Closed,
+        }
+    }
 }
 
 /// Certificate details shown before the user decides to trust a server.
@@ -111,43 +122,50 @@ pub enum FfiSourceError {
     Other,
 }
 
-impl From<SourceError> for FfiSourceError {
-    fn from(value: SourceError) -> Self {
+impl From<CoreSourceError> for FfiSourceError {
+    fn from(value: CoreSourceError) -> Self {
         match value {
-            SourceError::Offline => Self::Offline,
-            SourceError::TemporarilyUnavailable => Self::TemporarilyUnavailable,
-            SourceError::WrongPassword => Self::WrongPassword,
-            SourceError::PermissionDenied { account } => Self::PermissionDenied { account },
-            SourceError::NotFound => Self::NotFound,
-            SourceError::CertificateUntrusted(info) => Self::CertificateUntrusted {
-                certificate: info.into(),
+            CoreSourceError::Offline => Self::Offline,
+            CoreSourceError::TemporarilyUnavailable => Self::TemporarilyUnavailable,
+            CoreSourceError::WrongPassword => Self::WrongPassword,
+            CoreSourceError::PermissionDenied { account } => Self::PermissionDenied { account },
+            CoreSourceError::NotFound => Self::NotFound,
+            CoreSourceError::CertificateUntrusted { certificate } => Self::CertificateUntrusted {
+                certificate: certificate.into(),
             },
-            SourceError::CertificateChanged {
+            CoreSourceError::CertificateChanged {
                 expected,
                 presented,
             } => Self::CertificateChanged {
                 expected,
                 presented: presented.into(),
             },
-            SourceError::ShareListingDenied => Self::ShareListingDenied,
-            SourceError::NotAServer => Self::NotAServer,
-            SourceError::Unsupported => Self::Unsupported,
-            SourceError::KeychainLocked => Self::KeychainLocked,
-            SourceError::KeychainUnavailable => Self::KeychainUnavailable,
-            SourceError::InvalidAddress { code } => Self::InvalidAddress {
-                problem: code.into(),
+            CoreSourceError::ShareListingDenied => Self::ShareListingDenied,
+            CoreSourceError::NotAServer => Self::NotAServer,
+            CoreSourceError::Unsupported => Self::Unsupported,
+            CoreSourceError::KeychainLocked => Self::KeychainLocked,
+            CoreSourceError::KeychainUnavailable => Self::KeychainUnavailable,
+            CoreSourceError::InvalidAddress { problem } => Self::InvalidAddress {
+                problem: problem.into(),
             },
-            SourceError::AlreadyExists { source_id } => Self::AlreadyExists { source_id },
-            SourceError::SourceRemoved => Self::SourceRemoved,
-            SourceError::Cancelled => Self::Cancelled,
-            SourceError::Storage(_) => Self::Storage,
-            SourceError::Other => Self::Other,
+            CoreSourceError::AlreadyExists { source_id } => Self::AlreadyExists { source_id },
+            CoreSourceError::SourceRemoved => Self::SourceRemoved,
+            CoreSourceError::Cancelled => Self::Cancelled,
+            CoreSourceError::Storage => Self::Storage,
+            CoreSourceError::Closed => Self::Closed,
+            CoreSourceError::Other => Self::Other,
         }
+    }
+}
+
+impl From<SourceError> for FfiSourceError {
+    fn from(value: SourceError) -> Self {
+        CoreSourceError::from(value).into()
     }
 }
 
 impl From<velox_storage::StorageError> for FfiSourceError {
     fn from(value: velox_storage::StorageError) -> Self {
-        SourceError::from(value).into()
+        CoreSourceError::from(value).into()
     }
 }

@@ -19,7 +19,7 @@ use crate::{FfiPlayerEvent, FfiPropertyValue, FfiStartAt};
 
 /// Puts files in the database as a scan would, without reading them.
 fn register(core: &FfiCore, source_id: u64, files: &[&str]) -> Vec<u64> {
-    let db = &core.shared.db;
+    let db = core.inner.db();
     let whole_source = LibraryFolderRule {
         path: String::new(),
         included: true,
@@ -66,8 +66,8 @@ fn probe(core: &FfiCore, file_id: u64, height: u32) {
         best_audio: None,
         best_audio_channels: None,
     };
-    core.shared
-        .db
+    core.inner
+        .db()
         .write_file_probe(file_id, &probe)
         .expect("probe");
 }
@@ -94,8 +94,8 @@ fn make_show(core: &FfiCore, files: &[(u64, u32, &[u32])]) -> u64 {
         people: Vec::new(),
         images: Vec::new(),
     };
-    core.shared
-        .db
+    core.inner
+        .db()
         .write_show_match(&files, &scrape, MatchOrigin::Auto)
         .expect("show")
         .item
@@ -116,16 +116,16 @@ fn name_episode(core: &FfiCore, show: u64, season: u32, number: u32, title: &str
         people: Vec::new(),
         images: Vec::new(),
     };
-    core.shared
-        .db
+    core.inner
+        .db()
         .write_episode_scrape(show, season, &scrape)
         .expect("episode")
         .id
 }
 
 fn saved(core: &FfiCore, file_id: u64, position_ms: u64, completed: bool) {
-    core.shared
-        .db
+    core.inner
+        .db()
         .save_play_state(file_id, position_ms, 600_000, completed, 100)
         .expect("save");
 }
@@ -281,7 +281,7 @@ async fn an_episode_opens_the_whole_show_and_keeps_the_picked_version() {
     assert_eq!(loads(&screen, 2).await, on_phone("S/s2e1-1080.mkv"));
     assert!(screen.player.last_options().contains("start=200"));
 
-    core.shared.db.set_source_available(phone, false).unwrap();
+    core.inner.db().set_source_available(phone, false).unwrap();
     screen.session.next().unwrap();
     assert!(loads(&screen, 3).await.starts_with("http://127.0.0.1:"));
     let list = contents(&screen, &core).await;
@@ -307,8 +307,8 @@ fn make_movie(core: &FfiCore, files: &[u64], title: &str, tmdb_id: u64) -> u64 {
         people: Vec::new(),
         images: Vec::new(),
     };
-    core.shared
-        .db
+    core.inner
+        .db()
         .write_movie_match(files, &scrape, MatchOrigin::Auto)
         .expect("movie")
         .item
@@ -325,7 +325,7 @@ async fn split_film(app: &App, core: &Arc<FfiCore>) -> (u64, Vec<u64>) {
         probe(core, id, 1080);
     }
     let movie = make_movie(core, &ids[..2], "Paper Kite", 9_002);
-    let db = &core.shared.db;
+    let db = core.inner.db();
     db.set_movie_file_part(ids[0], movie, 1).expect("part 1");
     db.set_movie_file_part(ids[1], movie, 2).expect("part 2");
     (movie, ids)
@@ -585,7 +585,7 @@ async fn a_list_of_1200_episodes_is_read_quickly() {
     for &id in &ids[600..620] {
         saved(&core, id, 200_000, false);
     }
-    let detail = core.shared.db.get_show_detail(show).unwrap().unwrap();
+    let detail = core.inner.db().get_show_detail(show).unwrap().unwrap();
     let first = detail.seasons[0].episodes[0].episode.id;
     let screen = Screen::new(&app, &core);
     let target = FfiPlayTarget::Episode {
@@ -617,8 +617,8 @@ async fn a_list_of_1200_episodes_is_read_quickly() {
     assert_eq!(list.items[600].position_ms, Some(200_000));
     // The worst case: a lookup for every item.
     for &id in &ids {
-        core.shared
-            .db
+        core.inner
+            .db()
             .save_play_state(id, 200_000, 600_000, false, 200)
             .unwrap();
     }

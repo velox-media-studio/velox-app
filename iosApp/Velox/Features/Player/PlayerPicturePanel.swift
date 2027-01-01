@@ -14,6 +14,11 @@ extension PlayerPageState {
         flash(PlayerHUD(icon: "aspectratio", text: L10n.string("picture.fit.\(fit.rawValue)", locale: locale, table: "Player")))
     }
 
+    /// Only for the turn of the switch that has just been made.
+    func sayIfNoBars(_ bars: PlayerBars, locale: Locale) {
+        if barsNotice.heard(bars) { say(L10n.string("picture.crop.none", locale: locale, table: "Player")) }
+    }
+
     func cycleFit(_ model: PlayerModel, locale: Locale) {
         setFit(model.picture.general.fit.next, model, locale: locale)
     }
@@ -22,6 +27,7 @@ extension PlayerPageState {
 /// Fit, shape, colour and decoding.
 struct PlayerPicturePanel: View {
     let model: PlayerModel
+    let page: PlayerPageState
     let locale: Locale
     /// Decoding beside the rest, on an iPad held upright.
     var columns = false
@@ -46,12 +52,31 @@ struct PlayerPicturePanel: View {
                 colour
             } second: {
                 decoding
+                information
             }
         } else {
             fit
             shape
             colour
             decoding
+            information
+        }
+    }
+
+    private var information: some View {
+        PlayerCard {
+            Button {
+                page.openInfo()
+            } label: {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle").font(.system(size: 17))
+                    Text(verbatim: text("picture.info")).playerFont(15, weight: .medium)
+                }
+                .frame(maxWidth: .infinity, minHeight: 46)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PlayerPressStyle())
+            .accessibilityIdentifier("playerFileInfo")
         }
     }
 
@@ -84,6 +109,16 @@ struct PlayerPicturePanel: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         PlayerCard {
+            PlayerToggleRow(
+                title: text("picture.crop"), note: text("picture.crop.note"), identifier: "playerCropBars",
+                isOn: Binding(
+                    get: { model.picture.general.cropBars },
+                    set: { on in
+                        page.barsNotice.switched(on: on)
+                        model.setPicture { $0.general.cropBars = on }
+                        page.sayIfNoBars(model.bars, locale: locale)
+                    }))
+            PlayerLine()
             PlayerRow(title: text("picture.rotate")) {
                 PlayerPill(
                     title: String(format: text("picture.degrees"), String(shape.rotation)), lit: false,

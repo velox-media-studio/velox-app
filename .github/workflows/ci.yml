@@ -59,13 +59,13 @@ jobs:
           apple=false
           swift_core=false
 
-          if echo "$changed" | grep -qE '^(crates/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|iosApp/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|iosApp/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
-          if echo "$changed" | grep -qE '^(iosApp/|i18n/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(iosApp/|i18n/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
             apple=true
           fi
-          if echo "$changed" | grep -qE '^(iosApp/|crates/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(iosApp/|crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
             swift_core=true
           fi
 
@@ -137,6 +137,21 @@ jobs:
           key: test
       - name: Test
         run: cargo nextest run --workspace --locked --profile ci
+      - name: Check UniFFI Swift & Kotlin binding generation
+        run: |
+          cargo build -p velox-ffi --lib --locked
+          out="$(mktemp -d)"
+          cargo run -p uniffi-bindgen --locked -- generate \
+            --library target/debug/libvelox_ffi.so \
+            --language kotlin \
+            --out-dir "$out/kotlin"
+          cargo run -p uniffi-bindgen --locked -- generate \
+            --library target/debug/libvelox_ffi.so \
+            --language swift \
+            --out-dir "$out/swift"
+          test -s "$out/kotlin/uniffi/velox_ffi/velox_ffi.kt"
+          test -s "$out/swift/velox_ffi.swift"
+          rm -rf "$out"
 
   apple-logic:
     name: Apple logic tests (ubuntu-24.04-arm)

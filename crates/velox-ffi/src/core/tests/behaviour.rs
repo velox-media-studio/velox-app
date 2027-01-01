@@ -64,7 +64,7 @@ async fn callbacks_may_call_back_be_slow_or_panic() {
         }
     }));
     core.start_scan(source.id, None).unwrap();
-    until("closed from the callback", || core.shared.is_closed()).await;
+    until("closed from the callback", || core.inner.is_closed()).await;
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -362,14 +362,14 @@ async fn converting_ten_thousand_entries() {
         .save("Big".into(), false, Vec::new())
         .await
         .unwrap();
-    let shared = Arc::clone(&core.shared);
+    let shared = Arc::clone(&core.inner);
     let snapshot = core
-        .shared
-        .handle
+        .inner
+        .runtime_handle()
         .spawn(async move {
             let query = folder_query(by_name(), false);
             let mut cursor = shared
-                .manager
+                .manager()
                 .open_folder(source.id, "", query)
                 .await
                 .unwrap();

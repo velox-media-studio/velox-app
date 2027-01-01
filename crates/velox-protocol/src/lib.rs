@@ -4,6 +4,7 @@ pub mod fs;
 pub mod http;
 pub mod proxy;
 pub mod source;
+pub mod tls;
 pub mod webdav;
 
 use std::sync::{Mutex, MutexGuard};

@@ -20,6 +20,7 @@ velox-session = { path = "../velox-session" }
 velox-storage = { path = "../velox-storage" }
 tracing.workspace = true
 tokio-util.workspace = true
+velox-core = { path = "../velox-core" }
 velox-library = { path = "../velox-library" }
 velox-scan = { path = "../velox-scan" }
 velox-sources = { path = "../velox-sources" }

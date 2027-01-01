@@ -9,29 +9,21 @@ UI on each platform, and libmpv for playback.
 
 ## Status
 
-**Early development. There is no release to install.** The Apple app can open and play local video files through the Rust core and libmpv; its library screens still show sample data. It has no background playback, lock screen controls or picture in picture, and HDR is not verified. The Android app cannot play video yet. Nothing has been tested with a real NAS or on a real iPhone.
+**Early development. There is no release to install.** Both the Apple (`iosApp/`) and Android (`androidApp/`) apps connect to the Rust core (`velox-core` via `velox-ffi`) for library browsing, source management (Local, WebDAV, SMB with Keychain/Keystore secrets and certificate pinning), search, settings, and `libmpv` video playback. Debug builds retain sample fixtures when native libraries are not bundled. Background playback, lock screen controls, picture in picture, and real-device HDR / NAS verification are still pending.
 
 **In the Rust core, with tests:**
 
-- File names of movies, episodes and anime
-- NFO files, a TMDB client and an artwork cache
-- Media info read from file headers, without decoding
-- Scanning folders into a SQLite library, with search, continue watching and watched marks
-- A library pipeline: it scans a source, reads file names, NFO files and media info, matches movies and shows to TMDB, and saves them to the library. Files it is not sure about are kept for you to confirm. The apps have no screens for this yet
-- Reading from local folders, HTTP, WebDAV and SMB 2/3 (SMB is tested against Samba)
-- Source management for local folders, WebDAV and SMB: connecting, saving, changing the password, pinning a server certificate, showing a source as offline, and browsing folders. Passwords are not yet kept in the system keychain, and the apps have no screens for this yet
-- Jellyfin and Emby clients (not yet tried against a real Emby server)
-- Playback sessions: tracks, seeking, speed, delays, chapters, and external subtitles in UTF-8, GBK, Big5 and other encodings
-- A local HTTP proxy that reads ahead and reconnects
+- File names of movies, episodes and anime (`velox-naming`)
+- NFO files, TMDB client, matching and artwork cache (`velox-metadata`, `velox-library`)
+- Media info read from file headers, without decoding (`velox-probe`)
+- SQLite library database with WAL multi-connection read/write isolation, versioned migrations, search, continue watching and watched marks (`velox-storage`)
+- Local folders, HTTP, WebDAV and SMB 2/3, with shared `rustls` SHA-256 certificate pinning (`velox-protocol`, `velox-smb`)
+- Source management and folder browsing (`velox-sources`)
+- Jellyfin and Emby clients sharing `velox-protocol` TLS pinning (`velox-mediaserver`; not yet wired into the apps)
+- Playback sessions with functional-core state machine, tracks, seeking, speed, delays, chapters, companion subtitles (UTF-8/GBK/Big5), seek-bar previews and black-bar cropping (`velox-player`, `velox-session`, `velox-preview`)
+- Pure-Rust application orchestration layer (`velox-core`) and thin UniFFI bindings (`velox-ffi`)
 
-**Partly done:**
-
-- Movie and series screens, with sample data
-- Local file playback in the Apple app: play, pause, seek, audio and subtitle tracks, and error messages (tested on the iOS Simulator and on a Mac, not on a real iPhone or iPad)
-- Swift and Kotlin bindings: playback, the library database and file names only
-- HDR, Dolby Vision and audio passthrough: options are generated, nothing is verified on a device
-
-**Not started:** video playback in the Android app, background playback and lock screen controls, Plex, NFS, SFTP, network discovery, keychain storage, picture in picture, and apps for Windows, Linux and TV.
+**Not yet started or pending:** background audio and lock screen controls, picture in picture, Jellyfin/Emby/Plex app wiring, NFS, SFTP, real-device HDR / NAS testing, and apps for Windows, Linux and TV.
 
 The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 
@@ -40,30 +32,31 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | Path | What it is |
 |---|---|
 | `crates/velox-model` | Shared data types |
+| `crates/velox-naming` | Movie, episode and anime filename parser |
 | `crates/velox-player` | libmpv options, playback state machine, mpv bridge trait |
+| `crates/velox-preview` | Seek-bar frame grabber, preview cache and black-bar detection |
 | `crates/velox-session` | One playback session: loading, tracks, subtitles, progress, reconnect |
-| `crates/velox-protocol` | Byte sources, file system interface, HTTP and WebDAV, read-ahead, local proxy |
+| `crates/velox-protocol` | Byte sources, file system interface, shared TLS pinning, HTTP/WebDAV, read-ahead, local proxy |
 | `crates/velox-smb` | SMB 2 and 3, built on the `smb2` crate |
 | `crates/velox-mediaserver` | Jellyfin and Emby client |
 | `crates/velox-sources` | Connects and manages sources: addresses, passwords, status, folder browsing |
 | `crates/velox-scan` | Lists a source and records videos and their companion files |
 | `crates/velox-storage` | SQLite library database |
-| `crates/velox-metadata` | File name parser, NFO, TMDB, artwork, matching |
+| `crates/velox-metadata` | NFO, TMDB, artwork and matching |
 | `crates/velox-probe` | Reads media info from file headers |
 | `crates/velox-library` | Runs scanning, naming, NFO, TMDB matching and library writes |
+| `crates/velox-core` | Pure-Rust application orchestration (runtime, scan queue, artwork/probe scheduling, playback/queue resolution) |
+| `crates/velox-ffi` | Thin UniFFI bindings for Swift and Kotlin over `velox-core` |
 | `crates/velox-test-support` | Fake file system, HTTP and TMDB servers for tests |
-| `crates/velox-ffi` | UniFFI bindings for Swift and Kotlin |
-| [`androidApp/`](androidApp/README.md) | Jetpack Compose app for Android phones and tablets |
+| [`androidApp/`](androidApp/README.md) | Jetpack Compose app for Android phones and tablets (no Gradle; built with `androidApp/build.py`) |
 | [`iosApp/`](iosApp/README.md) | SwiftUI app for iPhone, iPad and Mac |
 
-How data is meant to reach the player:
+How data reaches the player:
 
 ```text
 HTTP, WebDAV, SMB source  ->  HTTP proxy on 127.0.0.1  ->  libmpv
 local file or file descriptor  ------------------------->  libmpv
 ```
-
-The core does this. The Apple app plays local files this way; it does not open network sources yet.
 
 ## Build and test
 

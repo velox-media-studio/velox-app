@@ -52,7 +52,7 @@ final class PlayerTouchView: UIView {
 
     private var machine = PlayerGestureMachine()
     private var finger: UITouch?
-    /// The other finger of a pinch.
+    /// Another finger, which ends what the first was doing.
     private var second: UITouch?
     private var timer: Timer?
 
@@ -114,30 +114,18 @@ final class PlayerTouchView: UIView {
                 continue
             }
             deliver(machine.down(point(touch), at: now, context: context))
-            if touch === second, let distance { machine.pinchBegan(distance: distance) }
         }
     }
 
-    private var distance: Double? {
-        guard let finger, let second else { return nil }
-        let one = point(finger), other = point(second)
-        return hypot(one.x - other.x, one.y - other.y)
-    }
-
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let distance { deliver(machine.pinchMoved(distance: distance)) }
         guard let finger, touches.contains(finger) else { return }
         deliver(machine.move(point(finger), at: now))
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        if let second, touches.contains(second) {
-            self.second = nil
-            machine.pinchEnded()
-        }
+        if let second, touches.contains(second) { self.second = nil }
         guard let finger, touches.contains(finger) else { return }
         self.finger = nil
-        machine.pinchEnded()
         deliver(machine.up(point(finger), at: now))
     }
 

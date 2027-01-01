@@ -96,6 +96,10 @@ impl FfiPlayerSession {
         Ok(Arc::new(Self {
             inner,
             library: Some(Arc::clone(&library.db)),
+            #[cfg(unix)]
+            native_mpv: None,
+            #[cfg(unix)]
+            _event_sink: None,
         }))
     }
 }

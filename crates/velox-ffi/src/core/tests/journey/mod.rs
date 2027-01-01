@@ -159,8 +159,8 @@ async fn media_information(kind: Kind) {
     let core = rig.app.open().await;
     let source = rig.add(&core).await;
     let described = |path: &str| {
-        core.shared
-            .db
+        core.inner
+            .db()
             .list_library_files_for_source(source)
             .expect("files")
             .iter()
@@ -405,7 +405,7 @@ async fn server_stops(kind: Kind) {
         deck.state().connection
     );
     block_in_place(|| deck.session.flush()).expect("flush");
-    let db = &core.shared.db;
+    let db = core.inner.db();
     let file = db.find_file(source, &path).unwrap().expect("a file record");
     let saved = db.get_play_state(file).unwrap().expect("saved progress");
     assert!(
