@@ -1095,6 +1095,7 @@ async fn database_progress_store_uses_cross_version_resume_and_completed_save() 
             position_ms: 300_000,
             duration_ms: Some(600_000),
             completed: true,
+            urgent: false,
         })
         .expect("save completed");
     let detail = library.get_movie_detail(movie_id).await.expect("detail");

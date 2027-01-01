@@ -313,6 +313,15 @@ pub struct PlayState {
     pub watched: bool,
     pub last_played_at_epoch_sec: Option<i64>,
     pub updated_at_epoch_sec: i64,
+    /// The other device this state came from; `None` once it changes here.
+    pub from_device: Option<PlayedOn>,
+}
+
+/// Another device of the user's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PlayedOn {
+    pub name: String,
+    pub model: String,
 }
 
 impl PlayState {
@@ -922,6 +931,8 @@ pub struct ContinueWatchingItem {
     pub position_ms: u64,
     pub duration_ms: u64,
     pub last_activity_at_epoch_sec: i64,
+    /// The other device the title was last played on, when that was not here.
+    pub from_device: Option<PlayedOn>,
     pub poster: Option<ArtRef>,
     pub backdrop: Option<ArtRef>,
     pub logo: Option<ArtRef>,

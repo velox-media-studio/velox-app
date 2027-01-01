@@ -97,7 +97,13 @@ impl StoreWriter {
             return;
         }
         let queue = guard.pending.entry(file_id).or_default();
-        enqueue_sample(queue, (seq, sample), |(_, sample)| sample.completed);
+        let replaced = enqueue_sample(queue, (seq, sample), |(_, sample)| sample.completed);
+        // A replaced sample is never written, so what made it urgent moves on.
+        if replaced.iter().any(|(_, sample)| sample.urgent) {
+            if let Some((_, sample)) = queue.last_mut() {
+                sample.urgent = true;
+            }
+        }
         cv.notify_one();
     }
 
@@ -188,6 +194,7 @@ mod tests {
             position_ms,
             duration_ms: Some(1_000),
             completed,
+            urgent: false,
         };
         let next = || written.recv_timeout(Duration::from_secs(10)).unwrap();
         writer.submit(1, sample(9, 1, false));

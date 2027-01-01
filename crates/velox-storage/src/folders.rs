@@ -181,6 +181,39 @@ fn recompute_source_membership(
     Ok(!changed_files.is_empty())
 }
 
+/// Replaces a source's rules and brings its files up to date. True when
+/// anything changed.
+pub(crate) fn replace_rules(
+    conn: &Connection,
+    source_id: u64,
+    rules: &[LibraryFolderRule],
+) -> Result<bool, StorageError> {
+    let normalized = normalize_rules(rules)?;
+    let old = load_rules(conn, source_id)?;
+    let rules_changed = old != normalized;
+    if rules_changed {
+        conn.execute(
+            "DELETE FROM library_folders WHERE source_id = ?1",
+            params![source_id as i64],
+        )?;
+        let mut stmt = conn.prepare(
+            "INSERT INTO library_folders (source_id, path, included, kind)
+             VALUES (?1, ?2, ?3, ?4)",
+        )?;
+        for rule in &normalized {
+            stmt.execute(params![
+                source_id as i64,
+                rule.path,
+                rule.included as i64,
+                rule.kind.as_str(),
+            ])?;
+        }
+    }
+    let membership_changed = recompute_source_membership(conn, source_id, &normalized)?;
+    let matches_reset = reset_matches_for_kind_change(conn, source_id, &old, &normalized)?;
+    Ok(rules_changed || membership_changed || matches_reset)
+}
+
 impl VeloxDatabase {
     /// Lists folder inclusion rules for a source ordered by path.
     ///
@@ -204,33 +237,10 @@ impl VeloxDatabase {
         source_id: u64,
         rules: &[LibraryFolderRule],
     ) -> Result<(), StorageError> {
-        let normalized = normalize_rules(rules)?;
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
         require_active_source(&tx, source_id)?;
-        let old = load_rules(&tx, source_id)?;
-        let rules_changed = old != normalized;
-        if rules_changed {
-            tx.execute(
-                "DELETE FROM library_folders WHERE source_id = ?1",
-                params![source_id as i64],
-            )?;
-            let mut stmt = tx.prepare(
-                "INSERT INTO library_folders (source_id, path, included, kind)
-                 VALUES (?1, ?2, ?3, ?4)",
-            )?;
-            for rule in &normalized {
-                stmt.execute(params![
-                    source_id as i64,
-                    rule.path,
-                    rule.included as i64,
-                    rule.kind.as_str(),
-                ])?;
-            }
-        }
-        let membership_changed = recompute_source_membership(&tx, source_id, &normalized)?;
-        let matches_reset = reset_matches_for_kind_change(&tx, source_id, &old, &normalized)?;
-        if rules_changed || membership_changed || matches_reset {
+        if replace_rules(&tx, source_id, rules)? {
             bump_revision(&tx)?;
         }
         tx.commit()?;

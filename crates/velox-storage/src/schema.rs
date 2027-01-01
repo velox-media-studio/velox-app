@@ -1,3 +1,4 @@
+use crate::sync;
 use crate::StorageError;
 use rusqlite::Connection;
 use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
@@ -23,6 +24,8 @@ CREATE TABLE IF NOT EXISTS track_choices (
     choice TEXT NOT NULL,
     -- Set for folders, so that their choices go with the source.
     source_id INTEGER REFERENCES sources(id) ON DELETE CASCADE,
+    -- When it was last chosen, on whichever device.
+    changed_ms INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (scope_id, slot)
 );
 CREATE INDEX IF NOT EXISTS idx_track_choices_source ON track_choices(source_id);
@@ -78,10 +81,13 @@ CREATE TABLE IF NOT EXISTS sources (
     last_connected_at_epoch_sec INTEGER,
     -- Set once, when a whole-source scan has first both listed every folder
     -- and finished recognizing what it found.
-    first_full_scan_at_epoch_sec INTEGER
+    first_full_scan_at_epoch_sec INTEGER,
+    -- The same on every device that syncs this source.
+    uuid TEXT NOT NULL DEFAULT (lower(hex(randomblob(16))))
 );
 CREATE INDEX IF NOT EXISTS idx_sources_sort ON sources(sort_order, id);
 CREATE INDEX IF NOT EXISTS idx_sources_address ON sources(kind, address);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_sources_uuid ON sources(uuid);
 
 CREATE TABLE IF NOT EXISTS scans (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -196,7 +202,10 @@ CREATE TABLE IF NOT EXISTS play_states (
     duration_ms INTEGER NOT NULL DEFAULT 0,
     watched INTEGER NOT NULL DEFAULT 0,
     last_played_at_epoch_sec INTEGER,
-    updated_at_epoch_sec INTEGER NOT NULL
+    updated_at_epoch_sec INTEGER NOT NULL,
+    -- The other device this came from; cleared when it changes here.
+    from_device TEXT,
+    changed_ms INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_play_states_last_played
     ON play_states(last_played_at_epoch_sec, file_id);
@@ -837,6 +846,7 @@ fn migration_v1() -> String {
             "__MIN_POSITION_MS__",
             &IN_PROGRESS_MIN_POSITION_MS.to_string(),
         )
+        + &sync::schema_sql()
 }
 
 /// Identifies the statements a database was built from (32-bit FNV-1a), kept

@@ -32,6 +32,7 @@ mod playing;
 mod queue;
 mod real_playback;
 mod session_progress;
+mod sync;
 mod wall;
 
 // `webdav.rs` expects this from the module that includes it.
