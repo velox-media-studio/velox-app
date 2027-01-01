@@ -1,7 +1,9 @@
 // What the settings pages need besides the source clients: the image cache, the
 // appearance choice and the rules of the source pages. Foundation only.
 import Foundation
+#if canImport(Metal)
 import Metal
+#endif
 import Observation
 
 // MARK: - Image cache
@@ -63,7 +65,11 @@ enum GraphicsChoice: String, CaseIterable {
 /// filtering of 32-bit float textures, without which HDR colors come out wrong.
 nonisolated enum MetalSupport {
     static func onThisDevice() -> Bool {
+        #if canImport(Metal)
         MTLCreateSystemDefaultDevice()?.supports32BitFloatFiltering ?? false
+        #else
+        false
+        #endif
     }
 }
 
