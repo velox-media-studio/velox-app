@@ -15,6 +15,7 @@ mod playback;
 mod queue;
 mod scan;
 mod sources;
+mod sync;
 mod track_memory;
 mod types;
 
@@ -23,6 +24,7 @@ pub use events::FfiCoreListener;
 pub use platform::*;
 pub use queue::*;
 pub use sources::FfiSources;
+pub use sync::*;
 pub use types::*;
 
 use std::future::Future;
@@ -361,6 +363,13 @@ impl FfiCore {
 
     pub fn sources(&self) -> Arc<FfiSources> {
         Arc::clone(&self.sources)
+    }
+
+    /// Sync between devices.
+    pub fn sync(&self) -> Arc<FfiSync> {
+        Arc::new(FfiSync {
+            core: Arc::clone(&self.shared),
+        })
     }
 
     /// Tell the core when the app enters or leaves the foreground. Nothing
