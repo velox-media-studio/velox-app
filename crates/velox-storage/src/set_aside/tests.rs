@@ -3,6 +3,7 @@ use crate::VeloxDatabase;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 mod carry;
+mod release;
 
 struct Folder(PathBuf);
 
@@ -74,7 +75,7 @@ fn assert_replaced(folder: &Folder) {
         .unwrap()
         .query_row("PRAGMA application_id", [], |row| row.get(0))
         .unwrap();
-    assert_eq!(built, schema::fingerprint());
+    assert_eq!(built, schema::RELEASED_V1_FINGERPRINT);
 }
 
 #[test]
@@ -89,7 +90,7 @@ fn a_database_with_another_fingerprint_is_set_aside() {
     let folder = Folder::new();
     drop(old_database(
         &folder.database(),
-        schema::fingerprint().wrapping_add(1),
+        schema::RELEASED_V1_FINGERPRINT.wrapping_add(1),
     ));
     assert_replaced(&folder);
 }
@@ -173,23 +174,6 @@ fn only_the_two_newest_old_databases_are_kept() {
     for file in &users {
         assert!(folder.0.join(file).exists(), "{file}");
     }
-}
-
-#[test]
-fn a_released_app_never_replaces_a_database() {
-    let folder = Folder::new();
-    drop(old_database(&folder.database(), 0));
-    set_aside_if_stale(&folder.database(), false).unwrap();
-    assert!(folder.set_aside().is_empty());
-    assert_eq!(marker(&folder.database()), Some(7));
-}
-
-/// A second schema version means databases are being upgraded, which only a
-/// released app does; replacing them must be off by then.
-#[test]
-fn replacing_databases_ends_with_version_one() {
-    let replaces = schema::UNRELEASED;
-    assert!(!replaces || schema::CURRENT_SCHEMA_VERSION == 1);
 }
 
 #[test]

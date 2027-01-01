@@ -1,4 +1,4 @@
-//! Carries the library of an outdated development database into a new one.
+//! Carries the library of a pre-release database into a new version 1 one.
 //!
 //! The new database is built beside the old one and takes its name only once it
 //! is complete and checked. The old one is copied, not moved, to the name it is
@@ -95,7 +95,7 @@ fn sync(path: &Path) -> Result<(), String> {
 /// An empty database built the way a new library is.
 fn reference() -> Result<Connection, StorageError> {
     let mut connection = Connection::open_in_memory()?;
-    schema::migrate(&mut connection)?;
+    schema::migrate_to_v1(&mut connection)?;
     Ok(connection)
 }
 
@@ -296,10 +296,10 @@ fn finish(
         }
     }
     transaction
-        .pragma_update(None, "user_version", schema::CURRENT_SCHEMA_VERSION)
+        .pragma_update(None, "user_version", 1)
         .map_err(text)?;
     transaction
-        .pragma_update(None, "application_id", schema::fingerprint())
+        .pragma_update(None, "application_id", schema::RELEASED_V1_FINGERPRINT)
         .map_err(text)?;
     transaction.commit().map_err(text)?;
 

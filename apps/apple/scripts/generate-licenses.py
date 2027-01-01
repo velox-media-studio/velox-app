@@ -40,7 +40,7 @@ NATIVE_FILES = {
     "xxhash": ("xxHash", ["LICENSE"]),
     "glslang": ("glslang", ["LICENSE.txt"]),
     "moltenvk-all": ("MoltenVK", ["LICENSE"]),
-    "spirv-cross": ("SPIRV-Cross", ["LICENSE"]),
+    "spirv-cross": ("SPIRV-Cross", ["LICENSES/MIT.txt"]),
 }
 
 
@@ -51,6 +51,41 @@ def clean(text):
 
 def read(path):
     return clean(path.read_text(encoding="utf-8", errors="replace"))
+
+
+PLACEHOLDER = "Copyright (c) <year> <copyright holders>"
+COPYRIGHT = re.compile(r"^\s*(?:\*+|//)\s*Copyright:?\s*(?:\(c\)\s*)?(\d{4}(?:\s*[-,]\s*\d{4})*),?\s+(.+?)\s*$")
+
+
+def source_copyrights(folder):
+    """The copyright lines at the top of a component's sources, one per holder."""
+    years = {}
+    for path in sorted(folder.glob("*")):
+        if path.suffix not in (".c", ".cpp", ".h", ".hpp") or not path.is_file():
+            continue
+        with path.open(encoding="utf-8", errors="replace") as source:
+            for _, line in zip(range(10), source):
+                match = COPYRIGHT.match(line)
+                if match:
+                    holder = match[2].replace(", Inc", " Inc").rstrip(".")
+                    years.setdefault(holder, []).extend(map(int, re.findall(r"\d{4}", match[1])))
+    lines = []
+    for holder, found in sorted(years.items()):
+        first, last = min(found), max(found)
+        span = str(first) if first == last else f"{first}-{last}"
+        lines.append(f"Copyright (c) {span} {holder}")
+    return lines
+
+
+def fill_copyright(text, folder):
+    """Puts the holders into a license text that only has a blank for them."""
+    if "<copyright holders>" not in text:
+        return text
+    lines = source_copyrights(folder)
+    if not lines or PLACEHOLDER not in text:
+        sys.exit(f"cannot fill in the copyright holders of {folder.name} from its sources")
+    text = text.replace("MIT License " + PLACEHOLDER, "MIT License\n\n" + PLACEHOLDER)
+    return text.replace(PLACEHOLDER, "\n".join(lines))
 
 
 def mpv_release():
@@ -75,7 +110,8 @@ def import_native(builds, sources):
             found = next((s / key / file for s in sources if (s / key / file).is_file()), None)
             if found is None:
                 sys.exit(f"no source folder has {key}/{file}")
-            texts.append(read(found))
+            source = next(s / key for s in sources if found == s / key / file)
+            texts.append(fill_copyright(read(found), source))
         components.append({"name": name, "version": version, "license": license_id,
                            "source": url, "texts": texts})
     sysroot = pathlib.Path(subprocess.check_output(
