@@ -805,8 +805,28 @@ struct CollapsibleSynopsis: View {
 struct TopScrollMask: View {
     let palette: VeloxPalette
     var topInset: CGFloat? = nil
+    /// Over `PlainPageBackground`, whose colour changes across the page.
+    var plain = false
 
     var body: some View {
+        if plain {
+            PlainPageBackground.gradient(palette)
+                .mask(alignment: .top) {
+                    VStack(spacing: 0) {
+                        Color.black.frame(height: (topInset ?? 0) + 44)
+                        LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                            .frame(height: 24)
+                        Spacer(minLength: 0)
+                    }
+                }
+                .ignoresSafeArea()
+                .allowsHitTesting(false)
+        } else {
+            solidMask
+        }
+    }
+
+    private var solidMask: some View {
         GeometryReader { proxy in
             let inset = max(topInset ?? proxy.safeAreaInsets.top, 0)
             let total = inset + 68
@@ -825,6 +845,20 @@ struct TopScrollMask: View {
         }
         .ignoresSafeArea(edges: .top)
         .allowsHitTesting(false)
+    }
+}
+
+/// The background of a page with no picture: one gradient over the whole
+/// screen, under the status bar and the home indicator too.
+struct PlainPageBackground: View {
+    let palette: VeloxPalette
+
+    static func gradient(_ palette: VeloxPalette) -> LinearGradient {
+        VeloxDesign.artworkFallbackGradient(for: palette)
+    }
+
+    var body: some View {
+        Self.gradient(palette).ignoresSafeArea()
     }
 }
 
