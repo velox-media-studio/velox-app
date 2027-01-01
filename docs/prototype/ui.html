@@ -830,10 +830,10 @@ button.pmk{cursor:pointer;position:relative}button.pmk::after{content:"";positio
 .spn.s{display:inline-block;width:12px;height:12px;border-width:2px;margin:0 7px 0 0;vertical-align:-1px}.lt .spn.s{border-color:rgba(20,18,14,.18);border-top-color:var(--lpf)}
 .icpw .bt{width:100%}.icpw .fd input{all:unset;width:100%;height:100%;user-select:text;-webkit-user-select:text}.icpw .fd input::placeholder{color:var(--dm)}.icpw .fd span:focus-within{outline:2px solid var(--lp)}
 .cfm.icc .bt{font-size:15px;padding:0 6px}
-.fnd{display:grid;grid-template-columns:auto 1fr auto;gap:0 16px;align-items:center;padding:15px 18px;border-radius:20px;margin-bottom:10px}.fnd>svg{color:var(--lp)}.fnd b{display:block;font-weight:600;font-size:16px}.fnd small{display:block;color:var(--dm);font-size:13px}.fnd .bt{height:44px;padding:0 18px;border-radius:22px}
-.phone .fnd{padding-right:12px}.phone .fnd .bt{margin-left:-6px;padding:0 14px}
+.fnd{display:grid;grid-template-columns:auto 1fr auto;gap:0 16px;align-items:center;padding:15px 18px;border-radius:20px;margin-bottom:10px}.fnd>svg{color:var(--lp)}.fnd b{display:block;font-weight:600;font-size:16px}.fnd small{display:block;color:var(--dm);font-size:13px}
+
 .pad .fnd{width:620px;margin:0 auto 14px;text-align:left}.pad .em-b:has(.fnd)>p{margin-bottom:24px}
-.desk .icpw .bt,.desk .cfm.icc .bt,.desk .fnd .bt{height:44px}
+.desk .icpw .bt,.desk .cfm.icc .bt{height:44px}
 </style>
 </head>
 <body>
@@ -1145,7 +1145,7 @@ const AO={booth:[.5,.11],camp:[.35,.13],clock:[.22,.26],crater:[.4,.1],ferry:[.3
 // 平板和电脑的剧集页，深色：画面更宽，露出来的亮处不一样，同一条上限按各种窗口重算；列表后面最亮的地方也不超过 0.045。没列的和上面一样。
 const AOW={booth:.28,camp:.3,crater:.36,ferry:.26,fog:.35,gear:.24,kite:.22,route:.41,salt:.24,snow:.26,tunnel:.33,well:.37,whale:.21};
 const S={},ambi=(id,w)=>`<span class="amb a-${id}" style="--ao:${w&&AOW[id]||AO[id][0]};--aol:${AO[id][1]};background-size:cover;background-position:center"></span>`,AMB=(c,id)=>c.d==='phone'?ambi(id):'';
-S.empty=c=>`<div class="full">${art('booth',c.d==='phone'?'background-position:66% 50%':c.port?'background-position:62% 50%':'')}<div class="shade em-s"></div></div>${bar(c.d)}<div class="em-b"><h1>片子放在哪？</h1><p>选一个来源，海报和简介会自动补齐。不用注册，记录都留在这台设备上。</p>${c.v==='found'?ICF(c):''}<div class="em-o">${KIND(c).map(([i,a,b,g,w])=>`<button class="eo glass" data-go="${g}" data-v="${w}">${ic(i,28)}<b>${a}</b><small>${b}</small></button>`).join('')}</div></div>`;
+S.empty=c=>`<div class="full">${art('booth',c.d==='phone'?'background-position:66% 50%':c.port?'background-position:62% 50%':'')}<div class="shade em-s"></div></div>${bar(c.d)}<div class="em-b"><h1>片子放在哪？</h1><p>选一个来源，海报和简介会自动补齐。不用注册，<span class="nw1">${APPLE(c.o)?'记录只存在你自己的设备和 iCloud 里':'记录都留在这台设备上'}。</span></p>${c.v==='found'?ICF():''}<div class="em-o">${KIND(c).map(([i,a,b,g,w])=>`<button class="eo glass" data-go="${g}" data-v="${w}">${ic(i,28)}<b>${a}</b><small>${b}</small></button>`).join('')}</div></div>`;
 S.library=c=>{if(LMN.includes(c.v))c={...c,v:lon()?'filter':LFV(OV.bk)?'':OV.bk};if(c.v==='scan'||c.v==='unk')return LIB1(c);const v=c.v==='tags'||c.v==='synced'?'':c.v,off=v==='off',pd=c.d==='pad',ph=!pd,flt=LFV(v),big=LF.big&&(flt||v==='big'||v==='scrub'),N=LCN(c),top=v===''||off||big&&!flt,D=new Set(['crater','gear','sea','ferry','clock']),L=big?BLIST():lsort(LIBL.filter(([i])=>!flt||lpass(i))),wc=(id,a,b,p,go)=>`<button class="cd wc" data-go="${go}" data-item="${id}"><span class="th">${art(id)}${beam(p)}</span><span class="wn"><b>${a}</b><small>${b}</small></span></button>`,cp=(f,t,on,n='')=>`<button class="cp${on?' on':''}" data-f="${f}" aria-pressed="${!!on}">${t}${n?`<small>${n}</small>`:''}</button>`,srt=`<button class="ib${LF.s!=='added'||LF.d<0?' lit2':''}" data-f="ov:sort" aria-label="排序">${ic('sort')}</button>`;
 return`${top?AMB(c,'fog'):''}<div class="scroll lib${top?'':' nt0'}${off?' of':''}">${top?`<div class="lbt"><section class="hero">${art('fog')}${ph?'<span class="lit"></span>':''}<div class="shade"></div><div class="hb"><p class="eb${c.v==='synced'?' far':''}">昨晚${c.v==='synced'?`在 ${c.d==='phone'?'Mac':'iPhone'} 上`:''}停在 1:12:40</p>${logo('fog',c.d)}<p class="mt">还剩 46 分钟</p><div class="cta"><button class="bt lamp" data-go="player" data-item="fog">${ic('play',22)}接着放</button><button class="bt gh" data-go="detail" data-item="fog">详情</button></div></div>${beam(61)}</section><section class="rw"><h2>也在看</h2><div class="hs">${wc('signal','第七个信号','第 4 集，还剩 23 分钟',54,'series')}${wc('lantern','山海巡夜人','第 6 集，还剩 6 分钟',74,'series')}${wc('booth','午夜放映员','还剩 1 小时 21 分',18,'detail')}${wc('route','长夜航线','还剩 1 小时 2 分',42,'detail')}</div></section></div>`:''}<div class="pgx lbp">${top?'':`<div class="hd"><h1>媒体库</h1><span class="sp"></span>${srt}${ph?GEAR:''}</div>`}<div class="lfs"><div class="cps">${[['全部',N[0]],['电影',N[1]],['剧集',N[2]],['动画',N[3]]].map(([a,n])=>cp('cat:'+a,a,(flt?LF.cat:'全部')===a,n)).join('')}</div><div class="cps">${top&&ph?`<button class="cp cpi${LF.s!=='added'||LF.d<0?' lit2':''}" data-f="ov:sort" aria-label="排序">${ic('sort',18)}</button>`:''}${['没看过','放了很久还没看','4K','HDR'].map(a=>cp('flt:'+a,a,flt&&LF.f.has(a))).join('')}${[['year',LF.y?LF.y+' 年':'年份',LF.y],['genre',LF.g||'类型',LF.g]].map(([k,a,o])=>`<button class="cp${flt&&o?' has':''}" data-f="ov:${k}">${a}${ic('dn',14)}</button>`).join('')}</div>${top&&!ph?srt:''}</div>${off?`<div class="nt ofl">${ic('cloud',20)}<span><b>老家 WebDAV 离线</b>，38 部放不了</span><button data-f="t:还是连不上">重试</button></div>`:''}${big&&L.length?'<div class="gdv"></div>':L.length?`<div class="gd">${L.map(([i,o={}])=>poster(i,{...o,p:v==='none'?0:o.p,lb:pd,dim:off&&D.has(i),tx:v==='text'&&TXP.has(i),tag:TAGS||c.v==='tags'})).join('')}</div>`:`<div class="fe">${ic('search',34)}<h3>没有符合的片子</h3><p>现在选的是${[LF.cat==='全部'?'':LF.cat,...LF.f,LF.y?LF.y+' 年':'',LF.g].filter(Boolean).map(x=>`“${x}”`).join('加')}。点上面选中的去掉一个，或者全部清掉。</p><div class="cta"><button class="bt lamp" data-f="lclr">清掉筛选</button></div></div>`}</div></div>${top&&ph?`<div class="gr2">${GEAR.replace('class="ib"','class="ib glass"')}</div>`:''}${big?'<div class="sld"><i class="thb"></i><b class="sbb"></b></div>':''}${bar(c.d)}${nav(c,'library')}<div class="fov"></div>`};
 const QM=`<div class="mn glass"><p>画质</p>${li('','原画','62 Mbps，直接播放',{r:`<i class="ck">${ic('ck',20)}</i>`})}${li('','1080p','12 Mbps，服务器转码')}${li('','720p','4 Mbps，服务器转码')}${li('','480p','1.5 Mbps，服务器转码')}<small>由书房 Jellyfin 转码，音轨和字幕照样能换。</small></div>`;
@@ -1358,13 +1358,13 @@ function FOV(c){const m=FV.m;if(!m)return'';const ph=c.d==='phone',dk=c.dk,W=(t,
 const PK={kind:'nas',L:[['影音 / 电影','96 个文件夹',1,'电影'],['影音 / 剧集','31 个文件夹',1,'剧集'],['影音 / 动画','14 个文件夹',1,'自动'],['影音 / 家庭录像','2000 个视频',0,'自动'],['照片','24 张照片',0,'自动'],['备份','没有权限',-1,'']],S:[['电影','38 部',1],['剧集','12 部',1],['动画','9 部',1],['音乐','不是影片',0]]};
 const PICK=c=>{const sv=PK.kind==='jf',L=sv?PK.S:PK.L,n=L.filter(x=>x[2]>0).length;return`<p class="rm" style="padding:0 0 12px!important">${sv?'书房 Jellyfin 已经登录。选中的库会出现在媒体库里。':'客厅 NAS 已经连上。只扫描你选的文件夹，没选的照样能在文件源里打开。'}</p><div class="gp pk2">${L.map((x,i)=>`<div class="pkr${x[2]>0?' on':''}${x[2]<0?' no':''}"><button class="li" data-f="pk:${i}" role="checkbox" aria-checked="${x[2]>0}"${x[2]<0?' disabled':''}><i class="cb">${x[2]>0?ic('ck',15):x[2]<0?ic('lock',13):''}</i><span><b>${x[0]}</b><small>${x[1]}</small></span></button>${!sv&&x[2]>0?`<button class="cp" data-f="pkt:${i}" aria-label="当作什么：${x[3]}">${x[3]}${ic('dn',13)}</button>`:''}</div>`).join('')}</div><button class="bt lamp" data-f="pkgo" style="width:100%;margin-top:14px"${n?'':' disabled'}>${n?sv?`放进媒体库，${n} 个库`:`开始扫描，${n} 个文件夹`:'先选一个'}</button><button class="bt gh pl0" data-f="pkno">先不放，只按文件夹看</button>`};
 // ---- iCloud 同步。只有 iPhone、iPad 和 Mac 有
-const IC={on:0,src:1,pw:1,prog:1,play:1,match:1,nas2:0,busy:0,n:0,v:null,t:0};
+const IC={on:1,wiped:0,src:1,pw:1,prog:1,play:1,match:1,nas2:0,busy:0,n:0,v:null,t:0};
 const ICON=c=>APPLE(c.o)&&IC.on,OTH=c=>c.dk?'iPhone':'MacBook Pro';
 const ICROW=[['src','来源','地址、用户名和选好的文件夹'],['pw','来源的密码','放在 iCloud 钥匙串里，端到端加密'],['prog','观看进度','看到哪、看过哪些、选过的音轨和字幕'],['play','播放设置','优先音轨和字幕、字幕样式、快退快进'],['match','改过的匹配','手动认过的片子、自己填的片名']];
 const ICPW=`<div class="icpw"><label class="fd"><small>密码</small><span><input type="password" placeholder="输入密码" autocomplete="off"></span></label><button class="bt lamp" data-f="icpw">连接</button><p class="rm" style="margin-top:8px!important">密码没有一起同步，输一次就行，存在这台设备的系统钥匙串里。</p></div>`;
 const ICP=c=>{const v=c.v,no=v==='icno',run=v==='icrun',on=!no&&!!IC.on,dev=c.dk?'MacBook Pro':c.d==='phone'?'iPhone':'iPad',spin='<i class="spn s"></i>',why='存在你自己的 iCloud 里，不用注册。Velox 没有服务器，看不到这些内容。',
 st=no?`这台 ${c.dk?'Mac':dev} 没登录 iCloud`:!on?'':run?`${spin}正在合并，<span class="icn">${IC.n}</span> / 42`:IC.busy?`${spin}正在同步`:v==='icnet'?'没有网络，连上后自动同步。<span class="nw1">上次是今天 20:14</span>':v==='icfull'?'<span class="warn">iCloud 空间满了，<span class="nw1">新的改动先留在这台设备上</span></span>':v==='icacct'?'同步先停了':'刚刚同步过',
-note=no?'在系统设置的最上面登录，再回来打开。现在的来源和进度都在这台设备上，照常能用。':!on?`打开以后，来源、观看进度和播放设置会在你的 iPhone、iPad 和 Mac 之间保持一致。${why}`:(v==='icfull'?'腾出空间后会自己接着传。':'')+why,
+note=no?'在系统设置的最上面登录，登录以后自动开始同步。现在的来源和进度都在这台设备上，照常能用。':!on?`关掉了。这台设备上的来源、进度和设置都留着，${IC.wiped?'iCloud 里的数据已经删掉':'iCloud 里的那份也留着'}。<span class="nw1">再打开会自动合在一起。</span>`:(v==='icfull'?'腾出空间后会自己接着传。':'')+why,
 sw=(a,on,dis,body,cls='')=>`<button class="li${cls}" data-f="${a}" role="switch" aria-checked="${on}"${dis?' disabled':''}>${body}<i class="tg${on?'':' off'}"></i></button>`,
 act=(a,t,k,dis)=>`<button class="li" data-f="${a}"${dis?' disabled':''}><span><b class="${k}">${t}</b></span></button>`;
 let x=`<div class="bl" style="margin-top:0"><div class="gp">${sw('icsw',on,no||run,`${ic('cloud',22)}<span><b>iCloud 同步</b>${st?`<small role="status">${st}</small>`:''}</span>`)}</div><p class="rm" style="margin-top:12px!important">${note}</p></div>`;
@@ -1375,27 +1375,27 @@ return x+`<div class="icm${run?' icd':''}"><div class="bl"><h2>同步哪些</h2>
 <div class="bl"><h2>用着同一份的设备</h2><div class="gp">${devs.map(([n,me,t])=>`<div class="li"><span><b>${n}${me?`<em>${me}</em>`:''}</b></span><span class="val">${t}</span></div>`).join('')}</div></div>
 <div class="bl"><div class="gp">${act('icnow','立即同步','ac2',run)}${act('icdel','从 iCloud 删除 Velox 的数据','dgr',run)}</div></div></div>`};
 const ICD=(veil,t,p,b)=>`<div class="veil"${veil?` data-f="${veil}"`:''} style="z-index:11"></div><div class="cfm icc" role="alertdialog" aria-label="${t}"><h3>${t}</h3><p>${p}</p><div>${b}</div></div>`;
-const ICM=c=>c.v==='icask'?ICD('iccancel','iCloud 里已经有一份',`${OTH(c)} 今天 20:14 存的，有 3 个来源、42 部片子的进度。和这台设备上的合在一起，两边都不会丢。播放设置用 iCloud 里的那份。`,'<button class="bt gh" data-f="iccancel">取消</button><button class="bt lamp" data-f="icmerge">合在一起</button>')
-:c.v==='icacct'?ICD('','换了一个 iCloud 账户','同步先停了。这台设备上的 3 个来源和观看进度，要放进新账户吗？','<button class="bt gh" data-f="icquit">不放，关掉同步</button><button class="bt lamp" data-f="icput">放进去</button>')
+const ICM=c=>c.v==='icacct'?ICD('','换了一个 iCloud 账户','同步先停了。这台设备上的 3 个来源和观看进度，要放进新账户吗？','<button class="bt gh" data-f="icquit">不放，关掉同步</button><button class="bt lamp" data-f="icput">放进去</button>')
 :c.v==='icdel'?ICD('iccancel','从 iCloud 删除 Velox 的数据？','所有设备都会停止同步。每台设备上现有的来源、密码、进度和设置都留着。','<button class="bt gh" data-f="iccancel">取消</button><button class="bt dg" data-f="icwipe">删除</button>'):'';
-const ICF=c=>`<div class="fnd glass">${ic('cloud',28)}<span><b>在 iCloud 里找到你的设置</b><small>3 个来源、42 部片子的进度，${OTH(c)} 今天 20:14 存的</small></span><button class="bt lamp" data-f="icuse">用上</button></div>`;
+const ICF=()=>`<div class="fnd glass" role="status">${ic('cloud',28)}<span><b>正在从 iCloud 取回你的设置</b><small>3 个来源、42 部片子的进度</small></span><i class="spn s"></i></div>`;
+// 第一次打开：取回完自己进媒体库。中途去添加来源就不再跳；历史里不留这一步
+let FT=0;function fndsync(){if(s.k!=='empty'||s.v!=='found'){clearTimeout(FT);FT=0;return}if(!FT)FT=setTimeout(()=>{FT=0;if(s.k!=='empty'||s.v!=='found')return;IC.on=1;go('library','scan');s.h.pop();ftoast('从 iCloud 取回了 3 个来源')},2500)}
 // 换了状态按钮时，按那个状态摆好开关
-function isync(){if(s.k!=='settings'){IC.v=null;return}if(IC.v===s.v)return;const v=IC.v=s.v;clearTimeout(IC.t);IC.busy=0;if(!ICV(v))return;IC.on=['icoff','icask','icno'].includes(v)?0:1;if(!IC.on)IC.nas2=0;if(v==='icrun')IC.n=12;if(v==='srcpw'){IC.nas2=1;FV.rm=0}}
+function isync(){if(s.k!=='settings'){IC.v=null;return}if(IC.v===s.v)return;const v=IC.v=s.v;clearTimeout(IC.t);IC.busy=0;if(!ICV(v))return;IC.on=['icoff','icno'].includes(v)?0:1;if(IC.on)IC.wiped=0;if(!IC.on)IC.nas2=0;if(v==='icrun')IC.n=12;if(v==='srcpw'){IC.nas2=1;FV.rm=0}}
 // 原地重画，滚到哪儿还在哪儿
 function icgo(v){const Q='.scroll,.spl>div',t=[...stage.querySelectorAll(Q)].map(e=>e.scrollTop);s.v=v;try{history.replaceState(null,'','#settings'+(v?'/'+v:''))}catch{}paint();stage.querySelectorAll('.in').forEach(e=>e.classList.remove('in'));stage.querySelectorAll(Q).forEach((e,i)=>e.scrollTop=t[i]||0)}
 function icmerge(){icgo('icrun');IC.n=0;const num=()=>stage.querySelectorAll('.icn').forEach(e=>e.textContent=IC.n),step=()=>{if(s.k!=='settings'||s.v!=='icrun')return;if(IC.n>=42)return icgo('icloud');IC.n=Math.min(42,IC.n+6);num();IC.t=setTimeout(step,220)};num();IC.t=setTimeout(step,220)}
 function icdo(a,k,b){switch(a){
-case'icsw':if(!IC.on)return icgo('icask');icgo('icoff');return ftoast('这台设备不再同步，iCloud 里那份还在');
+case'icsw':if(!IC.on)return icmerge();icgo('icoff');return ftoast('这台设备不再同步，iCloud 里那份还在');
 case'ict':IC[k]^=1;return icgo(s.v);
-case'iccancel':return icgo(s.v==='icdel'?'icloud':'icoff');
-case'icmerge':return icmerge();
+case'iccancel':return icgo('icloud');
 case'icput':return icgo('icloud');
 case'icquit':icgo('icoff');return ftoast('这台设备不再同步');
 case'icdel':return icgo('icdel');
-case'icwipe':icgo('icoff');return ftoast('已从 iCloud 删除');
+case'icwipe':IC.wiped=1;icgo('icoff');return ftoast('已从 iCloud 删除');
 case'icnow':if(s.v==='icnet')return ftoast('还是没有网络');if(s.v==='icfull')return ftoast('iCloud 空间还是满的');clearTimeout(IC.t);IC.busy=1;icgo(s.v);IC.t=setTimeout(()=>{IC.busy=0;if(s.k==='settings')icgo(s.v)},1100);return;
 case'icpw':{const i=b.closest('.ui').querySelector('.icpw input');if(!i.value){i.focus();return ftoast('先输入密码')}IC.nas2=2;return icgo('source')}
-case'icuse':IC.on=1;return go('library','scan')}}
+}}
 // ---- 设置里的来源
 const vl=(t,v,f='')=>`<button class="li"${f}><span><b>${t}</b></span><span class="val">${v}</span>${f?ic('r',17):''}</button>`;
 const SSRC=c=>`<div class="bl" style="margin-top:0"><h2>来源</h2><div class="gp">${SRCS(c).map(x=>`<button class="li" data-f="sset:${x.id}">${ic(x.ic,22)}<span><b>${x.n}</b><small${x.pw||ICON(c)&&x.id==='dev'?' class="wrp"':''}>${x.pw?`从 ${OTH(c)} 同步来的，<span class="nw1">要输一次密码</span>`:`${x.t}，${x.off?'离线':x.scan?'正在扫描':'在线'}，${x.lib} 部在媒体库里${ICON(c)&&x.id==='dev'?'，<span class="nw1">只在这台设备上</span>':''}`}</small></span><i class="dot${x.off?' off':x.pw?' warn':''}"></i>${ic('r',17)}</button>`).join('')}<button class="li" data-go="add">${ic('plus',22)}<span><b>添加来源</b></span></button></div></div><div class="bl"><div class="gp">${li(ic('film',22),'没认出来的文件','',{go:'match',v:'',r:`<span class="val">${UNN()?UNN()+' 个':'没有'}</span>${ic('r',17)}`})}</div></div><p class="rm" style="margin-top:12px!important">Velox 只读取文件，不会删除、改名或移动它们。</p>`;
@@ -1515,7 +1515,7 @@ const SC=[
 ['search','搜索',[],['片名、单集、演员和文件名一起搜。全在本机完成，断网也能用。','最像的结果放最上面，其余往下排。','其余结果分两栏。','和平板一样分两栏。','输入用系统自带的键盘。','0.3']],
 ['add','添加来源',[['','选择'],['form','网络共享'],['server','媒体服务器'],['plex','Plex 登录'],['pick','选文件夹'],['cloud','云端服务（1.0 之后）']],['一个加号，三类来源：本地、网络共享、媒体服务器。局域网里已经找到的排在最前，点一下只差密码。连上以后先选哪些文件夹放进媒体库，不会默认全扫。','从底部升起。','居中小窗，背后还看得见文件源。','居中小窗。','填写时弹出系统键盘。局域网里找到的排在最前，尽量少打字。','0.2 起']],
 ['match','改匹配',[['','没认出来的文件'],['search','搜索'],['nores','没有结果'],['net','连不上资料库'],['confirm','确认'],['episodes','核对集数'],['convert','换算前先看'],['manual','自己填'],['fix','认错了'],['split','拆开'],['none','全部处理完']],['从设置的来源里进，也可以从文件菜单和影片页的“更多”里进。先给候选，点一下就定；不行再搜索，最后可以自己填。看着像一部剧的合成一条。手动改过的，重新扫描不会覆盖。总集数换算先给看结果，确认了再换。媒体服务器里的片子由服务器管理，不在这里改。','一层层进。候选直接摆在每条下面，不用进下一页。','左边是文件，右边是候选和搜索。核对集数时左边换成剧的信息，右边是整张表。','和平板一样分两栏。勾选，或者按住 Command、Ctrl、Shift 点，可以选几项一起处理。','只从候选里选。没有合适的，先按文件名看。','0.3']],
-['settings','设置',[['','通用'],['sources','来源'],['source','一个来源'],['keys','快捷键'],['icloud','iCloud 同步'],['icoff','还没打开'],['icask','iCloud 里已经有'],['icrun','正在合并'],['icnet','没有网络'],['icno','没登录 iCloud'],['icfull','空间满了'],['icacct','换了账户'],['icdel','删除确认'],['srcpw','同步来的来源']],['能自动判断的都不放进来，只留会因人而异的几项。来源也在这里管：改密码、改选文件夹、重新扫描、移除。苹果设备上还能用自己的 iCloud 同步，默认关。','从媒体库或文件源右上角的齿轮进来。进了设置，底栏和搜索键往下滑走，返回时滑回来；开了减少动态效果就直接消失。','左边分类，右边内容。','左边分类，右边内容。','左边分类，右边内容。','随各版本逐步增加']]
+['settings','设置',[['','通用'],['sources','来源'],['source','一个来源'],['keys','快捷键'],['icloud','iCloud 同步'],['icoff','关掉以后'],['icrun','正在合并'],['icnet','没有网络'],['icno','没登录 iCloud'],['icfull','空间满了'],['icacct','换了账户'],['icdel','删除确认'],['srcpw','同步来的来源']],['能自动判断的都不放进来，只留会因人而异的几项。来源也在这里管：改密码、改选文件夹、重新扫描、移除。苹果设备上默认用自己的 iCloud 自动同步，可以关掉。','从媒体库或文件源右上角的齿轮进来。进了设置，底栏和搜索键往下滑走，返回时滑回来；开了减少动态效果就直接消失。','左边分类，右边内容。','左边分类，右边内容。','左边分类，右边内容。','随各版本逐步增加']]
 ];
 // 每个状态的规则，选中那个状态时写在说明最前面
 const VN={library:{
@@ -1572,18 +1572,17 @@ const DK=['mac','win','linux'];
 // 玻璃边缘的折射：越靠边，取样越往里偏，三个颜色通道偏移略有不同
 const svg=document.body.appendChild(document.createElementNS('http://www.w3.org/2000/svg','svg'));svg.setAttribute('style','position:absolute;width:0;height:0');svg.setAttribute('aria-hidden','true');
 const LENS=new Map(),REFR=/Chrome\//.test(navigator.userAgent);
-Object.assign(VN.empty??={},{found:['这台设备是第一次打开，而 iCloud 里已经有一份时出现。点“用上”直接进媒体库开始扫描。','不想用就照常选来源，等于从头开始。']});
+Object.assign(VN.empty??={},{found:['第一次打开，而 iCloud 里已经有一份时出现。不用点，自动取回；取完自己进媒体库开始扫描，并提示取回了几个来源。','取回的时候下面三个入口照常能点，点了就不再自动跳走。原型里两秒半走完。']});
 Object.assign(VN.library??={},{synced:['最后一次是在别的设备上看的，就写明是哪一种设备。点“接着放”从那里接着看。','正看着片子时，不会因为同步过来的进度跳走。']});
 Object.assign(VN.settings??={},{
-icloud:['两台设备改了同一样东西，后改的算数；观看进度取最近一次看的。','同一个地址的同一个共享合成一个来源，不会变成两份。看着片子时不会因为同步跳走。','拨关总开关不弹窗：这台设备不再同步，iCloud 里那份还在。'],
-icoff:['默认是关的。拨开关时，iCloud 里已经有一份就先问要不要合在一起。','用的是自己的 iCloud，Velox 没有账号，也没有服务器。'],
-icask:['打开时发现 iCloud 里已经有一份才问。点“合在一起”开始合并，点“取消”保持关着。','合并时来源和进度两边都留下，播放设置用 iCloud 里的那份。'],
-icrun:['合并时显示进行到第几部，开关和下面几项暂时不能点。','走完自动回到平常的样子。'],
+icloud:['苹果设备上默认打开，用系统当前登录的 iCloud 账户，不用自己开。','两台设备改了同一样东西，后改的算数；观看进度取最近一次看的。','同一个地址的同一个共享合成一个来源，不会变成两份。看着片子时不会因为同步跳走。','拨关总开关不弹窗：这台设备不再同步，iCloud 里那份还在。'],
+icoff:['用户自己关掉以后的样子。这台设备上的内容都留着，iCloud 里的那份也留着。','记住是用户关的，重启或更新以后不会自己打开。再打开时直接合并，两边都不会丢，不用问。','用的是自己的 iCloud，Velox 没有账号，也没有服务器。'],
+icrun:['打开同步时直接合并，来源和进度两边都留下，播放设置用 iCloud 里的那份。','合并时显示进行到第几部，开关和下面几项暂时不能点。','走完自动回到平常的样子。'],
 icnet:['没有网络时只改状态那行小字，不弹窗。','改动先留在这台设备上，连上后自动同步。'],
-icno:['系统没登录 iCloud 时开关不能点，现有的来源和进度照常用。','Mac 上可以直接打开系统设置；iPhone 和 iPad 不让 App 跳到那一页，只写去哪里登录。'],
+icno:['系统没登录 iCloud 时开关不能点，现有的来源和进度照常用；登录以后自动开始。','Mac 上可以直接打开系统设置；iPhone 和 iPad 不让 App 跳到那一页，只写去哪里登录。'],
 icfull:['iCloud 空间满了，用提醒色写出来，不弹窗。','新的改动先留在这台设备上，腾出空间后自己接着传。'],
 icacct:['系统换了 iCloud 账户，同步先停，问过才把这台设备上的内容放进新账户。','点“不放，关掉同步”，这台设备上的东西原样留着。'],
-icdel:['删掉的只是 iCloud 里那份，所有设备停止同步。','每台设备上现有的来源、密码、进度和设置都不动。'],
+icdel:['删掉的只是 iCloud 里那份，所有设备停止同步。','每台设备上现有的来源、密码、进度和设置都不动。','删过以后各设备记住是关着的，不会因为默认打开又传上去。'],
 srcpw:['来源同步过来了、密码没有时（“来源的密码”关着，或 iCloud 钥匙串没开），这一行标提醒色。','点进去输一次密码就能连上。密码只存在这台设备的系统钥匙串里。']});
 function lens(w,h,r){const k=[w,h,r].join('-');if(LENS.has(k))return LENS.get(k);const id='lq'+k,bz=Math.min(24,h/2.4),cv=document.createElement('canvas');cv.width=w;cv.height=h;const g=cv.getContext('2d'),im=g.createImageData(w,h),D=im.data;
  for(let y=0,i=0;y<h;y++)for(let x=0;x<w;x++,i+=4){const px=x+.5-w/2,py=y+.5-h/2,qx=Math.abs(px)-(w/2-r),qy=Math.abs(py)-(h/2-r);let nx=0,ny=0,d;if(qx>0&&qy>0){const l=Math.hypot(qx,qy)||1;d=r-l;nx=Math.sign(px)*qx/l;ny=Math.sign(py)*qy/l}else if(qx>qy){d=r-qx;nx=Math.sign(px)}else{d=r-qy;ny=Math.sign(py)}const e=Math.min(1,Math.max(0,1-Math.max(0,d)/bz)),m=1-Math.sqrt(1-e*e);D[i]=128-127*nx*m;D[i+1]=128-127*ny*m;D[i+2]=128;D[i+3]=255}
@@ -1630,7 +1629,7 @@ function fit(){const d=shown(),P=s.k==='player',z=DEVS(d).map(o=>P&&o==='phone'&
 function vars(){const d=shown(),l=SC.find(r=>r[0]===s.k)[2].filter(x=>has(s.k,x[0],d)),on=l.length>1;$('vars').style.visibility=on?'visible':'hidden';$('vars').innerHTML=(on?l:[['','']]).map(([v,t])=>`<button data-var="${v}" aria-pressed="${v===s.v}">${v==='touch'&&d==='tv'?'遥控器':v==='touch'&&DK.includes(d)?'键盘和鼠标':v==='epm'&&d==='tv'?'长按确定键':v==='epm'&&DK.includes(d)?'右键点一集':v==='q'&&d==='tv'?'长按确定键选画质':v==='q'&&DK.includes(d)?'右键点播放键选画质':t}</button>`).join('')}
 function paint(){
  if(s.k==='home')s.k='library';if(s.k==='sources')s.k='files';fsync();lsync();msync();dsync();ssync();osync();psync();
- const d=shown(),row=SC.find(r=>r[0]===s.k);if(s.k==='player'&&s.v==='tracks')s.v='sub';if(!has(s.k,s.v,d))s.v='';isync();if(PV.id!==s.item){PV.id=s.item;PV.cur=null;PV.name='';PV.A=PV.B=null}if(s.k!=='settings')PV.bind='';
+ const d=shown(),row=SC.find(r=>r[0]===s.k);if(s.k==='player'&&s.v==='tracks')s.v='sub';if(!has(s.k,s.v,d))s.v='';isync();fndsync();if(PV.id!==s.item){PV.id=s.item;PV.cur=null;PV.name='';PV.A=PV.B=null}if(s.k!=='settings')PV.bind='';
  stage.innerHTML=DEVS(d).map(o=>frame(s.k,s.v,o,s.item,1)).join('');first(stage,s.k,s.v);fit();glass();if(d==='tv')stage.focus({preventScroll:true});
  spos();gpos();tbar();
  $('tabs').innerHTML=SC.map(r=>`<button data-tab="${r[0]}"${r[0]===s.k?' aria-current="true"':''}>${r[1]}</button>`).join('');
