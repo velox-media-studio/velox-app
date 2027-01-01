@@ -491,7 +491,7 @@ def main(argv=None):
                         help="file with more banned words, one a line")
     parser.add_argument("--key-dir", default=os.environ.get(
         "VELOX_ASC_KEY_DIR", "~/.appstoreconnect/private_keys"))
-    args = parser.parse_args(argv)
+    args = parser.parse_intermixed_args(argv)  # "--yes DIR" on 3.12 too
     try:
         extra = []
         if args.banned:
