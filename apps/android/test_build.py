@@ -442,5 +442,13 @@ class LockTests(unittest.TestCase):
         self.assertIn("ja", build.RELEASE_RESOURCE_CONFIGS)
 
 
+class CoreLibraryTests(unittest.TestCase):
+    def test_every_packaged_abi_needs_both_libraries(self) -> None:
+        files = {f"lib/arm64-v8a/{name}": Path(name) for name in build.CORE_LIBRARIES}
+        build.require_core_libraries(files, build.TRIAL_ABIS)
+        with self.assertRaisesRegex(build.BuildError, "lib/x86_64/libvelox_ffi.so"):
+            build.require_core_libraries(files, ("arm64-v8a", "x86_64"))
+
+
 if __name__ == "__main__":
     unittest.main()
