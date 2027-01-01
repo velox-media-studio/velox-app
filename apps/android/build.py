@@ -3,9 +3,15 @@
 
 Commands:
   build.py debug   [--install [-s SERIAL]] [--offline] [--jobs N]
-  build.py release [--install [-s SERIAL]] [--offline] [--jobs N]
+  build.py release [--install [-s SERIAL]] [--offline] [--jobs N] [--without-core-libraries]
+  build.py trial   [--install [-s SERIAL]] [--offline] [--jobs N]
   build.py test    [--offline] [--jobs N]
   build.py lock    [--cache-dir DIR]
+
+`release` and `trial` fail when a packaged ABI lacks a core library.
+`--without-core-libraries` is for checking that the release build compiles and
+shrinks where there are no native libraries; that APK cannot play and must not
+be shipped.
 
 Only `lock` talks to a Maven repository to resolve versions. Builds download
 only the exact, SHA-256-pinned files listed in dependencies.json.
@@ -56,6 +62,10 @@ KOTLIN_VERSION = "2.5.0"
 BUILD_TOOLS_VERSION = "37.0.0"
 COMPILE_SDK = 37
 ABIS = ("arm64-v8a", "armeabi-v7a", "x86_64")
+# A trial build is the release build with diagnostics, signed with the debug key
+# so that it installs over a debug build and keeps the app's data.
+TRIAL_ABIS = ("arm64-v8a",)
+CORE_LIBRARIES = ("libmpv.so", "libvelox_ffi.so")
 def _load_release_resource_configs(locales_path: Path = REPO_ROOT / "i18n" / "locales.json") -> str:
     try:
         data = json.loads(locales_path.read_text(encoding="utf-8"))
@@ -1664,12 +1674,13 @@ def compile_uniffi_stage(cache: DiskCache, tools: AndroidTools, lock: dict,
 
 def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
                          artifact_paths: dict[str, Path], runtime: dict, r_jar: Path,
-                         uniffi_jar: Path, jobs: int, scope: str = "mobile") -> Path:
+                         uniffi_jar: Path, jobs: int, scope: str = "mobile",
+                         diagnostics: bool = False) -> Path:
     sources = variant_sources(variant, include_uniffi=False, scope=scope)
     require(bool(sources), f"no Kotlin sources found for {scope}/{variant}")
     compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
     key = hash_parts(
-        "kotlin-v7", scope, variant, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
+        "kotlin-v7", scope, variant, diagnostics, KOTLIN_VERSION, METRO_VERSION, build_py_hash(),
         lock_hash({k: lock[k] for k in ("runtime", "compiler")}),
         [sha256_file(p) for p in sources],
         r_jar, uniffi_jar,
@@ -1682,6 +1693,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
             "package io.github.veloxmediastudio.velox\n\n"
             "object BuildConfig {\n"
             f"    const val DEBUG: Boolean = {'true' if variant == 'debug' else 'false'}\n"
+            f"    const val DIAGNOSTICS: Boolean = {'true' if diagnostics or variant == 'debug' else 'false'}\n"
             f"    const val APPLICATION_ID: String = {json.dumps(APP_ID)}\n"
             f"    const val VERSION_NAME: String = {json.dumps(VERSION_NAME)}\n"
             f"    const val VERSION_CODE: Int = {VERSION_CODE}\n"
@@ -2005,10 +2017,10 @@ def sign_apk(tools: AndroidTools, aligned: Path, signed: Path, keystore: Path,
     run_cmd([str(tools.apksigner), "verify", str(signed)], env=verify_env, timeout=120)
 
 
-def collect_jni(runtime: dict, variant: str) -> dict[str, Path]:
+def collect_jni(runtime: dict, variant: str, abis: tuple[str, ...] = ABIS) -> dict[str, Path]:
     files: dict[str, Path] = {}
     for jni_root in runtime["jni_dirs"]:
-        for abi in ABIS:
+        for abi in abis:
             abi_dir = jni_root / abi
             if not abi_dir.is_dir():
                 continue
@@ -2018,13 +2030,19 @@ def collect_jni(runtime: dict, variant: str) -> dict[str, Path]:
                 files[name] = so
     for base in _package_roots(variant):
         jni_root = base / "jniLibs"
-        for abi in ABIS:
+        for abi in abis:
             abi_dir = jni_root / abi
             if not abi_dir.is_dir():
                 continue
             for so in sorted(abi_dir.glob("*.so")):
                 files[f"lib/{abi}/{so.name}"] = so
     return files
+
+
+def require_core_libraries(files: dict[str, Path], abis: tuple[str, ...]) -> None:
+    """Fail when an APK would ship an ABI without a library the app cannot start playing without."""
+    missing = [f"lib/{abi}/{name}" for abi in abis for name in CORE_LIBRARIES if f"lib/{abi}/{name}" not in files]
+    require(not missing, "missing native libraries: " + ", ".join(missing))
 
 
 def collect_assets(runtime: dict, variant: str) -> dict[str, Path]:
@@ -2091,13 +2109,14 @@ def apk_source_hash(variant: str) -> str:
 
 
 def apk_cache_key(variant: str, lock: dict, base_apk: Path, dex_dirs: list[Path],
-                  keystore: Path | None, signing: dict | None) -> str:
+                  keystore: Path | None, signing: dict | None, abis: tuple[str, ...] = ABIS) -> str:
     key = hash_parts(
         "package-v5", variant, build_py_hash(), lock_hash(lock),
         base_apk, [p for p in dex_dirs],
         keystore if keystore else "no-keystore",
         signing["alias"] if signing else "no-signing",
         apk_source_hash(variant),
+        ",".join(abis),
     )
     if keystore is not None:
         key = hash_parts(key, sha256_file(keystore))
@@ -2107,9 +2126,17 @@ def apk_cache_key(variant: str, lock: dict, base_apk: Path, dex_dirs: list[Path]
 def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant: str,
                       artifact_paths: dict[str, Path], runtime: dict, resources_dir: Path,
                       dex_dirs: list[Path], keystore: Path | None, signing: dict | None,
-                      jobs: int, base_apk_override: Path | None = None) -> Path:
+                      jobs: int, base_apk_override: Path | None = None,
+                      abis: tuple[str, ...] = ABIS, without_core_libraries: bool = False) -> Path:
+    # Checked before the cache, so that an APK packaged without the libraries
+    # is not handed to a later build that asks for them.
+    if variant == "release":
+        if without_core_libraries:
+            log("WARNING: not checking for core libraries; this APK may be unable to play. Do not ship it.")
+        else:
+            require_core_libraries(collect_jni(runtime, variant, abis), abis)
     base_apk = base_apk_override or (resources_dir / "base.apk")
-    lib_dex_key = apk_cache_key(variant, lock, base_apk, dex_dirs, keystore, signing)
+    lib_dex_key = apk_cache_key(variant, lock, base_apk, dex_dirs, keystore, signing, abis)
     dest = cache.root / "stages" / "apk" / lib_dex_key
     if (dest / ".complete").is_file():
         return dest
@@ -2128,7 +2155,7 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
                         continue
                     _zip_add_bytes(archive, name, dex.read_bytes(), zipfile.ZIP_DEFLATED)
                     existing.add(name)
-            jni = collect_jni(runtime, variant)
+            jni = collect_jni(runtime, variant, abis)
             for name, path in sorted(jni.items()):
                 if name in existing:
                     continue
@@ -2169,7 +2196,9 @@ def package_apk_stage(cache: DiskCache, tools: AndroidTools, lock: dict, variant
 
 
 def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, install: bool,
-                  serial: str | None) -> Path:
+                  serial: str | None, trial: bool = False, without_core_libraries: bool = False) -> Path:
+    require(not trial or variant == "release", "only a release build can be a trial build")
+    abis = TRIAL_ABIS if trial else ABIS
     started = time.time()
     tools = AndroidTools()
     lock = load_dependency_lock()
@@ -2205,6 +2234,7 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
         )
         kotlin_dir = compile_kotlin_stage(
             cache, tools, lock, variant, artifact_paths, runtime, r_jar, uniffi_jar, jobs,
+            diagnostics=trial,
         )
         app_jar = kotlin_dir / "app-classes.jar"
         lib_dex = lib_dex_fut.result() if lib_dex_fut is not None else None
@@ -2228,7 +2258,15 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
         r8_dir = release_r8_stage(cache, tools, lock, artifact_paths, runtime, app_jar, uniffi_jar, r_jar, resources_dir, jobs)
         dex_dirs = [r8_dir / "dex"]
         base_apk_override = r8_dir / "base-optimized.apk"
-        signing = release_signing_config()
+        if trial:
+            signing = {
+                "store": ensure_debug_keystore(tools),
+                "store_password": "android",
+                "alias": "androiddebugkey",
+                "key_password": "android",
+            }
+        else:
+            signing = release_signing_config()
         if signing is None:
             log("Release signing not configured; writing unsigned release APK")
             keystore = None
@@ -2237,7 +2275,7 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
         else:
             keystore = signing["store"]
             signed_keystore = keystore
-            output_name = "androidApp-release.apk"
+            output_name = "androidApp-trial.apk" if trial else "androidApp-release.apk"
             log(f"Signing release APK with {keystore} (alias {signing['alias']})")
         mapping_src = r8_dir / "mapping.txt"
         if mapping_src.is_file():
@@ -2245,7 +2283,8 @@ def build_variant(variant: str, cache: DiskCache, jobs: int, offline: bool, inst
 
     apk_dir = package_apk_stage(cache, tools, lock, variant, artifact_paths, runtime,
                                 resources_dir, dex_dirs, signed_keystore, signing, jobs,
-                                base_apk_override=base_apk_override)
+                                base_apk_override=base_apk_override, abis=abis,
+                                without_core_libraries=without_core_libraries)
     out_apk = BUILD_ROOT / "outputs" / "apk" / variant / output_name
     publish_file_atomically(apk_dir / "androidApp.apk", out_apk)
     elapsed = time.time() - started
@@ -2414,11 +2453,15 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.add_argument("--offline", action="store_true", default=argparse.SUPPRESS, help=argparse.SUPPRESS)
         p.add_argument("--jobs", type=int, default=argparse.SUPPRESS, help=argparse.SUPPRESS)
 
-    for name in ("debug", "release"):
+    for name in ("debug", "release", "trial"):
         p = sub.add_parser(name, help=f"build {name} APK")
         add_common(p)
         p.add_argument("--install", action="store_true", help="install APK with adb after building")
         p.add_argument("-s", "--serial", default=None, help="adb device serial for --install")
+    sub.choices["release"].add_argument(
+        "--without-core-libraries", action="store_true",
+        help="package even when libmpv.so or libvelox_ffi.so is missing (compile checks only; never ship)",
+    )
     add_common(sub.add_parser("test", help="compile and run JVM unit tests"))
     add_common(sub.add_parser("check-tv", help="compile-check apps/android/tv Kotlin sources"))
     add_common(sub.add_parser("lock", help="resolve dependencies and rewrite dependencies.json"))
@@ -2437,9 +2480,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "lock":
             write_lock(cache)
-        elif args.command in ("debug", "release"):
-            build_variant(args.command, cache, args.jobs, args.offline,
-                          getattr(args, "install", False), getattr(args, "serial", None))
+        elif args.command in ("debug", "release", "trial"):
+            trial = args.command == "trial"
+            build_variant("release" if trial else args.command, cache, args.jobs, args.offline,
+                          getattr(args, "install", False), getattr(args, "serial", None), trial=trial,
+                          without_core_libraries=getattr(args, "without_core_libraries", False))
         elif args.command == "test":
             tools = AndroidTools()
             run_tests(cache, tools, args.jobs, args.offline)

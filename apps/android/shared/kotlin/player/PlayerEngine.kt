@@ -12,8 +12,10 @@ import android.media.AudioManager
 import android.net.Uri
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import android.view.Surface
 import androidx.compose.runtime.Immutable
+import io.github.veloxmediastudio.velox.BuildConfig
 import io.github.veloxmediastudio.velox.core.CoreHost
 import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
@@ -132,6 +134,9 @@ data class PlayerUiState(
             ?.let { PlayerTrackFormatter.saysAtmos(it.profile, it.title) } == true
 }
 
+private const val SURFACE_RELEASE_TIMEOUT_MS = 1_000L
+private const val DROP_LOG_INTERVAL_MS = 5_000L
+
 /**
  * Owns the single Android `FfiPlayerSession` (backed by Rust `MpvCBridge`), serial control executor,
  * split UI/position state flows, AudioManager audio focus, and noisy-audio receiver.
@@ -190,7 +195,9 @@ class PlayerController(
     private var surfaceGlobalRef: Long = 0L
     @Volatile private var session: FfiPlayerSession? = null
     @Volatile private var currentTarget: PlayTarget? = null
-    @Volatile private var pendingSurface: Surface? = null
+    private val surfaces = SurfaceLease<Surface>()
+    private val dropLog = LogInterval(DROP_LOG_INTERVAL_MS)
+    private var loggedDecoder: String? = null
     @Volatile private var previewEnabled: Boolean = true
     @Volatile private var networkMetered: Boolean = false
     @Volatile private var sentPreviewPolicy: FfiPreviewPolicy? = null
@@ -255,6 +262,12 @@ class PlayerController(
                     pauseInternal()
                 }
             }
+        }
+    }
+
+    init {
+        if (BuildConfig.DIAGNOSTICS) {
+            controlExecutor.scheduleWithFixedDelay({ logPlayback() }, 1, 1, TimeUnit.SECONDS)
         }
     }
 
@@ -336,20 +349,35 @@ class PlayerController(
     }
 
     fun attachSurface(surface: Surface) {
-        pendingSurface = surface
+        surfaces.offer(surface)
         controlExecutor.execute {
             attachSurfaceOnControl(surface)
         }
     }
 
-    fun detachSurface() {
-        pendingSurface = null
-        controlExecutor.execute {
-            detachSurfaceOnControl()
+    /**
+     * For `surfaceDestroyed`, on the main thread: returns once the playback
+     * library has let go of [surface], which Android takes back on return.
+     * Whatever was queued before, stopping playback included, runs first.
+     *
+     * Waiting here cannot deadlock as long as nothing on the control thread
+     * waits for the main thread: its tasks only call the session, and the
+     * session's listeners only write state flows. The control thread can still
+     * be slow (loading the library, a stop that takes long), so the wait is
+     * bounded; a late release still runs.
+     */
+    fun detachSurface(surface: Surface) {
+        val wasCurrent = surfaces.release(surface)
+        val released = controlExecutor.runAndWait(SURFACE_RELEASE_TIMEOUT_MS) {
+            // A surface replaced in the meantime is let go by the attach queued before this.
+            if (wasCurrent) detachSurfaceOnControl()
         }
+        if (!released) VeloxLog.warn("surface release timed out or failed")
     }
 
     private fun attachSurfaceOnControl(surface: Surface) {
+        if (!surfaces.isCurrent(surface)) return
+        // Without a session yet, ensureSession attaches when it has made one.
         val activeSession = session ?: return
         if (!MpvNativeHelper.ensureLoaded()) return
         val newRef = MpvNativeHelper.newGlobalRef(surface)
@@ -364,6 +392,7 @@ class PlayerController(
                 MpvNativeHelper.deleteGlobalRef(oldRef)
             }
         } else {
+            VeloxLog.warn("surface attach failed")
             MpvNativeHelper.deleteGlobalRef(newRef)
         }
     }
@@ -413,6 +442,7 @@ class PlayerController(
                 }
                 return@execute
             }
+            if (surfaceGlobalRef == 0L) surfaces.current?.let(::attachSurfaceOnControl)
             runCatching { activeSession.setPicture(restoredPicture.toFfi()) }
             if (!restoredSound.isDefault) {
                 runCatching { activeSession.setSound(restoredSound.toFfi()) }
@@ -916,7 +946,9 @@ class PlayerController(
             runCatching { session?.previewEnd() }
             runCatching { session?.setSubtitlesHidden(false) }
             runCatching { session?.stop() }
-            runCatching { session?.flush() }
+            // Off this thread: a surface release queued behind this must not wait for the write.
+            val stopped = session
+            scope.launch { runCatching { stopped?.flush() } }
         }
     }
 
@@ -947,12 +979,7 @@ class PlayerController(
         session?.let { return it }
         FontConfigSetup.ensureConfigured(appContext)
         if (!MpvNativeHelper.ensureLoaded()) return null
-        var initialRef = 0L
         return try {
-            val surface = pendingSurface
-            if (surface != null) {
-                initialRef = MpvNativeHelper.newGlobalRef(surface)
-            }
             val baseConfig = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
             val config = if (preferAudioPassthrough) {
                 baseConfig.copy(audioMode = FfiAudioOutputMode.PASSTHROUGH)
@@ -965,23 +992,46 @@ class PlayerController(
                 config = config,
                 listener = listener,
                 cacheDir = cacheDir,
-                initialWid = initialRef.takeIf { it != 0L },
-                debugLogs = false,
+                initialWid = null,
+                debugLogs = BuildConfig.DIAGNOSTICS,
                 library = lib,
             )
-            surfaceGlobalRef = initialRef
-            initialRef = 0L
             val startPolicy = currentPreviewPolicy()
             sentPreviewPolicy = startPolicy
             runCatching { created.setPreviewListener(previewListener) }
             runCatching { created.setPreviewPolicy(startPolicy) }
             session = created
+            val surface = surfaces.current
+            if (surface != null) {
+                attachSurfaceOnControl(surface)
+            } else {
+                // Until a surface arrives the picture goes to the null output. Left on
+                // the default output, which cannot open without a window, a file that
+                // loads first would stay without video.
+                runCatching { created.detachWindow() }
+            }
             created
         } catch (_: Throwable) {
-            if (initialRef != 0L) {
-                MpvNativeHelper.deleteGlobalRef(initialRef)
-            }
+            VeloxLog.warn("player session could not be created")
             null
+        }
+    }
+
+    /** Decoder in use and dropped frames, for debug and trial builds. */
+    private fun logPlayback() {
+        val active = session ?: return
+        if (!_uiState.value.isPlaying) return
+        runCatching {
+            val decoder = active.getPropertyString("hwdec-current") ?: "none"
+            if (decoder != loggedDecoder) {
+                loggedDecoder = decoder
+                VeloxLog.info("hwdec-current=$decoder")
+            }
+            if (dropLog.allow(SystemClock.elapsedRealtime())) {
+                val decoded = active.getPropertyString("decoder-frame-drop-count")
+                val shown = active.getPropertyString("frame-drop-count")
+                VeloxLog.info("dropped frames: decoder=$decoded display=$shown")
+            }
         }
     }
 

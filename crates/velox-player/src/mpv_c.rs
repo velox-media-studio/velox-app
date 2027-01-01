@@ -808,6 +808,7 @@ impl MpvCBridge {
                         let level = cstr_lossy(msg.level);
                         let text = cstr_lossy(msg.text);
                         tracing::debug!(prefix, level, message = text.trim(), "libmpv");
+                        crate::mpv_log::forward(&level, &prefix, &text);
                     }
                 }
                 MPV_EVENT_START_FILE => {
@@ -966,6 +967,7 @@ impl MpvBridge for MpvCBridge {
             if rc < 0 {
                 return Err(self.error_string(rc));
             }
+            crate::mpv_log::set_enabled(self.debug_logs);
             if self.debug_logs {
                 if let Some(req_logs) = self.syms.mpv_request_log_messages {
                     let _ = unsafe { req_logs(handle, c"warn".as_ptr()) };

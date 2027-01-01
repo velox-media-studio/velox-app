@@ -111,5 +111,7 @@ jobs:
         run: python3 apps/android/build.py check-tv --jobs 4
       - name: Android debug APK
         run: python3 apps/android/build.py debug --jobs 4
+      # No native libraries are built in this job: this checks Kotlin and R8 only,
+      # and the APK it writes cannot play.
       - name: Android release APK
-        run: python3 apps/android/build.py release --jobs 4
+        run: python3 apps/android/build.py release --jobs 4 --without-core-libraries
