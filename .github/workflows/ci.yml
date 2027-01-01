@@ -25,8 +25,58 @@ env:
   VELOX_TEST_LIMIT_SECS: "180"
 
 jobs:
+  changes:
+    name: Detect changed areas
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    outputs:
+      rust: ${{ steps.filter.outputs.rust }}
+      apple: ${{ steps.filter.outputs.apple }}
+      swift_core: ${{ steps.filter.outputs.swift_core }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify changed paths
+        id: filter
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "rust=true" >> "$GITHUB_OUTPUT"
+            echo "apple=true" >> "$GITHUB_OUTPUT"
+            echo "swift_core=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          base="${{ github.event.pull_request.base.sha }}"
+          head="${{ github.event.pull_request.head.sha }}"
+          changed="$(git diff --name-only "${base}...${head}")"
+          echo "Changed files:"
+          echo "$changed"
+
+          rust=false
+          apple=false
+          swift_core=false
+
+          if echo "$changed" | grep -qE '^(crates/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
+            rust=true
+          fi
+          if echo "$changed" | grep -qE '^(iosApp/|\.github/workflows/ci\.yml$)'; then
+            apple=true
+          fi
+          if echo "$changed" | grep -qE '^(iosApp/|crates/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
+            swift_core=true
+          fi
+
+          echo "rust=$rust" >> "$GITHUB_OUTPUT"
+          echo "apple=$apple" >> "$GITHUB_OUTPUT"
+          echo "swift_core=$swift_core" >> "$GITHUB_OUTPUT"
+
   lint:
     name: Lint (ubuntu-24.04-arm)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
     steps:
@@ -36,16 +86,9 @@ jobs:
       - name: Install Rust components
         run: rustup component add rustfmt clippy
       - name: Cache cargo
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-
+          key: lint
       - name: Check formatting
         run: cargo fmt --all --check
       - name: Clippy
@@ -64,28 +107,38 @@ jobs:
 
   test:
     name: Test (ubuntu-24.04-arm)
+    needs: changes
+    if: needs.changes.outputs.rust == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 20
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Install lld and cargo-nextest
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lld
+          version=0.9.155
+          archive="cargo-nextest-${version}-aarch64-unknown-linux-gnu.tar.gz"
+          sha256="5465383920850ab756b0f60e7fabac597413be404d0dc06eb1019553d8f579e5"
+          curl -fsSL -o "/tmp/${archive}" "https://github.com/nextest-rs/nextest/releases/download/cargo-nextest-${version}/${archive}"
+          echo "${sha256}  /tmp/${archive}" | sha256sum -c -
+          tar -xzf "/tmp/${archive}" -C /tmp
+          install -m 0755 /tmp/cargo-nextest "$HOME/.cargo/bin/cargo-nextest"
       - name: Cache cargo
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-
+          key: test
       - name: Test
-        run: cargo test --workspace --locked
+        run: cargo nextest run --workspace --locked --profile ci
 
   apple-logic:
     name: Apple logic tests (ubuntu-24.04-arm)
+    needs: changes
+    if: needs.changes.outputs.apple == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 15
     steps:
@@ -96,6 +149,13 @@ jobs:
         run: |
           swift --version
           python3 --version
+      - name: Cache Swift build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: iosApp/.build
+          key: ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-${{ hashFiles('iosApp/Package.swift') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-
       - name: Test the string catalog converter
         run: python3 -m unittest discover -s iosApp/scripts
       - name: Generate strings
@@ -105,8 +165,12 @@ jobs:
 
   swift-core:
     name: Swift tests with the core (ubuntu-24.04-arm)
+    needs: changes
+    if: needs.changes.outputs.swift_core == 'true'
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 30
+    env:
+      RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
@@ -116,20 +180,20 @@ jobs:
           swift --version
           cargo --version
       - name: Cache cargo
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
+          key: swift-core
+      - name: Cache Swift core build
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: iosApp/.core-test/build
+          key: ${{ runner.os }}-${{ runner.arch }}-swift-core-build-${{ hashFiles('iosApp/Package.swift') }}
           restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-
-      - name: Install Samba and Apache
+            ${{ runner.os }}-${{ runner.arch }}-swift-core-build-
+      - name: Install lld, Samba and Apache
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq samba samba-common-bin apache2
+          sudo apt-get install -y -qq --no-install-recommends lld samba samba-common-bin apache2
       - name: Start the test servers
         run: scripts/start-live-servers.sh "$RUNNER_TEMP/velox-live"
       - name: Test the Swift core layer against the Rust core and real servers
