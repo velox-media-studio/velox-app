@@ -223,6 +223,7 @@ fn direct_fallback(group: &MatchGroup, now: i64) -> Option<ResolvedGroup> {
             needs_completion: true,
             season_writes: Vec::new(),
             episode_scrapes,
+            by_name: None,
         }),
         review,
         disconnect_auto_files,

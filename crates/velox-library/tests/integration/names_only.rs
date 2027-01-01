@@ -449,6 +449,69 @@ async fn later_scans_keep_ids_and_progress() {
     assert_eq!(library.counts(), (counts.0 - 1, counts.1));
 }
 
+/// Season folders as they often come: the first with the show's year, the
+/// second with its own, the third with none.
+const SEASONS: [&str; 3] = [
+    "Copper Kite S01 2019/Copper.Kite.S01E01.mkv",
+    "Copper Kite S02 2021/Copper.Kite.S02E01.mkv",
+    "Copper Kite S03/Copper.Kite.S03E01.mkv",
+];
+
+#[tokio::test]
+async fn seasons_with_their_own_years_are_one_show_in_either_order() {
+    for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]] {
+        let mut library = Library::new(Tree::default());
+        let mut seen: Vec<(&str, u64, (Option<u64>, Vec<u64>))> = Vec::new();
+        for index in order {
+            let path = SEASONS[index];
+            library.tree.add(path);
+            library.scan().await;
+            let file = library.file_id(path);
+            library.db.mark_file_watched(file, true).unwrap();
+            seen.push((path, file, library.links()[&file].clone()));
+        }
+        // A season added later joins the same show.
+        let fourth = "Copper Kite S04 2025/Copper.Kite.S04E01.mkv";
+        library.tree.add(fourth);
+        library.scan().await;
+
+        assert_eq!(library.counts(), (0, 1), "{order:?}");
+        for (season, path) in SEASONS.iter().chain([&fourth]).enumerate() {
+            assert_eq!(
+                library.of(path),
+                expected(Episode("Copper Kite", Some(2019), season as u32 + 1, &[1])),
+                "{order:?}"
+            );
+        }
+        for (path, file, link) in seen {
+            assert_eq!(library.file_id(path), file, "{order:?}");
+            assert_eq!(library.links()[&file], link, "{order:?}");
+            let progress = library.db.get_file_progress(file).unwrap().unwrap();
+            assert!(progress.watched, "{order:?}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn shows_of_one_name_and_different_years_stay_apart() {
+    let old = "Stone Harbor (1978)/Season 1/Stone Harbor S01E01.mkv";
+    let new = "Stone Harbor (2004)/Season 1/Stone Harbor S01E01.mkv";
+    for order in [[old, new], [new, old]] {
+        let mut library = Library::new(Tree::default());
+        for path in order {
+            library.tree.add(path);
+            library.scan().await;
+        }
+        assert_eq!(library.counts(), (0, 2));
+        // A later season that names one of the two years goes to that one.
+        let later = "Stone Harbor (2004)/Season 2/Stone Harbor S02E01.mkv";
+        library.tree.add(later);
+        library.scan().await;
+        assert_eq!(library.show_id(later), library.show_id(new));
+        assert_ne!(library.show_id(old), library.show_id(new));
+    }
+}
+
 #[tokio::test]
 async fn one_title_from_two_sources_is_one_item() {
     let first = Library::new(Tree::of(&[

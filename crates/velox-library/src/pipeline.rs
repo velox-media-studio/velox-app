@@ -335,7 +335,6 @@ impl LibraryPipeline {
         *guard = client;
     }
 
-    /// The metadata client in use, for requests the user waits for.
     /// A library built from names is not missing a key, so it reports none.
     fn reported_status(&self, status: TmdbStatus) -> TmdbStatus {
         if self.options.library_from_names && status == TmdbStatus::NotConfigured {
@@ -345,6 +344,7 @@ impl LibraryPipeline {
         }
     }
 
+    /// The metadata client in use, for requests the user waits for.
     pub fn current_tmdb(&self) -> Option<TmdbClient> {
         match self.tmdb.read() {
             Ok(guard) => guard.clone(),

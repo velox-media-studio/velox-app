@@ -889,6 +889,48 @@ fn insert_movie(
     Ok(id)
 }
 
+/// A show known by its names: one with the same title and year, or else the
+/// only one of that title without external ids, as long as either side has no
+/// year. Later seasons often carry their own year or none.
+fn find_named_show(
+    conn: &Connection,
+    scrape: &ShowScrape,
+    by_name: crate::ShowByName,
+    file_ids: &[u64],
+    origin: MatchOrigin,
+) -> Result<Option<u64>, StorageError> {
+    if by_name.season_year.is_some() {
+        let dated = ShowScrape {
+            year: by_name.season_year,
+            ..scrape.clone()
+        };
+        if let Some(id) = find_show_identity(conn, &dated, file_ids, origin)? {
+            return Ok(Some(id));
+        }
+    }
+    if let Some(id) = find_show_identity(conn, scrape, file_ids, origin)? {
+        return Ok(Some(id));
+    }
+    let key = normalize_search(&scrape.title);
+    if key.is_empty() {
+        return Ok(None);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT id, year FROM shows
+         WHERE title_search = ?1 AND tmdb_id IS NULL AND imdb_id IS NULL
+         LIMIT 2",
+    )?;
+    let found = stmt
+        .query_map(params![key], |row| {
+            Ok((row.get::<_, i64>(0)?, row.get::<_, Option<i64>>(1)?))
+        })?
+        .collect::<Result<Vec<_>, _>>()?;
+    Ok(match found.as_slice() {
+        [(id, year)] if year.is_none() || scrape.year.is_none() => Some(*id as u64),
+        _ => None,
+    })
+}
+
 fn insert_show(
     conn: &Connection,
     scrape: &ShowScrape,

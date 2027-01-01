@@ -11,7 +11,7 @@ use velox_metadata::{
     is_number_title, NfoRootKind, Numbering, TitleOrigin,
 };
 use velox_model::library::{ReviewReason, ReviewTarget, ShowFile};
-use velox_storage::GroupLinkWrite as GroupWrite;
+use velox_storage::{GroupLinkWrite as GroupWrite, ShowByName};
 
 pub(super) fn resolve_by_name(group: &MatchGroup, now: i64) -> ResolvedGroup {
     let pending: Vec<&GroupFile> = group.files.iter().filter(|item| item.is_pending).collect();
@@ -206,7 +206,8 @@ fn link_show(
     if scrape.title.trim().is_empty() {
         scrape.title = title;
     }
-    scrape.year = scrape.year.or(year);
+    let nfo_year = scrape.year;
+    scrape.year = nfo_year.or(year);
     let mut files = Vec::new();
     let mut episode_scrapes = Vec::new();
     let mut rejected = Vec::new();
@@ -254,12 +255,24 @@ fn link_show(
         review.file_ids = rejected.clone();
         review
     });
+    // In `Title S02 2021` the year is the season's, not the show's.
+    let later_season = files
+        .iter()
+        .map(|file| file.season_number)
+        .filter(|season| *season > 0)
+        .min()
+        .is_some_and(|season| season >= 2);
+    let mut season_year = None;
+    if later_season && nfo_year.is_none() {
+        season_year = scrape.year.take();
+    }
     let write = (!files.is_empty()).then_some(GroupWrite::LinkShow {
         files,
         scrape,
         needs_completion: true,
         season_writes: Vec::new(),
         episode_scrapes,
+        by_name: Some(ShowByName { season_year }),
     });
     ResolvedGroup {
         write,
