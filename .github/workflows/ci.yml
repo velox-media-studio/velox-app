@@ -62,7 +62,7 @@ jobs:
           if echo "$changed" | grep -qE '^(crates/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
-          if echo "$changed" | grep -qE '^(iosApp/|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(iosApp/|i18n/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
             apple=true
           fi
           if echo "$changed" | grep -qE '^(iosApp/|crates/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
@@ -156,6 +156,10 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-${{ hashFiles('iosApp/Package.swift') }}
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-apple-logic-swift-
+      - name: Check cross-platform i18n catalog
+        run: |
+          python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
+          python3 scripts/i18n.py check
       - name: Test the string catalog converter
         run: python3 -m unittest discover -s iosApp/scripts
       - name: Generate strings

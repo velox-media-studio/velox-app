@@ -4,16 +4,70 @@
     "NSLocalNetworkUsageDescription": {
       "extractionState": "manual",
       "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Um dein NAS und freigegebene Ordner im Heimnetzwerk zu finden und zu verbinden."
+          }
+        },
         "en": {
           "stringUnit": {
             "state": "translated",
             "value": "To find and connect to your NAS and shared folders at home."
           }
         },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para buscar y conectarse a tu NAS y carpetas compartidas en casa."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour détecter votre NAS et vos dossiers partagés sur votre réseau domestique et vous y connecter."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Per trovare e connettersi al NAS e alle cartelle condivise sulla rete locale."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自宅のNASや共有フォルダを検出して接続するために使用します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "집에 있는 NAS 및 공유 폴더를 찾아 연결하는 데 사용됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para encontrar e conectar-se ao seu NAS e a pastas compartilhadas na rede local."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Для поиска и подключения к вашим NAS и общим папкам в домашней сети."
+          }
+        },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
             "value": "用来找到并连接家里的 NAS 和共享文件夹。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用於探索並連線至您家中的 NAS 與共享資料夾。"
           }
         }
       }
