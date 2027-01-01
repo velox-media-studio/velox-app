@@ -161,4 +161,30 @@ struct PlaybackPacingTests {
         #expect(rows.count == 1)
         #expect(try JSONDecoder().decode(PlaybackRecordLine.self, from: Data(rows[0].utf8)) == line)
     }
+
+    @Test func theRecordSaysWhatHappensToHdr() throws {
+        for name in [
+            "video-params/gamma", "video-params/primaries", "video-params/sig-peak",
+            "video-target-params/gamma", "video-target-params/primaries",
+        ] {
+            #expect(PlaybackRecordRules.properties.contains(name))
+        }
+        var line = PlaybackRecordLine()
+        line.screenPotentialEDR = 2
+        line.screenCurrentEDR = 1.5
+        line.hdrTag = "lit"
+        let read = try JSONDecoder().decode(PlaybackRecordLine.self, from: JSONEncoder().encode(line))
+        #expect(read == line)
+    }
+
+    @Test func theRecordedBadgeFollowsThePlayerPage() {
+        func tag(_ source: Bool, _ output: Bool?, _ screen: Bool) -> String {
+            PlaybackRecordRules.hdrTag(sourceIsHdr: source, outputIsHdr: output, screenShowsHdr: screen)
+        }
+        #expect(tag(false, true, true) == "none")
+        #expect(tag(true, nil, true) == "pending")
+        #expect(tag(true, true, true) == "lit")
+        #expect(tag(true, true, false) == "converted")
+        #expect(tag(true, false, true) == "converted")
+    }
 }
