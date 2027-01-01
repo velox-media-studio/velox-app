@@ -86,6 +86,8 @@ final class SourceDetailModel {
     var isServer: Bool { source?.kind.isMediaServer == true }
 
     func load() async {
+        // What the source is decides what to read; the list may not be here yet.
+        if source == nil { await store.reload() }
         rules = try? await setup.libraryFolders(source: id)
         guard isServer else { return }
         serverFailure = await setup.serverFailure(source: id)

@@ -29,20 +29,22 @@ struct AddSourceFoldersView: View {
                     .padding(.top, 14)
                     .accessibilityIdentifier("addError")
             }
-            Button {
-                model.save(includingFolders: true)
-            } label: {
-                HStack(spacing: 8) {
-                    if model.isSaving { ProgressView().controlSize(.small) }
-                    Text(verbatim: model.repicking ? settings("folders.save")
-                        : model.picksLibraries ? strings.addLibraries(model.pickedCount)
-                        : strings.startScan(model.pickedCount))
+            if model.showsAddButton {
+                Button {
+                    model.save(includingFolders: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.isSaving { ProgressView().controlSize(.small) }
+                        Text(verbatim: model.repicking ? settings("folders.save")
+                            : model.picksLibraries ? strings.addLibraries(model.pickedCount)
+                            : strings.startScan(model.pickedCount))
+                    }
                 }
+                .buttonStyle(AddSourceButtonStyle())
+                .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
+                .padding(.top, 14)
+                .accessibilityIdentifier("addStartScan")
             }
-            .buttonStyle(AddSourceButtonStyle())
-            .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
-            .padding(.top, 14)
-            .accessibilityIdentifier("addStartScan")
             if !model.repicking {
                 Button(strings("folders.skip")) { model.save(includingFolders: false) }
                     .buttonStyle(AddSourceButtonStyle(kind: .quiet))

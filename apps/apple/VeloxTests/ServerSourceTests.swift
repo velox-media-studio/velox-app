@@ -80,4 +80,37 @@ private func defaults() -> UserDefaults {
         #expect(model.problem == nil)
         model.discard()
     }
+
+    private func detail(_ caseName: String) -> SourceDetailModel {
+        let sources = SampleSourcesClient(caseName: caseName)
+        return SourceDetailModel(
+            id: SampleSourcesClient.jellyfinID, store: SourcesStore(client: sources),
+            setup: SampleSourceSetupClient(sources: sources), locale: Locale(identifier: "en"))
+    }
+
+    @Test func librariesAreNamedEvenBeforeTheSourcesAreListed() async {
+        let model = detail("settings")
+        await model.load()
+        #expect(model.folderName(SampleServer.movies) == "电影")
+    }
+
+    @Test func aMovedServerGivesItsNewAddressInSettings() async {
+        let model = detail("settings-server-moved")
+        await model.load()
+        #expect(model.serverFailure == .addressChanged(address: "https://192.168.1.31:8920"))
+    }
+
+    @Test func nothingIsOfferedToAddWithoutAUsableLibrary() async {
+        let sources = SampleSourcesClient(caseName: "default")
+        let model = SourceSetupModel(client: SampleSourceSetupClient(sources: sources))
+        model.chooseMediaServer()
+        model.address = "192.168.1.38:8096"
+        model.username = "guest"
+        model.connect()
+        await model.connectTask?.value
+        for _ in 0..<300 where model.showsAddButton { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(model.hasNoUsableLibrary)
+        #expect(!model.showsAddButton)
+        model.discard()
+    }
 }

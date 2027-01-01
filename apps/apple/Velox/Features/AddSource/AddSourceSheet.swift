@@ -87,7 +87,7 @@ struct AddSourceSheet: View {
         .onAppear { app.openSourceSheets += 1 }
         .onDisappear { app.openSourceSheets -= 1 }
         #if os(macOS)
-        .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
+        .frame(width: 560, height: min(max(contentHeight + 76, 320), model.page == .folders ? 760 : 680))
         #else
         // A centered window keeps the height it opened with, so it cannot
         // follow the pages. This is tall enough for the folder list.

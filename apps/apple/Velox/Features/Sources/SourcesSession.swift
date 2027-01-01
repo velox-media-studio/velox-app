@@ -375,6 +375,8 @@ final class SourcesSession {
     }
 
     func checkServer(_ source: UInt64) async {
+        // A page opened right at launch can ask before the sources are listed.
+        if store.state.source(source) == nil { await store.reload() }
         guard isServer(source), let setupClient else { return }
         serverFailures[source] = await setupClient.serverFailure(source: source)
     }

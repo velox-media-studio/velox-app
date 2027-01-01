@@ -213,6 +213,9 @@ final class SourceSetupModel {
         return folders.allSatisfy(\.locked)
     }
 
+    /// There is nothing to add when a server has no library that can be played.
+    var showsAddButton: Bool { !hasNoUsableLibrary }
+
     /// Signs in at the address the server says it moved to.
     func useNewAddress() {
         guard case .addressChanged(let moved) = problem else { return }

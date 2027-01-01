@@ -22,4 +22,15 @@ struct ServerPageTests {
         await session.resolveNames(season)
         #expect(session.location(of: season) == "书房 Jellyfin / 剧集 / 第七个信号 / 第 1 季")
     }
+
+    @Test func aMovedServerIsKnownToAPageOpenedAtLaunch() async {
+        let defaults = UserDefaults(suiteName: "server-page-tests-\(UUID().uuidString)")!
+        let client = SampleSourcesClient(caseName: "server-moved")
+        let session = SourcesSession(
+            client: client, preferences: SourcePreferences(defaults: defaults), locale: Locale(identifier: "en"))
+        session.setupClient = SampleSourceSetupClient(sources: client)
+        await session.checkServer(SampleSourcesClient.jellyfinID)
+        #expect(session.serverFailures[SampleSourcesClient.jellyfinID]
+            == .addressChanged(address: "https://192.168.1.31:8920"))
+    }
 }
