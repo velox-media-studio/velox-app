@@ -84,10 +84,12 @@ nonisolated enum CoreLaunch {
     static func opensCore(arguments: [String], environment: [String: String]) -> Bool {
         if environment.keys.contains(where: { $0.hasPrefix("XCTest") }) { return false }
         let sample: Set<String> = ["-snapshot", "-snapshotSize", "-playFile"]
-        // Only holds the player's controls on screen, for tests on real sources.
+        // These hold the player's controls on screen or pick a preferences store,
+        // for tests on real sources.
+        let onRealSources: Set<String> = ["-veloxKeepControls", "-uiPrefs", "-uiKeepPrefs"]
         return !arguments.contains { argument in
-            argument.hasPrefix("-ui") || argument.hasPrefix("-velox") && argument != "-veloxKeepControls"
-                || sample.contains(argument)
+            !onRealSources.contains(argument)
+                && (argument.hasPrefix("-ui") || argument.hasPrefix("-velox") || sample.contains(argument))
         }
     }
 }

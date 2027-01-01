@@ -25,6 +25,25 @@ extension FfiPictureSettings {
     }
 }
 
+extension FfiSoundSettings {
+    init(_ choice: SoundChoice) {
+        self.init(boostPercent: UInt32(choice.boost), nightMode: choice.night, equalizer: choice.equalizer)
+    }
+}
+
+extension FfiSubtitleStyle {
+    init(_ choice: SubtitleChoice) {
+        let background: FfiSubtitleBackground = switch choice.backing {
+        case .none: .none
+        case .translucent: .translucent
+        case .black: .black
+        }
+        self.init(
+            font: choice.face.family, sizePercent: UInt32(choice.size), lift: UInt32(choice.position),
+            color: choice.color, outline: choice.playerOutline, background: background)
+    }
+}
+
 extension PictureChoice {
     init(_ settings: FfiPictureSettings) {
         self.init()
@@ -63,12 +82,62 @@ extension PlayerModel {
     }
 
     /// Puts text subtitles under the picture or on it, at a share of their size.
-    public func placeSubtitles(belowPicture: Bool, pictureOnTop: Bool, scalePercent: UInt32) {
+    /// `minLift` keeps them clear of the controls.
+    public func placeSubtitles(belowPicture: Bool, pictureOnTop: Bool, scalePercent: UInt32, minLift: Double = 0) {
         let wanted = FfiSubtitlePlacement(
-            belowPicture: belowPicture, scalePercent: scalePercent, pictureOnTop: pictureOnTop)
+            belowPicture: belowPicture, scalePercent: scalePercent, pictureOnTop: pictureOnTop, minLift: minLift)
         guard wanted != subtitlePlacement else { return }
         subtitlePlacement = wanted
         engine?.perform { try? $0.setSubtitlePlacement(placement: wanted) }
+    }
+
+    /// Changes the sound, remembers it and sends the whole group, not more
+    /// often than a drag needs.
+    public func setSound(_ change: (inout SoundChoice) -> Void) {
+        var wanted = sound
+        change(&wanted)
+        guard wanted != sound else { return }
+        sound = wanted
+        soundStore.choice = wanted
+        switch soundGate.changed(at: ProcessInfo.processInfo.systemUptime) {
+        case .send: sendSound()
+        case .wait(let seconds):
+            DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.soundGate.due(at: ProcessInfo.processInfo.systemUptime)
+                    self.sendSound()
+                }
+            }
+        case .covered: break
+        }
+    }
+
+    private func sendSound() {
+        let settings = FfiSoundSettings(sound)
+        engine?.perform { try? $0.setSound(sound: settings) }
+    }
+
+    /// Changes the look of text subtitles and remembers it.
+    public func setSubtitleStyle(_ change: (inout SubtitleChoice) -> Void) {
+        var wanted = subtitleStyle
+        change(&wanted)
+        guard wanted != subtitleStyle else { return }
+        subtitleStyle = wanted
+        subtitleStore.choice = wanted
+        let style = FfiSubtitleStyle(wanted)
+        engine?.perform { try? $0.setSubtitleStyle(style: style) }
+    }
+
+    /// Jumps to the line before or after this one.
+    public func jumpToSubtitleLine(back: Bool) {
+        engine?.perform { session in
+            if back {
+                try? session.previousSubtitleLine()
+            } else {
+                try? session.nextSubtitleLine()
+            }
+        }
     }
 
     /// Takes what is remembered for another item.

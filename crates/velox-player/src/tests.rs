@@ -232,6 +232,42 @@ fn the_picture_can_stay_on_top_with_the_subtitles_on_it() {
 }
 
 #[test]
+fn controls_lift_subtitles_without_lowering_the_users_position() {
+    let position = |lift, min_lift| {
+        let style = SubtitleStyle {
+            lift,
+            ..Default::default()
+        };
+        let placement = SubtitlePlacement {
+            min_lift,
+            ..Default::default()
+        };
+        let picture = PictureSettings::default();
+        let properties = placed_properties(&picture, &style, placement, "font", false);
+        let mut found = properties.iter().filter(|(n, _)| *n == "sub-pos");
+        let value = found.next().map(|(_, v)| v.clone()).unwrap();
+        assert!(found.next().is_none(), "sub-pos is set twice");
+        value
+    };
+    assert_eq!(position(0, 0.0), "100");
+    assert_eq!(position(0, 30.5), "69.5");
+    assert_eq!(position(40, 30.0), "60");
+    assert_eq!(position(10, 30.0), "70");
+    for (min_lift, valid) in [
+        (100.0, true),
+        (100.5, false),
+        (-1.0, false),
+        (f64::NAN, false),
+    ] {
+        let placement = SubtitlePlacement {
+            min_lift,
+            ..Default::default()
+        };
+        assert_eq!(placement.invalid_field().is_none(), valid, "{min_lift}");
+    }
+}
+
+#[test]
 fn reset_on_next_file_resets_aid_and_sid() {
     let opts = PlayerConfig::for_platform(PlayerPlatform::Linux).to_mpv_options();
     assert_eq!(
