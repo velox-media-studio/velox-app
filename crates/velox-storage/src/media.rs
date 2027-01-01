@@ -747,12 +747,18 @@ fn find_movie_by_original_title(
     let Some(year) = scrape.year else {
         return Ok(None);
     };
+    if !same_file::any_server(conn)? {
+        return Ok(None);
+    }
     let title = title_search_text(&scrape.title);
     let original = non_empty(scrape.original_title.as_deref()).map(title_search_text);
-    let mut stmt = conn.prepare(
+    let mut stmt = conn.prepare_cached(
+        // Two selects, so that each uses its index.
         "SELECT id, tmdb_id, imdb_id FROM movies
-         WHERE year = ?1
-           AND ((?2 != '' AND original_search = ?2) OR (?3 != '' AND title_search = ?3))
+         WHERE original_search = ?2 AND year = ?1 AND ?2 != ''
+         UNION
+         SELECT id, tmdb_id, imdb_id FROM movies
+         WHERE title_search = ?3 AND year = ?1 AND ?3 != ''
          ORDER BY id ASC",
     )?;
     let rows = stmt.query_map(

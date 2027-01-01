@@ -22,6 +22,18 @@ fn base_name(locator: &str) -> &str {
     locator.rsplit('/').next().unwrap_or(locator)
 }
 
+/// Whether there is a media server to share a file with. Without one the
+/// rules for the same file do not run, so a library of folders does no more
+/// work than before.
+pub(super) fn any_server(conn: &Connection) -> Result<bool, StorageError> {
+    Ok(conn
+        .prepare_cached(&format!(
+            "SELECT EXISTS (SELECT 1 FROM sources
+                            WHERE kind IN {SERVER_KINDS} AND removed_at_epoch_sec IS NULL)"
+        ))?
+        .query_row([], |row| row.get(0))?)
+}
+
 /// Present files of one size, of media servers or of every other source.
 fn of_size(
     conn: &Connection,
@@ -64,6 +76,9 @@ pub(super) fn elsewhere(
 /// The same files as these, across the line between servers and other sources.
 fn counterparts(conn: &Connection, file_ids: &[u64]) -> Result<Vec<u64>, StorageError> {
     let mut found = Vec::new();
+    if !any_server(conn)? {
+        return Ok(found);
+    }
     for file_id in file_ids {
         let file: Option<(bool, i64, String, String)> = conn
             .prepare_cached(&format!(
@@ -85,10 +100,14 @@ fn counterparts(conn: &Connection, file_ids: &[u64]) -> Result<Vec<u64>, Storage
         if size == 0 {
             continue;
         }
+        let servers = of_size(conn, size, true)?;
+        if servers.is_empty() {
+            continue;
+        }
         let mine = folded(base_name(&locator));
         let alone = size >= MIN_SIZE_WITHOUT_NAME && of_size(conn, size, false)?.len() == 1;
         found.extend(
-            of_size(conn, size, true)?
+            servers
                 .into_iter()
                 .filter(|(_, _, name)| {
                     if name.is_empty() {
