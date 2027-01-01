@@ -1,8 +1,8 @@
 use std::sync::Mutex;
 use std::time::Instant;
 
-use velox_metadata::parse_folder;
 use velox_model::library::FolderKind;
+use velox_naming::parse_folder;
 
 static PERF_LOCK: Mutex<()> = Mutex::new(());
 

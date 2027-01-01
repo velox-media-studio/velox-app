@@ -2,8 +2,8 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use velox_metadata::{parse_folder, Confidence, Numbering, ParsedKind, ParsedMedia};
 use velox_model::library::FolderKind;
+use velox_naming::{parse_folder, Confidence, Numbering, ParsedKind, ParsedMedia};
 
 #[derive(Debug, Clone)]
 struct FileExpectation {

@@ -1,10 +1,10 @@
-use crate::adjust::{
+use velox_player::adjust::{
     placed_properties, PictureSettings, SubtitlePlacement, SubtitleStyle, VideoFit,
 };
-use crate::config::{
+use velox_player::config::{
     platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform,
 };
-use crate::state::*;
+use velox_player::state::*;
 
 const TRACK_JSON: &str = r#"[
   {"id":1,"type":"video","codec":"hevc","codec-profile":"Main 10","selected":true,

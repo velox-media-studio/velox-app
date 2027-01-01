@@ -1,5 +1,5 @@
 #![allow(dead_code)]
-use velox_metadata::Numbering;
+use velox_naming::Numbering;
 
 pub const TITLES: [&str; 20] = [
     "星海邮局",
