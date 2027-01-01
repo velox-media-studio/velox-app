@@ -898,6 +898,8 @@ impl<R: Clone> SessionCore<R> {
         self.leave_end();
         let command = self.send(PlayerCommand::Seek { target, mode }, Sent::Seek);
         if let Some(attempt) = self.attempt.as_mut() {
+            // The user moved, so where it ends up is theirs to save.
+            attempt.saved_at_rest = None;
             attempt.seek = Some(PendingSeek {
                 command,
                 target_ms,

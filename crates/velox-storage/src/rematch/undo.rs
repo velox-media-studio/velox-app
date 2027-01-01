@@ -29,6 +29,8 @@ pub struct RematchUndo {
     files: Vec<Vec<Value>>,
     people: Rows,
     mark: String,
+    /// The sync records the change wrote.
+    pub(super) records: Vec<crate::sync::Written>,
 }
 
 impl std::fmt::Debug for RematchUndo {
@@ -91,7 +93,7 @@ fn selections(scope: &Scope) -> Vec<(&'static str, String)> {
 
 fn read(conn: &Connection, sql: &str) -> Result<(Vec<String>, Vec<Vec<Value>>), StorageError> {
     let mut stmt = conn.prepare(sql)?;
-    let columns: Vec<String> = stmt.column_names().into_iter().map(String::from).collect();
+    let columns: Vec<String> = stmt.column_names().map(String::from).collect();
     let width = columns.len();
     let rows = stmt
         .query_map([], |row| (0..width).map(|i| row.get(i)).collect())?
@@ -224,6 +226,7 @@ impl Before {
             files: self.files,
             people: self.people,
             mark,
+            records: Vec::new(),
         })
     }
 }
@@ -234,6 +237,14 @@ pub(super) fn restore(conn: &Connection, undo: &RematchUndo) -> Result<bool, Sto
     if mark(conn, &undo.scope)? != undo.mark {
         return Ok(false);
     }
+    // The rows come back as they were, times included: nothing here is a
+    // choice the user makes or drops now.
+    crate::sync::muted(conn, || put_back(conn, undo))?;
+    crate::sync::take_back(conn, &undo.records)?;
+    Ok(true)
+}
+
+fn put_back(conn: &Connection, undo: &RematchUndo) -> Result<(), StorageError> {
     let credited_now = ids(conn, &credited(&undo.scope, "person_id"))?;
     // Children first; images and credits before the seasons and episodes
     // their conditions look through.
@@ -292,7 +303,7 @@ pub(super) fn restore(conn: &Connection, undo: &RematchUndo) -> Result<bool, Sto
             insert(conn, rows)?;
         }
     }
-    Ok(true)
+    Ok(())
 }
 
 /// Puts back the people who are gone. Returns new ids for those whose old id

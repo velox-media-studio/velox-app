@@ -66,9 +66,9 @@ struct PlayerPanel: View {
                         switch shownKind {
                         case .speed: speed
                         case .tabs(.picture):
-                            PlayerPicturePanel(model: model, locale: locale, columns: sheet == .pad)
+                            PlayerPicturePanel(model: model, page: page, locale: locale, columns: sheet == .pad)
                         case .tabs(.audio):
-                            PlayerSoundPanel(model: model, locale: locale, columns: sheet == .pad)
+                            PlayerSoundPanel(model: model, page: page, locale: locale, columns: sheet == .pad)
                         case .tabs(.subtitles):
                             PlayerSubtitlePanel(
                                 model: model, page: page, locale: locale, secondSubtitle: $secondSubtitle,

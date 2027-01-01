@@ -28,6 +28,7 @@ mod selection;
 mod set_aside;
 mod sort;
 mod sources;
+mod sync;
 mod tracks;
 mod util;
 mod variants;
@@ -48,12 +49,16 @@ pub use rematch::{
 pub use search::SearchTicket;
 pub use sort::natural_sort_key;
 pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
+pub use sync::{
+    SentRecord, StoredRecord, SyncChange, SyncDevice, SyncHook, SyncOutcome, SyncRecord,
+    SyncSummary, SyncSwitches, SyncedCredential,
+};
 
 #[cfg(test)]
 mod tests;
 
 use crate::util::current_revision;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{config::DbConfig, Connection, OpenFlags};
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -143,20 +148,46 @@ impl DerefMut for WriteConn<'_> {
 
 impl Drop for WriteConn<'_> {
     fn drop(&mut self) {
-        let revision = {
+        const SLOW_DROP_MS: u128 = 100;
+        let started = std::time::Instant::now();
+        let (revision, sync) = {
             let guard = self.guard.take();
-            guard.as_ref().and_then(|connection| {
-                // Rows changed while the guard was held get their search keys.
-                if let Err(error) = search_index::flush_search_keys(connection) {
-                    tracing::warn!(%error, "search keys were not updated");
+            match guard.as_ref() {
+                Some(connection) => {
+                    let search_started = std::time::Instant::now();
+                    // Rows changed while the guard was held get their search keys.
+                    if let Err(error) = search_index::flush_search_keys(connection) {
+                        tracing::warn!(%error, "search keys were not updated");
+                    }
+                    let search_ms = search_started.elapsed().as_millis();
+                    // And records that waited for new files are written to them.
+                    if let Err(error) = sync::apply_arrivals(connection) {
+                        tracing::warn!(%error, "synced records were not applied");
+                    }
+                    let revision = current_revision(connection).ok();
+                    let sync = self.db.sync_signal.after_write(connection);
+                    let wal_started = std::time::Instant::now();
+                    self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
+                    let wal_ms = wal_started.elapsed().as_millis();
+                    let total_ms = started.elapsed().as_millis();
+                    if total_ms >= SLOW_DROP_MS {
+                        tracing::debug!(
+                            total_ms,
+                            search_ms,
+                            wal_ms,
+                            "slow write connection maintenance on drop"
+                        );
+                    }
+                    (revision, sync)
                 }
-                let revision = current_revision(connection).ok();
-                self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
-                revision
-            })
+                None => (None, None),
+            }
         };
         if let Some(revision) = revision {
             self.db.report_revision(revision);
+        }
+        if let Some((hook, change)) = sync {
+            hook(change);
         }
     }
 }
@@ -184,6 +215,7 @@ pub struct VeloxDatabase {
     last_reported_revision: AtomicU64,
     wal_limit: wal::WalLimit,
     single_connection: bool,
+    pub(crate) sync_signal: sync::SyncSignal,
 }
 
 static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -221,6 +253,7 @@ impl VeloxDatabase {
             Connection::open(path)?
         };
         write.busy_timeout(BUSY_TIMEOUT)?;
+        keep_plans_stable(&write)?;
 
         // Check the schema version before any pragma that could modify the file.
         let found: i64 = write.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -251,6 +284,7 @@ impl VeloxDatabase {
                 Connection::open(path)?
             };
             read.busy_timeout(Duration::from_secs(5))?;
+            keep_plans_stable(&read)?;
             read.execute_batch(
                 "PRAGMA foreign_keys = ON;
                  PRAGMA recursive_triggers = ON;
@@ -286,6 +320,7 @@ impl VeloxDatabase {
             last_reported_revision: AtomicU64::new(revision),
             wal_limit: wal::WalLimit::default(),
             single_connection: memory,
+            sync_signal: sync::SyncSignal::default(),
         })
     }
 
@@ -360,6 +395,14 @@ impl VeloxDatabase {
             .lock()
             .map_err(|_| StorageError::LockPoisoned)
     }
+}
+
+/// Plans queries without looking at the bound values. Otherwise SQLite
+/// compiles many cached statements again on every use, because returning one
+/// to the cache clears its bindings.
+fn keep_plans_stable(connection: &Connection) -> rusqlite::Result<()> {
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
+    Ok(())
 }
 
 fn open_uri(uri: &str) -> Result<Connection, StorageError> {

@@ -1085,21 +1085,26 @@ fn media_ref(media_type: MediaType, id: i64) -> MediaRef {
 }
 
 /// Removes the interrupt check from a connection that is used again.
-struct Interruptible<'a>(&'a Connection);
+struct Interruptible<'a>(&'a mut Connection);
 
 impl<'a> Interruptible<'a> {
-    fn new(conn: &'a Connection, latest: Arc<AtomicU64>, ticket: u64) -> Self {
+    fn new(
+        conn: &'a mut Connection,
+        latest: Arc<AtomicU64>,
+        ticket: u64,
+    ) -> rusqlite::Result<Self> {
         conn.progress_handler(
             STEPS_PER_CHECK,
             Some(move || latest.load(Ordering::SeqCst) != ticket),
-        );
-        Self(conn)
+        )?;
+        Ok(Self(conn))
     }
 }
 
 impl Drop for Interruptible<'_> {
     fn drop(&mut self) {
-        self.0.progress_handler(0, None::<fn() -> bool>);
+        // Removing a handler cannot fail on an open connection.
+        let _ = self.0.progress_handler(0, None::<fn() -> bool>);
     }
 }
 
@@ -1126,9 +1131,10 @@ impl VeloxDatabase {
         ticket: SearchTicket,
         query: &SearchQuery,
     ) -> Result<SearchResults, StorageError> {
-        let conn = self.search_conn()?;
+        let mut conn = self.search_conn()?;
+        let interruptible = Interruptible::new(&mut conn, self.latest_search.clone(), ticket.0)?;
         let search = Search {
-            conn: &conn,
+            conn: interruptible.0,
             latest: &self.latest_search,
             ticket: ticket.0,
             limit: query.limit.min(MAX_LIMIT),
@@ -1137,7 +1143,6 @@ impl VeloxDatabase {
         if search.limit == 0 {
             return Ok(SearchResults::default());
         }
-        let _interruptible = Interruptible::new(&conn, self.latest_search.clone(), ticket.0);
         match search.run(query) {
             Err(StorageError::Sql(rusqlite::Error::SqliteFailure(error, _)))
                 if error.code == ErrorCode::OperationInterrupted =>

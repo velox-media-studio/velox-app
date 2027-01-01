@@ -1,8 +1,7 @@
 //! The badges as the apps receive them.
 
-use velox_model::quality::{AudioKind, QualityBadge, QualityFacts};
-use velox_model::HdrFormat;
-use velox_player::{HdrType, PlaybackDetails};
+use velox_model::quality::QualityBadge;
+use velox_player::PlaybackDetails;
 
 /// One quality badge. Lists arrive in the order they are drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -52,35 +51,38 @@ impl From<QualityBadge> for FfiQualityBadge {
     }
 }
 
+impl From<FfiQualityBadge> for QualityBadge {
+    fn from(value: FfiQualityBadge) -> Self {
+        match value {
+            FfiQualityBadge::Uhd8k => Self::Uhd8k,
+            FfiQualityBadge::Uhd4k => Self::Uhd4k,
+            FfiQualityBadge::Qhd1440 => Self::Qhd1440,
+            FfiQualityBadge::Hd1080 => Self::Hd1080,
+            FfiQualityBadge::Hd720 => Self::Hd720,
+            FfiQualityBadge::Sd => Self::Sd,
+            FfiQualityBadge::DolbyVision => Self::DolbyVision,
+            FfiQualityBadge::Hdr10Plus => Self::Hdr10Plus,
+            FfiQualityBadge::Hdr10 => Self::Hdr10,
+            FfiQualityBadge::Hlg => Self::Hlg,
+            FfiQualityBadge::DolbyAtmos => Self::DolbyAtmos,
+            FfiQualityBadge::DtsX => Self::DtsX,
+            FfiQualityBadge::TrueHd => Self::TrueHd,
+            FfiQualityBadge::DtsHd => Self::DtsHd,
+            FfiQualityBadge::Surround71 => Self::Surround71,
+            FfiQualityBadge::Surround61 => Self::Surround61,
+            FfiQualityBadge::Surround51 => Self::Surround51,
+            FfiQualityBadge::FrameRate { fps } => Self::FrameRate { fps },
+        }
+    }
+}
+
 pub(crate) fn ffi_badges(badges: Vec<QualityBadge>) -> Vec<FfiQualityBadge> {
     badges.into_iter().map(Into::into).collect()
 }
 
 /// Badges of what is playing, with the sound of the current track.
 pub(crate) fn playing_badges(details: &PlaybackDetails) -> Vec<FfiQualityBadge> {
-    // Cover art of a music file is not a video.
-    let video = details.video.as_ref().filter(|video| !video.album_art);
-    let audio = details.audio.as_ref();
-    let facts = QualityFacts {
-        width: video.and_then(|video| video.width),
-        height: video.and_then(|video| video.height),
-        hdr: video.and_then(|video| video.hdr).map(|hdr| match hdr {
-            HdrType::Sdr => HdrFormat::Sdr,
-            HdrType::Hdr10 => HdrFormat::Hdr10,
-            HdrType::Hdr10Plus => HdrFormat::Hdr10Plus,
-            HdrType::Hlg => HdrFormat::Hlg,
-            HdrType::DolbyVision => HdrFormat::DolbyVision,
-        }),
-        has_hdr10_plus: false,
-        best_audio: audio.and_then(|audio| {
-            AudioKind::classify(audio.codec.as_deref(), audio.profile.as_deref())
-        }),
-        audio_channels: audio.and_then(|audio| audio.channels),
-        frame_rate_milli: video
-            .and_then(|video| video.fps)
-            .map(|fps| (fps * 1000.0).round() as u32),
-    };
-    ffi_badges(facts.badges())
+    ffi_badges(velox_core::playing_badges(details))
 }
 
 /// The player only names Dolby Vision; HDR10+ beside it is known from the
@@ -89,39 +91,7 @@ pub(crate) fn add_recorded_hdr10_plus(
     badges: &mut Vec<FfiQualityBadge>,
     recorded: impl FnOnce() -> Option<Vec<QualityBadge>>,
 ) {
-    let Some(dolby) = badges
-        .iter()
-        .position(|badge| *badge == FfiQualityBadge::DolbyVision)
-    else {
-        return;
-    };
-    if !badges.contains(&FfiQualityBadge::Hdr10Plus)
-        && recorded().is_some_and(|known| known.contains(&QualityBadge::Hdr10Plus))
-    {
-        badges.insert(dolby + 1, FfiQualityBadge::Hdr10Plus);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use FfiQualityBadge::{DolbyVision, Hd1080, Hdr10, Hdr10Plus, Uhd4k};
-
-    #[test]
-    fn recorded_hdr10_plus_joins_only_a_dolby_vision_picture() {
-        let recorded = || Some(vec![QualityBadge::Hdr10Plus]);
-        let mut badges = vec![Uhd4k, DolbyVision];
-        add_recorded_hdr10_plus(&mut badges, recorded);
-        assert_eq!(badges, vec![Uhd4k, DolbyVision, Hdr10Plus]);
-        add_recorded_hdr10_plus(&mut badges, recorded);
-        assert_eq!(badges.len(), 3, "not twice");
-
-        let mut badges = vec![Hd1080, Hdr10];
-        add_recorded_hdr10_plus(&mut badges, || panic!("not looked up"));
-        assert_eq!(badges, vec![Hd1080, Hdr10]);
-
-        let mut badges = vec![DolbyVision];
-        add_recorded_hdr10_plus(&mut badges, || None);
-        assert_eq!(badges, vec![DolbyVision]);
-    }
+    let mut core_badges: Vec<QualityBadge> = badges.iter().copied().map(Into::into).collect();
+    velox_core::add_recorded_hdr10_plus(&mut core_badges, recorded);
+    *badges = ffi_badges(core_badges);
 }

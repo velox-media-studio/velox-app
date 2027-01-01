@@ -1,0 +1,66 @@
+{
+  "version": 1,
+  "hold_rate": [
+    { "current": 0.5, "expected": 2.0 },
+    { "current": 1.0, "expected": 2.0 },
+    { "current": 1.99, "expected": 2.0 },
+    { "current": 2.0, "expected": 3.0 },
+    { "current": 3.0, "expected": 3.0 },
+    { "current": 4.0, "expected": 3.0 }
+  ],
+  "rate_to_position": [
+    { "rate": 0.1, "expected": -2.0 },
+    { "rate": 0.25, "expected": -2.0 },
+    { "rate": 0.5, "expected": -1.0 },
+    { "rate": 1.0, "expected": 0.0 },
+    { "rate": 2.0, "expected": 1.0 },
+    { "rate": 4.0, "expected": 2.0 },
+    { "rate": 10.0, "expected": 2.0 }
+  ],
+  "rate_to_slider": [
+    { "rate": 0.25, "expected": 0.0 },
+    { "rate": 0.5, "expected": 0.25 },
+    { "rate": 1.0, "expected": 0.5 },
+    { "rate": 2.0, "expected": 0.75 },
+    { "rate": 4.0, "expected": 1.0 }
+  ],
+  "position_to_rate": [
+    { "position": -3.0, "expected": 0.25 },
+    { "position": -2.0, "expected": 0.25 },
+    { "position": -1.0, "expected": 0.5 },
+    { "position": -0.07, "expected": 1.0 },
+    { "position": 0.0, "expected": 1.0 },
+    { "position": 0.07, "expected": 1.0 },
+    { "position": 0.585, "expected": 1.5 },
+    { "position": 1.0, "expected": 2.0 },
+    { "position": 2.0, "expected": 4.0 },
+    { "position": 3.0, "expected": 4.0 }
+  ],
+  "slider_to_rate": [
+    { "fraction": 0.0, "expected": 0.25 },
+    { "fraction": 0.25, "expected": 0.5 },
+    { "fraction": 0.4825, "expected": 1.0 },
+    { "fraction": 0.5, "expected": 1.0 },
+    { "fraction": 0.5175, "expected": 1.0 },
+    { "fraction": 0.75, "expected": 2.0 },
+    { "fraction": 1.0, "expected": 4.0 }
+  ],
+  "step_rate": [
+    { "rate": 0.25, "up": false, "expected": 0.25 },
+    { "rate": 0.25, "up": true, "expected": 0.5 },
+    { "rate": 1.0, "up": false, "expected": 0.75 },
+    { "rate": 1.0, "up": true, "expected": 1.25 },
+    { "rate": 1.5, "up": true, "expected": 2.0 },
+    { "rate": 2.0, "up": false, "expected": 1.5 },
+    { "rate": 4.0, "up": true, "expected": 4.0 }
+  ],
+  "format_rate": [
+    { "rate": 0.25, "expected": "0.25" },
+    { "rate": 0.5, "expected": "0.5" },
+    { "rate": 1.0, "expected": "1" },
+    { "rate": 1.25, "expected": "1.25" },
+    { "rate": 1.5, "expected": "1.5" },
+    { "rate": 2.0, "expected": "2" },
+    { "rate": 3.0, "expected": "3" }
+  ]
+}

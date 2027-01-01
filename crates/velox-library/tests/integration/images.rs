@@ -368,7 +368,7 @@ impl Fixture {
             "INSERT INTO images (owner_type, owner_id, kind, last_used_at_epoch_sec,
                  created_at_epoch_sec, source_id, source_path, source_size_bytes)
              VALUES ('movie', ?1, 'poster', 0, 0, ?2, ?3, ?4)",
-            rusqlite::params![movie, source, path, size],
+            rusqlite::params![movie as i64, source as i64, path, size as i64],
         )
         .unwrap();
         conn.last_insert_rowid() as u64
@@ -983,7 +983,7 @@ async fn use_times_are_written_rarely_and_in_batches() {
         fx.sql()
             .query_row(
                 "SELECT last_used_at_epoch_sec FROM images WHERE id = ?1",
-                [id],
+                [id as i64],
                 |row| row.get(0),
             )
             .unwrap()
@@ -1092,7 +1092,7 @@ async fn files_no_image_uses_are_deleted() {
     fx.loader.remove_unused().await.unwrap();
     assert!(kept.exists());
     fx.sql()
-        .execute("DELETE FROM images WHERE id = ?1", [id])
+        .execute("DELETE FROM images WHERE id = ?1", [id as i64])
         .unwrap();
     fx.loader.remove_unused().await.unwrap();
     assert!(!kept.exists());

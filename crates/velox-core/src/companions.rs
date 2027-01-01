@@ -7,15 +7,16 @@ use std::sync::{Arc, Weak};
 use velox_protocol::EntryKind;
 use velox_session::{BoxFuture, CompanionEntry, CompanionProvider, ReadPace, SessionError};
 
-use super::playback::resolve_error;
-use super::{CoreShared, FfiSourceError};
+use crate::error::CoreSourceError;
+use crate::playback::resolve_error;
+use crate::VeloxCore;
 
 /// Read at a time, so that a read can stand aside between two pieces.
 const PIECE_BYTES: u64 = 256 * 1024;
 
-pub(super) struct SourceCompanions {
+pub(crate) struct SourceCompanions {
     /// Weak: the session keeps this, and must not keep the core open.
-    core: Weak<CoreShared>,
+    core: Weak<VeloxCore>,
     source_id: u64,
     /// The video's folder, from the source root; empty at the root.
     folder: String,
@@ -23,8 +24,8 @@ pub(super) struct SourceCompanions {
 }
 
 impl SourceCompanions {
-    pub(super) fn new(
-        core: &Arc<CoreShared>,
+    pub(crate) fn new(
+        core: &Arc<VeloxCore>,
         source_id: u64,
         folder: String,
         filename: String,
@@ -45,7 +46,7 @@ impl SourceCompanions {
     /// Runs on the core's threads, and stops when the caller gives up.
     async fn on_core<T: Send + 'static, F>(
         &self,
-        work: impl FnOnce(Arc<CoreShared>) -> F,
+        work: impl FnOnce(Arc<VeloxCore>) -> F,
     ) -> Result<T, SessionError>
     where
         F: Future<Output = Result<T, SessionError>> + Send + 'static,
@@ -114,7 +115,7 @@ async fn wait(pace: &Option<ReadPace>) {
 }
 
 fn source_error(error: velox_sources::SourceError) -> SessionError {
-    resolve_error(FfiSourceError::from(error))
+    resolve_error(CoreSourceError::from(error))
 }
 
 fn join(folder: &str, name: &str) -> String {

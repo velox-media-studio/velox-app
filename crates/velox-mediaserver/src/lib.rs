@@ -29,6 +29,7 @@ pub use crate::types::{
 };
 use async_trait::async_trait;
 use std::sync::Arc;
+pub use velox_protocol::CertificateInfo;
 
 /// A connected media server client.
 ///

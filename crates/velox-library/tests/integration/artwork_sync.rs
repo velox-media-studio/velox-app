@@ -130,7 +130,12 @@ impl Recorded {
             .unwrap();
         let rows = statement
             .query_map([], |row| {
-                Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get::<_, i64>(3)? as u64,
+                ))
             })
             .unwrap();
         rows.map(Result::unwrap).collect()

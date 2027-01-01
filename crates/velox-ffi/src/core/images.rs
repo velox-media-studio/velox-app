@@ -1,11 +1,9 @@
-//! Artwork for the app: it asks by image id and gets a file it can open.
+//! Artwork UniFFI wrappers delegating to `velox-core`.
 
 use std::sync::Arc;
 
-use tokio_util::sync::CancellationToken;
-use velox_library::{ImageLoadError, ImageLoader, ImageSources, LoadedImage, SourceReadError};
-use velox_protocol::source::BoxFuture;
-use velox_sources::{SourceError, SourceManager};
+use velox_core::ImageRequest;
+use velox_library::{ImageLoadError, LoadedImage};
 
 use super::FfiCore;
 
@@ -68,16 +66,7 @@ impl From<LoadedImage> for FfiLoadedImage {
 /// One wish for one image. Releasing it cancels it.
 #[derive(uniffi::Object)]
 pub struct FfiImageRequest {
-    images: ImageLoader,
-    image_id: u64,
-    min_width_px: u32,
-    cancel: CancellationToken,
-}
-
-impl Drop for FfiImageRequest {
-    fn drop(&mut self) {
-        self.cancel.cancel();
-    }
+    inner: ImageRequest,
 }
 
 #[uniffi::export]
@@ -85,18 +74,14 @@ impl FfiImageRequest {
     /// Returns the image, fetching it first if it is not cached. Call from any
     /// thread.
     pub async fn load(&self) -> Result<FfiLoadedImage, FfiImageError> {
-        let image = self
-            .images
-            .load(self.image_id, self.min_width_px, &self.cancel)
-            .await?;
-        Ok(image.into())
+        Ok(self.inner.load().await?.into())
     }
 
     /// Makes `load`, running or later, return `Cancelled` at once. The fetch
     /// goes on while another request waits for the same file. Swift does not
     /// pass Task cancellation on to Rust, so the app has to call this.
     pub fn cancel(&self) {
-        self.cancel.cancel();
+        self.inner.cancel();
     }
 }
 
@@ -107,50 +92,18 @@ impl FfiCore {
     /// Returns at once.
     pub fn image_request(&self, image_id: u64, min_width_px: u32) -> Arc<FfiImageRequest> {
         Arc::new(FfiImageRequest {
-            images: self.shared.images.clone(),
-            image_id,
-            min_width_px,
-            cancel: CancellationToken::new(),
+            inner: self.inner.image_request(image_id, min_width_px),
         })
     }
 
     /// Bytes the cached images take on disk.
     pub async fn image_cache_size(&self) -> Result<u64, FfiImageError> {
-        if self.shared.is_closed() {
-            return Err(FfiImageError::Closed);
-        }
-        Ok(self.shared.images.cache_size().await?)
+        Ok(self.inner.image_cache_size().await?)
     }
 
     /// Deletes every cached image; they are fetched again when next asked for.
     /// Requests in progress end with `Cancelled`. Pause frames stay.
     pub async fn clear_image_cache(&self) -> Result<(), FfiImageError> {
-        Ok(self.shared.images.clear().await?)
-    }
-}
-
-/// Reads image files through the source manager.
-pub(super) struct SourceFiles(pub(super) Arc<SourceManager>);
-
-impl ImageSources for SourceFiles {
-    fn read<'a>(
-        &'a self,
-        source_id: u64,
-        path: &'a str,
-        max_bytes: u64,
-    ) -> BoxFuture<'a, Result<Vec<u8>, SourceReadError>> {
-        Box::pin(async move {
-            match self.0.read_small(source_id, path, max_bytes).await {
-                Ok(bytes) => Ok(bytes.into()),
-                Err(error) => Err(match error {
-                    SourceError::NotFound | SourceError::SourceRemoved => SourceReadError::NotFound,
-                    SourceError::Cancelled | SourceError::Storage(_) | SourceError::Other => {
-                        SourceReadError::Other
-                    }
-                    // Anything about reaching or being let into the source.
-                    _ => SourceReadError::Offline,
-                }),
-            }
-        })
+        Ok(self.inner.clear_image_cache().await?)
     }
 }

@@ -335,3 +335,72 @@ fn imdbid_and_imdb_accept_only_tt_digits() {
         parse_nfo_xml("<movie><title>X</title><imdbid>TT1234567</imdbid></movie>").unwrap();
     assert_eq!(lowercase.imdb_id, None);
 }
+
+#[test]
+fn named_entities_in_text_are_decoded() {
+    let xml = r#"<movie>
+        <title>Alpha &amp; Beta &lt;Classic&gt;</title>
+        <plot>Say &quot;hi&quot; &apos;now&apos;</plot>
+    </movie>"#;
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Alpha & Beta <Classic>"));
+    assert_eq!(meta.plot.as_deref(), Some("Say \"hi\" 'now'"));
+}
+
+#[test]
+fn numeric_character_references_are_decoded() {
+    let xml = r#"<movie>
+        <title>&#x4E2D;&#20013; Title</title>
+        <plot>A&#x20;B &#65;</plot>
+    </movie>"#;
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("中中 Title"));
+    assert_eq!(meta.plot.as_deref(), Some("A B A"));
+}
+
+#[test]
+fn adjacent_and_padded_entities_keep_their_order_and_trim_outside() {
+    let xml = r#"<movie>
+        <title>   &amp;&lt;&gt;   </title>
+        <plot>Fish &amp; Chips &#x4E2D;&#x6587; end</plot>
+    </movie>"#;
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("&<>"));
+    assert_eq!(meta.plot.as_deref(), Some("Fish & Chips 中文 end"));
+}
+
+#[test]
+fn cdata_and_entities_mix_inside_one_field() {
+    let xml = r#"<movie>
+        <plot>Alpha &amp; <![CDATA[<Beta> & "friends"]]> &#x4E2D;</plot>
+    </movie>"#;
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(
+        meta.plot.as_deref(),
+        Some("Alpha & <Beta> & \"friends\" 中")
+    );
+}
+
+#[test]
+fn unknown_or_broken_entities_are_kept_as_literal_text() {
+    let xml = r#"<movie>
+        <plot>Fish &nbsp; chips &foo; and &#xZZ; stay</plot>
+    </movie>"#;
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(
+        meta.plot.as_deref(),
+        Some("Fish &nbsp; chips &foo; and &#xZZ; stay")
+    );
+}
+
+#[test]
+fn line_breaks_inside_a_field_are_kept() {
+    let xml = "<movie>\n  <title>\n    Alpha &amp;\n    Beta\n  </title>\n  \
+               <plot>One\r\nTwo &#20013;\r\n<![CDATA[Three\nFour]]>\n&amp;\nFive</plot>\n</movie>";
+    let meta = parse_nfo_xml(xml).unwrap();
+    assert_eq!(meta.title.as_deref(), Some("Alpha &\n    Beta"));
+    assert_eq!(
+        meta.plot.as_deref(),
+        Some("One\r\nTwo 中\r\nThree\nFour\n&\nFive")
+    );
+}

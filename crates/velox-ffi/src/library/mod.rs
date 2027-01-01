@@ -5,7 +5,7 @@
 
 mod browse;
 mod notify;
-mod progress;
+pub(crate) mod progress;
 mod types;
 mod watched;
 
@@ -38,7 +38,7 @@ pub enum FfiLibraryError {
     Storage { detail: String },
 }
 
-fn map_storage_error(error: StorageError) -> FfiLibraryError {
+pub(crate) fn map_storage_error(error: StorageError) -> FfiLibraryError {
     if error.is_busy() {
         return FfiLibraryError::Busy;
     }

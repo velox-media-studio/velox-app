@@ -13,8 +13,8 @@ const VIDEO_BYTES: usize = 5_000_000;
 /// Widths of the files of a source, by name.
 fn widths(core: &FfiCore, source: u64) -> Vec<(String, Option<u32>)> {
     let mut files: Vec<_> = core
-        .shared
-        .db
+        .inner
+        .db()
         .list_library_files_for_source(source)
         .unwrap()
         .into_iter()
@@ -33,7 +33,7 @@ fn read_count(core: &FfiCore, source: u64) -> usize {
 
 /// The server of the other tests, which also hands out the videos. The names of
 /// those asked for are recorded.
-async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
+pub(super) async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&asked);
     let handler: webdav::Handler = Arc::new(move |request: webdav::RawRequest| {
@@ -73,7 +73,7 @@ async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
     (webdav::start_plain(handler).await, asked)
 }
 
-fn login(server: &webdav::TestServer) -> FfiSourceDraft {
+pub(super) fn login(server: &webdav::TestServer) -> FfiSourceDraft {
     FfiSourceDraft {
         username: Some("viewer".into()),
         password: Some("first".into()),
@@ -84,7 +84,7 @@ fn login(server: &webdav::TestServer) -> FfiSourceDraft {
     }
 }
 
-async fn connect(core: &FfiCore, draft: FfiSourceDraft, check_on_open: bool) -> u64 {
+pub(super) async fn connect(core: &FfiCore, draft: FfiSourceDraft, check_on_open: bool) -> u64 {
     let connection = core.sources().start_connect(draft).result().await.unwrap();
     let movies = vec![FfiFolderSelection {
         path: "Movies".into(),
@@ -128,7 +128,7 @@ async fn a_metered_network_and_playback_leave_only_what_is_asked_for() {
     until("scanned", || app.events.finished_scans() == 1).await;
     let files = widths(&core, source);
     assert_eq!(files.len(), 2);
-    let id = |name: &str| core.shared.db.find_file(source, name).unwrap().unwrap();
+    let id = |name: &str| core.inner.db().find_file(source, name).unwrap().unwrap();
     let (first, second) = (id(&files[0].0), id(&files[1].0));
     // Long enough for a read to show up, if one were coming.
     let wait = || tokio::time::sleep(Duration::from_millis(500));
@@ -136,7 +136,7 @@ async fn a_metered_network_and_playback_leave_only_what_is_asked_for() {
     assert!(asked.lock().unwrap().is_empty());
 
     // The same mark a playing video puts on its source.
-    let playing = core.shared.images.playing_source(source);
+    let playing = core.inner.images().playing_source(source);
     core.set_network_metered(false);
     wait().await;
     assert!(asked.lock().unwrap().is_empty());

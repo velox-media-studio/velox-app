@@ -48,6 +48,7 @@ struct PlayerTimeline: View {
             .playerFont(13)
             .monospacedDigit()
             .foregroundStyle(Color(hex: 0xDEDBD4))
+            .playerLift()
             .accessibilityIdentifier(identifier)
     }
 

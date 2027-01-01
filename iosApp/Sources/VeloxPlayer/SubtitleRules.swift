@@ -153,9 +153,9 @@ public enum SubtitleShade {
     }
 
     /// The most over the text.
-    public static let overText = 0.15
-    /// Room for two lines above their foot.
-    static let lines = 90.0
+    public static let overText = 0.18
+    /// How far above their foot the dark begins: two lines and a long way in.
+    static let lead = 150.0
     /// How far under the foot of upright subtitles the title is.
     static let uprightTitle = 36.0
 
@@ -175,32 +175,44 @@ public enum SubtitleShade {
         let end = plain[plain.count - 1].opacity
         // Points above the bottom edge and the dark wanted there, going down.
         let below: [(Double, Double)] = switch layout {
-        case .upright: [(foot - uprightTitle, 0.7), (foot - 2 * uprightTitle, 0.78)]
-        case .sideways: [(96, 0.52), (76, 0.6)]
-        case .pad: [(105, 0.52), (83, 0.6)]
-        case .mac: [(92, 0.52), (72, 0.6)]
+        case .upright: [(foot - 1.25 * uprightTitle, 0.44), (foot - 2.5 * uprightTitle, 0.69)]
+        case .sideways: [(96, 0.36), (64, 0.6)]
+        case .pad: [(105, 0.36), (70, 0.58)]
+        case .mac: [(92, 0.36), (64, 0.58)]
         }
-        let footAt = max(1 - foot / height, top)
-        let clear = max(top, min(plain[2].location, 1 - (foot + lines) / height))
-        var stops = [plain[0], plain[1], Stop(clear, 0)]
-        func ease(to location: Double, _ opacity: Double) {
-            guard let from = stops.last, location > from.location, location < 1 else { return }
-            for step in [0.25, 0.5, 0.75, 1] {
-                let curve = step * step * (3 - 2 * step)
-                stops.append(Stop(
-                    from.location + (location - from.location) * step,
-                    from.opacity + (opacity - from.opacity) * curve))
+        let clear = max(top, min(plain[2].location, 1 - (foot + lead) / height))
+        var knots = [Stop(clear, 0)]
+        for knot in [Stop(1 - foot / height, overText)]
+            + below.map({ Stop(1 - $0.0 / height, $0.1) }) + [Stop(1, end)] {
+            if knot.location > knots[knots.count - 1].location, knot.location <= 1 { knots.append(knot) }
+        }
+        return [plain[0], plain[1]] + smooth(knots)
+    }
+
+    /// A rising curve through the knots that never turns a corner, as stops
+    /// close enough to draw it: a change of slope shows as an edge.
+    private static func smooth(_ knots: [Stop]) -> [Stop] {
+        guard knots.count > 1 else { return knots }
+        let rises = zip(knots, knots.dropFirst()).map { ($1.opacity - $0.opacity) / ($1.location - $0.location) }
+        // Flat where the dark begins; between two parts the harmonic mean of
+        // their slopes, which cannot overshoot.
+        var slopes = [0.0]
+        for (before, after) in zip(rises, rises.dropFirst()) {
+            slopes.append(before + after > 0 ? 2 * before * after / (before + after) : 0)
+        }
+        slopes.append(rises[rises.count - 1])
+        var stops = [knots[0]]
+        for index in rises.indices {
+            let (from, to) = (knots[index], knots[index + 1])
+            let width = to.location - from.location
+            for step in 1...8 {
+                let t = Double(step) / 8
+                let (t2, t3) = (t * t, t * t * t)
+                let opacity = (2 * t3 - 3 * t2 + 1) * from.opacity + (t3 - 2 * t2 + t) * width * slopes[index]
+                    + (3 * t2 - 2 * t3) * to.opacity + (t3 - t2) * width * slopes[index + 1]
+                stops.append(Stop(step == 8 ? to.location : from.location + width * t, opacity))
             }
         }
-        ease(to: footAt, overText)
-        if let (points, opacity) = below.first { ease(to: 1 - points / height, opacity) }
-        for (points, opacity) in below.dropFirst() {
-            let location = 1 - points / height
-            if let last = stops.last, location > last.location, location < 1 {
-                stops.append(Stop(location, opacity))
-            }
-        }
-        stops.append(Stop(1, end))
         return stops
     }
 }

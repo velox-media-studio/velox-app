@@ -45,6 +45,9 @@ public enum PlayerHdr: Sendable, Equatable {
 public struct PlayerVideoInfo: Sendable, Equatable {
     public var width: UInt32 = 0
     public var height: UInt32 = 0
+    /// The size shown, with the pixel shape and any cut, before rotation.
+    public var displayWidth: UInt32 = 0
+    public var displayHeight: UInt32 = 0
     public var rotation: Int32 = 0
     public var hdr = PlayerHdr.sdr
 
@@ -52,9 +55,14 @@ public struct PlayerVideoInfo: Sendable, Equatable {
 
     /// Width over height as shown, or nil before it is known.
     public var aspect: Double? {
-        guard width > 0, height > 0 else { return nil }
-        let quarter = (rotation % 180 + 180) % 180 == 90
-        return quarter ? Double(height) / Double(width) : Double(width) / Double(height)
+        PictureSize.aspect(
+            width: width, height: height, displayWidth: displayWidth, displayHeight: displayHeight,
+            rotation: rotation)
+    }
+
+    /// The size that gives the picture its shape: shown, or coded until then.
+    public var shape: (width: UInt32, height: UInt32) {
+        displayWidth > 0 && displayHeight > 0 ? (displayWidth, displayHeight) : (width, height)
     }
 }
 
@@ -102,6 +110,7 @@ struct PlayerSnapshot: Sendable, Equatable {
     var chapters: [PlayerChapterInfo] = []
     var currentChapter: UInt32?
     var video = PlayerVideoInfo()
+    var bars = PlayerBars.unknown
     var secondarySubtitleTrackId: Int64?
     var queue: FfiQueueState?
     var openError: FfiOpenError?
@@ -187,6 +196,15 @@ struct PlayerSnapshot: Sendable, Equatable {
         video.width = state.video.width
         video.height = state.video.height
         video.rotation = state.video.rotation
+        video.displayWidth = state.video.displayWidth
+        video.displayHeight = state.video.displayHeight
+        bars = switch state.bars {
+        case .unknown: .unknown
+        case .finding: .finding
+        case .notFound: .notFound
+        case .found(let top, let bottom, let left, let right):
+            .found(PictureBars(top: top, bottom: bottom, left: left, right: right))
+        }
         switch state.video.hdr {
         case .sdr: video.hdr = .sdr
         case .hdr10: video.hdr = .hdr10

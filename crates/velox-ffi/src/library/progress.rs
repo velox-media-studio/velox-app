@@ -45,16 +45,31 @@ impl ProgressStore for DatabaseProgressStore {
     }
 
     fn save(&self, sample: &ProgressSample) -> Result<(), String> {
-        self.db
-            .save_play_state(
+        let duration_ms = sample.duration_ms.unwrap_or(0);
+        let urgent = sample.urgent || sample.completed;
+        let saved = if urgent {
+            self.db.save_play_state(
                 sample.file_id,
                 sample.position_ms,
-                sample.duration_ms.unwrap_or(0),
+                duration_ms,
                 sample.completed,
                 now_epoch_sec(),
             )
-            .map(|_| ())
-            .map_err(|error| error.to_string())
+        } else {
+            self.db.save_playing_position(
+                sample.file_id,
+                sample.position_ms,
+                duration_ms,
+                now_epoch_sec(),
+            )
+        };
+        saved.map_err(|error| error.to_string())?;
+        if urgent {
+            // Paused, closed or finished: send now rather than with the next
+            // batch of positions.
+            self.db.sync_flush();
+        }
+        Ok(())
     }
 }
 
@@ -81,6 +96,10 @@ impl FfiPlayerSession {
         Ok(Arc::new(Self {
             inner,
             library: Some(Arc::clone(&library.db)),
+            #[cfg(unix)]
+            native_mpv: None,
+            #[cfg(unix)]
+            _event_sink: None,
         }))
     }
 }
