@@ -5,14 +5,15 @@ use velox_model::library::{IN_PROGRESS_MIN_POSITION_MS, WATCHED_PERCENT};
 
 pub(crate) const CURRENT_SCHEMA_VERSION: i64 = 1;
 
-/// True until the first release. While it is true, version 1 is edited in place
-/// and a database built from different statements is replaced; see
-/// `set_aside`.
+/// The fingerprint of version 1 as released, kept in `PRAGMA application_id`.
 ///
-/// Set it to `false` with the first release and never back: from then on a
-/// database holds a user's library, and every schema change needs a new version
-/// and an upgrade step.
-pub(crate) const UNRELEASED: bool = true;
+/// A database that carries it holds a user's library: it is never replaced, and
+/// every schema change needs a new version and an upgrade step. A version 1
+/// database with any other value was made by a build from before the release;
+/// see `set_aside`.
+///
+/// Never change the value, nor anything version 1 is built from.
+pub(crate) const RELEASED_V1_FINGERPRINT: i32 = 1120885151;
 
 const MIGRATION_V1_TEMPLATE: &str = r#"
 DROP TABLE IF EXISTS playback_progress;
@@ -849,9 +850,10 @@ fn migration_v1() -> String {
         + &sync::schema_sql()
 }
 
-/// Identifies the statements a database was built from (32-bit FNV-1a), kept
-/// in `PRAGMA application_id`.
-pub(crate) fn fingerprint() -> i32 {
+/// Identifies the statements of version 1 (32-bit FNV-1a), to check that they
+/// are still the released ones.
+#[cfg(test)]
+fn fingerprint() -> i32 {
     let hash = migration_v1().bytes().fold(0x811c_9dc5_u32, |hash, byte| {
         (hash ^ u32::from(byte)).wrapping_mul(0x0100_0193)
     });
@@ -866,7 +868,7 @@ pub(crate) struct MigrationStep {
 
 fn apply_v1(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
     tx.execute_batch(&migration_v1())?;
-    tx.pragma_update(None, "application_id", fingerprint())?;
+    tx.pragma_update(None, "application_id", RELEASED_V1_FINGERPRINT)?;
     Ok(())
 }
 
@@ -900,16 +902,31 @@ pub(crate) fn apply_migrations(
     Ok(())
 }
 
-/// Applies the schema. Before the first release there are no published databases
-/// to upgrade, so schema changes are made directly in version 1; once 1.0 ships,
-/// set `UNRELEASED = false` and append new [`MigrationStep`] entries to [`MIGRATIONS`].
+/// Applies the schema. Version 1 is released: a schema change appends a
+/// [`MigrationStep`] to [`MIGRATIONS`] and raises [`CURRENT_SCHEMA_VERSION`].
 pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
     apply_migrations(conn, MIGRATIONS, CURRENT_SCHEMA_VERSION)
+}
+
+/// Builds version 1 alone, which the rows of a pre-release database are carried
+/// into before any upgrade step runs.
+pub(crate) fn migrate_to_v1(conn: &mut Connection) -> Result<(), StorageError> {
+    apply_migrations(conn, MIGRATIONS, 1)
 }
 
 #[cfg(test)]
 mod migration_tests {
     use super::*;
+
+    #[test]
+    fn the_statements_of_version_1_are_the_released_ones() {
+        assert_eq!(
+            fingerprint(),
+            RELEASED_V1_FINGERPRINT,
+            "schema version 1 is released and must not change: put the change in a \
+             version 2 migration step instead"
+        );
+    }
 
     #[test]
     fn incremental_migration_upgrades_v1_to_v2_and_preserves_rows() {
