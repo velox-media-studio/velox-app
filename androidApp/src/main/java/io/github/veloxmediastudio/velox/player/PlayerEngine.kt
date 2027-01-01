@@ -48,6 +48,7 @@ import uniffi.velox_ffi.FfiTrackType
 import uniffi.velox_ffi.defaultPlayerConfig
 import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
 @Immutable
@@ -97,6 +98,8 @@ data class PlayerUiState(
     val videoRotation: Int = 0,
     val videoHdr: HdrFormat = HdrFormat.Sdr,
     val picture: PictureSettings = PictureSettings(),
+    val sound: SoundChoice = SoundChoice(),
+    val subtitleStyle: SubtitleChoice = SubtitleChoice(),
     val audioDelayMs: Long = 0L,
     val subtitleDelayMs: Long = 0L,
     val audioTracks: List<PlayerTrackItem> = emptyList(),
@@ -132,16 +135,21 @@ class PlayerController(
     private val onCloseRequested: () -> Unit,
 ) {
     private val appContext = context.applicationContext
-    private val pictureStore = PictureStore(
-        appContext.getSharedPreferences("velox_prefs", Context.MODE_PRIVATE),
-    )
-    private val controlExecutor = Executors.newSingleThreadExecutor { r ->
+    private val prefs = appContext.getSharedPreferences("velox_prefs", Context.MODE_PRIVATE)
+    private val pictureStore = PictureStore(prefs)
+    private val soundStore = SoundStore(prefs)
+    private val subtitleStore = SubtitleStore(prefs)
+    private val controlExecutor = Executors.newSingleThreadScheduledExecutor { r ->
         Thread(r, "velox-player-control").apply { isDaemon = true }
     }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _uiState = MutableStateFlow(
-        PlayerUiState(picture = PictureSettings(general = pictureStore.loadGeneral())),
+        PlayerUiState(
+            picture = PictureSettings(general = pictureStore.loadGeneral()),
+            sound = soundStore.load(),
+            subtitleStyle = subtitleStore.load(),
+        ),
     )
     val uiState: StateFlow<PlayerUiState> = _uiState.asStateFlow()
 
@@ -159,6 +167,9 @@ class PlayerController(
 
     private val bitrateTracker = PlayerBitrateHistory()
     private val pendingPreviewMs = AtomicLong(-1L)
+    private val soundGate = SendGate()
+    private val subtitleGate = SendGate()
+    @Volatile private var subtitleMinLift: Int = 0
 
     private val openGate = PlayerOpenGate()
     private val pauseRules = SystemPauseRules()
@@ -328,10 +339,15 @@ class PlayerController(
             general = pictureStore.loadGeneral(),
             shape = pictureStore.loadShape(PictureRules.shapeKey(target)),
         )
+        val restoredSound = soundStore.load()
+        val restoredSubStyle = subtitleStore.load()
+        subtitleMinLift = 0
         _uiState.value = PlayerUiState(
             title = target.displayTitle,
             status = FfiPlaybackStatus.LOADING,
             picture = restoredPicture,
+            sound = restoredSound,
+            subtitleStyle = restoredSubStyle,
         )
         _position.value = PlayerPositionState(positionMs = target.startMs)
         _previewFrame.value = null
@@ -353,6 +369,10 @@ class PlayerController(
                 return@execute
             }
             runCatching { activeSession.setPicture(restoredPicture.toFfi()) }
+            if (!restoredSound.isDefault) {
+                runCatching { activeSession.setSound(restoredSound.toFfi()) }
+            }
+            runCatching { activeSession.setSubtitleStyle(restoredSubStyle.toFfi(minLift = subtitleMinLift)) }
 
             val startAt = if (target.startMs > 0L) {
                 FfiStartAt.Position(target.startMs.toULong())
@@ -602,6 +622,78 @@ class PlayerController(
     fun setSubtitlesHidden(hidden: Boolean) {
         controlExecutor.execute {
             runCatching { session?.setSubtitlesHidden(hidden) }
+        }
+    }
+
+    fun setSound(transform: (SoundChoice) -> SoundChoice) {
+        val next = transform(_uiState.value.sound).checked
+        if (next == _uiState.value.sound) return
+        _uiState.update { it.copy(sound = next) }
+        soundStore.save(next)
+        controlExecutor.execute {
+            when (val answer = soundGate.changed(System.currentTimeMillis())) {
+                SendGate.Answer.Send -> {
+                    val latest = _uiState.value.sound
+                    runCatching { session?.setSound(latest.toFfi()) }
+                }
+                is SendGate.Answer.Wait -> {
+                    controlExecutor.schedule(
+                        {
+                            soundGate.due(System.currentTimeMillis())
+                            val latest = _uiState.value.sound
+                            runCatching { session?.setSound(latest.toFfi()) }
+                        },
+                        answer.delayMs,
+                        TimeUnit.MILLISECONDS,
+                    )
+                }
+                SendGate.Answer.Covered -> Unit
+            }
+        }
+    }
+
+    fun setSubtitleStyle(transform: (SubtitleChoice) -> SubtitleChoice) {
+        val next = transform(_uiState.value.subtitleStyle).checked
+        if (next == _uiState.value.subtitleStyle) return
+        _uiState.update { it.copy(subtitleStyle = next) }
+        subtitleStore.save(next)
+        controlExecutor.execute {
+            when (val answer = subtitleGate.changed(System.currentTimeMillis())) {
+                SendGate.Answer.Send -> {
+                    val latest = _uiState.value.subtitleStyle
+                    runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = subtitleMinLift)) }
+                }
+                is SendGate.Answer.Wait -> {
+                    controlExecutor.schedule(
+                        {
+                            subtitleGate.due(System.currentTimeMillis())
+                            val latest = _uiState.value.subtitleStyle
+                            runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = subtitleMinLift)) }
+                        },
+                        answer.delayMs,
+                        TimeUnit.MILLISECONDS,
+                    )
+                }
+                SendGate.Answer.Covered -> Unit
+            }
+        }
+    }
+
+    fun setSubtitleMinLift(minLiftPercent: Int) {
+        val clamped = minLiftPercent.coerceIn(0, 100)
+        if (clamped == subtitleMinLift) return
+        subtitleMinLift = clamped
+        controlExecutor.execute {
+            val latest = _uiState.value.subtitleStyle
+            runCatching { session?.setSubtitleStyle(latest.toFfi(minLift = clamped)) }
+        }
+    }
+
+    fun jumpSubtitleLine(previous: Boolean) {
+        controlExecutor.execute {
+            runCatching {
+                if (previous) session?.previousSubtitleLine() else session?.nextSubtitleLine()
+            }
         }
     }
 
