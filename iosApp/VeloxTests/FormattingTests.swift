@@ -286,4 +286,22 @@ struct FormattingTests {
         )
     }
 
+    @Test func languageFolderResolvesSupportedLocales() {
+        #expect(L10n.languageFolder(for: Locale(identifier: "zh-Hans")) == "zh-Hans")
+        #expect(L10n.languageFolder(for: Locale(identifier: "zh_CN")) == "zh-Hans")
+        #expect(L10n.languageFolder(for: Locale(identifier: "zh-Hant")) == "zh-Hant")
+        #expect(L10n.languageFolder(for: Locale(identifier: "zh_TW")) == "zh-Hant")
+        #expect(L10n.languageFolder(for: Locale(identifier: "zh-HK")) == "zh-Hant")
+        #expect(L10n.languageFolder(for: Locale(identifier: "ja-JP")) == "ja")
+        #expect(L10n.languageFolder(for: Locale(identifier: "ko_KR")) == "ko")
+        #expect(L10n.languageFolder(for: Locale(identifier: "es-MX")) == "es")
+        #expect(L10n.languageFolder(for: Locale(identifier: "fr-CA")) == "fr")
+        #expect(L10n.languageFolder(for: Locale(identifier: "de-DE")) == "de")
+        #expect(L10n.languageFolder(for: Locale(identifier: "pt-BR")) == "pt-BR")
+        #expect(L10n.languageFolder(for: Locale(identifier: "pt-PT")) == "pt-BR")
+        #expect(L10n.languageFolder(for: Locale(identifier: "it-IT")) == "it")
+        #expect(L10n.languageFolder(for: Locale(identifier: "ru-RU")) == "ru")
+        #expect(L10n.languageFolder(for: Locale(identifier: "sv-SE")) == "en")
+    }
+
 }

@@ -396,6 +396,14 @@ class LockTests(unittest.TestCase):
         self.assertEqual(data["format_version"], 1)
         self.assertEqual(set(data["groups"]), set(build.DIRECT_GROUPS))
 
+    def test_release_resource_configs_match_i18n_locales(self):
+        locales_path = build.REPO_ROOT / "i18n" / "locales.json"
+        locales = json.loads(locales_path.read_text(encoding="utf-8"))["locales"]
+        expected = ",".join(loc["androidConfig"] for loc in locales)
+        self.assertEqual(build.RELEASE_RESOURCE_CONFIGS, expected)
+        self.assertIn("zh-rCN", build.RELEASE_RESOURCE_CONFIGS)
+        self.assertIn("ja", build.RELEASE_RESOURCE_CONFIGS)
+
 
 if __name__ == "__main__":
     unittest.main()

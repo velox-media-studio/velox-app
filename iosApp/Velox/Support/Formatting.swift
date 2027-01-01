@@ -7,16 +7,39 @@ nonisolated enum L10n {
     private static let strings = Bundle.main
     #endif
 
+    static let supportedLanguages = [
+        "en", "zh-Hans", "zh-Hant", "ja", "ko", "es", "fr", "de", "pt-BR", "it", "ru",
+    ]
+
     /// One bundle per language, found once: rows of a list ask for many strings.
-    private static let languages: [String: Bundle] = Dictionary(uniqueKeysWithValues: ["zh-Hans", "en"].compactMap { folder in
+    private static let languages: [String: Bundle] = Dictionary(uniqueKeysWithValues: supportedLanguages.compactMap { folder in
         // SwiftPM lowercases folder names, which matters on case-sensitive file systems.
         let path = strings.path(forResource: folder, ofType: "lproj")
             ?? strings.path(forResource: folder.lowercased(), ofType: "lproj")
         return path.flatMap(Bundle.init(path:)).map { (folder, $0) }
     })
 
+    static func languageFolder(for locale: Locale) -> String {
+        let parts = locale.identifier
+            .replacingOccurrences(of: "_", with: "-")
+            .split(separator: "-")
+            .map { $0.lowercased() }
+        guard let lang = parts.first else { return "en" }
+        switch lang {
+        case "zh":
+            let traditional = parts.dropFirst().contains { ["hant", "tw", "hk", "mo"].contains($0) }
+            return traditional ? "zh-Hant" : "zh-Hans"
+        case "pt":
+            return "pt-BR"
+        case "ja", "ko", "es", "fr", "de", "it", "ru", "en":
+            return lang
+        default:
+            return "en"
+        }
+    }
+
     static func string(_ key: String, locale: Locale, table: String = "Localizable") -> String {
-        let folder = locale.identifier.lowercased().hasPrefix("zh") ? "zh-Hans" : "en"
+        let folder = languageFolder(for: locale)
         if let bundle = languages[folder] {
             let value = bundle.localizedString(forKey: key, value: nil, table: table)
             if value != key { return value }

@@ -105,13 +105,13 @@ else
 fi
 
 for target in "${TARGETS[@]}"; do
-    echo "==> Building velox-ffi (${PROFILE}) for ${target}..."
-    cargo build ${CARGO_JOBS_ARGS[@]+"${CARGO_JOBS_ARGS[@]}"} -p velox-ffi --target "${target}" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
+    echo "==> Building velox-ffi (${PROFILE} staticlib) for ${target}..."
+    cargo rustc ${CARGO_JOBS_ARGS[@]+"${CARGO_JOBS_ARGS[@]}"} -p velox-ffi --lib --crate-type staticlib --target "${target}" ${BUILD_FLAGS[@]+"${BUILD_FLAGS[@]}"}
 done
 
 echo "==> Generating Swift UniFFI bindings & C headers..."
 BINDGEN_LIB="${ROOT_DIR}/target/${TARGETS[0]}/${PROFILE_DIR}/libvelox_ffi.a"
-cargo run ${CARGO_JOBS_ARGS[@]+"${CARGO_JOBS_ARGS[@]}"} -p velox-ffi --bin uniffi-bindgen -- generate \
+cargo run ${CARGO_JOBS_ARGS[@]+"${CARGO_JOBS_ARGS[@]}"} -p uniffi-bindgen -- generate \
     --library "${BINDGEN_LIB}" \
     --language swift \
     --out-dir "${SWIFT_OUT}"

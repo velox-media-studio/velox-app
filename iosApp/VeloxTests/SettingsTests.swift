@@ -329,4 +329,10 @@ struct SourceDetailTests {
     #expect(AboutLinks.privacy(english).absoluteString.hasSuffix("/docs/PRIVACY.md"))
     #expect(AboutLinks.help(chinese).absoluteString.hasSuffix("/docs/SUPPORT.zh-CN.md"))
     #expect(AboutLinks.help(english).absoluteString.hasSuffix("/docs/SUPPORT.md"))
+    #expect(AboutLinks.help(Locale(identifier: "zh_TW")).absoluteString.hasSuffix("/docs/SUPPORT.zh-CN.md"))
+    for other in ["ja", "ko", "es", "fr", "de", "pt-BR", "it", "ru"] {
+        let locale = Locale(identifier: other)
+        #expect(AboutLinks.privacy(locale).absoluteString.hasSuffix("/docs/PRIVACY.md"), "\(other)")
+        #expect(AboutLinks.help(locale).absoluteString.hasSuffix("/docs/SUPPORT.md"), "\(other)")
+    }
 }

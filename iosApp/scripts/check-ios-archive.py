@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Checks an iOS release archive without going online. Run by release-ios.sh."""
 import argparse
+import json
 import pathlib
 import plistlib
 import re
@@ -36,6 +37,13 @@ def load(path):
             return plistlib.load(file)
     except (OSError, ValueError):
         return None
+
+
+def apple_languages(locales):
+    entries = locales["locales"] if isinstance(locales, dict) and "locales" in locales else locales
+    if isinstance(entries, dict):
+        entries = list(entries.values())
+    return [entry["apple"] for entry in entries]
 
 
 def ungated_reads():
@@ -96,7 +104,8 @@ def main():
 
     report(info.get("ITSAppUsesNonExemptEncryption") is False, "encryption key is NO")
     usage = [key for key in info if key.endswith("UsageDescription")]
-    for language in ("en", "zh-Hans"):
+    locales = json.loads((ROOT / "i18n/locales.json").read_text())
+    for language in apple_languages(locales):
         strings = load(app / f"{language}.lproj/InfoPlist.strings") or {}
         missing = [key for key in usage if not strings.get(key)]
         report(bool(usage) and not missing, f"permission texts in {language}", ", ".join(missing or usage))

@@ -52,7 +52,8 @@ nonisolated enum AboutLinks {
     static func help(_ locale: Locale) -> URL { document("SUPPORT", locale) }
 
     private static func document(_ name: String, _ locale: Locale) -> URL {
-        let suffix = locale.identifier.hasPrefix("zh") ? ".zh-CN" : ""
+        // Chinese of either script reads the Chinese page, everyone else the English one.
+        let suffix = L10n.languageFolder(for: locale).hasPrefix("zh") ? ".zh-CN" : ""
         return repository.appending(path: "blob/main/docs/\(name)\(suffix).md")
     }
 }
