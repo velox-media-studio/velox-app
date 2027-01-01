@@ -11,6 +11,16 @@ apps/apple/Generated/*
 !apps/apple/Generated/.gitkeep
 apps/android/src/main/jniLibs/
 apps/android/src/main/java/uniffi/
+apps/windows/bin/
+apps/windows/obj/
+apps/windows/Generated/
+apps/linux/target/
+apps/harmonyos/build/
+apps/harmonyos/.hvigor/
+apps/harmonyos/oh_modules/
+apps/harmonyos/entry/build/
+apps/harmonyos/entry/.cxx/
+apps/harmonyos/entry/oh_modules/
 
 __pycache__/
 *.pyc
