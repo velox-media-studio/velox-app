@@ -28,6 +28,7 @@ mod selection;
 mod set_aside;
 mod sort;
 mod sources;
+mod sync;
 mod tracks;
 mod util;
 mod variants;
@@ -48,6 +49,10 @@ pub use rematch::{
 pub use search::SearchTicket;
 pub use sort::natural_sort_key;
 pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
+pub use sync::{
+    SentRecord, StoredRecord, SyncChange, SyncDevice, SyncHook, SyncOutcome, SyncRecord,
+    SyncSummary, SyncSwitches, SyncedCredential,
+};
 
 #[cfg(test)]
 mod tests;
@@ -143,20 +148,31 @@ impl DerefMut for WriteConn<'_> {
 
 impl Drop for WriteConn<'_> {
     fn drop(&mut self) {
-        let revision = {
+        let (revision, sync) = {
             let guard = self.guard.take();
-            guard.as_ref().and_then(|connection| {
-                // Rows changed while the guard was held get their search keys.
-                if let Err(error) = search_index::flush_search_keys(connection) {
-                    tracing::warn!(%error, "search keys were not updated");
+            match guard.as_ref() {
+                Some(connection) => {
+                    // Rows changed while the guard was held get their search keys.
+                    if let Err(error) = search_index::flush_search_keys(connection) {
+                        tracing::warn!(%error, "search keys were not updated");
+                    }
+                    // And records that waited for new files are written to them.
+                    if let Err(error) = sync::apply_arrivals(connection) {
+                        tracing::warn!(%error, "synced records were not applied");
+                    }
+                    let revision = current_revision(connection).ok();
+                    let sync = self.db.sync_signal.after_write(connection);
+                    self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
+                    (revision, sync)
                 }
-                let revision = current_revision(connection).ok();
-                self.db.wal_limit.apply(connection, BUSY_TIMEOUT);
-                revision
-            })
+                None => (None, None),
+            }
         };
         if let Some(revision) = revision {
             self.db.report_revision(revision);
+        }
+        if let Some((hook, change)) = sync {
+            hook(change);
         }
     }
 }
@@ -184,6 +200,7 @@ pub struct VeloxDatabase {
     last_reported_revision: AtomicU64,
     wal_limit: wal::WalLimit,
     single_connection: bool,
+    pub(crate) sync_signal: sync::SyncSignal,
 }
 
 static MEMORY_COUNTER: AtomicU64 = AtomicU64::new(0);
@@ -286,6 +303,7 @@ impl VeloxDatabase {
             last_reported_revision: AtomicU64::new(revision),
             wal_limit: wal::WalLimit::default(),
             single_connection: memory,
+            sync_signal: sync::SyncSignal::default(),
         })
     }
 

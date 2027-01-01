@@ -432,13 +432,55 @@ impl SourceManager {
     }
 
     pub async fn remove_source(&self, source_id: u64) -> Result<(), SourceError> {
+        self.remove(source_id, false).await
+    }
+
+    /// Removes a source that sync reports as removed on another device, the
+    /// way [`Self::remove_source`] does.
+    pub async fn remove_synced_source(&self, source_id: u64) -> Result<(), SourceError> {
+        self.remove(source_id, true).await
+    }
+
+    /// Follows a change made to a source directly in the database, `before`
+    /// being the source as it was. The connection is dropped only if what it is
+    /// made with changed: a new name or order leaves it alone.
+    pub async fn source_updated(&self, before: &Source) {
+        self.inner.follow_source_change(before).await;
+    }
+
+    /// Lets a source that was removed and is back in the database be used again.
+    pub async fn source_revived(&self, source_id: u64) {
+        let Some(runtime) = self.inner.runtime_existing(source_id) else {
+            return;
+        };
+        if !runtime.removed.load(Ordering::SeqCst) {
+            return;
+        }
+        let _lifecycle = runtime.lifecycle.lock().await;
+        runtime.reset_connection(Some(false), |_| {});
+        self.inner.invalidate_runtime(&runtime, false).await;
+        self.inner.scheduler_notify.notify_one();
+    }
+
+    /// Whether the secret store has nothing under a reference. A store that
+    /// cannot be read does not count as missing it.
+    pub async fn password_missing(&self, reference: &str) -> bool {
+        matches!(self.inner.secrets.load(reference).await, Ok(None))
+    }
+
+    async fn remove(&self, source_id: u64, synced: bool) -> Result<(), SourceError> {
         let runtime = self.inner.runtime_entry(source_id);
         let lifecycle_guard = runtime.lifecycle.lock().await;
         let previously_removed = runtime.removed.load(Ordering::SeqCst);
         runtime.reset_connection(Some(true), |state| {
             state.clear_connecting();
         });
-        let removed = crate::db_async::remove_source(Arc::clone(&self.inner.db), source_id).await;
+        let db = Arc::clone(&self.inner.db);
+        let removed = if synced {
+            crate::db_async::remove_synced_source(db, source_id).await
+        } else {
+            crate::db_async::remove_source(db, source_id).await
+        };
         let removed = match removed {
             Ok(Some(removed)) => removed,
             Ok(None) => return Err(SourceError::NotFound),

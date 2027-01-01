@@ -218,6 +218,7 @@ fn real_very_short_files_end_cleanly() {
                     position_ms: 1,
                     duration_ms: Some(10),
                     completed: false,
+                    urgent: false,
                 })
                 .unwrap();
             assert_eq!(real.store.resume_position(file), Some(1));

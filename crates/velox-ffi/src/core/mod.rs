@@ -16,6 +16,7 @@ mod playback;
 mod queue;
 mod scan;
 mod sources;
+mod sync;
 mod track_memory;
 mod types;
 
@@ -25,6 +26,7 @@ pub use matching::*;
 pub use platform::*;
 pub use queue::*;
 pub use sources::FfiSources;
+pub use sync::*;
 pub use types::*;
 
 use std::future::Future;
@@ -62,6 +64,7 @@ pub(crate) struct CoreShared {
     pub(crate) handle: Handle,
     pub(crate) events: Arc<EventHub>,
     pub(crate) scans: ScanQueue,
+    pub(crate) sync: sync::SyncHub,
     pub(crate) images: ImageLoader,
     pub(crate) media_info: MediaInfoReader,
     /// Fires when the core closes.
@@ -113,6 +116,7 @@ impl CoreShared {
             return;
         }
         self.events.stop();
+        self.sync.stop();
         self.db.set_revision_listener(None);
         let scanning = !self.scans.is_idle();
         self.scans.cancel_all();
@@ -302,6 +306,7 @@ impl FfiCore {
                     images,
                     media_info,
                     pipeline: LibraryPipeline::new(Arc::clone(&db), LibraryOptions::default()),
+                    sync: sync::SyncHub::new(Arc::clone(&db)),
                     db,
                     manager,
                     handle: build_handle,
@@ -368,6 +373,13 @@ impl FfiCore {
 
     pub fn sources(&self) -> Arc<FfiSources> {
         Arc::clone(&self.sources)
+    }
+
+    /// Sync between devices.
+    pub fn sync(&self) -> Arc<FfiSync> {
+        Arc::new(FfiSync {
+            core: Arc::clone(&self.shared),
+        })
     }
 
     /// Tell the core when the app enters or leaves the foreground. Nothing
