@@ -354,3 +354,29 @@ fn parses_tracks_chapters_video_and_secondary_subtitle() {
     assert_eq!(derive_video_info(&seven, &hlg, None).hdr, HdrType::Hlg);
     assert!(parse_track_list("not json").is_none());
 }
+
+#[test]
+fn preferring_metal_changes_only_the_apple_graphics_options() {
+    for platform in [PlayerPlatform::Ios, PlayerPlatform::Macos] {
+        let mut cfg = PlayerConfig::for_platform(platform);
+        assert!(!cfg.prefer_metal);
+        let plain = cfg.to_mpv_options();
+        assert_eq!(plain["gpu-api"], "vulkan");
+        assert_eq!(plain["gpu-context"], "moltenvk");
+        cfg.prefer_metal = true;
+        let mut expected = plain.clone();
+        expected.insert("gpu-api".into(), "auto".into());
+        expected.insert("gpu-context".into(), "metal,moltenvk".into());
+        assert_eq!(cfg.to_mpv_options(), expected);
+    }
+    for platform in [
+        PlayerPlatform::Android,
+        PlayerPlatform::Windows,
+        PlayerPlatform::Linux,
+    ] {
+        let mut cfg = PlayerConfig::for_platform(platform);
+        let plain = cfg.to_mpv_options();
+        cfg.prefer_metal = true;
+        assert_eq!(cfg.to_mpv_options(), plain);
+    }
+}

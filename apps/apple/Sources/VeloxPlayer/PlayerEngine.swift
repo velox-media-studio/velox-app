@@ -61,6 +61,9 @@ final class PlayerEngine: @unchecked Sendable {
     private var savesProgress = false
     private var listener: PlayerListenerProxy?
     private var destroyed = false
+    /// The preference for the next file, and the one the session was made with.
+    private var prefersMetal = false
+    private var sessionPrefersMetal = false
     private var slowestRead = SlowestReadHold()
     private let previewListener: PreviewListenerProxy?
     private var previewPolicy: FfiPreviewPolicy
@@ -109,7 +112,8 @@ final class PlayerEngine: @unchecked Sendable {
         }
         MpvSwiftBridge.ensureLinked()
         let listener = PlayerListenerProxy(onState: onState, onPosition: onPosition)
-        let config = defaultPlayerConfig(platform: Self.platform)
+        var config = defaultPlayerConfig(platform: Self.platform)
+        config.preferMetal = prefersMetal
         // A file the app was launched with can arrive before the core is open.
         // After a short wait it plays without saving progress.
         let library = self.library?(2)
@@ -126,6 +130,7 @@ final class PlayerEngine: @unchecked Sendable {
         try? session.setPreviewListener(listener: previewListener)
         self.listener = listener
         self.session = session
+        sessionPrefersMetal = config.preferMetal
         savesProgress = library != nil
         return session
     }
@@ -290,16 +295,41 @@ final class PlayerEngine: @unchecked Sendable {
 
     /// The session to open with. Only called on `controlQueue`.
     private func preparedSession() throws -> FfiPlayerSession {
-        // The library was not there for the last session but is now.
-        if session != nil, !savesProgress, library?(0) != nil {
+        // The library was not there for the last session but is now, or the
+        // picture is to be drawn another way, which only a new player can do.
+        var carried: FfiPlayerState?
+        if let current = self.session,
+           sessionPrefersMetal != prefersMetal || (!savesProgress && library?(0) != nil) {
+            carried = current.state()
             tearDownSession()
         }
         let session = try ensureSession()
+        if let carried {
+            carry(carried, to: session)
+        }
         if Self.muteOnOpen {
             // Tests must never make sound on the host machine.
             try? session.setVolume(volume: 0)
         }
         return session
+    }
+
+    /// What was set on the player that is being replaced.
+    private func carry(_ state: FfiPlayerState, to session: FfiPlayerSession) {
+        try? session.setVolume(volume: state.volume)
+        try? session.setMuted(muted: state.isMuted)
+        try? session.setSpeed(speed: state.speed)
+        if let queue = state.queue {
+            try? session.setQueueMode(mode: queue.mode)
+            try? session.setAfterPlayback(after: queue.afterPlayback)
+            try? session.setSleepTimer(timer: queue.sleepTimer)
+        }
+    }
+
+    func setPrefersMetal(_ prefers: Bool) {
+        controlQueue.async { [weak self] in
+            self?.prefersMetal = prefers
+        }
     }
 
     func stop(completion: (@Sendable () -> Void)? = nil) {

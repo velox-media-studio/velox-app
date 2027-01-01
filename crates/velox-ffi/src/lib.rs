@@ -373,6 +373,10 @@ pub struct FfiPlayerConfig {
     /// delays set for a file, and use them. Off keeps what is already stored.
     #[uniffi(default = true)]
     pub remember_tracks: bool,
+    /// Draw with Metal where `libmpv` has it. iOS and macOS only, and only a
+    /// session created with it reads it.
+    #[uniffi(default = false)]
+    pub prefer_metal: bool,
 }
 
 impl From<FfiPlayerConfig> for PlayerConfig {
@@ -388,6 +392,7 @@ impl From<FfiPlayerConfig> for PlayerConfig {
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
             remember_tracks: value.remember_tracks,
+            prefer_metal: value.prefer_metal,
         }
     }
 }
@@ -405,6 +410,7 @@ impl From<PlayerConfig> for FfiPlayerConfig {
             preferred_audio_languages: value.preferred_audio_languages,
             subtitle: value.subtitle.into(),
             remember_tracks: value.remember_tracks,
+            prefer_metal: value.prefer_metal,
         }
     }
 }
@@ -991,6 +997,9 @@ pub struct FfiPlayerState {
     /// The A-B loop. It runs once both ends are set.
     pub loop_start_ms: Option<u64>,
     pub loop_end_ms: Option<u64>,
+    /// What the picture is drawn through (`metal` or `moltenvk`).
+    #[uniffi(default = None)]
+    pub gpu_context: Option<String>,
 }
 
 impl Default for FfiPlayerState {
@@ -1024,6 +1033,7 @@ impl From<PlayerState> for FfiPlayerState {
             subtitle_delay_ms: value.subtitle_delay_ms,
             secondary_subtitle_track_id: value.secondary_subtitle_track_id,
             hwdec_active: value.hwdec_active,
+            gpu_context: value.gpu_context,
             tracks: value.tracks.into_iter().map(Into::into).collect(),
             active_audio_track_id: value.active_audio_track_id,
             active_subtitle_track_id: value.active_subtitle_track_id,

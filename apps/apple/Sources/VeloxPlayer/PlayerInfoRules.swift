@@ -57,6 +57,16 @@ public enum PlayerInfoText {
         return known[base] ?? name
     }
 
+    /// The name of what the picture is drawn through, for the player's
+    /// `gpu-context` value.
+    public static func graphics(_ context: String) -> String {
+        switch context {
+        case "metal": "Metal"
+        case "moltenvk": "MoltenVK"
+        default: context
+        }
+    }
+
     /// The container, by the file's extension: the player gives MOV and MP4
     /// the same names. Without an extension, the player's first name.
     public static func container(extension ext: String, format: String?) -> String? {

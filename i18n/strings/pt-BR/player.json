@@ -87,6 +87,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "esta tela não suporta HDR",
   "player.info.range": "Alcance",
+  "player.info.renderer": "Gráficos",
   "player.info.resolution": "Tamanho",
   "player.info.software": "Software",
   "player.info.stereo": "reproduzido em estéreo",

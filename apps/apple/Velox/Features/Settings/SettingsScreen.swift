@@ -303,6 +303,7 @@ struct PlaybackSection: View {
 
     var body: some View {
         @Bindable var pictures = app.scrubPictures
+        @Bindable var graphics = app.graphics
         SettingsGroup(title: strings("playback"), top: top) {
             SettingsRow(title: strings("playback.preview"), detail: strings("playback.preview.detail")) {
                 Toggle(isOn: $pictures.isOn) {
@@ -312,6 +313,22 @@ struct PlaybackSection: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settingsScrubPictures")
             }
+            Menu {
+                Picker(strings("graphics"), selection: $graphics.choice) {
+                    ForEach(GraphicsChoice.allCases, id: \.self) { choice in
+                        Text(verbatim: choice.name).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                SettingsRow(title: strings("graphics"), detail: strings("graphics.detail")) {
+                    SettingsValue(text: graphics.choice.name)
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsGraphics")
+            .accessibilityValue(Text(verbatim: graphics.choice.name))
         }
     }
 }

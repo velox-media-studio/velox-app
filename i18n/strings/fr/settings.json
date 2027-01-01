@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "Les titres de ces dossiers seront retirés de la bibliothèque. Vos fichiers restent intacts.",
   "settings.t.folders.remove.title": "Retirer ces dossiers ?",
   "settings.t.folders.save": "Enregistrer",
+  "settings.t.graphics": "API graphique",
+  "settings.t.graphics.detail": "S’applique à la prochaine ouverture d’une vidéo",
   "settings.t.help": "Aide",
   "settings.t.inLibrary": "{1} titres dans la bibliothèque",
   "settings.t.inLibrary.one": "{1} titre dans la bibliothèque",
