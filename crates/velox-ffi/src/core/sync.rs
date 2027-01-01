@@ -6,6 +6,7 @@
 
 use std::sync::Arc;
 
+use velox_model::library::Source;
 use velox_storage::{
     SentRecord, StoredRecord, SyncDevice, SyncOutcome, SyncRecord, SyncSwitches, VeloxDatabase,
 };
@@ -268,14 +269,20 @@ async fn remove_sources(core: &Arc<CoreShared>, ids: &[u64]) {
 }
 
 /// Does what applying records leaves to the core and tells whoever listens,
-/// as after a change made here.
+/// as after a change made here. `before` holds the sources as they were.
 async fn applied(
     core: &Arc<CoreShared>,
+    before: Vec<Source>,
     outcome: SyncOutcome,
 ) -> Result<FfiSyncOutcome, FfiLibraryError> {
     remove_sources(core, &outcome.sources_removed).await;
-    for &id in &outcome.sources_changed {
-        core.manager.source_updated(id).await;
+    for &id in &outcome.sources_added {
+        core.manager.source_revived(id).await;
+    }
+    for source in &before {
+        if outcome.sources_changed.contains(&source.id) {
+            core.manager.source_updated(source).await;
+        }
     }
     for &id in outcome.sources_added.iter().chain(&outcome.sources_changed) {
         if let Ok(Some(status)) = core.manager.source_status(id).await {
@@ -407,8 +414,9 @@ impl FfiSync {
         let core = Arc::clone(&self.core);
         on_core(&self.core, async move {
             let records: Vec<StoredRecord> = records.into_iter().map(Into::into).collect();
+            let before = database(&core, VeloxDatabase::list_sources).await?;
             let outcome = database(&core, move |db| db.sync_receive(records)).await?;
-            applied(&core, outcome).await
+            applied(&core, before, outcome).await
         })
         .await
     }
@@ -460,8 +468,9 @@ impl FfiSync {
     ) -> Result<FfiSyncOutcome, FfiLibraryError> {
         let core = Arc::clone(&self.core);
         on_core(&self.core, async move {
+            let before = database(&core, VeloxDatabase::list_sources).await?;
             let outcome = database(&core, move |db| db.sync_set_switches(switches.into())).await?;
-            applied(&core, outcome).await
+            applied(&core, before, outcome).await
         })
         .await
     }

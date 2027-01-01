@@ -43,6 +43,25 @@ enum CommitOutcome {
 }
 
 impl ManagerInner {
+    pub(crate) async fn follow_source_change(self: &Arc<Self>, before: &Source) {
+        let Ok(Some(after)) = crate::db_async::get_source(Arc::clone(&self.db), before.id).await
+        else {
+            return;
+        };
+        if ValidationSnapshot::from_source(before) == ValidationSnapshot::from_source(&after) {
+            return;
+        }
+        let runtime = self.runtime_entry(before.id);
+        if before.address != after.address {
+            if let Some(cache) = &self.cache {
+                let _ = cache.remove_source(before.id).await;
+            }
+            let _ = crate::db_async::forget_browsed(Arc::clone(&self.db), before.id).await;
+        }
+        self.invalidate_runtime(&runtime, true).await;
+        self.scheduler_notify.notify_one();
+    }
+
     pub(crate) async fn update_source_connection(
         self: &Arc<Self>,
         source_id: u64,

@@ -33,7 +33,7 @@ fn read_count(core: &FfiCore, source: u64) -> usize {
 
 /// The server of the other tests, which also hands out the videos. The names of
 /// those asked for are recorded.
-async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
+pub(super) async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
     let asked = Arc::new(Mutex::new(Vec::new()));
     let log = Arc::clone(&asked);
     let handler: webdav::Handler = Arc::new(move |request: webdav::RawRequest| {
@@ -73,7 +73,7 @@ async fn server() -> (webdav::TestServer, Arc<Mutex<Vec<String>>>) {
     (webdav::start_plain(handler).await, asked)
 }
 
-fn login(server: &webdav::TestServer) -> FfiSourceDraft {
+pub(super) fn login(server: &webdav::TestServer) -> FfiSourceDraft {
     FfiSourceDraft {
         username: Some("viewer".into()),
         password: Some("first".into()),
@@ -84,7 +84,7 @@ fn login(server: &webdav::TestServer) -> FfiSourceDraft {
     }
 }
 
-async fn connect(core: &FfiCore, draft: FfiSourceDraft, check_on_open: bool) -> u64 {
+pub(super) async fn connect(core: &FfiCore, draft: FfiSourceDraft, check_on_open: bool) -> u64 {
     let connection = core.sources().start_connect(draft).result().await.unwrap();
     let movies = vec![FfiFolderSelection {
         path: "Movies".into(),

@@ -4,6 +4,7 @@
 use velox_model::library::{ScannedFile, SourceInput, SourceKind};
 
 use super::*;
+use crate::library::FfiFolderKind;
 
 #[derive(Clone, Default)]
 struct Calls {
@@ -186,4 +187,115 @@ async fn positions_saved_while_playing_are_announced_seldom() {
     assert_eq!(calls.pending(), 4);
     core.shared.close();
     assert!(core.sync().pending_record_names().await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn only_what_a_connection_is_made_with_drops_it() {
+    let (server, _) = media_info::server().await;
+    let (first, second) = (App::new(), App::new());
+    let (a, b) = (first.open().await, second.open().await);
+    let source = media_info::connect(&a, media_info::login(&server), false).await;
+    let other = add_share(&a);
+    carry(&a.sync(), &b.sync()).await;
+    let webdav_copy = || {
+        let sources = b.shared.db.list_sources().unwrap();
+        sources
+            .into_iter()
+            .find(|one| one.kind == SourceKind::Webdav)
+            .unwrap()
+            .id
+    };
+    let copy = webdav_copy();
+
+    let online = || async {
+        let status = b.shared.manager.source_status(copy).await.unwrap().unwrap();
+        status.state.is_online()
+    };
+    b.sources().check(copy, None).await.unwrap();
+    assert!(online().await);
+    let playing = b
+        .shared
+        .manager
+        .file_system(copy)
+        .open("Movies/One.mkv")
+        .await
+        .unwrap();
+
+    for change in ["name", "order", "folders", "pin", "check on open"] {
+        match change {
+            "name" => a.sources().rename(source, "Renamed".into()).await.unwrap(),
+            "order" => a.shared.db.reorder_sources(&[other, source]).unwrap(),
+            "folders" => a
+                .library()
+                .set_folder_in_library(source, "Shows".into(), true, FfiFolderKind::Show)
+                .await
+                .unwrap(),
+            "pin" => a
+                .library()
+                .pin_folder(source, "Movies".into())
+                .await
+                .unwrap(),
+            _ => a.sources().set_check_on_open(source, true).await.unwrap(),
+        }
+        let outcome = carry(&a.sync(), &b.sync()).await;
+        assert!(outcome.sources_changed.contains(&copy), "{change}");
+        assert!(online().await, "{change}");
+        assert_eq!(playing.read_at(0, 16).await.unwrap().len(), 16, "{change}");
+    }
+
+    // A new address, as another device would record it.
+    let mut moved = a.shared.db.get_source(source).unwrap().unwrap();
+    moved.address = format!("http://{}/moved/", server.addr);
+    a.shared
+        .db
+        .update_source(
+            source,
+            &SourceInput {
+                kind: moved.kind,
+                name: moved.name,
+                address: moved.address,
+                options: moved.options,
+                credential_ref: moved.credential_ref,
+            },
+        )
+        .unwrap();
+    let outcome = carry(&a.sync(), &b.sync()).await;
+    assert!(outcome.sources_changed.contains(&copy));
+    assert!(
+        !online().await,
+        "the connection to the old address is dropped"
+    );
+    // The file already open goes on reading from where it was opened.
+    assert_eq!(playing.read_at(64, 16).await.unwrap().len(), 16);
+
+    // Removed and then back, the source works without restarting.
+    let mut back = a.shared.db.get_source(source).unwrap().unwrap();
+    back.address = format!("http://{}/dav/", server.addr);
+    a.shared
+        .db
+        .update_source(
+            source,
+            &SourceInput {
+                kind: back.kind,
+                name: back.name,
+                address: back.address,
+                options: back.options,
+                credential_ref: back.credential_ref,
+            },
+        )
+        .unwrap();
+    carry(&a.sync(), &b.sync()).await;
+    a.sources().remove(source).await.unwrap();
+    assert_eq!(
+        carry(&a.sync(), &b.sync()).await.sources_removed,
+        vec![copy]
+    );
+    let again = media_info::connect(&a, media_info::login(&server), false).await;
+    assert_eq!(again, source);
+    let outcome = carry(&a.sync(), &b.sync()).await;
+    assert_eq!(outcome.sources_added, vec![copy]);
+    b.sources().check(copy, None).await.unwrap();
+    assert!(online().await);
+    a.shared.close();
+    b.shared.close();
 }

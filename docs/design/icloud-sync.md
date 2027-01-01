@@ -221,11 +221,21 @@ that can bring a removed item back.
 
 - New and live: a source row is created with the record's uuid, and its folder
   rules and pins. If it needs a password, its reference is `sync-<uuid>`.
-- Changed: the row is updated. A changed address or login drops the open
-  connection and the cached listings, as an edit on this device does.
+- Changed: the row is updated. The connection is dropped only when what it is
+  made with changed: the kind, address, account name, domain, login reference or
+  method, or the trusted certificate. A new address also drops the cached
+  listings, as an edit on this device does. A new name or order, other folders
+  or pins and `check_on_open` leave the connection alone.
+
+  Dropping the connection does not close files already open. A film playing at
+  that moment goes on with the address and login it was opened with. It stops
+  only if those no longer work: the player tries again with the same ones, then
+  reports the failure, and Retry opens the film with the new settings. A removal
+  is different: reading fails at once.
 - Removed: the source manager's ordinary removal runs: scans stop, the
   connection closes, the local password is deleted. Progress stays. A removal
-  that did not get done is done at the next fetch.
+  that did not get done is done at the next fetch. A source that comes back
+  after it is usable at once.
 
 Screens are told as for a change made on this device: the library revision
 moves and added or changed sources report their status. The app gets the ids of

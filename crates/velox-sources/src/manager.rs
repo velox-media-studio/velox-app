@@ -441,11 +441,24 @@ impl SourceManager {
         self.remove(source_id, true).await
     }
 
-    /// Drops the connection to a source whose address or options were changed
-    /// directly in the database.
-    pub async fn source_updated(&self, source_id: u64) {
-        let runtime = self.inner.runtime_entry(source_id);
-        self.inner.invalidate_runtime(&runtime, true).await;
+    /// Follows a change made to a source directly in the database, `before`
+    /// being the source as it was. The connection is dropped only if what it is
+    /// made with changed: a new name or order leaves it alone.
+    pub async fn source_updated(&self, before: &Source) {
+        self.inner.follow_source_change(before).await;
+    }
+
+    /// Lets a source that was removed and is back in the database be used again.
+    pub async fn source_revived(&self, source_id: u64) {
+        let Some(runtime) = self.inner.runtime_existing(source_id) else {
+            return;
+        };
+        if !runtime.removed.load(Ordering::SeqCst) {
+            return;
+        }
+        let _lifecycle = runtime.lifecycle.lock().await;
+        runtime.reset_connection(Some(false), |_| {});
+        self.inner.invalidate_runtime(&runtime, false).await;
         self.inner.scheduler_notify.notify_one();
     }
 
