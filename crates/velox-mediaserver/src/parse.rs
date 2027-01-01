@@ -406,6 +406,7 @@ fn parse_user_data(value: &Value) -> UserItemData {
         return UserItemData::default();
     };
     UserItemData {
+        reported: bool_field(user_data, "Played").is_some(),
         played: bool_field(user_data, "Played").is_some_and(|flag| flag),
         playback_position_ms: match i64_field(user_data, "PlaybackPositionTicks") {
             Some(ticks) => ticks_to_ms(ticks),

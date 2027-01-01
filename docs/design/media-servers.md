@@ -327,24 +327,35 @@ folder or a share is not reported. A failed report never disturbs playback.
 
 After a successful stop report the item is read again, saved as the last seen
 state and unmarked, unless it was changed here since the playback ended.
+Starting to play can make a server forget that the item was watched. When it is
+still watched here and the server says it is not, it is sent again.
 
 ### Sending and reading
 
 Both happen when a source comes online, the app opens or returns to the
 foreground and a scan finishes; sending also happens right after a change.
 Reading is at most once every 15 minutes, except after a full scan, which is
-what a scan the user starts is. An item that is playing is left alone.
+what a scan the user starts is. After reading failed it is not tried unasked for
+a minute. An item that is playing is left alone.
+
+A position is compared and sent by the rule for what can be resumed here: under
+60 seconds, or from 90 % of the length on, it is 0. Sending reads only the files
+with a change, and reporting only the one that plays.
 
 Sending, per marked item: read the item; set the watched flag with the played
-calls if it differs; write the position with the user data call
+calls if it differs, with the time it was watched (`datePlayed` on Jellyfin,
+`DatePlayed` as `yyyyMMddHHmmss` in UTC on Emby); write the position with the user data call
 (`POST /UserItems/{id}/UserData` on Jellyfin,
 `POST /Users/{uid}/Items/{id}/UserData` on Emby) if it differs; read the item
 again and keep that as the last seen state. Nothing is sent that the server
 already has.
 
 Reading lists the watched and the resumable movies and episodes of each imported
-library, 1000 a page. An item in neither list that had a state has been cleared
-on the server. That is only concluded for a library whose lists were read whole.
+library, 1000 a page. An item in neither list that had a state is not taken as
+cleared: a server that just started or is scanning, or one that limits what may
+be seen at this hour, lists less. Those items are asked for by id, 100 at a
+time, and the local state is cleared only when the server says it is not watched
+and has no position. An item that is not returned is left alone.
 
 | Server since last seen | Changed here | Result |
 |---|---|---|
@@ -363,6 +374,14 @@ The server keeps one state per item. Of an item with several versions, the one
 played last here is sent, and what is read goes to that one, or to the first
 version when none was played. An item cleared on the server is cleared on every
 version. A file holding several episodes is one item, and its state is theirs.
+
+### A password that no longer works
+
+A changed password also ends the token. The first sign-in that fails, from
+sending, reading or reporting, puts the source in the same "wrong password"
+state as browsing does. Nothing signs in or reports while it is in that state,
+and the changes stay marked. As when browsing, it is tried again by itself once
+after 10 minutes, and when the password is replaced.
 
 ### Removing a source
 

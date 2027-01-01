@@ -30,6 +30,17 @@ pub(crate) struct Fake {
     refuse_reports: bool,
     /// Keeps no position, as for a film too short to resume.
     forget_positions: bool,
+    /// Every token and the saved password are turned down.
+    password_changed: bool,
+    /// The watched and resumable lists come back empty, as while a server
+    /// starts or scans.
+    lists_empty: bool,
+    /// The same lists fail.
+    lists_fail: bool,
+    /// Items that are not returned when asked for by id.
+    hidden: Vec<String>,
+    /// The dates sent with "watched".
+    dates: Vec<String>,
 }
 
 pub(crate) fn matches(item: &Value, filter: Option<&str>) -> bool {
@@ -58,14 +69,64 @@ pub(crate) fn answer(
         state.progress.expire = false;
         return empty(401);
     }
+    if state.progress.password_changed && path != "/System/Info/Public" {
+        return empty(401);
+    }
+    let param = |name: &str| {
+        let found = request
+            .query
+            .iter()
+            .find(|(key, _)| key.eq_ignore_ascii_case(name));
+        found.map(|(_, value)| value.clone())
+    };
+    if path.ends_with("/Items") {
+        if let Some(ids) = param("ids") {
+            let items: Vec<Value> = ids
+                .split(',')
+                .filter(|id| !state.progress.hidden.iter().any(|hidden| hidden == id))
+                .filter_map(|id| state.items.iter().find(|item| item["Id"] == id))
+                .map(|item| {
+                    let mut item = item.clone();
+                    // A server always says whether an item is played.
+                    if item["UserData"]["Played"].is_null() {
+                        item["UserData"]["Played"] = json!(false);
+                    }
+                    item
+                })
+                .collect();
+            return ok(json!({"TotalRecordCount": items.len(), "Items": items}));
+        }
+        if param("filters").is_some() {
+            if state.progress.lists_fail {
+                return empty(500);
+            }
+            if state.progress.lists_empty {
+                return ok(json!({"TotalRecordCount": 0, "Items": []}));
+            }
+        }
+    }
     let body: Value = serde_json::from_slice(&request.body).unwrap_or_default();
     if path.starts_with("/Sessions/Playing") {
         if state.progress.refuse_reports {
             return empty(500);
         }
+        let item = find(state, body["ItemId"].as_str()?)?;
+        // As servers do: starting forgets "watched", and where it stops says
+        // what is kept.
+        if path == "/Sessions/Playing" {
+            item["UserData"]["Played"] = json!(false);
+        }
         if path.ends_with("Stopped") {
-            let item = find(state, body["ItemId"].as_str()?)?;
-            item["UserData"]["PlaybackPositionTicks"] = body["PositionTicks"].clone();
+            let mut position = body["PositionTicks"].as_u64().unwrap_or(0);
+            if let Some(length) = item["RunTimeTicks"].as_u64() {
+                if position * 100 < length * 5 {
+                    position = 0;
+                } else if position * 100 > length * 90 {
+                    item["UserData"]["Played"] = json!(true);
+                    position = 0;
+                }
+            }
+            item["UserData"]["PlaybackPositionTicks"] = json!(position);
         }
         return empty(204);
     }
@@ -96,8 +157,13 @@ pub(crate) fn answer(
         }
         (method, ["UserPlayedItems", id] | ["Users", _, "PlayedItems", id]) => {
             state.progress.written = true;
-            find(state, id)?["UserData"] =
-                json!({"Played": method == "POST", "PlaybackPositionTicks": 0});
+            let date = param("datePlayed");
+            state.progress.dates.extend(date.clone());
+            let data = &mut find(state, id)?["UserData"];
+            *data = json!({"Played": method == "POST", "PlaybackPositionTicks": 0});
+            if let Some(date) = date {
+                data["LastPlayedDate"] = json!(date);
+            }
             empty(200)
         }
         _ => None,
@@ -486,6 +552,140 @@ async fn ten_thousand_watched_films_pull_in_few_requests() {
     assert!(writes(&requests).is_empty());
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn what_cannot_be_resumed_is_not_sent_as_a_position() {
+    let device = Device::films(vec![film("m1"), film("m2")]).await;
+    let (ended, begun) = (device.file("m1", "m1"), device.file("m2", "m2"));
+    device.fake(|fake| fake.offline = true);
+    device.app.db.mark_file_watched(ended, true).unwrap();
+    device.play(ended, 95 * MINUTE, now());
+    device.play(begun, 20_000, now());
+    assert_eq!(device.local(ended), Some((95 * MINUTE, true)));
+    device.sync(Pull::Never).await;
+    device.fake(|fake| fake.offline = false);
+    device.requests();
+    device.sync(Pull::Never).await;
+    assert_eq!(device.there("m1"), (0, true), "watched, not resumable");
+    assert_eq!(device.there("m2"), (0, false), "20 s in");
+    let requests = device.requests();
+    assert!(
+        !requests.iter().any(|r| r.ends_with("/UserData")),
+        "{requests:?}"
+    );
+    assert!(!device.unsent());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn watched_films_are_sent_with_when_they_were_watched() {
+    for kind in [SourceKind::Jellyfin, SourceKind::Emby] {
+        let device = Device::new(kind, memory_db(), vec![film("m1")]).await;
+        let file = device.file("m1", "m1");
+        // 2025-03-04T05:06:07Z, long before it is sent.
+        device
+            .app
+            .db
+            .save_play_state(file, 99 * MINUTE, 100 * MINUTE, true, 1_741_064_767)
+            .unwrap();
+        device.sync(Pull::Never).await;
+        let sent = match kind {
+            SourceKind::Jellyfin => "2025-03-04T05:06:07Z",
+            _ => "20250304050607",
+        };
+        let dates = device.app.state.lock().unwrap().progress.dates.clone();
+        assert_eq!(dates, [sent], "{kind:?}");
+        assert_eq!(device.there("m1"), (0, true));
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_list_that_leaves_an_item_out_does_not_clear_it() {
+    let mut seen = film("m1");
+    seen["UserData"] = json!({"Played": true});
+    let device = Device::films(vec![seen]).await;
+    let file = device.file("m1", "m1");
+
+    // Left out of the lists, and still watched when asked for.
+    device.fake(|fake| fake.lists_empty = true);
+    device.sync(Pull::Now).await;
+    assert_eq!(device.local(file), Some((0, true)));
+    // Left out altogether.
+    device.set_there("m1", json!({"Played": false, "PlaybackPositionTicks": 0}));
+    device.fake(|fake| fake.hidden = vec!["m1".to_string()]);
+    device.sync(Pull::Now).await;
+    assert_eq!(device.local(file), Some((0, true)));
+    // Said to be unwatched.
+    device.fake(|fake| fake.hidden.clear());
+    device.sync(Pull::Now).await;
+    assert_eq!(device.local(file), None);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_changed_password_is_tried_once() {
+    let device = Device::films(vec![film("m1")]).await;
+    let file = device.file("m1", "m1");
+    let mut playing = device.progress.report(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&device.app.manager),
+        device.app.source,
+        file,
+    );
+    device.fake(|fake| fake.password_changed = true);
+    for change in 0..10 {
+        playing.at(MINUTE, change % 2 == 0);
+        device.play(file, (change + 2) * MINUTE, now());
+        device.sync(Pull::IfDue).await;
+        tokio::time::sleep(Duration::from_millis(300)).await;
+    }
+    drop(playing);
+    tokio::time::sleep(Duration::from_millis(900)).await;
+    device.sync(Pull::Now).await;
+    let requests = device.requests();
+    let sign_ins = requests
+        .iter()
+        .filter(|r| r.ends_with("AuthenticateByName"))
+        .count();
+    assert_eq!(sign_ins, 1, "{requests:?}");
+    assert!(device.app.manager.sign_in_rejected(device.app.source));
+    assert!(device.unsent(), "kept for when the password is replaced");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn playing_a_watched_film_again_keeps_it_watched() {
+    for stopped_at in [MINUTE, 50 * MINUTE] {
+        let mut seen = film("m1");
+        seen["UserData"] = json!({"Played": true});
+        seen["RunTimeTicks"] = json!(100 * MINUTE * 10_000);
+        let device = Device::films(vec![seen]).await;
+        let file = device.file("m1", "m1");
+        let mut playing = device.progress.report(
+            &tokio::runtime::Handle::current(),
+            Arc::clone(&device.app.manager),
+            device.app.source,
+            file,
+        );
+        playing.at(0, false);
+        playing.at(stopped_at, true);
+        device.play(file, stopped_at, now());
+        drop(playing);
+        tokio::time::sleep(Duration::from_millis(1200)).await;
+        assert_eq!(device.there("m1"), (stopped_at, true));
+        assert_eq!(device.local(file), Some((stopped_at, true)));
+        assert!(!device.unsent());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn lists_that_fail_are_not_read_again_at_once() {
+    let device = Device::films(vec![film("m1")]).await;
+    device.fake(|fake| fake.lists_fail = true);
+    device.sync(Pull::IfDue).await;
+    assert!(!device.requests().is_empty());
+    device.sync(Pull::IfDue).await;
+    assert!(device.requests().is_empty(), "within a minute");
+    device.sync(Pull::Now).await;
+    assert!(!device.requests().is_empty(), "asked for");
+}
+
 /// Against a real server; see the design document. It changes the watch state
 /// of one film, which has to be restored afterwards.
 #[tokio::test(flavor = "multi_thread")]
@@ -569,7 +769,7 @@ async fn a_real_server_and_the_library_agree() {
     server
         .request(move |server| {
             let id = id.clone();
-            async move { server.set_played(&id, true).await }
+            async move { server.set_played(&id, true, None).await }
         })
         .await
         .unwrap();
@@ -594,12 +794,92 @@ async fn a_real_server_and_the_library_agree() {
         .unwrap();
     assert_eq!(there().await, (duration / 4, false), "position");
     assert!(!db.has_unsent_progress(source).unwrap());
+
+    // The time it was watched goes with it; near the end, no position does.
+    let watched_at = 1_741_064_767; // 2025-03-04T05:06:07Z
+    db.save_play_state(longest.id, duration * 95 / 100, duration, true, watched_at)
+        .unwrap();
+    progress
+        .sync_source(&manager, source, Pull::Never)
+        .await
+        .unwrap();
+    let last = || async {
+        let id = item.clone();
+        let found = server
+            .request(move |server| {
+                let id = id.clone();
+                async move { server.get_item(&id).await }
+            })
+            .await
+            .unwrap();
+        found.user_data.last_played_at_epoch_sec
+    };
+    println!(
+        "watched at 95%: {:?}, last played {:?}",
+        there().await,
+        last().await
+    );
+    assert_eq!(there().await, (0, true), "watched near the end");
+    assert_eq!(last().await, Some(watched_at), "when it was watched");
+    // Watched again from the start and closed after one minute.
+    let mut playing = progress.report(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&manager),
+        source,
+        longest.id,
+    );
+    playing.at(0, false);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    println!("while playing again: {:?}", there().await);
+    playing.at(MINUTE, true);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    db.save_play_state(longest.id, MINUTE, duration, false, now())
+        .unwrap();
+    drop(playing);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    println!("closed after one minute: {:?}", there().await);
+    // Whether so little is kept as a position is the server's choice.
+    assert!(there().await.1, "still watched");
+    // And closed half way.
+    let mut playing = progress.report(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&manager),
+        source,
+        longest.id,
+    );
+    playing.at(0, false);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    playing.at(duration / 2, true);
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    db.save_play_state(longest.id, duration / 2, duration, false, now())
+        .unwrap();
+    drop(playing);
+    tokio::time::sleep(Duration::from_secs(2)).await;
+    println!("closed half way: {:?}", there().await);
+    assert_eq!(there().await, (duration / 2, true), "watched, half way");
+    // Twenty seconds in is not a position.
+    db.mark_file_watched(longest.id, false).unwrap();
+    db.save_play_state(longest.id, 20_000, duration, false, now())
+        .unwrap();
+    progress
+        .sync_source(&manager, source, Pull::Never)
+        .await
+        .unwrap();
+    println!("20 s in: {:?}", there().await);
+    assert_eq!(there().await, (0, false), "20 s in");
+    db.save_play_state(longest.id, duration / 4, duration, false, now())
+        .unwrap();
+    progress
+        .sync_source(&manager, source, Pull::Never)
+        .await
+        .unwrap();
+    println!("length {duration}, a quarter in: {:?}", there().await);
     // And cleared there, cleared here.
     let id = item.clone();
     server
         .request(move |server| {
             let id = id.clone();
-            async move { server.set_played(&id, false).await }
+            async move { server.set_played(&id, false, None).await }
         })
         .await
         .unwrap();

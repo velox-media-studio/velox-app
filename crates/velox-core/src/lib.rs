@@ -618,3 +618,6 @@ fn open_database(path: &str) -> Result<VeloxDatabase, CoreError> {
     }
     VeloxDatabase::open(&path).map_err(|_| CoreError::Storage)
 }
+
+#[cfg(test)]
+mod server_progress_tests;

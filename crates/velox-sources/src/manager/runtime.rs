@@ -666,6 +666,9 @@ impl ManagerInner {
         generation: u64,
     ) {
         let now_mono = self.now_mono();
+        let server = runtime
+            .shared()
+            .is_some_and(|shared| shared.server.is_some());
         {
             let mut state = runtime
                 .state
@@ -678,7 +681,9 @@ impl ManagerInner {
                 state.blocked = true;
                 state.blocked_at_mono = Some(now_mono);
                 state.auto_stage = 0;
-                state.next_auth_retry_mono = Some(now_mono + Duration::from_secs(600));
+                // A media server locks an account after a few wrong passwords,
+                // so it is never tried again unasked.
+                state.next_auth_retry_mono = (!server).then(|| now_mono + Duration::from_secs(600));
             }
             state.next_offline_retry_mono = None;
             state.next_not_found_retry_mono = None;

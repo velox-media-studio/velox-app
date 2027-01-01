@@ -17,7 +17,7 @@ pub(crate) const RELEASED_V1_FINGERPRINT: i32 = 1120885151;
 
 /// The fingerprint of version 2, which is not released: while it may change, a
 /// database built from other statements is carried into a new one.
-pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = 1921921347;
+pub(crate) const UNRELEASED_V2_FINGERPRINT: i32 = -597_614_663;
 
 const MIGRATION_V2: &str = r#"
 -- `Title (Year).mkv` for a media server file, whose path is made of ids.
@@ -55,6 +55,9 @@ CREATE TABLE server_play_states (
     -- Whether the columns above came from the server.
     seen INTEGER NOT NULL DEFAULT 0
 );
+
+CREATE INDEX idx_server_play_states_unsent ON server_play_states (file_id)
+    WHERE dirty > 0;
 
 -- Every way of changing the playback state of a server file marks it. Writes
 -- that come from the server take the mark back in the same transaction.

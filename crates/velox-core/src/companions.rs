@@ -223,7 +223,7 @@ impl CompanionProvider for SourceCompanions {
 
 #[cfg(test)]
 #[path = "../../velox-mediaserver/tests/common/mod.rs"]
-mod fake_server;
+pub(crate) mod fake_server;
 
 #[cfg(test)]
 mod tests {

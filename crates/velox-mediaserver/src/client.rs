@@ -1135,6 +1135,9 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
     };
     pairs.push(("limit".to_string(), limit.to_string()));
     pairs.push(("recursive".to_string(), query.recursive.to_string()));
+    if !query.ids.is_empty() {
+        pairs.push(("ids".to_string(), query.ids.join(",")));
+    }
     if let Some(parent_id) = &query.parent_id {
         pairs.push(("parentId".to_string(), parent_id.clone()));
     }
@@ -1974,11 +1977,25 @@ impl MediaServer for ServerClient {
         .await
     }
 
-    async fn set_played(&self, item_id: &str, played: bool) -> Result<(), MediaServerError> {
+    async fn set_played(
+        &self,
+        item_id: &str,
+        played: bool,
+        played_at_epoch_sec: Option<i64>,
+    ) -> Result<(), MediaServerError> {
         let session = self.require_session()?;
-        let (path, query) = self
-            .backend
-            .played_request(&session.user_id, item_id, played)?;
+        let (path, mut query) = self.backend.played_request(&session.user_id, item_id)?;
+        if let Some(at) = played_at_epoch_sec.filter(|_| played) {
+            let iso = date_time(at);
+            query.push(match self.backend {
+                Backend::Jellyfin => ("datePlayed".to_string(), iso),
+                // Emby takes the digits of the UTC time alone.
+                Backend::Emby => (
+                    "DatePlayed".to_string(),
+                    iso.chars().filter(char::is_ascii_digit).collect(),
+                ),
+            });
+        }
         let method = if played { Method::POST } else { Method::DELETE };
         self.request_empty(method, &path, query, None, AuthMode::WithSession)
             .await

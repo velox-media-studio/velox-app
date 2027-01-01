@@ -3,6 +3,7 @@
 
 use super::server::ServerPlayed;
 use super::*;
+use rusqlite::{Connection, Params};
 
 /// One file of a media server source, with both sides of its state.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -25,6 +26,8 @@ pub struct LocalPlayed {
     pub watched: bool,
     pub last_played_at_epoch_sec: Option<i64>,
     pub updated_at_epoch_sec: i64,
+    /// 0 when not known.
+    pub duration_ms: u64,
 }
 
 /// The server's answer about one item.
@@ -36,6 +39,54 @@ pub struct ServerStateWrite {
     pub server: ServerPlayed,
     /// The file that takes the server's state, when this side follows it.
     pub apply_to: Option<u64>,
+}
+
+fn progress_rows(
+    conn: &Connection,
+    filter: &str,
+    values: impl Params,
+) -> Result<Vec<ServerProgressRow>, StorageError> {
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT f.id, f.locator, f.missing_since_epoch_sec IS NOT NULL,
+                l.position_ms, l.watched, l.last_played_at_epoch_sec,
+                l.updated_at_epoch_sec,
+                p.seen, p.position_ms, p.watched, p.last_played_at_epoch_sec,
+                p.dirty, p.changed_at_epoch_sec, l.duration_ms
+         FROM files f
+         LEFT JOIN play_states l ON l.file_id = f.id
+         LEFT JOIN server_play_states p ON p.file_id = f.id
+         WHERE {filter}"
+    ))?;
+    let rows = stmt.query_map(values, |row| {
+        let local = match row.get::<_, Option<i64>>(3)? {
+            Some(position) => Some(LocalPlayed {
+                position_ms: position.max(0) as u64,
+                watched: row.get(4)?,
+                last_played_at_epoch_sec: row.get(5)?,
+                updated_at_epoch_sec: row.get(6)?,
+                duration_ms: row.get::<_, Option<i64>>(13)?.unwrap_or(0).max(0) as u64,
+            }),
+            None => None,
+        };
+        let seen = match row.get::<_, Option<bool>>(7)? {
+            Some(true) => Some(ServerPlayed {
+                position_ms: row.get::<_, i64>(8)?.max(0) as u64,
+                watched: row.get(9)?,
+                last_played_at_epoch_sec: row.get(10)?,
+            }),
+            _ => None,
+        };
+        Ok(ServerProgressRow {
+            file_id: row.get::<_, i64>(0)? as u64,
+            locator: row.get(1)?,
+            missing: row.get(2)?,
+            local,
+            seen,
+            dirty: row.get::<_, Option<i64>>(11)?.unwrap_or(0).max(0) as u64,
+            changed_at_epoch_sec: row.get::<_, Option<i64>>(12)?.unwrap_or(0),
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 impl VeloxDatabase {
@@ -51,50 +102,57 @@ impl VeloxDatabase {
         )?)
     }
 
-    /// Every file of a source that has a state on either side.
+    /// Every file of a source, with the states of both sides.
     pub fn server_progress(&self, source_id: u64) -> Result<Vec<ServerProgressRow>, StorageError> {
         let conn = self.read_conn()?;
-        let mut stmt = conn.prepare(
-            "SELECT f.id, f.locator, f.missing_since_epoch_sec IS NOT NULL,
-                    l.position_ms, l.watched, l.last_played_at_epoch_sec,
-                    l.updated_at_epoch_sec,
-                    p.seen, p.position_ms, p.watched, p.last_played_at_epoch_sec,
-                    p.dirty, p.changed_at_epoch_sec
-             FROM files f
-             LEFT JOIN play_states l ON l.file_id = f.id
-             LEFT JOIN server_play_states p ON p.file_id = f.id
-             WHERE f.source_id = ?1
-             ORDER BY f.id",
-        )?;
-        let rows = stmt.query_map(params![source_id as i64], |row| {
-            let local = match row.get::<_, Option<i64>>(3)? {
-                Some(position) => Some(LocalPlayed {
-                    position_ms: position.max(0) as u64,
-                    watched: row.get(4)?,
-                    last_played_at_epoch_sec: row.get(5)?,
-                    updated_at_epoch_sec: row.get(6)?,
-                }),
-                None => None,
-            };
-            let seen = match row.get::<_, Option<bool>>(7)? {
-                Some(true) => Some(ServerPlayed {
-                    position_ms: row.get::<_, i64>(8)?.max(0) as u64,
-                    watched: row.get(9)?,
-                    last_played_at_epoch_sec: row.get(10)?,
-                }),
-                _ => None,
-            };
-            Ok(ServerProgressRow {
-                file_id: row.get::<_, i64>(0)? as u64,
-                locator: row.get(1)?,
-                missing: row.get(2)?,
-                local,
-                seen,
-                dirty: row.get::<_, Option<i64>>(11)?.unwrap_or(0).max(0) as u64,
-                changed_at_epoch_sec: row.get::<_, Option<i64>>(12)?.unwrap_or(0),
-            })
-        })?;
-        Ok(rows.collect::<Result<_, _>>()?)
+        progress_rows(
+            &conn,
+            "f.source_id = ?1 ORDER BY f.id",
+            params![source_id as i64],
+        )
+    }
+
+    /// The files of a source with a change the server has not been told about.
+    pub fn unsent_server_progress(
+        &self,
+        source_id: u64,
+    ) -> Result<Vec<ServerProgressRow>, StorageError> {
+        let conn = self.read_conn()?;
+        progress_rows(
+            &conn,
+            "f.id IN (SELECT file_id FROM server_play_states WHERE dirty > 0)
+             AND +f.source_id = ?1 ORDER BY f.id",
+            params![source_id as i64],
+        )
+    }
+
+    /// The files of a source whose locator starts with `prefix`.
+    pub fn server_progress_under(
+        &self,
+        source_id: u64,
+        prefix: &str,
+    ) -> Result<Vec<ServerProgressRow>, StorageError> {
+        let conn = self.read_conn()?;
+        progress_rows(
+            &conn,
+            "f.source_id = ?1 AND f.locator >= ?2 AND f.locator < ?3",
+            params![source_id as i64, prefix, format!("{prefix}\u{10ffff}")],
+        )
+    }
+
+    /// One file of a source.
+    pub fn server_progress_of(
+        &self,
+        source_id: u64,
+        file_id: u64,
+    ) -> Result<Option<ServerProgressRow>, StorageError> {
+        let conn = self.read_conn()?;
+        Ok(progress_rows(
+            &conn,
+            "f.id = ?2 AND f.source_id = ?1",
+            params![source_id as i64, file_id as i64],
+        )?
+        .pop())
     }
 
     /// Records what the server says, and follows it where asked to, unless the

@@ -328,9 +328,7 @@ impl Backend {
         self,
         user_id: &str,
         item_id: &str,
-        played: bool,
     ) -> Result<(String, Vec<(String, String)>), MediaServerError> {
-        let _ = played;
         match self {
             Self::Jellyfin => Ok((
                 format!("/UserPlayedItems/{}", encode_path_segment(item_id)?),

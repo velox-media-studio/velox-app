@@ -343,8 +343,14 @@ async fn emby_auth_header_paths_and_capabilities() {
     assert_eq!(resume.start_index, 2);
     let latest = client.list_latest(Some("lib-e"), 4).await.expect("latest");
     assert_eq!(latest.items[0].id, "latest-e");
-    client.set_played("item-e", true).await.expect("played");
-    client.set_played("item-e", false).await.expect("unplayed");
+    client
+        .set_played("item-e", true, None)
+        .await
+        .expect("played");
+    client
+        .set_played("item-e", false, None)
+        .await
+        .expect("unplayed");
     client
         .stop_transcode_session("ps-e")
         .await

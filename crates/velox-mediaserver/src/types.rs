@@ -359,6 +359,10 @@ pub struct UserItemData {
     /// When the user last played the item, in seconds since 1970.
     #[serde(default)]
     pub last_played_at_epoch_sec: Option<i64>,
+    /// The server said whether it is played: without this the other fields
+    /// are only defaults.
+    #[serde(default)]
+    pub reported: bool,
 }
 
 /// A track inside a media version.
@@ -667,6 +671,8 @@ pub struct ItemPerson {
 /// Filters and pagination for listing items.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemQuery {
+    /// Only these items; empty means no such limit.
+    pub ids: Vec<String>,
     /// Parent library/folder identifier; omit for the root.
     pub parent_id: Option<String>,
     /// Zero-based start index.
@@ -700,6 +706,7 @@ pub struct ItemQuery {
 impl Default for ItemQuery {
     fn default() -> Self {
         Self {
+            ids: Vec::new(),
             parent_id: None,
             start_index: 0,
             limit: None,

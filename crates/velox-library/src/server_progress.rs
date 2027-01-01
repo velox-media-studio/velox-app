@@ -13,6 +13,7 @@ use tokio::sync::mpsc;
 use velox_mediaserver::{
     ItemQuery, MediaKind, PlayMethod, PlaybackReport, QueryDetail, UserItemData,
 };
+use velox_model::library::is_in_progress;
 use velox_model::library::SourceKind;
 use velox_protocol::ProtocolError;
 use velox_sources::media_server::{library_id, video_ids, MediaServerFileSystem};
@@ -32,6 +33,10 @@ const JUMP_MS: u64 = 3000;
 /// The last save of a playback follows its end closely; waited for so that it
 /// is not taken for a newer change.
 const SETTLE: Duration = Duration::from_millis(300);
+/// After reading the lists failed, how long until it is tried unasked again.
+const RETRY_AFTER: Duration = Duration::from_secs(60);
+/// How many items are asked for by id at once.
+const ASKED_AT_ONCE: usize = 100;
 
 /// Whether to read the server's lists after sending.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +58,8 @@ pub enum ProgressSyncError {
 #[derive(Default)]
 struct State {
     pulled: HashMap<u64, Instant>,
+    /// When reading the lists last failed.
+    failed: HashMap<u64, Instant>,
     /// Items playing here, which are left alone, with how many play each.
     playing: HashMap<(u64, String), u32>,
     locks: HashMap<u64, Arc<tokio::sync::Mutex<()>>>,
@@ -106,7 +113,13 @@ fn local_of(rows: &[ServerProgressRow]) -> ServerPlayed {
     latest(rows)
         .and_then(|row| row.local)
         .map_or(NOTHING, |local| ServerPlayed {
-            position_ms: local.position_ms,
+            // The rule for what can be resumed holds for the server too: one
+            // watched to near its end is not left half way there.
+            position_ms: if is_in_progress(local.position_ms, local.duration_ms) {
+                local.position_ms
+            } else {
+                0
+            },
             watched: local.watched,
             last_played_at_epoch_sec: Some(
                 local
@@ -144,6 +157,59 @@ fn by_item(rows: Vec<ServerProgressRow>) -> BTreeMap<String, Vec<ServerProgressR
         }
     }
     items
+}
+
+/// What the locators of all versions of the item of `locator` start with.
+fn item_prefix(locator: &str) -> &str {
+    let leaf = locator.rfind('/').map_or(0, |at| at + 1);
+    let end = locator[leaf..]
+        .find('.')
+        .map_or(locator.len(), |at| leaf + at + 1);
+    &locator[..end]
+}
+
+/// Sends `here` to a server that has `there`.
+async fn send(
+    server: &MediaServerFileSystem,
+    item: &str,
+    here: ServerPlayed,
+    there: ServerPlayed,
+) -> Result<(), ProtocolError> {
+    let mut position_there = there.position_ms;
+    if here.watched != there.watched {
+        let id = item.to_string();
+        server
+            .request(move |server| {
+                let id = id.clone();
+                async move {
+                    server
+                        .set_played(&id, here.watched, here.last_played_at_epoch_sec)
+                        .await
+                }
+            })
+            .await?;
+        // Both calls clear the position.
+        position_there = 0;
+    }
+    if here.position_ms.abs_diff(position_there) > SAME_POSITION_MS {
+        let id = item.to_string();
+        server
+            .request(move |server| {
+                let id = id.clone();
+                async move {
+                    server
+                        .set_user_data(
+                            &id,
+                            here.position_ms,
+                            here.watched,
+                            here.last_played_at_epoch_sec,
+                        )
+                        .await
+                }
+            })
+            .await?;
+    }
+    Ok(())
 }
 
 /// Whether nothing else can be done with this server for now.
@@ -205,7 +271,8 @@ impl ServerProgress {
     }
 
     /// Sends what is unsent and, as `pull` says, reads what changed on the
-    /// server. Does not connect when there is nothing to do.
+    /// server. Does not connect when there is nothing to do, or while the
+    /// server does not take the saved password.
     pub async fn sync_source(
         &self,
         manager: &SourceManager,
@@ -214,19 +281,33 @@ impl ServerProgress {
     ) -> Result<(), ProgressSyncError> {
         let lock = Arc::clone(self.state().locks.entry(source_id).or_default());
         let _only = lock.lock().await;
-        let pull = match pull {
-            Pull::Never => false,
-            Pull::Now => true,
-            Pull::IfDue => self
-                .state()
-                .pulled
-                .get(&source_id)
-                .is_none_or(|at| at.elapsed() >= PULL_EVERY),
+        if manager.sign_in_rejected(source_id) {
+            return Ok(());
+        }
+        let pull = {
+            let state = self.state();
+            let recent = |times: &HashMap<u64, Instant>, within| {
+                times
+                    .get(&source_id)
+                    .is_some_and(|at| at.elapsed() < within)
+            };
+            match pull {
+                Pull::Never => false,
+                Pull::Now => true,
+                Pull::IfDue => {
+                    !recent(&state.pulled, PULL_EVERY) && !recent(&state.failed, RETRY_AFTER)
+                }
+            }
         };
         let unsent = self
-            .on_database(move |db| db.has_unsent_progress(source_id))
+            .on_database(move |db| db.unsent_server_progress(source_id))
             .await?;
-        if !unsent && !pull {
+        let unsent: Vec<(String, String)> = by_item(unsent)
+            .into_iter()
+            .filter(|(item, _)| !self.is_playing(source_id, item))
+            .map(|(item, rows)| (item, item_prefix(&rows[0].locator).to_string()))
+            .collect();
+        if unsent.is_empty() && !pull {
             return Ok(());
         }
         // Removed or not a server: nothing to do.
@@ -237,26 +318,56 @@ impl ServerProgress {
         let Ok(Some(server)) = manager.media_server(source_id).await else {
             return Ok(());
         };
-        if unsent {
-            self.push(source_id, &server).await?;
+        let mut done = self.push(source_id, &server, unsent).await;
+        if done.is_ok() && pull {
+            done = self.pull(source_id, &server).await;
+            let mut state = self.state();
+            if done.is_ok() {
+                state.failed.remove(&source_id);
+                state.pulled.insert(source_id, Instant::now());
+            } else {
+                state.failed.insert(source_id, Instant::now());
+            }
         }
-        if pull {
-            self.pull(source_id, &server).await?;
-            self.state().pulled.insert(source_id, Instant::now());
+        if let Err(ProgressSyncError::Server(ProtocolError::Unauthorized)) = &done {
+            manager.server_rejected_sign_in(source_id).await;
         }
-        Ok(())
+        done
+    }
+
+    /// Makes the next [`Pull::IfDue`] read the lists, for tests of what calls
+    /// it.
+    #[doc(hidden)]
+    pub fn forget_pull_times(&self) {
+        let mut state = self.state();
+        state.pulled.clear();
+        state.failed.clear();
+    }
+
+    /// The files of one item.
+    async fn rows_of(
+        &self,
+        source_id: u64,
+        item: &str,
+        prefix: String,
+    ) -> Result<Option<Vec<ServerProgressRow>>, StorageError> {
+        let rows = self
+            .on_database(move |db| db.server_progress_under(source_id, &prefix))
+            .await?;
+        Ok(by_item(rows).remove(item))
     }
 
     async fn push(
         &self,
         source_id: u64,
         server: &MediaServerFileSystem,
+        unsent: Vec<(String, String)>,
     ) -> Result<(), ProgressSyncError> {
-        let rows = self
-            .on_database(move |db| db.server_progress(source_id))
-            .await?;
-        for (item, rows) in by_item(rows) {
-            if rows.iter().all(|row| row.dirty == 0) || self.is_playing(source_id, &item) {
+        for (item, prefix) in unsent {
+            let Some(rows) = self.rows_of(source_id, &item, prefix).await? else {
+                continue;
+            };
+            if self.is_playing(source_id, &item) {
                 continue;
             }
             match self.push_item(server, &item, &rows).await {
@@ -301,53 +412,21 @@ impl ServerProgress {
         if newer_there {
             return Ok(self.write(vec![write_of(rows, now_there, true)]).await?);
         }
-        let mut position_there = now_there.position_ms;
-        if here.watched != now_there.watched {
-            let id = item.to_string();
-            let watched = here.watched;
-            server
-                .request(move |server| {
-                    let id = id.clone();
-                    async move { server.set_played(&id, watched).await }
-                })
-                .await?;
-            // Both calls clear the position.
-            position_there = 0;
-        }
-        if here.position_ms.abs_diff(position_there) > SAME_POSITION_MS {
-            let id = item.to_string();
-            server
-                .request(move |server| {
-                    let id = id.clone();
-                    async move {
-                        server
-                            .set_user_data(
-                                &id,
-                                here.position_ms,
-                                here.watched,
-                                here.last_played_at_epoch_sec,
-                            )
-                            .await
-                    }
-                })
-                .await?;
-        }
+        send(server, item, here, now_there).await?;
         // The server may keep something else than it was sent; that is what it
         // has now, not a change to follow.
         let kept = item_state(server, item).await?;
         Ok(self.write(vec![write_of(rows, kept, false)]).await?)
     }
 
-    /// The items of one library a filter matches, and whether the list is
-    /// whole.
+    /// The items of one library a filter matches.
     async fn list(
         server: &MediaServerFileSystem,
         library: &str,
         watched: bool,
         into: &mut HashMap<String, ServerPlayed>,
-    ) -> Result<bool, ProtocolError> {
+    ) -> Result<(), ProtocolError> {
         let mut start = 0u32;
-        let mut ids = HashSet::new();
         loop {
             let query = ItemQuery {
                 parent_id: Some(library.to_string()),
@@ -367,13 +446,11 @@ impl ServerProgress {
                 .await?;
             let count = page.items.len() as u32 + page.skipped;
             for item in page.items {
-                ids.insert(item.id.clone());
                 into.insert(item.id, played_of(&item.user_data));
             }
             start += count;
-            let total = page.total.unwrap_or(0);
-            if count == 0 || start >= total {
-                return Ok(page.total.is_some() && ids.len() as u32 == total);
+            if count == 0 || start >= page.total.unwrap_or(0) {
+                return Ok(());
             }
         }
     }
@@ -402,12 +479,35 @@ impl ServerProgress {
             .filter(|id| there.contains(id))
             .collect();
         let mut listed = HashMap::new();
-        let mut whole = HashSet::new();
         for library in &imported {
-            let watched = Self::list(server, library, true, &mut listed).await?;
-            let resumable = Self::list(server, library, false, &mut listed).await?;
-            if watched && resumable {
-                whole.insert(library.clone());
+            Self::list(server, library, true, &mut listed).await?;
+            Self::list(server, library, false, &mut listed).await?;
+        }
+        // Being in neither list does not say that a state was cleared: a server
+        // that just started or is scanning, or one that limits what may be seen
+        // at this hour, lists less. Those are asked for one by one.
+        let unlisted: Vec<String> = by_item(rows)
+            .into_iter()
+            .filter(|(item, rows)| !listed.contains_key(item) && !same(seen_of(rows), NOTHING))
+            .map(|(item, _)| item)
+            .collect();
+        for ids in unlisted.chunks(ASKED_AT_ONCE) {
+            let query = ItemQuery {
+                ids: ids.to_vec(),
+                limit: Some(ASKED_AT_ONCE as u32),
+                detail: QueryDetail::UserData,
+                ..ItemQuery::default()
+            };
+            let page = server
+                .request(move |server| {
+                    let query = query.clone();
+                    async move { server.list_items(&query).await }
+                })
+                .await?;
+            for item in page.items {
+                if item.user_data.reported {
+                    listed.insert(item.id, played_of(&item.user_data));
+                }
             }
         }
         // Read again: playing and marking went on while listing.
@@ -423,11 +523,9 @@ impl ServerProgress {
                 continue;
             }
             let seen = seen_of(&rows);
-            let now_there = match listed.get(&item) {
-                Some(state) => *state,
-                // In neither list: cleared on the server.
-                None if rows.iter().any(|r| whole.contains(&library_id(&r.locator))) => NOTHING,
-                None => continue,
+            // Not said by the server: left as it is.
+            let Some(&now_there) = listed.get(&item) else {
+                continue;
             };
             if !same(seen, now_there) {
                 let follow = !same(local_of(&rows), now_there);
@@ -468,25 +566,27 @@ impl ServerProgress {
         if !source.is_some_and(|s| matches!(s.kind, SourceKind::Jellyfin | SourceKind::Emby)) {
             return;
         }
-        let Ok(rows) = self
-            .on_database(move |db| db.server_progress(source_id))
+        let Ok(Some(row)) = self
+            .on_database(move |db| db.server_progress_of(source_id, file_id))
             .await
         else {
             return;
         };
-        let Some((item, version)) = rows
-            .iter()
-            .find(|row| row.file_id == file_id)
-            .and_then(|row| video_ids(&row.locator))
-        else {
+        let Some((item, version)) = video_ids(&row.locator) else {
             return;
         };
+        let prefix = item_prefix(&row.locator).to_string();
         let key = (source_id, item.clone());
         *self.state().playing.entry(key.clone()).or_insert(0) += 1;
         let session = format!("velox-{file_id}-{}", now_epoch_sec());
         let mut server = None;
         let mut stopped = false;
         while let Some(event) = events.recv().await {
+            // What is not sent stays marked.
+            if manager.sign_in_rejected(source_id) {
+                stopped = false;
+                continue;
+            }
             if server.is_none() {
                 server = manager.media_server(source_id).await.ok().flatten();
             }
@@ -516,20 +616,25 @@ impl ServerProgress {
                     }
                 })
                 .await;
-            if sent.is_err() {
+            if let Err(error) = &sent {
                 tracing::debug!(source_id, "playback was not reported");
+                if matches!(error, ProtocolError::Unauthorized) {
+                    manager.server_rejected_sign_in(source_id).await;
+                }
             }
             stopped = kind == Kind::Stop && sent.is_ok();
         }
         if let (true, Some(server)) = (stopped, server) {
             let ended = now_epoch_sec();
             tokio::time::sleep(SETTLE).await;
-            if self
-                .read_back(source_id, &server, &item, ended)
+            if let Err(error) = self
+                .read_back(source_id, &server, &item, prefix, ended)
                 .await
-                .is_err()
             {
                 tracing::debug!(source_id, "progress was not read back");
+                if let ProgressSyncError::Server(ProtocolError::Unauthorized) = error {
+                    manager.server_rejected_sign_in(source_id).await;
+                }
             }
         }
         let mut state = self.state();
@@ -546,13 +651,17 @@ impl ServerProgress {
         source_id: u64,
         server: &MediaServerFileSystem,
         item: &str,
+        prefix: String,
         ended: i64,
     ) -> Result<(), ProgressSyncError> {
-        let kept = item_state(server, item).await?;
-        let rows = self
-            .on_database(move |db| db.server_progress(source_id))
-            .await?;
-        if let Some(rows) = by_item(rows).remove(item) {
+        let mut kept = item_state(server, item).await?;
+        if let Some(rows) = self.rows_of(source_id, item, prefix).await? {
+            // Starting to play makes the server forget that it was watched.
+            let here = local_of(&rows);
+            if here.watched && !kept.watched {
+                send(server, item, here, kept).await?;
+                kept = item_state(server, item).await?;
+            }
             let mut write = write_of(&rows, kept, false);
             // A change made since the playback ended still has to be sent.
             for (file, row) in write.files.iter_mut().zip(&rows) {
