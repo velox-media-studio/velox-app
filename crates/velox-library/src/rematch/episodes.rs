@@ -25,12 +25,16 @@ struct Taken {
 pub struct EpisodeRow {
     pub file_id: u64,
     pub file_name: String,
-    /// 0 for specials.
+    /// The regular season and episode. They are kept while the row is a
+    /// special, which goes to season 0 whatever they say.
     pub season: u32,
     pub episode: Option<u32>,
     /// Set when the file holds several episodes in a row.
     pub last_episode: Option<u32>,
     pub special: bool,
+    /// The number in season 0, when the name, the library or the user gave
+    /// one. Without it the special gets a free number when applied.
+    pub special_number: Option<u32>,
     /// Left out of the show.
     pub excluded: bool,
     /// The number the file had before it was converted from a total count.
@@ -147,26 +151,31 @@ impl EpisodeTable {
                 episode,
             } => {
                 let row = table.row(file_id)?;
+                row.excluded = false;
+                if season == 0 {
+                    row.special = true;
+                    row.special_number = episode.filter(|n| *n > 0).or(row.special_number);
+                    table.check();
+                    return Ok(table);
+                }
                 let span = row
                     .episode
                     .map_or(0, |first| row.last(first).saturating_sub(first));
                 row.season = season;
-                row.special = season == 0;
+                row.special = false;
                 row.episode = episode.filter(|number| *number > 0);
                 row.last_episode = row
                     .episode
                     .filter(|_| span > 0)
                     .map(|first| first.saturating_add(span));
                 row.converted_from = None;
-                row.excluded = false;
             }
             EpisodeEdit::Special { file_id, special } => {
-                let first = table.seasons.first().map_or(1, |(season, _)| *season);
                 let row = table.row(file_id)?;
                 row.special = special;
-                row.season = if special { 0 } else { first };
-                row.converted_from = None;
-                row.excluded = false;
+                if special {
+                    row.excluded = false;
+                }
             }
             EpisodeEdit::Exclude { file_id, excluded } => {
                 table.row(file_id)?.excluded = excluded;
@@ -301,6 +310,7 @@ mod tests {
             episode,
             last_episode: None,
             special: season == 0,
+            special_number: None,
             excluded: false,
             converted_from: None,
             linked: None,
@@ -402,6 +412,22 @@ mod tests {
             })
             .unwrap();
         assert!(edited.rows.iter().all(|r| r.problem.is_none()));
+        // Marking a row special and taking that back leaves it as it was.
+        for file_id in [1, 2, 3, 4] {
+            let toggled = table
+                .edit(EpisodeEdit::Special {
+                    file_id,
+                    special: true,
+                })
+                .and_then(|t| {
+                    t.edit(EpisodeEdit::Special {
+                        file_id,
+                        special: false,
+                    })
+                })
+                .unwrap();
+            assert_eq!(toggled, table);
+        }
         assert_eq!(edited.rows.iter().filter(|r| r.ready()).count(), 4);
         assert_eq!(
             table.edit(EpisodeEdit::Exclude {

@@ -717,3 +717,180 @@ async fn a_candidate_poster_goes_through_the_image_cache() {
         .is_err());
     assert!(!lib.server.requests.lock().unwrap().is_empty());
 }
+
+fn specials_catalog() -> Catalog {
+    Catalog::default()
+        .show(
+            FixtureShow::new(7, "Paper Harbor", 2010)
+                .season(0, 3)
+                .season(1, 3)
+                .season(2, 2),
+        )
+        .show(FixtureShow::new(8, "Paper Kite", 2012).season(1, 4))
+}
+
+impl Lib {
+    /// Points the library's requests at another server.
+    async fn serve(
+        &mut self,
+        handler: impl Fn(velox_test_support::Request) -> Response + Send + Sync + 'static,
+    ) {
+        self.server = velox_test_support::start_server(handler).await;
+        self.client =
+            tmdb_client(&self.server).with_retry_base(std::time::Duration::from_millis(1));
+        self.pipeline.set_tmdb(Some(self.client.clone()));
+    }
+
+    /// The title of the special each file is linked to, with its number.
+    fn special_of(&self, file: u64) -> (u32, String) {
+        self.sql()
+            .query_row(
+                "SELECT e.episode_number, e.title FROM episodes e
+                 JOIN episode_files f ON f.episode_id = e.id
+                 WHERE f.file_id = ?1 AND e.season_number = 0",
+                [file as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn unnumbered_specials_go_after_every_known_one_and_are_titled_by_name() {
+    let names = [
+        "Paper Harbor SP.mkv",
+        "Paper Harbor NCOP.mkv",
+        "Paper Harbor - 05.mkv",
+        "extra.mkv",
+    ];
+    let mut lib = lib("Mystery", &names).await;
+    lib.serve(catalog_handler(specials_catalog())).await;
+    let ids: Vec<u64> = names
+        .iter()
+        .map(|n| lib.id(&format!("Mystery/{n}")))
+        .collect();
+
+    let table = episode_table(&lib.db, Some(&lib.client), &ids[3..], 7)
+        .await
+        .unwrap()
+        .edit(velox_library::EpisodeEdit::Set {
+            file_id: ids[3],
+            season: 0,
+            episode: Some(1),
+        })
+        .unwrap();
+    apply_show(&lib.db, Some(&lib.client), 7, &table.rows)
+        .await
+        .unwrap();
+    assert_eq!(lib.special_of(ids[3]).0, 1);
+
+    let mut table = episode_table(&lib.db, Some(&lib.client), &ids[..3], 7)
+        .await
+        .unwrap();
+    for &file_id in &ids[..3] {
+        table = table
+            .edit(velox_library::EpisodeEdit::Special {
+                file_id,
+                special: true,
+            })
+            .unwrap();
+    }
+    assert!(table.rows.iter().all(|row| row.special_number.is_none()));
+    apply_show(&lib.db, Some(&lib.client), 7, &table.rows)
+        .await
+        .unwrap();
+    let specials: Vec<(u32, String)> = ids[..3].iter().map(|&id| lib.special_of(id)).collect();
+    assert_eq!(
+        specials,
+        [
+            (4, "SP".to_string()),
+            (5, "Paper Harbor NCOP".to_string()),
+            (6, "Paper Harbor - 05".to_string()),
+        ]
+    );
+    assert_eq!(lib.special_of(ids[3]).0, 1);
+
+    // Applying again keeps the numbers and the titles.
+    let again = episode_table(&lib.db, Some(&lib.client), &ids[..3], 7)
+        .await
+        .unwrap();
+    assert_eq!(again.rows[0].special_number, Some(4));
+    apply_show(&lib.db, Some(&lib.client), 7, &again.rows)
+        .await
+        .unwrap();
+    lib.scan().await;
+    let kept: Vec<(u32, String)> = ids[..3].iter().map(|&id| lib.special_of(id)).collect();
+    assert_eq!(kept, specials);
+
+    // A fresh change, taken back, leaves every table as it was.
+    restore_auto(&lib.db, &ids[..3]).unwrap();
+    let before = lib.dump();
+    let undo = apply_show(&lib.db, Some(&lib.client), 7, &table.rows)
+        .await
+        .unwrap();
+    assert!(lib.db.undo_rematch(&undo).unwrap());
+    assert_eq!(lib.dump(), before);
+}
+
+#[tokio::test]
+async fn one_season_that_cannot_be_fetched_leaves_the_library_as_it_was() {
+    let names = ["clip a.mkv", "clip b.mkv"];
+    let mut lib = lib("Mystery", &names).await;
+    let ids: Vec<u64> = names
+        .iter()
+        .map(|n| lib.id(&format!("Mystery/{n}")))
+        .collect();
+    let catalog = specials_catalog();
+    let handler = catalog_handler(catalog);
+    lib.serve(move |request| {
+        if request.path() == "/3/tv/7/season/2" {
+            Response::new(500)
+        } else {
+            handler(request)
+        }
+    })
+    .await;
+    let mut table = episode_table(&lib.db, Some(&lib.client), &ids, 7)
+        .await
+        .unwrap();
+    for (file_id, season) in [(ids[0], 1), (ids[1], 2)] {
+        table = table
+            .edit(velox_library::EpisodeEdit::Set {
+                file_id,
+                season,
+                episode: Some(1),
+            })
+            .unwrap();
+    }
+    let before = lib.dump();
+    assert!(matches!(
+        apply_show(&lib.db, Some(&lib.client), 7, &table.rows).await,
+        Err(RematchError::Unreachable)
+    ));
+    assert_eq!(lib.dump(), before);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_show_that_never_answers_does_not_hold_the_search_back() {
+    let handler = catalog_handler(specials_catalog());
+    let server = velox_test_support::start_server(move |request| {
+        if request.path() == "/3/tv/7" {
+            handler(request).delay(std::time::Duration::from_secs(60))
+        } else {
+            handler(request)
+        }
+    })
+    .await;
+    let client = tmdb_client(&server);
+    let started = std::time::Instant::now();
+    let outcome = search(Some(&client), "Paper", None, false).await;
+    let took = started.elapsed();
+    let SearchOutcome::Results(found) = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(found.len(), 2);
+    let seasons = |id| &found.iter().find(|c| c.tmdb_id == id).unwrap().seasons;
+    assert!(seasons(7).is_empty());
+    assert_eq!(seasons(8), &vec![(1, 4)]);
+    assert!(took < std::time::Duration::from_secs(5), "{took:?}");
+}

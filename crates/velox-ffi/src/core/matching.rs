@@ -274,12 +274,15 @@ pub enum FfiRowProblem {
 pub struct FfiEpisodeRow {
     pub file_id: u64,
     pub file_name: String,
-    /// 0 for specials.
+    /// The regular season and episode, kept while the row is a special.
     pub season: u32,
     pub episode: Option<u32>,
     /// Set when the file holds several episodes in a row.
     pub last_episode: Option<u32>,
     pub special: bool,
+    /// The number in season 0, if one is known. The app need not show it;
+    /// pass it back unchanged.
+    pub special_number: Option<u32>,
     /// Left out of the show.
     pub excluded: bool,
     /// The number the file had before it was converted from a total count.
@@ -329,6 +332,7 @@ impl From<EpisodeRow> for FfiEpisodeRow {
             episode: row.episode,
             last_episode: row.last_episode,
             special: row.special,
+            special_number: row.special_number,
             excluded: row.excluded,
             converted_from: row.converted_from,
             linked_season: row.linked.map(|spot| spot.0),
@@ -354,6 +358,7 @@ impl From<FfiEpisodeRow> for EpisodeRow {
             episode: row.episode,
             last_episode: row.last_episode,
             special: row.special,
+            special_number: row.special_number,
             excluded: row.excluded,
             converted_from: row.converted_from,
             linked: row.linked_season.zip(row.linked_episode),
@@ -376,7 +381,8 @@ fn table_of(table: &FfiEpisodeTable) -> EpisodeTable {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
 pub enum FfiEpisodeEdit {
-    /// One row's season and episode. Season 0 makes it a special.
+    /// One row's season and episode. Season 0 makes it a special, with the
+    /// episode as its number if given.
     Set {
         file_id: u64,
         season: u32,

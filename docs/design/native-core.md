@@ -431,6 +431,20 @@ recognized, searching, and every manual change to what a title was matched as.
   decision with its source, path, target and time
   (`files.match_changed_at_ms`, kept by a trigger).
 
+**Specials.** A row keeps its regular `season` and `episode` while `special`
+is set, so unmarking it gives the row back. `special_number` is its number in
+season 0, and is known only when the name says so (`S00E03`, `SP2`), the file
+is already linked in season 0, or it was set with season 0. The app need not show
+it. A special without one is numbered after everything known: the metadata's
+season 0, the specials the library already has for other files, and the numbers
+given in the same change. A special the metadata does not describe is titled
+with the label in its name, else the tidied name, else the file name; an episode
+that has a title keeps it, and a refresh with no title does not clear it.
+
+**Waiting.** A show search looks up season counts together and waits two seconds
+at most for them. Applying a show fetches up to four seasons at once; one
+failure writes nothing.
+
 **How undo works.** The change is first run inside a savepoint to learn which
 movies and shows it touches, then rolled back. Their rows are copied, and the
 change is run again for real.

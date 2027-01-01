@@ -44,6 +44,9 @@ pub enum Rematch {
         files: Vec<ShowFile>,
         scrape: Box<ShowScrape>,
         seasons: Vec<(SeasonScrape, Vec<EpisodeScrape>)>,
+        /// Titles for specials the metadata does not describe, by episode
+        /// number. An episode that has a title keeps it.
+        special_titles: Vec<(u32, String)>,
     },
     Custom {
         files: Vec<(u64, Option<u32>)>,
@@ -208,6 +211,29 @@ impl VeloxDatabase {
         Ok(found)
     }
 
+    /// The highest special the show with this metadata id has, not counting
+    /// those only the files in `except` are linked to.
+    pub fn last_special(&self, tmdb_id: u64, except: &[u64]) -> Result<u32, StorageError> {
+        let conn = self.read_conn()?;
+        let except = except
+            .iter()
+            .map(u64::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        Ok(conn.query_row(
+            &format!(
+                "SELECT COALESCE(MAX(e.episode_number), 0) FROM episodes e
+                 JOIN shows s ON s.id = e.show_id
+                 WHERE s.tmdb_id = ?1 AND e.season_number = 0
+                   AND (NOT EXISTS (SELECT 1 FROM episode_files f WHERE f.episode_id = e.id)
+                        OR EXISTS (SELECT 1 FROM episode_files f
+                                   WHERE f.episode_id = e.id AND f.file_id NOT IN ({except})))"
+            ),
+            [tmdb_id as i64],
+            |row| row.get(0),
+        )?)
+    }
+
     /// Makes unmuted unrecognized files wait for matching again. Returns the
     /// sources that have any.
     pub fn retry_unrecognized(&self) -> Result<Vec<u64>, StorageError> {
@@ -358,6 +384,7 @@ fn apply(conn: &Connection, change: &Rematch) -> Result<(), StorageError> {
             files,
             scrape,
             seasons,
+            special_titles,
         } => {
             require_files(conn, files.iter().map(|file| file.file_id))?;
             let (outcome, _) = crate::media::write_show_match_in_tx(
@@ -381,6 +408,14 @@ fn apply(conn: &Connection, change: &Rematch) -> Result<(), StorageError> {
                         now,
                     )?;
                 }
+            }
+            for (number, title) in special_titles {
+                conn.execute(
+                    "UPDATE episodes SET title = ?3
+                     WHERE show_id = ?1 AND season_number = 0 AND episode_number = ?2
+                       AND trim(title) = ''",
+                    params![show.id as i64, number, title],
+                )?;
             }
         }
         Rematch::Custom { files, film } => apply_custom(conn, files, film, now)?,

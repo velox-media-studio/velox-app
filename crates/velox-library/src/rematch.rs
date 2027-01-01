@@ -7,12 +7,21 @@ mod episodes;
 pub use episodes::{EditError, EpisodeEdit, EpisodeRow, EpisodeTable, RowProblem};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::time::Duration;
+use tokio::task::JoinSet;
+use tokio::time::{timeout_at, Instant};
 use velox_metadata::{parse_folder, Numbering, ParsedMedia, TmdbClient, TmdbConfig, TmdbError};
-use velox_model::library::{FileDetail, FolderKind, ShowFile, SourceKind};
+use velox_model::library::{
+    EpisodeScrape, FileDetail, FolderKind, SeasonScrape, ShowFile, ShowScrape, SourceKind,
+};
 use velox_storage::{CustomFilm, Rematch, RematchUndo, StorageError, VeloxDatabase};
 
 /// Search hits that get their season counts looked up.
 const SEASON_LOOKUPS: usize = 8;
+/// How long a search waits for all of them.
+const SEASON_WAIT: Duration = Duration::from_secs(2);
+/// Seasons fetched together when a show is applied.
+const SEASON_FETCHES: usize = 4;
 
 #[derive(Debug, thiserror::Error)]
 pub enum RematchError {
@@ -210,8 +219,8 @@ pub async fn search(
         Err(error) => return failed(error, None),
     };
     let mut candidates = Vec::with_capacity(found.len());
-    for (index, hit) in found.into_iter().enumerate() {
-        let mut candidate = Candidate {
+    for hit in found {
+        candidates.push(Candidate {
             tmdb_id: hit.id,
             movie,
             title: hit.title,
@@ -220,16 +229,28 @@ pub async fn search(
             overview: filled(hit.overview),
             poster_path: filled(hit.poster_path),
             seasons: Vec::new(),
-        };
-        if !movie && index < SEASON_LOOKUPS {
-            // Season counts help to choose; a hit without them is still good.
-            if let Ok(details) = by_id(client, hit.id, false).await {
-                candidate.seasons = details.seasons;
-            }
-        }
-        candidates.push(candidate);
+        });
+    }
+    if !movie {
+        add_seasons(client, &mut candidates).await;
     }
     SearchOutcome::Results(candidates)
+}
+
+/// Looks up the season counts of the first shows together. Those that do not
+/// answer in time are listed without them.
+async fn add_seasons(client: &TmdbClient, candidates: &mut [Candidate]) {
+    let mut lookups = JoinSet::new();
+    for (index, candidate) in candidates.iter().enumerate().take(SEASON_LOOKUPS) {
+        let (client, id) = (client.clone(), candidate.tmdb_id);
+        lookups.spawn(async move { (index, by_id(&client, id, false).await) });
+    }
+    let deadline = Instant::now() + SEASON_WAIT;
+    while let Ok(Some(joined)) = timeout_at(deadline, lookups.join_next()).await {
+        if let Ok((index, Ok(details))) = joined {
+            candidates[index].seasons = details.seasons;
+        }
+    }
 }
 
 /// Whether a value is a poster path as the metadata service hands them out.
@@ -383,38 +404,53 @@ pub async fn episode_table(
     let ids: Vec<u64> = files.iter().map(|file| file.file.id).collect();
     let linked = db.episodes_in_show(&ids, tmdb_id)?;
     let parsed = parse_files(&files, FolderKind::Show);
+    let first_season = seasons
+        .iter()
+        .map(|(season, _)| *season)
+        .filter(|season| *season > 0)
+        .min()
+        .unwrap_or(1);
     let rows = files
         .iter()
         .map(|file| {
             let id = file.file.id;
-            let (mut season, mut episodes, mut special) = (1, Vec::new(), false);
+            let (mut season, mut episodes, mut special) = (first_season, Vec::new(), false);
+            let mut special_number = None;
             match parsed.get(&id).map(|parsed| &parsed.numbering) {
+                Some(Numbering::Season {
+                    season: 0,
+                    episodes: numbers,
+                    ..
+                }) => {
+                    special = true;
+                    special_number = numbers.first().copied();
+                }
                 Some(Numbering::Season {
                     season: named,
                     episodes: numbers,
                     ..
                 }) => {
                     season = *named;
-                    special = *named == 0;
                     episodes = numbers.clone();
                 }
                 Some(Numbering::Running { episodes: numbers }) => episodes = numbers.clone(),
                 Some(Numbering::Special { number, .. }) => {
-                    season = 0;
                     special = true;
-                    episodes = number.iter().copied().collect();
+                    special_number = *number;
                 }
                 _ => {}
             }
             let here = linked.get(&id);
             if let Some(spots) = here {
                 // What it is linked to now beats what its name says.
-                season = spots[0].0;
-                special = season == 0;
+                let spot = spots[0];
+                special = spot.0 == 0;
+                special_number = special.then_some(spot.1);
+                season = if special { first_season } else { spot.0 };
                 episodes = spots
                     .iter()
-                    .filter(|spot| spot.0 == season)
-                    .map(|spot| spot.1)
+                    .filter(|other| !special && other.0 == spot.0)
+                    .map(|other| other.1)
                     .collect();
             }
             let first = episodes.iter().copied().min().filter(|n| *n > 0);
@@ -426,6 +462,7 @@ pub async fn episode_table(
                 episode: first,
                 last_episode: last.filter(|last| first.is_some_and(|first| *last > first)),
                 special,
+                special_number: special_number.filter(|n| *n > 0),
                 excluded: false,
                 converted_from: None,
                 linked: here.map(|spots| spots[0]),
@@ -464,35 +501,63 @@ pub async fn apply_show(
     if ready.is_empty() {
         return Err(RematchError::Invalid("no file has an episode".into()));
     }
-    // Specials keep their own number; the rest get the lowest free ones.
-    let mut used: HashSet<u32> = HashSet::new();
+    // Numbered specials go where they say. The others are placed after every
+    // special that exists, so that none lands on another file or takes the
+    // details of an episode it is not.
     let mut links = Vec::new();
+    let mut numbered = Vec::new();
     let mut unnumbered = Vec::new();
     for row in ready {
-        match (row.special, row.episode) {
-            (true, Some(number)) if used.insert(number) => links.push(ShowFile {
-                file_id: row.file_id,
-                season_number: 0,
-                episode_numbers: vec![number],
-            }),
-            (true, _) => unnumbered.push(row.file_id),
-            (false, Some(first)) => links.push(ShowFile {
+        match (row.special, row.special_number, row.episode) {
+            (true, Some(number), _) => numbered.push((row.file_id, number)),
+            (true, None, _) => unnumbered.push(row.file_id),
+            (false, _, Some(first)) => links.push(ShowFile {
                 file_id: row.file_id,
                 season_number: row.season,
                 episode_numbers: (first..=row.last_episode.unwrap_or(first).max(first)).collect(),
             }),
-            (false, None) => {}
+            (false, _, None) => {}
         }
     }
-    let mut next = 1;
+    let changed: Vec<u64> = links
+        .iter()
+        .map(|link| link.file_id)
+        .chain(numbered.iter().map(|(id, _)| *id))
+        .chain(unnumbered.iter().copied())
+        .collect();
+    let described = show
+        .seasons
+        .iter()
+        .filter(|season| season.season_number == 0)
+        .map(|season| season.episode_count)
+        .max()
+        .unwrap_or(0);
+    let mut last = numbered
+        .iter()
+        .map(|(_, number)| *number)
+        .max()
+        .unwrap_or(0)
+        .max(described);
+    if !unnumbered.is_empty() {
+        last = last.max(db.last_special(tmdb_id, &changed)?);
+    }
     for file_id in unnumbered {
-        while !used.insert(next) {
-            next += 1;
+        last += 1;
+        numbered.push((file_id, last));
+    }
+    let titles = parse_files(&files, FolderKind::Show);
+    let mut special_titles = Vec::new();
+    for (file_id, number) in numbered {
+        if let Some(file) = files.iter().find(|file| file.file.id == file_id) {
+            special_titles.push((
+                number,
+                special_title(file, titles.get(&file_id), &show.scrape),
+            ));
         }
         links.push(ShowFile {
             file_id,
             season_number: 0,
-            episode_numbers: vec![next],
+            episode_numbers: vec![number],
         });
     }
 
@@ -503,10 +568,77 @@ pub async fn apply_show(
             .or_default()
             .extend(link.episode_numbers.iter().copied());
     }
-    let mut seasons = Vec::new();
-    for (number, episodes) in wanted {
-        match client.library_season(tmdb_id, number).await {
-            Ok(season) => seasons.push((
+    let seasons = fetch_seasons(client, tmdb_id, wanted).await?;
+    Ok(db.rematch(&Rematch::Show {
+        files: links,
+        scrape: Box::new(show.scrape),
+        seasons,
+        special_titles,
+    })?)
+}
+
+/// What to call a special the metadata may not know: the label in its name,
+/// else the tidied name. The file name is used when the tidied one only says
+/// the show, or was taken from the folder and so would not tell files apart.
+fn special_title(file: &FileDetail, parsed: Option<&ParsedMedia>, show: &ShowScrape) -> String {
+    let stem = file
+        .file_name
+        .rsplit_once('.')
+        .map_or(file.file_name.as_str(), |(stem, _)| stem);
+    if let Some(Numbering::Special { label, .. }) = parsed.map(|parsed| &parsed.numbering) {
+        if !label.trim().is_empty() {
+            return label.trim().to_string();
+        }
+    }
+    let name = parsed.map_or("", |parsed| parsed.display_name.trim());
+    let letters = |text: &str| -> String {
+        text.chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect()
+    };
+    let from_file = letters(stem).contains(&letters(name));
+    let says_show = [Some(&show.title), show.original_title.as_ref()]
+        .into_iter()
+        .flatten()
+        .any(|title| letters(title) == letters(name));
+    if name.is_empty() || says_show || !from_file {
+        stem.to_string()
+    } else {
+        name.to_string()
+    }
+}
+
+/// Fetches the wanted episodes of each season, a few seasons at a time. One
+/// failure fails them all.
+async fn fetch_seasons(
+    client: &TmdbClient,
+    tmdb_id: u64,
+    wanted: BTreeMap<u32, HashSet<u32>>,
+) -> Result<Vec<(SeasonScrape, Vec<EpisodeScrape>)>, RematchError> {
+    let mut waiting = wanted.into_iter();
+    let mut running = JoinSet::new();
+    let mut found = Vec::new();
+    loop {
+        while running.len() < SEASON_FETCHES {
+            let Some((number, episodes)) = waiting.next() else {
+                break;
+            };
+            let client = client.clone();
+            running.spawn(async move {
+                (
+                    number,
+                    episodes,
+                    client.library_season(tmdb_id, number).await,
+                )
+            });
+        }
+        let Some(joined) = running.join_next().await else {
+            break;
+        };
+        let (number, episodes, result) = joined.map_err(|_| RematchError::Unreachable)?;
+        match result {
+            Ok(season) => found.push((
                 season.season,
                 season
                     .episodes
@@ -520,11 +652,8 @@ pub async fn apply_show(
             Err(error) => return Err(error.into()),
         }
     }
-    Ok(db.rematch(&Rematch::Show {
-        files: links,
-        scrape: Box::new(show.scrape),
-        seasons,
-    })?)
+    found.sort_by_key(|(season, _): &(SeasonScrape, _)| season.season_number);
+    Ok(found)
 }
 
 /// Makes the files one film the user described.
