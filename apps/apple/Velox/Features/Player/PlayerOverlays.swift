@@ -1,62 +1,58 @@
 import SwiftUI
 import VeloxPlayer
 
-/// The pill at the top that says what a gesture or a key is doing.
+/// The pills at the top: what a gesture or a key is doing, and messages. They
+/// share one place, and the later one takes it.
 struct PlayerHUDLayer: View {
-    let page: PlayerPageState
+    @Bindable var page: PlayerPageState
+    /// Under the header while it shows, at the edge while it does not.
     let top: Double
-    let toastBottom: Double
-    /// Set where messages go under the header instead of over the buttons.
-    var toastTop: Double?
-    /// A panel at the side covers this much, and a message is centred in what is left.
-    var toastTrailing = 0.0
+    /// A panel at the side covers this much, and both are centred in what is left.
+    var trailing = 0.0
 
     var body: some View {
         ZStack {
-            if let hud = page.hud {
-                HStack(spacing: 10) {
-                    Image(systemName: hud.icon).font(.system(size: 19))
-                    if let level = hud.level {
-                        ZStack(alignment: .leading) {
-                            Capsule().fill(.white.opacity(0.2))
-                            Capsule().fill(VeloxPalette.dark.lamp).frame(width: 120 * min(max(level, 0), 1))
+            ZStack {
+                if let hud = page.hud {
+                    HStack(spacing: 10) {
+                        Image(systemName: hud.icon).font(.system(size: 19))
+                        if let level = hud.level {
+                            ZStack(alignment: .leading) {
+                                Capsule().fill(.white.opacity(0.2))
+                                Capsule().fill(VeloxPalette.dark.lamp).frame(width: 120 * min(max(level, 0), 1))
+                            }
+                            .frame(width: 120, height: 5)
+                            .environment(\.layoutDirection, .leftToRight)
                         }
-                        .frame(width: 120, height: 5)
-                        .environment(\.layoutDirection, .leftToRight)
+                        Text(verbatim: hud.text).playerFont(15, weight: .semibold).monospacedDigit()
                     }
-                    Text(verbatim: hud.text).playerFont(15, weight: .semibold).monospacedDigit()
-                }
-                .padding(.horizontal, 18)
-                .frame(minHeight: 44)
-                .background(Color(hex: 0x18181C).opacity(0.82), in: Capsule())
-                .padding(.top, top)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .transition(.opacity)
-                .accessibilityElement(children: .combine)
-                .accessibilityIdentifier("playerHUD")
-            }
-            if let toast = page.toast {
-                Text(verbatim: toast)
-                    .playerFont(14)
                     .padding(.horizontal, 18)
-                    .padding(.vertical, 10)
-                    .background(Color(hex: 0x18181C).opacity(0.9), in: Capsule())
-                    .padding(toastTop == nil ? .bottom : .top, toastTop ?? toastBottom)
-                    .frame(maxHeight: .infinity, alignment: toastTop == nil ? .bottom : .top)
-                    .frame(maxWidth: .infinity)
-                    .padding(.trailing, toastTrailing)
+                    .frame(minHeight: 44)
+                    .background(Color(hex: 0x18181C).opacity(0.82), in: Capsule())
+                    .padding(.top, top)
+                    .frame(maxHeight: .infinity, alignment: .top)
                     .transition(.opacity)
-                    .accessibilityIdentifier("playerToast")
+                    .accessibilityElement(children: .combine)
+                    .accessibilityIdentifier("playerHUD")
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                }
+                // The page is dark whatever the system says.
+                VeloxToastSlot(toast: $page.toast, palette: .dark, edge: .top, inset: top)
+                    .environment(\.colorScheme, .dark)
+                    .frame(maxHeight: .infinity, alignment: .top)
             }
+            .frame(maxWidth: .infinity)
+            .padding(.trailing, trailing)
             if let ripple = page.ripple {
                 PlayerRippleView(ripple: ripple).id(ripple.id)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
             }
         }
         .foregroundStyle(.white)
         .animation(.easeOut(duration: 0.2), value: page.hud == nil)
-        .animation(.easeOut(duration: 0.2), value: page.toast)
+        .animation(.easeOut(duration: 0.2), value: top)
         .allowsHitTesting(false)
-        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        .veloxToastTimer($page.toast)
     }
 }
 

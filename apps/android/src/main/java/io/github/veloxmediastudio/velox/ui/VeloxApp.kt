@@ -90,6 +90,7 @@ import io.github.veloxmediastudio.velox.ui.screens.SettingsScreen
 import io.github.veloxmediastudio.velox.ui.screens.SourceDetailScreen
 import io.github.veloxmediastudio.velox.ui.screens.SourcesHomeScreen
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.SystemBarAppearance
 import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
 import io.github.veloxmediastudio.velox.ui.theme.VeloxTheme
@@ -724,7 +725,7 @@ private fun CoreFailureScreen(
                     .clickable(onClick = onRetry)
                     .padding(horizontal = 24.dp, vertical = 12.dp),
             ) {
-                Text(stringResource(R.string.retry), color = colors.knob, style = VeloxType.button)
+                Text(stringResource(R.string.retry), color = PlayInk, style = VeloxType.button)
             }
         }
     }

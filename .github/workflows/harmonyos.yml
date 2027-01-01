@@ -4,11 +4,15 @@ on:
   pull_request:
     paths:
       - "apps/harmonyos/**"
+      - "design/tokens.json"
+      - "design/scripts/**"
       - ".github/workflows/harmonyos.yml"
   push:
     branches: [main]
     paths:
       - "apps/harmonyos/**"
+      - "design/tokens.json"
+      - "design/scripts/**"
       - ".github/workflows/harmonyos.yml"
   workflow_dispatch:
 

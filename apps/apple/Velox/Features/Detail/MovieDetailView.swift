@@ -296,7 +296,7 @@ struct MovieDetailLoadedView: View {
     @Environment(\.veloxAppearance) private var appearanceOverride
     @Environment(\.locale) private var locale
     @State private var suppressTap = false
-    @State private var toastMessage: String?
+    @State private var toast: ToastMessage?
     /// Pictures of this page that turned out not to be had.
     @State private var gone: Set<ImageRef> = []
     @Environment(\.displayScale) private var displayScale
@@ -411,7 +411,7 @@ struct MovieDetailLoadedView: View {
                 }
             }
         }
-        .veloxToast(message: $toastMessage, palette: palette)
+        .veloxToast($toast, palette: palette)
     }
 
     // MARK: Phone
@@ -748,7 +748,7 @@ struct MovieDetailLoadedView: View {
                     palette: .dark,
                     compact: false,
                     onSelect: { select(version) },
-                    onOfflineTap: { toastMessage = L10n.string("detail.offlineUnavailable", locale: locale) }
+                    onOfflineTap: { toast = ToastMessage(L10n.string("detail.offlineUnavailable", locale: locale), kind: .problem) }
                 )
                 if version.file.id != detail.versions.last?.file.id {
                     Rectangle().fill(VeloxPalette.dark.hairline).frame(height: 0.5).padding(.leading, 14)
@@ -881,7 +881,7 @@ struct MovieDetailLoadedView: View {
                 return
             }
             if allVersionsOffline {
-                toastMessage = L10n.string("detail.reconnecting", locale: locale)
+                toast = ToastMessage(L10n.string("detail.reconnecting", locale: locale), kind: .progress)
                 onReconnect()
                 return
             }
@@ -1091,7 +1091,7 @@ struct MovieDetailLoadedView: View {
                         palette: palette,
                         compact: true,
                         onSelect: { select(version) },
-                        onOfflineTap: { toastMessage = L10n.string("detail.offlineUnavailable", locale: locale) }
+                        onOfflineTap: { toast = ToastMessage(L10n.string("detail.offlineUnavailable", locale: locale), kind: .problem) }
                     )
                     if index < detail.versions.count - 1 {
                         Rectangle()

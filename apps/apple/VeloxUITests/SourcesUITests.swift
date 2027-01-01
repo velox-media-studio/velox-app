@@ -252,7 +252,7 @@ final class SourcesUITests: XCTestCase {
         app.buttons["sourceBack"].tap()
         let pin = element(app, "sourcePin-影音")
         XCTAssertTrue(pin.waitForExistence(timeout: 8), "pinned folders are on the first page")
-        app.buttons["sourceUndo"].tap()
+        app.buttons["toastUndo"].tap()
         XCTAssertTrue(disappears(pin), "undo takes it off again")
 
         element(app, "source-10").tap()
@@ -263,7 +263,7 @@ final class SourcesUITests: XCTestCase {
         shows.press(forDuration: 1)
         app.buttons["移出媒体库"].firstMatch.tap()
         wait(shows, "NOT (label CONTAINS %@)", "在媒体库里", "removed")
-        app.buttons["sourceUndo"].tap()
+        app.buttons["toastUndo"].tap()
         wait(shows, "label CONTAINS %@", "在媒体库里", "and back")
 
         row(app, "电影").tap()

@@ -7,7 +7,7 @@ and rendering 4K HDR video with `libmpv` (`vo=gpu-next`).
 > **Status: Shell only.** Application bootstrap, Libadwaita window shell,
 > Wayland/X11 HDR surface abstraction, desktop entry, and Flatpak manifest
 > skeleton are in place. Full screens will be implemented after the desktop
-> design prototype (`docs/prototype/ui.html`) is merged.
+> design prototype (`design/ui.html`) is merged.
 
 ## Architecture
 

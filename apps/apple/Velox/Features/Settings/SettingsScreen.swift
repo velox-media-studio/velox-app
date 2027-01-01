@@ -224,6 +224,7 @@ private struct SettingsSplitView: View {
                 .frame(width: min(listWidth, proxy.size.width * 0.42))
                 Rectangle().fill(palette.hairline).frame(width: 0.5).ignoresSafeArea()
                 detail(top: max(0, detailTop - safeTop))
+                    .environment(\.veloxToastReach, min(listWidth, proxy.size.width * 0.42) + 0.5)
                     .frame(maxWidth: .infinity)
             }
             .ignoresSafeArea(.container, edges: safeTop < listTop ? [] : .top)

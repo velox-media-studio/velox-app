@@ -157,11 +157,15 @@ struct PlayerScreenView: View {
         switch kind {
         case .subtitle:
             model.addSubtitleFile(url) { added in
-                if !added { page.say(text("sub.addFailed")) }
+                if !added { page.say(text("sub.addFailed"), kind: .problem) }
             }
         case .audio:
             model.addAudioFile(url) { problem in
-                if let problem { page.say(text(problem == .noSound ? "audio.add.noSound" : "audio.add.failed")) }
+                switch problem {
+                case .noSound?: page.say(text("audio.add.noSound"))
+                case .some: page.say(text("audio.add.failed"), kind: .problem)
+                case nil: break
+                }
             }
         }
     }
@@ -337,9 +341,7 @@ struct PlayerScreenView: View {
                     .transition(.opacity)
             }
             PlayerHUDLayer(
-                page: page, top: belowHeader ?? (kind == .phoneSideways ? 18 : max(54, safe.top + 8)),
-                toastBottom: kind == .mac ? 90 : max(130, safe.bottom + 110), toastTop: belowHeader,
-                toastTrailing: sideWidth)
+                page: page, top: belowHeader ?? messageTop(kind, safe: safe), trailing: sideWidth)
             #if os(iOS)
             PlayerVolumeHost(levels: levels)
                 .frame(width: 1, height: 1)
@@ -856,6 +858,17 @@ struct PlayerScreenView: View {
         case .phoneUpright: UprightLayout.topInset(safe: safe.top)
         case .pad: max(36, safe.top + 8)
         case .mac: max(24, safe.top + 8)
+        }
+    }
+
+    /// Where the volume pill and messages are, lying down and on the Mac.
+    private func messageTop(_ kind: PlayerLayoutKind, safe: EdgeInsets) -> Double {
+        let header = headerTop(kind, safe: safe)
+        return switch kind {
+        case .phoneSideways: controlsShown ? header + 58 : 18
+        case .pad: controlsShown ? header + 54 : max(54, safe.top + 8)
+        case .mac: controlsShown ? header + 72 : max(54, safe.top + 8)
+        case .phoneUpright: UprightLayout.headerBottom(safeTop: safe.top) + 8
         }
     }
 

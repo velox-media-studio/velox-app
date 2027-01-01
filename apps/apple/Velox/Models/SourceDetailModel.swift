@@ -52,7 +52,7 @@ final class SourceDetailModel {
 
     /// `nil` until read.
     private(set) var rules: [LibraryFolderRule]?
-    var toast: String?
+    var toast: ToastMessage?
     private(set) var isReconnecting = false
     /// Set once the source is gone; the page then closes.
     private(set) var removed = false
@@ -87,7 +87,7 @@ final class SourceDetailModel {
         task = Task { await work() }
     }
 
-    private func fail(_ key: String = "toast.failed") { toast = strings(key) }
+    private func fail(_ key: String = "toast.failed") { toast = ToastMessage(strings(key), kind: .problem) }
 
     // MARK: Name
 
