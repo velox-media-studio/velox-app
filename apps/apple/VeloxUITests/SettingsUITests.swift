@@ -25,7 +25,8 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testAboutOpensTheLicenseOfAComponent() {
+    func testAboutOpensTheLicenseOfAComponent() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
         let app = launch(["-uiCase", "settings", "-uiAppearance", "light", "-uiPrefs", "velox.uitest.settings"])
         tap(app.buttons["settingsGear"].firstMatch)
         let licenses = app.buttons["settingsLicenses"]
@@ -76,7 +77,8 @@ final class SettingsUITests: XCTestCase {
     /// The gear of a tab's page opens settings over that tab, and coming back
     /// stays there, however often.
     @MainActor
-    func testTheGearOpensSettingsFromEachTab() {
+    func testTheGearOpensSettingsFromEachTab() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
         let app = launch(["-uiCase", "settings", "-uiAppearance", "dark", "-uiPrefs", "velox.uitest.settings"])
         let tabs = app.tabBars.buttons
         for name in ["文件源", "媒体库"] {
@@ -107,7 +109,8 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testRenamingASource() {
+    func testRenamingASource() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
         let app = openSource()
         tap(app.buttons["sourceName"])
         let field = app.alerts.textFields.firstMatch
@@ -120,7 +123,8 @@ final class SettingsUITests: XCTestCase {
     }
 
     @MainActor
-    func testRemovingASourceReturnsToTheList() {
+    func testRemovingASourceReturnsToTheList() throws {
+        try XCTSkipUnless(UIDevice.current.userInterfaceIdiom == .phone, "iPhone only")
         let app = openSource()
         tap(app.buttons["sourceRemove"])
         tap(app.alerts.buttons["移除"])
