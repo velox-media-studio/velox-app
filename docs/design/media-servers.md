@@ -346,7 +346,8 @@ still watched here and the server says it is not, it is sent again.
 ### Sending and reading
 
 Both happen when a source comes online, the app opens or returns to the
-foreground and a scan finishes; sending also happens right after a change.
+foreground and a scan finishes; sending also happens right after a change,
+and when a playback has ended, for what changed while it was still ending.
 When the app opens or returns to the foreground, reading is at most once a
 minute, so that what was watched on another device shows up. When a source comes
 online or a scan finishes it is at most once every 15 minutes, except after a
