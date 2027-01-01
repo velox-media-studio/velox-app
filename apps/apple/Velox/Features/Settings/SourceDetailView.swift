@@ -14,7 +14,9 @@ struct SourceDetailView: View {
     @State private var model: SourceDetailModel?
 
     var body: some View {
-        Group {
+        // Not a `Group`: its modifiers go to each child, so the task below
+        // would be cancelled as soon as the placeholder made way for the page.
+        ZStack {
             if let model {
                 SourceDetailContent(model: model, top: top, leading: leading, trailing: trailing, back: back)
             } else {

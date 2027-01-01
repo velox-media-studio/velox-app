@@ -114,7 +114,11 @@ nonisolated struct SearchFile: Hashable, Identifiable, Sendable {
     /// The source is online.
     var available: Bool
 
-    var id: String { "\(sourceId)/\(isDirectory ? "d" : "f")/\(path)" }
+    var id: String { "\(sourceId)/\(isDirectory ? "d" : "f")/\(location)" }
+    /// Set when `path` is only what the file is called.
+    var openPath: String? = nil
+    /// Where the file is in its source, for opening it. Never shown.
+    var location: String { openPath ?? path }
     /// The names of the folders above and of the file, for sources whose
     /// paths are ids.
     var shownNames: [String]? = nil

@@ -268,7 +268,7 @@ struct SearchScreen<Detail: View>: View {
             model.path.append(.person(person))
         case .file(let file):
             if file.isDirectory {
-                actions.openFolder(FolderRef(sourceId: file.sourceId, path: file.path))
+                actions.openFolder(FolderRef(sourceId: file.sourceId, path: file.location))
             } else {
                 Task { toast = await actions.play(file).map { ToastMessage($0, kind: .problem) } }
             }

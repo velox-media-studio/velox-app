@@ -98,7 +98,7 @@
   "add_source.a.searching": "네트워크의 서버 검색 중",
   "add_source.a.server": "미디어 서버",
   "add_source.a.server.address": "서버 주소",
-  "add_source.a.server.note": "암호는 시스템 키체인에만 저장됩니다. 보관함과 시청 기록은 서버의 것을 그대로 사용합니다.",
+  "add_source.a.server.note": "암호는 시스템 키체인에만 보관됩니다. 시청 위치는 현재 이 기기에만 기록되며 서버에는 쓰지 않습니다.",
   "add_source.a.server.password.optional": "비워 둘 수 있음",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "네트워크 공유",

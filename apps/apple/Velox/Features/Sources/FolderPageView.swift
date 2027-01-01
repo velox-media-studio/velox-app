@@ -67,7 +67,8 @@ struct FolderPageView: View {
             session.names.learn(entries, source: folder.sourceId)
         }
         .task(id: session.isServer(folder.sourceId)) { await session.resolveNames(folder) }
-        .task(id: model.problem != nil || model.phase != .loading) { await session.checkServer(folder.sourceId) }
+        // Again when the problem changes: the reason is known only after a read failed.
+        .task(id: "\(String(describing: model.problem)) \(model.phase != .loading)") { await session.checkServer(folder.sourceId) }
         .onChange(of: session.order) { model.settingsChanged(order: session.order, showAll: session.showAll) }
         .onChange(of: session.showAll) { model.settingsChanged(order: session.order, showAll: session.showAll) }
         .onChange(of: session.store.revision) { model.libraryChanged(session.store.revision) }

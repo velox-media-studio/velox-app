@@ -46,6 +46,14 @@ nonisolated final class CoreSourceSetupClient: SourceSetupClient {
         #endif
     }
 
+    func setDeviceName(_ name: String) async {
+        (try? await host.openServices())?.sources.setDeviceName(name: name)
+    }
+
+    func serverFailure(source: UInt64) async -> ServerFailure? {
+        (try? await host.openServices())?.sources.serverFailure(sourceId: source).map(ServerFailure.init)
+    }
+
     func rename(source: UInt64, name: String) async throws {
         let services = try await host.openServices()
         try await coreCall { try await services.sources.rename(sourceId: source, name: name) }
@@ -122,6 +130,8 @@ nonisolated final class CoreConnectAttempt: ConnectAttempt, @unchecked Sendable 
     private var attempt: FfiConnectAttempt?
     private var cancelled = false
     private var task: Task<CoreDraftConnection, any Error>?
+    /// Why a media server attempt failed. Read before the attempt is let go.
+    private var failure: ServerFailure?
 
     init(host: CoreHost, draft: SourceDraft) {
         task = Task.detached { [weak self] in
@@ -129,7 +139,13 @@ nonisolated final class CoreConnectAttempt: ConnectAttempt, @unchecked Sendable 
                 let services = try await host.openServices()
                 guard let pending = self?.start(services, draft) else { throw SourceError.cancelled }
                 defer { self?.lock.withLock { self?.attempt = nil } }
-                return CoreDraftConnection(try await pending.result())
+                do {
+                    return CoreDraftConnection(try await pending.result())
+                } catch {
+                    let why = pending.serverFailure().map(ServerFailure.init)
+                    self?.lock.withLock { self?.failure = why }
+                    throw error
+                }
             }
         }
     }
@@ -153,6 +169,10 @@ nonisolated final class CoreConnectAttempt: ConnectAttempt, @unchecked Sendable 
         return try answer.get()
     }
 
+    func serverFailure() async -> ServerFailure? {
+        lock.withLock { failure }
+    }
+
     func cancel() {
         let pending = lock.withLock {
             cancelled = true
@@ -172,7 +192,10 @@ nonisolated final class CoreDraftConnection: DraftConnection {
 
     init(_ draft: FfiDraftConnection) {
         self.draft = draft
-        info = DraftInfo(draft.info())
+        var found = DraftInfo(draft.info())
+        // A server may turn out to be the other kind than the one picked.
+        found.kind = SourceKind(draft.kind())
+        info = found
     }
 
     func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {

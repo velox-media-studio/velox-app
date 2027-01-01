@@ -29,6 +29,23 @@ private func defaults() -> UserDefaults {
         #expect(book.name(of: FolderRef(sourceId: 11, path: "p\(SourceNameBook.limit)")) != nil)
     }
 
+    @Test func theDeviceNameIsOnlyEverTheKindOfDevice() {
+        #expect(["iPhone", "iPad", "Mac"].contains(DeviceName.generic))
+    }
+
+    @Test func aFoundServerFileIsOpenedWhereItIsAndShownByName() {
+        var file = SearchFile(
+            sourceId: 4, sourceName: "Study", path: "Harbor (2001).mkv", fileId: 9,
+            isDirectory: false, sizeBytes: 1, owner: nil, available: true)
+        file.openPath = "0a1b/2c3d.4e5f.mkv"
+        file.shownNames = [file.path]
+        #expect(file.location == "0a1b/2c3d.4e5f.mkv")
+        #expect(file.name == "Harbor (2001).mkv")
+        var twin = file
+        twin.openPath = "0a1b/6a7b.8c9d.mkv"
+        #expect(twin.id != file.id)
+    }
+
     @Test func aDiscEntryCannotBePlayed() {
         var entry = FolderEntry(name: "Disc", path: "9d0e11", isFolder: false, category: .video)
         #expect(entry.isPlayable)

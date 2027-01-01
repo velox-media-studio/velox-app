@@ -98,7 +98,7 @@
   "add_source.a.searching": "Recherche de serveurs sur votre réseau",
   "add_source.a.server": "Serveur multimédia",
   "add_source.a.server.address": "Adresse du serveur",
-  "add_source.a.server.note": "Le mot de passe est conservé uniquement dans le trousseau du système. La bibliothèque et la progression viennent directement du serveur.",
+  "add_source.a.server.note": "Le mot de passe reste dans le trousseau du système. Pour l’instant, la progression reste sur cet appareil et n’est pas écrite sur le serveur.",
   "add_source.a.server.password.optional": "Peut rester vide",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Partage réseau",

@@ -98,7 +98,7 @@
   "add_source.a.searching": "Поиск серверов в локальной сети",
   "add_source.a.server": "Медиасервер",
   "add_source.a.server.address": "Адрес сервера",
-  "add_source.a.server.note": "Пароль хранится только в системной связке ключей. Медиатека и прогресс просмотра берутся прямо с сервера.",
+  "add_source.a.server.note": "Пароль хранится только в связке ключей системы. Прогресс просмотра пока остаётся на этом устройстве и не записывается на сервер.",
   "add_source.a.server.password.optional": "Можно оставить пустым",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Сетевая папка",

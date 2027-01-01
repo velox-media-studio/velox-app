@@ -98,7 +98,7 @@
   "add_source.a.searching": "Looking for servers on your network",
   "add_source.a.server": "Media server",
   "add_source.a.server.address": "Server address",
-  "add_source.a.server.note": "The password is kept only in the system keychain. The library and watch progress come straight from the server.",
+  "add_source.a.server.note": "The password is kept only in the system keychain. Watch progress stays on this device for now and is not written to the server.",
   "add_source.a.server.password.optional": "Can be left empty",
   "add_source.a.server.text": "Jellyfin, Emby",
   "add_source.a.share": "Network Share",
