@@ -612,8 +612,14 @@ fn parse_library(value: &Value) -> Option<Library> {
 
 pub(crate) fn parse_public_info(value: &Value) -> Result<PublicInfoData, MediaServerError> {
     value.as_object().ok_or(MediaServerError::InvalidResponse)?;
-    let product_name = str_field(value, "ProductName").ok_or(MediaServerError::InvalidResponse)?;
-    let backend = Backend::from_product_name(&product_name).ok_or(MediaServerError::Unsupported)?;
+    // Emby sends no product name. Jellyfin always does.
+    let backend = match str_field(value, "ProductName") {
+        Some(product) => {
+            Backend::from_product_name(&product).ok_or(MediaServerError::Unsupported)?
+        }
+        None if str_field(value, "ServerName").is_some() => Backend::Emby,
+        None => return Err(MediaServerError::InvalidResponse),
+    };
     let server_id =
         non_empty_string(field(value, "Id")).ok_or(MediaServerError::InvalidResponse)?;
     let version = str_field(value, "Version").ok_or(MediaServerError::InvalidResponse)?;

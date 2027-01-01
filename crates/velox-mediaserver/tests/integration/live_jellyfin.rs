@@ -7,8 +7,7 @@
 //! Set `VELOX_LIVE_JELLYFIN_WRITE_STATE=1` to also exercise progress reporting and
 //! watched-state restoration; by default those content writes are skipped.
 //!
-//! Emby has no public demo server; Emby behavior is covered only by the local fake server
-//! tests and has not been verified against a real Emby server.
+//! Emby has no public demo server; `velox-library` has tests that run against a local one.
 
 use std::time::Duration;
 use velox_mediaserver::{

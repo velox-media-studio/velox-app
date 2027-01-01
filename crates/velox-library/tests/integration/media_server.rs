@@ -80,6 +80,10 @@ fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
         return reply;
     }
     match path {
+        // Emby names no product.
+        "/System/Info/Public" if state.product.starts_with("Emby") => ok(json!({
+            "LocalAddresses": [], "RemoteAddresses": [], "ServerName": "Home",
+            "Version": state.version, "Id": "server-1"})),
         "/System/Info/Public" => ok(json!({"ProductName": state.product,
             "Version": state.version, "Id": "server-1", "ServerName": "Home"})),
         "/Users/AuthenticateByName" => ok(json!({"AccessToken": "token-1",
@@ -117,7 +121,17 @@ fn answer(state: &mut State, request: &RecordedRequest) -> FakeReply {
                 return FakeReply::Disconnect;
             }
             let total = items.len();
-            let page: Vec<Value> = items.into_iter().skip(start).take(limit).cloned().collect();
+            let mut page: Vec<Value> = items.into_iter().skip(start).take(limit).cloned().collect();
+            // Emby lists one version of an item unless asked for the others.
+            let all_versions = param("fields")
+                .is_some_and(|fields| fields.split(',').any(|one| one == "AlternateMediaSources"));
+            if state.product.starts_with("Emby") && !all_versions {
+                for item in &mut page {
+                    if let Some(sources) = item["MediaSources"].as_array_mut() {
+                        sources.truncate(1);
+                    }
+                }
+            }
             let body = json!({"Items": page, "TotalRecordCount": total});
             if state.slow_over.is_some_and(|over| limit > over) {
                 return FakeReply::Delay(Duration::from_secs(3), FakeResponse::json(200, body));
@@ -326,4 +340,18 @@ async fn refreshes_are_small_and_an_interrupted_one_removes_nothing() {
     app.state.lock().unwrap().drop_from = None;
     app.import(false).await;
     assert_eq!(app.files().len(), 9_999);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn every_version_of_a_film_is_imported_from_both_servers() {
+    for kind in [SourceKind::Jellyfin, SourceKind::Emby] {
+        let mut film = movie("two", "Night Ferry", 1988, None);
+        film["MediaSources"] = json!([
+            {"Id": "mediasource_1", "Name": "2160p", "Container": "mkv", "Size": 2000},
+            {"Id": "mediasource_2", "Name": "1080p", "Container": "mkv", "Size": 1000}
+        ]);
+        let app = App::add(kind, memory_db(), vec![film]).await;
+        app.import(true).await;
+        assert_eq!(app.files().len(), 2, "{kind:?}");
+    }
 }

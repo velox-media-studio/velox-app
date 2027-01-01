@@ -769,3 +769,38 @@ async fn limits_in_flight_requests_to_six() {
     }
     assert_eq!(server.recorded().len(), 12);
 }
+
+/// What Emby 4.10 answers: no product name.
+#[tokio::test]
+async fn a_server_that_names_no_product_is_emby() {
+    let server = TestServer::start(Arc::new(|_: &RecordedRequest| {
+        ok_json(json!({
+            "LocalAddresses": [],
+            "RemoteAddresses": [],
+            "ServerName": "Home",
+            "Version": "4.10.3.0",
+            "Id": "0123456789abcdef0123456789abcdef"
+        }))
+    }))
+    .await;
+    let info = velox_mediaserver::probe(&server.base_url(), &ClientOptions::default())
+        .await
+        .unwrap();
+    assert_eq!(info.kind, ServerKind::Emby);
+    assert_eq!(
+        (info.name.as_str(), info.version.as_str()),
+        ("Home", "4.10.3.0")
+    );
+}
+
+#[tokio::test]
+async fn an_answer_with_neither_product_nor_server_name_is_not_a_server() {
+    let server = TestServer::start(Arc::new(|_: &RecordedRequest| {
+        ok_json(json!({"Version": "1.0", "Id": "abc"}))
+    }))
+    .await;
+    let error = velox_mediaserver::probe(&server.base_url(), &ClientOptions::default())
+        .await
+        .unwrap_err();
+    assert_eq!(error, MediaServerError::InvalidResponse);
+}
