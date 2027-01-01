@@ -1205,6 +1205,7 @@ struct BottomAlignedScroll<Content: View>: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
             .scrollIndicators(.hidden)
+            .modifier(TopScrollEdgeHidden(hidden: alignment == .top))
         }
     }
 }

@@ -862,6 +862,26 @@ struct PlainPageBackground: View {
     }
 }
 
+/// A column that starts under the navigation bar has nothing scrolled there:
+/// without this the system draws a band of its own across the top of it.
+/// With `hidden` false the system's default stays.
+struct TopScrollEdgeHidden: ViewModifier {
+    let hidden: Bool
+
+    @ViewBuilder
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 26.0, *) {
+            content.scrollEdgeEffectHidden(hidden, for: .top)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
 struct ScrollEdgeEffectModifier: ViewModifier {
     let active: Bool
 

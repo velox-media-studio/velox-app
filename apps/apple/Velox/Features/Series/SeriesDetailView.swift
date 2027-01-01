@@ -711,6 +711,7 @@ struct SeriesDetailLoadedView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.hidden)
+                .modifier(TopScrollEdgeHidden(hidden: atTop))
             }
         }
         .frame(width: width, height: height)
