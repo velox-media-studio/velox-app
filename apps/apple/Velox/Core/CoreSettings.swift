@@ -1,6 +1,6 @@
 import Foundation
 
-/// Where the core keeps its files, and the language it asks metadata in.
+/// Where the core keeps its files, and the interface's metadata language.
 nonisolated struct CoreSettings: Sendable {
     /// Holds the database and the list of granted folders.
     var dataDirectory: URL
@@ -9,9 +9,6 @@ nonisolated struct CoreSettings: Sendable {
     /// The app's own folder, offered as a local source where there is one.
     var documentsDirectory: URL?
     var language: String
-    /// Key of the metadata service; without one nothing is looked up online.
-    /// Secret: never log it or put it in an error.
-    var metadataKey: String? = nil
 
     var databaseURL: URL { dataDirectory.appendingPathComponent("velox.db") }
     var foldersURL: URL { dataDirectory.appendingPathComponent("folders.json") }
@@ -40,8 +37,7 @@ nonisolated struct CoreSettings: Sendable {
             dataDirectory: directory(.applicationSupportDirectory),
             cacheDirectory: directory(.cachesDirectory),
             documentsDirectory: documents,
-            language: metadataLanguage(for: interfaceLanguage),
-            metadataKey: cleanedKey(Bundle.main.object(forInfoDictionaryKey: "VeloxTMDBKey") as? String)
+            language: metadataLanguage(for: interfaceLanguage)
         )
     }
 
@@ -51,15 +47,8 @@ nonisolated struct CoreSettings: Sendable {
         return root.appendingPathComponent("Velox", isDirectory: true)
     }
 
-    /// A key as configured, or nil when there is none. An undefined build
-    /// setting arrives as an empty string.
-    static func cleanedKey(_ raw: String?) -> String? {
-        let key = raw?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return key.isEmpty ? nil : key
-    }
-
     /// Turns an interface localization such as `zh-Hans` into the tag the
-    /// metadata service expects.
+    /// core expects.
     static func metadataLanguage(for interfaceLanguage: String) -> String {
         let parts = interfaceLanguage.split(whereSeparator: { $0 == "-" || $0 == "_" }).map(String.init)
         switch parts.first {

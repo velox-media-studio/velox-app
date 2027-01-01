@@ -105,7 +105,6 @@
   "library.lib.title": "媒體庫",
   "library.lib.toast.failed": "無法載入，請稍後再試。",
   "library.lib.unk.message": "{1} 中有 {2} 部影片的檔名無法比對到任何作品。這些影片皆可正常播放，您可以在「來源」中依檔名尋找。",
-  "library.lib.unk.nokey": "此版本無法線上查詢影片資訊，因此旁側沒有資料檔的影片暫時無法辨識。",
   "library.lib.unk.open": "開啟來源",
   "library.lib.unk.title": "掃描完成，未辨識出任何作品"
 }

@@ -471,15 +471,6 @@ struct AboutSection: View {
             row("source", "settingsSourceCode") { openURL(AboutLinks.repository) }
             row("privacy", "settingsPrivacy") { openURL(AboutLinks.privacy(app.locale)) }
             row("help", "settingsHelp") { openURL(AboutLinks.help(app.locale)) }
-            // The logo stays smaller than the app's own mark, as TMDB asks.
-            SettingsRow(title: strings("tmdb"), detail: strings("tmdb.notice")) {
-                Image("TMDBLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 70)
-                    .accessibilityLabel(Text(verbatim: "TMDB"))
-            }
-            .accessibilityElement(children: .combine)
         }
     }
 

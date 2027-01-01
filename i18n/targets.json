@@ -4797,15 +4797,6 @@
         "positional": true
       }
     },
-    "library.lib.unk.nokey": {
-      "domain": "library",
-      "args": [],
-      "apple": {
-        "table": "Library",
-        "key": "lib.unk.nokey",
-        "positional": false
-      }
-    },
     "library.lib.unk.open": {
       "domain": "library",
       "args": [],
@@ -8865,24 +8856,6 @@
       },
       "android": {
         "key": "nav_settings"
-      }
-    },
-    "settings.t.tmdb": {
-      "domain": "settings",
-      "args": [],
-      "apple": {
-        "table": "Settings",
-        "key": "t.tmdb",
-        "positional": false
-      }
-    },
-    "settings.t.tmdb.notice": {
-      "domain": "settings",
-      "args": [],
-      "apple": {
-        "table": "Settings",
-        "key": "t.tmdb.notice",
-        "positional": false
       }
     },
     "settings.t.toast.failed": {

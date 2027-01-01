@@ -542,7 +542,7 @@ struct RootView: View {
             LibraryView(store: app.library, namespace: zoomNamespace, showSources: { selectedTab = .sources },
                         pastHero: $pastHero, covered: libraryCovered,
                         openSettings: libraryOpenSettings,
-                        onContinue: openContinue, missingKey: app.missingMetadataKey)
+                        onContinue: openContinue)
                 #if !os(macOS)
                 .navigationDestination(isPresented: settingsPushed(over: .library)) {
                     SettingsScreen(close: { settingsOver = nil })
