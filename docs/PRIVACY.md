@@ -1,8 +1,8 @@
-# Velox privacy policy
+# Velox Player privacy policy
 
 Effective 2027-01-01. [中文](PRIVACY.zh-CN.md)
 
-Velox does not collect your data. We run no servers, and the app has no
+Velox Player (called Velox below) does not collect your data. We run no servers, and the app has no
 accounts, analytics, ads or tracking.
 
 ## What stays on your device
@@ -39,7 +39,9 @@ from iCloud there.
 ## Deleting your data
 
 - Removing a source deletes its saved password and takes its titles out of your
-  library. Watch history is kept so you can add it back.
+  library. Its address and user name, its file list and matches, your watch
+  history and track choices stay on your device, so adding the same address again
+  brings them back. Deleting the app removes them.
 - Settings can clear the cached images and preview pictures.
 - Deleting the app removes its data. The system may keep keychain passwords, so
   remove your sources first to delete them.

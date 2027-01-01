@@ -1,8 +1,8 @@
-# Velox 支持
+# Velox Player 支持
 
 [English](SUPPORT.md)
 
-请到 [GitHub Issues](https://github.com/velox-media-studio/velox-app/issues) 提问题。写上设备和系统版本、
+使用 Velox Player（下面简称 Velox）遇到问题，请到 [GitHub Issues](https://github.com/velox-media-studio/velox-app/issues) 提问题。写上设备和系统版本、
 Velox 版本号（设置里能看到）、你做了什么、出了什么情况。Issues 是公开的，别写密码、地址和个人信息。
 
 ## 连不上 NAS

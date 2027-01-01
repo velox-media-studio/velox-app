@@ -1,8 +1,8 @@
-# Velox support
+# Velox Player support
 
 [中文](SUPPORT.zh-CN.md)
 
-Open an issue at
+For help with Velox Player (called Velox below), open an issue at
 [GitHub Issues](https://github.com/velox-media-studio/velox-app/issues). Say which
 device and system version you use, the Velox version (in Settings), what you did
 and what happened. Issues are public: leave out passwords, addresses and other

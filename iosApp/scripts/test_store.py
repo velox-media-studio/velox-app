@@ -5,6 +5,7 @@ import contextlib
 import io
 import json
 import os
+import shutil
 import struct
 import subprocess
 import tempfile
@@ -12,6 +13,7 @@ import threading
 import unittest
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 
 import store
 
@@ -115,11 +117,11 @@ class StoreTest(unittest.TestCase):
         os.environ["VELOX_ASC_API"] = f"http://127.0.0.1:{server.server_port}"
         self.addCleanup(os.environ.pop, "VELOX_ASC_API")
 
-    def run_store(self, *args):
+    def run_store(self, *args, contact=True):
         out = io.StringIO()
         with contextlib.redirect_stdout(out), contextlib.redirect_stderr(out):
-            code = store.main([*args, "--conf", str(self.dir / "asc.conf"),
-                               "--contact", str(self.dir / "contact.conf"),
+            extra = ["--contact", str(self.dir / "contact.conf")] if contact else []
+            code = store.main([*args, *extra, "--conf", str(self.dir / "asc.conf"),
                                "--key-dir", str(self.dir)])
         self.assertNotIn("secret-issuer", out.getvalue())
         self.assertNotIn("eyJ", out.getvalue())
@@ -162,6 +164,43 @@ class StoreTest(unittest.TestCase):
         Fake.writes.clear()
         code, out = self.run_store("push", "--yes")
         self.assertEqual((code, Fake.writes), (0, []), out)
+
+    def notes(self, text):
+        """Points the tool at a copy of the store files with these review notes."""
+        copy = self.dir / "store"
+        shutil.copytree(store.STORE, copy)
+        (copy / "review_notes.txt").write_text(text, encoding="utf-8")
+        self.addCleanup(setattr, store, "STORE", store.STORE)
+        store.STORE = copy
+
+    def sent(self, kind):
+        return [b.get("attributes", {}) for _, _, b in Fake.writes if b["type"] == kind]
+
+    def test_push_without_contact_skips_only_contact_and_copyright(self):
+        self.notes("Ready to send.")
+        with mock.patch.dict(os.environ):
+            os.environ.pop("VELOX_CONTACT_CONF", None)
+            code, out = self.run_store("push", "--yes", contact=False)
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped: contact details", out)
+        self.assertNotIn("copyright", self.sent("appStoreVersions")[0])
+        detail = self.sent("appStoreReviewDetails")[0]
+        self.assertEqual(detail["notes"], "Ready to send.")
+        self.assertFalse([k for k in detail if k.startswith("contact")])
+        for kind in ("appStoreVersionLocalizations", "appInfos",
+                     "ageRatingDeclarations"):
+            self.assertTrue(self.sent(kind), kind)
+
+    def test_notes_with_a_placeholder_are_held_back(self):
+        self.notes("Video: [TO BE FILLED IN]")
+        code, out = self.run_store("push", "--yes")
+        self.assertEqual(code, 0, out)
+        self.assertIn("skipped: review notes", out)
+        self.assertNotIn("notes", self.sent("appStoreReviewDetails")[0])
+        self.assertEqual(store.problems(False), [])
+        code, out = self.run_store("check", "--offline")
+        self.assertEqual(code, 0, out)
+        self.assertIn("before submitting", out)
 
     def test_writes_need_yes(self):
         for command in ("push", "register-bundle-id", "screenshots"):

@@ -22,6 +22,10 @@ python3 iosApp/scripts/store.py screenshots --yes --conf asc.conf SHOTS_DIR
 `--banned FILE` adds words that `check` refuses. The key is read from
 `~/.appstoreconnect/private_keys/AuthKey_<KEY_ID>.p8`.
 
+Without `--contact`, `push` sends everything else and leaves the contact details
+and copyright line alone. Review notes that still have a `TO BE FILLED IN`
+placeholder are not sent.
+
 Order for a new app: `register-bundle-id`, create the app on the website, `plan`,
 `push`, then `screenshots`.
 

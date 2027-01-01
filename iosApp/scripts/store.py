@@ -4,6 +4,7 @@
   store.py check
   store.py plan
   store.py push --yes
+                   (without --contact: no contact details, no copyright line)
   store.py register-bundle-id --yes
   store.py screenshots --yes DIR      (DIR/<locale>/*.png)
 
@@ -43,6 +44,7 @@ LIMITS = {
     "keywords": (100, "bytes"), "release_notes": (4000, "chars"),
 }
 REVIEW_NOTES_BYTES = 4000
+PLACEHOLDER = "TO BE FILLED IN"
 URL_FIELDS = ("support_url", "privacy_url", "marketing_url")
 BANNED = [r"最好", r"最强", r"第一", r"唯一", r"免费", r"价格", r"杜比", r"\bbest\b",
           r"\bfree\b", r"#1\b", r"\bnumber one\b", r"\bprice\b", r"[$¥€]\s?\d",
@@ -265,7 +267,9 @@ def sync(client, apply, icloud, contact):
     # The version: its texts and the notes for the reviewer.
     version, versions = editable_version(client, app)
     first = all(v["attributes"].get("appStoreState") in EDITABLE for v in versions)
-    wanted = {"versionString": VERSION, "copyright": contact["COPYRIGHT"]}
+    if not contact:
+        print("skipped: contact details and copyright line (no --contact)")
+    wanted = {"versionString": VERSION, "copyright": (contact or {}).get("COPYRIGHT")}
     if version:
         ident = version["id"]
         diff = changed(version["attributes"], wanted)
@@ -275,7 +279,8 @@ def sync(client, apply, icloud, contact):
     else:
         made = write(f"create version {VERSION}", "POST", "/v1/appStoreVersions",
                      resource("appStoreVersions",
-                              {**wanted, "platform": PLATFORM, "releaseType": "MANUAL"},
+                              {**{k: v for k, v in wanted.items() if v},
+                               "platform": PLATFORM, "releaseType": "MANUAL"},
                               app=("apps", app)))
         ident = made["id"] if made else None
 
@@ -294,10 +299,16 @@ def sync(client, apply, icloud, contact):
                           "appStoreVersionLocalizations",
                           ("appStoreVersion", ("appStoreVersions", ident)))
 
-    wanted = {"contactFirstName": contact["FIRST_NAME"],
-              "contactLastName": contact["LAST_NAME"],
-              "contactPhone": contact["PHONE"], "contactEmail": contact["EMAIL"],
-              "notes": read(STORE / "review_notes.txt")}
+    wanted = {}
+    if contact:
+        wanted = {"contactFirstName": contact["FIRST_NAME"],
+                  "contactLastName": contact["LAST_NAME"],
+                  "contactPhone": contact["PHONE"], "contactEmail": contact["EMAIL"]}
+    notes = read(STORE / "review_notes.txt")
+    if PLACEHOLDER in notes:
+        print(f"skipped: review notes (they still say {PLACEHOLDER})")
+    else:
+        wanted["notes"] = notes
     detail = client.get(f"/v1/appStoreVersions/{ident}/appStoreReviewDetail") if ident else None
     if detail:
         diff = changed(detail["attributes"], wanted)
@@ -305,7 +316,7 @@ def sync(client, apply, icloud, contact):
             write(f"review details: {', '.join(diff)}", "PATCH",
                   f"/v1/appStoreReviewDetails/{detail['id']}",
                   resource("appStoreReviewDetails", diff, detail["id"]))
-    else:
+    elif wanted:
         write("review details: create", "POST", "/v1/appStoreReviewDetails",
               resource("appStoreReviewDetails",
                        {**wanted, "demoAccountRequired": False},
@@ -445,6 +456,12 @@ def problems(icloud, extra_banned=()):
     return found
 
 
+def pending():
+    """What may wait for now but has to be there before submitting."""
+    count = read(STORE / "review_notes.txt").count(PLACEHOLDER)
+    return [f"review_notes: {count} placeholder(s), notes are not sent"] if count else []
+
+
 def url_problems():
     found = []
     urls = {metadata(loc, False)[key] for loc in LOCALES for key in URL_FIELDS} - {""}
@@ -488,6 +505,8 @@ def main(argv=None):
                 found += url_problems()
             for line in found:
                 print("fail   " + line)
+            for line in pending():
+                print("before submitting  " + line)
             print(f"{len(found)} problem(s)")
             return 1 if found else 0
         if args.command in ("plan", "push"):
@@ -495,7 +514,8 @@ def main(argv=None):
             if found:
                 raise Fail("fix these first: " + "; ".join(found))
             contact = conf(args.contact, (
-                "FIRST_NAME", "LAST_NAME", "PHONE", "EMAIL", "COPYRIGHT"))
+                "FIRST_NAME", "LAST_NAME", "PHONE", "EMAIL", "COPYRIGHT")
+            ) if args.contact else None
             sync(Client(args), args.command == "push", args.with_icloud, contact)
         elif args.command == "register-bundle-id":
             register_bundle_id(Client(args))
