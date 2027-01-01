@@ -327,13 +327,13 @@ class StoreTest(unittest.TestCase):
     def version(self):
         return next(i for i in Fake.items.values() if i["type"] == "appStoreVersions")
 
-    def test_an_existing_version_is_changed_to_manual_release(self):
+    def test_an_existing_version_is_changed_to_automatic_release(self):
         Fake.items["v"] = {"type": "appStoreVersions", "id": "v", "parent": "app",
                            "attributes": {"appStoreState": "PREPARE_FOR_SUBMISSION",
                                           "versionString": "1.0.0",
-                                          "releaseType": "AFTER_APPROVAL"}}
+                                          "releaseType": "MANUAL"}}
         self.assertEqual(self.run_store("push", "--yes", contact=False)[0], 0)
-        self.assertEqual(Fake.items["v"]["attributes"]["releaseType"], "MANUAL")
+        self.assertEqual(Fake.items["v"]["attributes"]["releaseType"], "AFTER_APPROVAL")
 
     def test_content_rights_only_with_the_switch_and_once(self):
         self.run_store("push", "--yes")

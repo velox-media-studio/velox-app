@@ -4,9 +4,10 @@
 use super::attempt::{Content, JobPurpose, JobRecord, Phase};
 use super::player::Sent;
 use super::subtitle_rules::{
-    nested_dirs, pair_path, pick_automatic, rank_remote, sort_key, stem, subtitle_dirs, Budget,
-    Facts, Fetch, RemoteCandidate,
+    is_styled, nested_dirs, pair_path, pick_automatic, rank_remote, sort_key, stem, subtitle_dirs,
+    Budget, Embedded, Facts, Fetch, RemoteCandidate,
 };
+use super::track_match::language_of;
 use super::*;
 use crate::subtitles::{
     infer_subtitle_metadata, CompanionEntry, SkipReason, SkippedCompanionSubtitle,
@@ -117,6 +118,7 @@ impl Added {
             same_name_without_language: self.same_name_without_language,
             forced: self.forced,
             default: self.default,
+            styled: is_styled(&self.sort_name),
             sort_name: &self.sort_name,
         }
     }
@@ -387,12 +389,18 @@ impl<R: Clone> SessionCore<R> {
                     && !track.is_external
                     && track.subtitle_role != Some(SubtitleRole::Secondary)
             });
+            // The title can say which script a plain Chinese tag means.
+            let language = embedded
+                .and_then(|track| language_of(track.lang.as_deref(), track.title.as_deref()));
             let candidates = files.iter().enumerate();
             let best = pick_automatic(
                 candidates
                     .filter(|(_, added)| added.auto && waiting(added))
                     .map(|(index, added)| (index, added.facts())),
-                embedded.and_then(|track| track.lang.as_deref()),
+                embedded.map(|track| Embedded {
+                    language: language.as_deref(),
+                    styled: track.codec.as_deref().is_some_and(is_styled),
+                }),
                 &preferences,
             );
             if let Some(index) = best {
@@ -577,6 +585,7 @@ impl<R: Clone> SessionCore<R> {
                                 && stem(&sort_name) == video,
                             forced: found.tags.forced,
                             default: found.tags.default,
+                            styled: is_styled(&sort_name),
                             sort_name: &sort_name,
                         };
                         Added::companion(found.file, facts, &found.tags.description, true)
@@ -672,6 +681,7 @@ impl<R: Clone> SessionCore<R> {
                     same_name_without_language: false,
                     forced: false,
                     default: false,
+                    styled: false,
                     sort_name: "",
                 };
                 let title = given(title).unwrap_or(found_title);

@@ -398,3 +398,37 @@ struct SourceDetailTests {
         #expect(AboutLinks.help(locale).absoluteString.hasSuffix("/docs/SUPPORT.md"), "\(other)")
     }
 }
+
+struct TrackLanguagePreferenceTests {
+    private let system = ["zh-Hans-SG", "en-SG", "zh-Hans-SG"]
+
+    @Test @MainActor func nothingChosenFollowsTheFileForSoundAndTheSystemForText() {
+        let name = "velox.tests.languages.unset"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let preference = TrackLanguagePreference(defaults: defaults) { system }
+        #expect(preference.audioList == [])
+        #expect(preference.subtitleList == ["zh-Hans-SG", "en-SG"])
+        defaults.removePersistentDomain(forName: name)
+    }
+
+    @Test @MainActor func aChosenLanguageComesFirstAndIsRemembered() {
+        let name = "velox.tests.languages.chosen"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let first = TrackLanguagePreference(defaults: defaults) { system }
+        var told = 0
+        first.onChange = { told += 1 }
+        first.audio = "ja"
+        first.subtitle = "en-SG"
+        #expect(told == 2)
+        let next = TrackLanguagePreference(defaults: defaults) { system }
+        #expect(next.audioList == ["ja", "zh-Hans-SG", "en-SG"])
+        #expect(next.subtitleList == ["en-SG", "zh-Hans-SG"])
+        next.audio = nil
+        next.subtitle = nil
+        let last = TrackLanguagePreference(defaults: defaults) { system }
+        #expect(last.audio == nil && last.subtitle == nil)
+        defaults.removePersistentDomain(forName: name)
+    }
+}

@@ -3,12 +3,14 @@
 #
 #   release-ios.sh archive [--team ID] [--bundle-id ID] [--allow-provisioning-updates]
 #   release-ios.sh check   [--bundle-id ID]
-#   release-ios.sh upload  --conf asc.conf --yes
+#   release-ios.sh upload  [--team ID] --conf asc.conf --yes
 #
 # The team comes from --team or VELOX_TEAM. Everything is written below
 # build/release of this checkout.
 # Without --allow-provisioning-updates nothing is created in the developer
 # account: signing uses the certificates and profiles already on this Mac.
+# upload signs with the Apple Distribution identity of this Mac and makes the App
+# Store profile for it in the account if there is none.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/../../.." && pwd)"
@@ -16,7 +18,7 @@ OUT="${ROOT}/build/release"
 ARCHIVE="${OUT}/Velox.xcarchive"
 PROJECT="${ROOT}/apps/apple/Velox.xcodeproj"
 
-usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"
@@ -31,8 +33,8 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --team) team="${2:?--team needs a value}"; shift 2 ;;
         --bundle-id) bundle="${2:?--bundle-id needs a value}"; shift 2 ;;
-        --conf) conf="${2:?--conf needs a file}"; shift 2 ;;
         --allow-provisioning-updates) provisioning=1; shift ;;
+        --conf) conf="${2:?--conf needs a file}"; shift 2 ;;
         --yes) yes=1; shift ;;
         *) usage ;;
     esac
@@ -72,8 +74,11 @@ conf_value() {
     sed -n "s/^[[:space:]]*$1[[:space:]]*=[[:space:]]*//p" "$conf" | head -1 | tr -d "\"' \r"
 }
 
+# Signed by hand and sent with the API key. Cloud signing is not used: it needs
+# either a key with that permission or an account signed in to Xcode.
 upload() {
     [ "$yes" = 1 ] || { echo "upload sends the archive to App Store Connect; pass --yes to do it." >&2; exit 2; }
+    [ -n "$team" ] || { echo "Give the development team with --team or VELOX_TEAM." >&2; exit 2; }
     [ -f "$conf" ] || { echo "Give the file with KEY_ID and ISSUER_ID with --conf or VELOX_ASC_CONF." >&2; exit 2; }
     local key_id issuer key_file
     key_id="$(conf_value KEY_ID)"
@@ -86,29 +91,16 @@ upload() {
     check
 
     local options="${OUT}/ExportOptions.plist"
-    cat > "$options" <<'PLIST'
-<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0">
-<dict>
-    <key>method</key>
-    <string>app-store-connect</string>
-    <key>destination</key>
-    <string>upload</string>
-    <key>signingStyle</key>
-    <string>automatic</string>
-    <key>uploadSymbols</key>
-    <true/>
-    <key>manageAppVersionAndBuildNumber</key>
-    <false/>
-</dict>
-</plist>
-PLIST
-    xcodebuild -exportArchive -archivePath "$ARCHIVE" -exportOptionsPlist "$options" \
-        -exportPath "${OUT}/export" -allowProvisioningUpdates \
+    python3 "${ROOT}/apps/apple/scripts/export-options.py" --conf "$conf" --team "$team" --out "$options"
+    # Only system tools on PATH: the export calls rsync by name, and another
+    # rsync than the system one fails with "Copy failed".
+    PATH=/usr/bin:/bin:/usr/sbin:/sbin xcodebuild -exportArchive -archivePath "$ARCHIVE" \
+        -exportOptionsPlist "$options" -exportPath "${OUT}/export" \
         -authenticationKeyPath "$key_file" -authenticationKeyID "$key_id" \
         -authenticationKeyIssuerID "$issuer" 2>&1 \
-        | sed -e "s/${key_id}/<key id>/g" -e "s/${issuer}/<issuer>/g"
+        | sed -E -e "s/${key_id}/<key id>/g" -e "s/${issuer}/<issuer>/g" \
+              -e 's/[^[:space:]"<>]+@[^[:space:]"<>]+\.[A-Za-z]+/<email>/g' \
+              -e 's/(Apple (Distribution|Development)):[^"]*/\1: <name>/g'
 }
 
 case "$command" in

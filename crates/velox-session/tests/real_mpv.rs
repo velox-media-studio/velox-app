@@ -6,6 +6,8 @@
 mod adjust;
 #[path = "real_mpv/bars.rs"]
 mod bars;
+#[path = "real_mpv/choice.rs"]
+mod choice;
 #[path = "real_mpv/controls.rs"]
 mod controls;
 #[path = "real_mpv/edges.rs"]

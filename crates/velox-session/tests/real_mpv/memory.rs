@@ -118,7 +118,7 @@ impl EventSink for Sink {
 
 /// One memory for every item, as the episodes of one show have.
 #[derive(Default)]
-struct Shared(Mutex<TrackChoices>);
+pub(super) struct Shared(Mutex<TrackChoices>);
 
 impl TrackMemory for Shared {
     fn recall(&self) -> Recalled {
@@ -140,9 +140,9 @@ impl TrackMemory for Shared {
     }
 }
 
-struct File {
-    path: PathBuf,
-    memory: Arc<Shared>,
+pub(super) struct File {
+    pub(super) path: PathBuf,
+    pub(super) memory: Arc<Shared>,
 }
 
 impl MediaResolver for File {

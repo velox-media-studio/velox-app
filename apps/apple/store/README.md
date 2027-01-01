@@ -38,7 +38,7 @@ Order for a new app: `register-bundle-id`, create the app on the website, `plan`
 `push --content-rights`, `screenshots`, `attach`, upload a build,
 `select-build`, `status`, `submit`.
 
-`push` sets the version to be released by hand. `--content-rights` declares
+`push` sets the version to be released once approved. `--content-rights` declares
 that the app has no third-party content. `submit` only says what it would do without
 `--yes-submit`, and refuses while `status` finds something missing. The App
 Privacy answers and the trader declaration are made on the website.
