@@ -532,7 +532,7 @@ fn text_is_drawn_larger_for_a_picture_cut_shorter() {
     writes_crop(&env, CROP);
     writes_scale(&env, "1.96");
 
-    // Neither a filled window nor text below the picture is scaled.
+    // A filled window sizes the text itself.
     let filled = PictureSettings {
         fit: VideoFit::Fill,
         crop_bars: true,
@@ -542,12 +542,18 @@ fn text_is_drawn_larger_for_a_picture_cut_shorter() {
     writes_scale(&env, "1.20");
     crop(&env, true);
     writes_scale(&env, "1.96");
+    // Below the picture the layout's own percentage is made up for as well.
     let below = SubtitlePlacement {
         below_picture: true,
+        scale_percent: 150,
         ..SubtitlePlacement::default()
     };
     env.session.set_subtitle_placement(below).unwrap();
-    writes_scale(&env, "1.20");
+    writes_scale(&env, "2.95");
+    crop(&env, false);
+    writes_scale(&env, "1.80");
+    crop(&env, true);
+    writes_scale(&env, "2.95");
     env.session
         .set_subtitle_placement(SubtitlePlacement::default())
         .unwrap();

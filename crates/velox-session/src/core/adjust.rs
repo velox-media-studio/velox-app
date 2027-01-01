@@ -474,13 +474,12 @@ impl<R: Clone> SessionCore<R> {
     /// `sub-scale` for a cut picture, `None` where the usual value stands.
     ///
     /// The player sizes text by the picture's height, so text would shrink
-    /// beside the people in a picture cut shorter. Filled text is sized by the
-    /// window already. Text moved below the picture keeps the size the layout
-    /// asked for, though that too still shrinks with the cut. Subtitles made of
-    /// pictures are left as they are.
+    /// beside the people in a picture cut shorter, also when it is moved below
+    /// the picture. Filled text is sized by the window already, and subtitles
+    /// made of pictures are left as they are.
     fn cut_text_scale(&self, graphic: bool) -> Option<String> {
         let adjust = &self.adjust;
-        if graphic || adjust.picture.fit == VideoFit::Fill || adjust.placement.below_picture {
+        if graphic || adjust.picture.fit == VideoFit::Fill {
             return None;
         }
         let rect = self.crop_rect()?;

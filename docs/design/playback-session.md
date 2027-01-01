@@ -614,7 +614,9 @@ of the seek bar frame grabber.
 - The player sizes text by the height of the picture, so `sub-scale` is
   multiplied by the whole height over the height kept (the widths when the
   picture is turned on its side, by the file or by the user). Text stays the
-  same size beside the people. Picture subtitles are not scaled, nor is a
+  same size beside the people, below the picture too. A layout works out
+  `scale_percent` from the height of the whole picture in every mode and
+  leaves the cut to the session. Picture subtitles are not scaled, nor is a
   filled window, whose text is sized by the window.
 - Results from 5 or more counted pictures are kept per file (`file_bars`,
   dropped when the file changes) and cut from the first frame. Files outside
@@ -640,7 +642,8 @@ events placed by `\pos`. Measured with 2.39:1 in a 1920x1080 frame, with the
 software render API:
 
 - Plain SRT and ASS text is the same height before and after the cut in a
-  wide and in an upright window.
+  wide window, in an upright one, and below the picture, to within a
+  pixel of rounding.
 - A `\pos` event's text is 74% of its size (804 / 1080).
 - Its point moves towards the middle in the cut direction by
   `bar * (1 - 2 * y / 1080)`: 92 pixels down at y = 180, 77 up at y = 840,
@@ -648,8 +651,6 @@ software render API:
 - Vector drawings (`\p`) are squeezed to 74% in that direction only.
 - With 4:3 in 16:9 the same happens sideways: up to the 240-pixel bar, and
   drawings are 75% as wide.
-- Text moved below the picture (`below_picture`) is not scaled either, and is
-  74% of the size the layout asked for.
 
 Picture subtitles (PGS, VobSub) were not measured.
 
