@@ -27,11 +27,11 @@ impl MpvEventSink for LinuxEventSink {
 }
 
 struct LinuxListener {
-    on_state: Arc<dyn Fn(PlayerState) + Send + Sync>,
+    on_state: Arc<dyn Fn(&PlayerState) + Send + Sync>,
 }
 
 impl PlayerListener for LinuxListener {
-    fn on_state_changed(&self, state: PlayerState) {
+    fn on_state_changed(&self, state: &PlayerState) {
         (self.on_state)(state);
     }
 
@@ -57,7 +57,7 @@ impl LinuxPlayerEngine {
         backend: LinuxVideoBackend,
         x11_wid: Option<i64>,
         cache_dir: PathBuf,
-        on_state: impl Fn(PlayerState) + Send + Sync + 'static,
+        on_state: impl Fn(&PlayerState) + Send + Sync + 'static,
     ) -> Result<Self, String> {
         let initial_wid = match backend {
             LinuxVideoBackend::X11Wid => x11_wid,

@@ -141,11 +141,12 @@ class TvMainActivity : ComponentActivity() {
     }
 
     private fun handleIncomingIntent(intent: Intent?) {
-        val uriString = intent?.dataString
-            ?: intent?.getStringExtra(EXTRA_MEDIA_PATH)
+        val safeIntent = intent ?: return
+        val uriString = safeIntent.dataString
+            ?: safeIntent.getStringExtra(EXTRA_MEDIA_PATH)
             ?: return
         if (uriString.isBlank()) return
-        val title = intent.getStringExtra(EXTRA_MEDIA_TITLE)
+        val title = safeIntent.getStringExtra(EXTRA_MEDIA_TITLE)
             ?: uriString.substringAfterLast('/').ifBlank { "Velox" }
         controller.open(
             PlayTarget.LocalUri(
