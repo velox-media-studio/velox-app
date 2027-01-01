@@ -22,6 +22,16 @@ public enum FilePositionRules {
         return positionMs
     }
 
+    /// The size of the file, or nil when it cannot be read: the file then has
+    /// no position kept, and plays all the same.
+    public static func size(
+        of url: URL,
+        attributes: (String) throws -> [FileAttributeKey: Any] = { try FileManager.default.attributesOfItem(atPath: $0) }
+    ) -> UInt64? {
+        let found = try? attributes(url.resolvingSymlinksInPath().path)
+        return (found?[.size] as? NSNumber)?.uint64Value
+    }
+
     /// The size tells apart two files that had the same path one after the other.
     public static func key(path: String, size: UInt64, home: String = NSHomeDirectory()) -> String {
         "\(PictureRules.localKey(path: path, home: home)):\(size)"

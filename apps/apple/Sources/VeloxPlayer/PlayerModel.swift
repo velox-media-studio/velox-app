@@ -249,7 +249,7 @@ public final class PlayerModel {
                     try Self.validateLocalFile(url: url)
                 }
                 guard self.generation == currentGeneration else { return }
-                if fileId == nil { self.positionKey = FilePositionRules.key(path: url.path, size: size) }
+                if fileId == nil, let size { self.positionKey = FilePositionRules.key(path: url.path, size: size) }
                 self.dispatchOpen(url: url, generation: currentGeneration, startAtMs: startAtMs, paused: paused)
             } catch is CancellationError {
                 guard self.generation == currentGeneration else { return }
@@ -641,8 +641,9 @@ public final class PlayerModel {
             || values.ubiquitousItemDownloadingStatus == .downloaded
     }
 
-    /// The size of the file, read while there is access to it.
-    private nonisolated static func validateLocalFile(url: URL) throws -> UInt64 {
+    /// The size of the file, read while there is access to it; nil when it
+    /// cannot be read, which does not stop the file from playing.
+    private nonisolated static func validateLocalFile(url: URL) throws -> UInt64? {
         let fileManager = FileManager.default
         var isDirectory: ObjCBool = false
         guard fileManager.fileExists(atPath: url.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
@@ -651,8 +652,7 @@ public final class PlayerModel {
         guard fileManager.isReadableFile(atPath: url.path) else {
             throw OpenFailure.permissionDenied
         }
-        let attributes = try fileManager.attributesOfItem(atPath: url.resolvingSymlinksInPath().path)
-        return (attributes[.size] as? NSNumber)?.uint64Value ?? 0
+        return FilePositionRules.size(of: url)
     }
 
     // MARK: - The position of a file opened on its own

@@ -29,6 +29,14 @@ struct FilePositionTests {
         #expect(key != FilePositionRules.key(path: "/home/a/Films/one.mp4", size: 13, home: "/home/a"))
     }
 
+    @Test func aSizeThatCannotBeReadIsNoSize() {
+        let url = URL(fileURLWithPath: "/nowhere/one.mp4")
+        #expect(FilePositionRules.size(of: url) == nil)
+        #expect(FilePositionRules.size(of: url) { _ in throw CocoaError(.fileReadNoPermission) } == nil)
+        #expect(FilePositionRules.size(of: url) { _ in [:] } == nil)
+        #expect(FilePositionRules.size(of: url) { _ in [.size: NSNumber(value: 12)] } == 12)
+    }
+
     @Test func theOldestGoesFirst() {
         var memory = FilePositionMemory()
         for index in 0...FilePositionMemory.limit { memory.set(70_000, for: "\(index)") }
