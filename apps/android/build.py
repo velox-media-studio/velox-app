@@ -1682,6 +1682,7 @@ def compile_kotlin_stage(cache: DiskCache, tools: AndroidTools, lock: dict, vari
             "package io.github.veloxmediastudio.velox\n\n"
             "object BuildConfig {\n"
             f"    const val DEBUG: Boolean = {'true' if variant == 'debug' else 'false'}\n"
+            f"    const val DIAGNOSTICS: Boolean = {'true' if variant == 'debug' else 'false'}\n"
             f"    const val APPLICATION_ID: String = {json.dumps(APP_ID)}\n"
             f"    const val VERSION_NAME: String = {json.dumps(VERSION_NAME)}\n"
             f"    const val VERSION_CODE: Int = {VERSION_CODE}\n"
