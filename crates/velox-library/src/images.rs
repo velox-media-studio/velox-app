@@ -18,7 +18,7 @@ use tokio::sync::watch;
 use tokio::task::AbortHandle;
 use tokio_util::sync::CancellationToken;
 use velox_metadata::{image_url_for_width, ImageError, ImageStore, StoredImage, MAX_IMAGE_BYTES};
-use velox_model::library::{ImageRecord, SidecarFile};
+use velox_model::library::{ImageKind, ImageRecord, MediaRef, SidecarFile};
 use velox_protocol::source::BoxFuture;
 use velox_storage::{CacheTarget, CachedFile, VeloxDatabase};
 
@@ -352,6 +352,53 @@ impl ImageLoader {
             let mut files = lock(&inner.files);
             files.bytes = None;
             inner.delete_unlisted(inner.referenced_paths()?)
+        })
+        .await
+    }
+
+    /// Fetches artwork that no library item owns yet, such as the poster of
+    /// a search result. It shares the cache and the limits of [`Self::load`].
+    pub async fn load_remote(
+        &self,
+        remote_url: &str,
+        min_width: u32,
+        cancel: CancellationToken,
+    ) -> Result<LoadedImage, ImageLoadError> {
+        if self.is_closed() {
+            return Err(ImageLoadError::Closed);
+        }
+        let record = ImageRecord {
+            id: 0,
+            owner: MediaRef::Movie(0),
+            kind: ImageKind::Poster,
+            remote_url: Some(remote_url.to_string()),
+            local_path: None,
+            width: None,
+            height: None,
+            size_bytes: 0,
+            last_used_at_epoch_sec: 0,
+            user_generated: false,
+            created_at_epoch_sec: 0,
+            sidecar: None,
+            covers_width: None,
+        };
+        tokio::select! {
+            biased;
+            _ = cancel.cancelled() => Err(ImageLoadError::Cancelled),
+            _ = self.inner.shutdown.cancelled() => Err(ImageLoadError::Closed),
+            outcome = self.fetch(&record, min_width) => outcome,
+        }
+    }
+
+    /// Keeps a picture the user supplied. It stays only while an image row
+    /// refers to it.
+    pub async fn store_user_image(&self, bytes: Vec<u8>) -> Result<StoredImage, ImageLoadError> {
+        self.blocking(move |inner| {
+            let _files = lock(&inner.files);
+            inner
+                .store
+                .store_bytes(&bytes)
+                .map_err(|_| ImageLoadError::Broken)
         })
         .await
     }
