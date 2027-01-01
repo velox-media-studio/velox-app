@@ -58,7 +58,7 @@ pub use sync::{
 mod tests;
 
 use crate::util::current_revision;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{config::DbConfig, Connection, OpenFlags};
 use std::ops::{Deref, DerefMut};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -238,6 +238,7 @@ impl VeloxDatabase {
             Connection::open(path)?
         };
         write.busy_timeout(BUSY_TIMEOUT)?;
+        keep_plans_stable(&write)?;
 
         // Check the schema version before any pragma that could modify the file.
         let found: i64 = write.query_row("PRAGMA user_version", [], |row| row.get(0))?;
@@ -268,6 +269,7 @@ impl VeloxDatabase {
                 Connection::open(path)?
             };
             read.busy_timeout(Duration::from_secs(5))?;
+            keep_plans_stable(&read)?;
             read.execute_batch(
                 "PRAGMA foreign_keys = ON;
                  PRAGMA recursive_triggers = ON;
@@ -378,6 +380,14 @@ impl VeloxDatabase {
             .lock()
             .map_err(|_| StorageError::LockPoisoned)
     }
+}
+
+/// Plans queries without looking at the bound values. Otherwise SQLite
+/// compiles many cached statements again on every use, because returning one
+/// to the cache clears its bindings.
+fn keep_plans_stable(connection: &Connection) -> rusqlite::Result<()> {
+    connection.set_db_config(DbConfig::SQLITE_DBCONFIG_ENABLE_QPSG, true)?;
+    Ok(())
 }
 
 fn open_uri(uri: &str) -> Result<Connection, StorageError> {
