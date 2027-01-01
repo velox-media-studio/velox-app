@@ -115,6 +115,7 @@ impl ManagerInner {
                     .is_some_and(|secret| secret.is_empty());
             let new_secret = update.password.clone().filter(|secret| !secret.is_empty());
             let clear_credentials = clear_flag || username_cleared;
+            let password_replaced = new_secret.is_some();
             let existing_secret = if new_secret.is_none()
                 && !clear_credentials
                 && current.kind != SourceKind::Local
@@ -264,6 +265,9 @@ impl ManagerInner {
                 }
                 if let Some((server, _)) = &server {
                     server.save_session(&inner.session_store(source_id)).await;
+                }
+                if password_replaced {
+                    inner.session_store(source_id).forget_rejection().await;
                 }
                 inner
                     .server_problems

@@ -24,6 +24,8 @@ use velox_storage::{
 
 /// How often the server's lists are read without being asked.
 const PULL_EVERY: Duration = Duration::from_secs(15 * 60);
+/// The same when the user is back at the app, likely from another device.
+const PULL_ON_RETURN: Duration = Duration::from_secs(60);
 const PAGE: u32 = 1000;
 /// Positions this close are the same.
 const SAME_POSITION_MS: u64 = 1000;
@@ -44,6 +46,8 @@ pub enum Pull {
     Never,
     /// At most once every 15 minutes.
     IfDue,
+    /// At most once a minute, for opening the app and coming back to it.
+    OnReturn,
     Now,
 }
 
@@ -297,6 +301,9 @@ impl ServerProgress {
                 Pull::IfDue => {
                     !recent(&state.pulled, PULL_EVERY) && !recent(&state.failed, RETRY_AFTER)
                 }
+                Pull::OnReturn => {
+                    !recent(&state.pulled, PULL_ON_RETURN) && !recent(&state.failed, RETRY_AFTER)
+                }
             }
         };
         let unsent = self
@@ -333,6 +340,16 @@ impl ServerProgress {
             manager.server_rejected_sign_in(source_id).await;
         }
         done
+    }
+
+    /// Makes the lists look read `ago` longer ago, for tests of what calls it.
+    #[doc(hidden)]
+    pub fn age_pull_times(&self, ago: Duration) {
+        let mut state = self.state();
+        let state = &mut *state;
+        for at in state.pulled.values_mut().chain(state.failed.values_mut()) {
+            *at = at.checked_sub(ago).unwrap_or(*at);
+        }
     }
 
     /// Makes the next [`Pull::IfDue`] read the lists, for tests of what calls

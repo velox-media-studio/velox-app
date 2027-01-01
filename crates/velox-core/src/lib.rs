@@ -221,7 +221,7 @@ impl VeloxCore {
         })));
         shared.handle.spawn(check_on_open(Arc::clone(&shared)));
         // Left unsent by the last run, and whatever changed since.
-        shared.sync_servers(Pull::IfDue);
+        shared.sync_servers(Pull::OnReturn);
         Ok(shared)
     }
 
@@ -332,7 +332,7 @@ impl VeloxCore {
         self.manager.set_foreground(foreground);
         self.media_info.set_foreground(foreground);
         if foreground && !previous {
-            self.sync_servers(Pull::IfDue);
+            self.sync_servers(Pull::OnReturn);
             let core = Arc::clone(self);
             let handle = core.handle.clone();
             handle.spawn(async move {
