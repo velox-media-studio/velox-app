@@ -1,11 +1,11 @@
 //! Attempts: opening one file from resolution to the load command, and who
 //! owns the resources involved.
 
-use super::refill::{Refill, PLAIN_WAIT_MS};
 use super::audio_files::AddedAudio;
 use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
+use super::refill::{Refill, PLAIN_WAIT_MS};
 use super::subtitles::{Subtitles, Wish};
 use super::waiting::Waiting;
 use super::*;

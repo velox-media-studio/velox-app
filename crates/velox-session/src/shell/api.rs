@@ -3,12 +3,12 @@
 use super::{Handle, Inner};
 use crate::core::bridge::FENCE_PROPERTY;
 use crate::core::props::Prop;
-use crate::shell::player::CACHE_PROPERTY;
 use crate::core::types::{Command, CoreItem, OpenSpec, OpenTarget, PlayerSignal, RequestError};
 use crate::queue::{QueueContents, QueueItem, QueueStart};
 use crate::session::{
     MediaLocation, MediaResolver, OpenRequest, PlayerSession, ResolvedMedia, SessionError, StartAt,
 };
+use crate::shell::player::CACHE_PROPERTY;
 use crate::subtitles::SkippedCompanionSubtitle;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

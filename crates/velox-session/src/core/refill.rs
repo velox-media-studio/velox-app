@@ -4,12 +4,17 @@
 //! means stopping again a second later. The wait it uses, `cache-pause-wait`,
 //! is read on every check, so it is set here from how fast data has been
 //! arriving and how fast this part of the file uses it up.
+//!
+//! `cache-pause-wait` counts seconds of the film, not of the clock: a link at a
+//! third of the file's rate takes three seconds to gather one. The limits here
+//! are on the clock, and turned into the film's seconds at the measured speed.
 
 use velox_protocol::Demand;
 
 /// What mpv does by itself, and what a fast link keeps.
 pub(crate) const PLAIN_WAIT_MS: u64 = 1_000;
-const LEAST_WAIT_MS: u64 = 2_000;
+/// Shortest and longest time a wait on a slow link should take.
+const LEAST_WAIT_MS: f64 = 2_000.0;
 const MOST_WAIT_MS: u64 = 15_000;
 /// The most after opening or seeking, where someone is watching for a picture.
 const MOST_AFTER_JUMP_MS: u64 = 5_000;
@@ -73,7 +78,8 @@ impl CacheSample {
     }
 }
 
-/// The wait for a link delivering `speed` to a file using `need`.
+/// The seconds of film to gather, in milliseconds, on a link delivering `speed`
+/// to a file using `need`.
 fn wait_ms(speed: Option<u64>, need: Option<f64>, jumped: bool) -> u64 {
     let (Some(speed), Some(need)) = (speed.filter(|&speed| speed > 0), need) else {
         return PLAIN_WAIT_MS;
@@ -83,11 +89,18 @@ fn wait_ms(speed: Option<u64>, need: Option<f64>, jumped: bool) -> u64 {
         return PLAIN_WAIT_MS;
     }
     // With this much buffered, the shortfall takes that long to use it up.
-    let wait = (UNBROKEN_MS * (1.0 - ratio)).max(0.0).round() as u64;
-    let wait = wait.clamp(LEAST_WAIT_MS, MOST_WAIT_MS);
+    let film = (UNBROKEN_MS * (1.0 - ratio)).max(0.0);
+    let clock = (film / ratio)
+        .clamp(LEAST_WAIT_MS, MOST_WAIT_MS as f64)
+        .min(longest(jumped) as f64);
+    ((clock * ratio).round() as u64).max(PLAIN_WAIT_MS)
+}
+
+/// The longest a wait may last.
+fn longest(jumped: bool) -> u64 {
     match jumped {
-        true => wait.min(MOST_AFTER_JUMP_MS),
-        false => wait,
+        true => MOST_AFTER_JUMP_MS,
+        false => MOST_WAIT_MS,
     }
 }
 
@@ -143,6 +156,7 @@ impl Refill {
         duration_ms: Option<u64>,
         restarted: bool,
         set: u64,
+        now: u64,
     ) -> Option<u64> {
         if self.jumped && restarted && self.waiting_since.is_none() {
             match self.from {
@@ -153,7 +167,14 @@ impl Refill {
         }
         self.buffered_ms = sample.buffered_ms;
         self.target_ms = wait_ms(sample.speed, sample.need(duration_ms), self.jumped);
-        let differs = self.target_ms.abs_diff(set) >= STEP_MS;
+        // The speed was judged too high: play on with what has arrived.
+        let overdue = self
+            .waiting_since
+            .is_some_and(|since| now.saturating_sub(since) >= longest(self.jumped));
+        if overdue {
+            self.target_ms = self.target_ms.min(sample.buffered_ms.max(PLAIN_WAIT_MS));
+        }
+        let differs = self.target_ms.abs_diff(set) >= STEP_MS || (overdue && self.target_ms < set);
         differs.then_some(self.target_ms)
     }
 
@@ -188,12 +209,15 @@ mod tests {
     #[test]
     fn the_slower_the_link_the_longer_the_wait() {
         let wait = |speed| wait_ms(Some(speed), Some(1_000.0), false);
-        assert_eq!(wait(1_400), 2_000);
+        // Two seconds of the clock at least, fifteen at most.
+        assert_eq!(wait(1_400), 2_800);
         assert_eq!(wait(1_000), 2_000);
         assert_eq!(wait(800), 6_000);
-        assert_eq!(wait(600), 12_000);
-        assert_eq!(wait(100), 15_000);
-        assert_eq!(wait_ms(Some(100), Some(1_000.0), true), 5_000);
+        assert_eq!(wait(600), 9_000);
+        assert_eq!(wait(100), 1_500);
+        // Five after a jump, and never less than mpv's own second.
+        assert_eq!(wait_ms(Some(600), Some(1_000.0), true), 3_000);
+        assert_eq!(wait_ms(Some(100), Some(1_000.0), true), 1_000);
     }
 
     #[test]
@@ -216,18 +240,40 @@ mod tests {
     #[test]
     fn the_cap_after_a_jump_ends_once_it_has_played_on() {
         let mut refill = Refill::default();
-        let slow = sample(1_000, 1_000, 100);
-        assert_eq!(refill.sample(slow, 0, None, false, 1_000), Some(5_000));
+        let slow = sample(1_000, 1_000, 600);
+        assert_eq!(refill.sample(slow, 0, None, false, 1_000, 0), Some(3_000));
         refill.waiting(true, 100);
-        assert_eq!(refill.sample(slow, 0, None, true, 5_000), None);
-        assert_eq!(refill.missing(), Some(0.8));
+        assert_eq!(refill.sample(slow, 0, None, true, 3_000, 200), None);
+        assert_eq!(refill.missing(), Some(0.67));
         refill.waiting(false, 4_100);
         assert_eq!(refill.last_wait_ms, 4_000);
         assert_eq!(refill.missing(), None);
-        assert_eq!(refill.sample(slow, 0, None, true, 5_000), None);
-        assert_eq!(refill.sample(slow, 1_200, None, true, 5_000), Some(15_000));
+        assert_eq!(refill.sample(slow, 0, None, true, 3_000, 4_200), None);
+        assert_eq!(
+            refill.sample(slow, 1_200, None, true, 3_000, 5_400),
+            Some(9_000)
+        );
         refill.jumped();
-        assert_eq!(refill.sample(slow, 9_000, None, true, 15_000), Some(5_000));
+        assert_eq!(
+            refill.sample(slow, 9_000, None, true, 9_000, 6_000),
+            Some(3_000)
+        );
+    }
+
+    #[test]
+    fn a_wait_that_runs_over_plays_on_with_what_has_arrived() {
+        let mut refill = Refill::default();
+        let slow = sample(2_000, 1_000, 600);
+        refill.waiting(true, 0);
+        assert_eq!(
+            refill.sample(slow, 0, None, true, 1_000, 4_999),
+            Some(3_000)
+        );
+        assert_eq!(
+            refill.sample(slow, 0, None, true, 3_000, 5_000),
+            Some(2_000)
+        );
+        assert_eq!(refill.missing(), Some(0.0));
     }
 
     #[test]

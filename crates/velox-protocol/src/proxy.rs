@@ -1,6 +1,6 @@
 use crate::buffer::{ReadAheadBuffer, ReadAheadConfig, ReadStats, SourceHealth};
-use crate::link::Demand;
 use crate::error::ProtocolError;
+use crate::link::Demand;
 use crate::lock;
 use crate::source::MediaSource;
 use bytes::Bytes;

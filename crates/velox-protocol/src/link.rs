@@ -29,8 +29,8 @@ const HISTORY: Duration = Duration::from_secs(8);
 /// A pause this long with nothing outstanding starts the measurements over.
 const IDLE_GAP: Duration = Duration::from_secs(1);
 /// Least time and reads before the speed is judged.
-const BEFORE_SPAN: Duration = Duration::from_secs(2);
-const BEFORE_READS: usize = 4;
+const BEFORE_SPAN: Duration = Duration::from_secs(4);
+const BEFORE_READS: usize = 6;
 /// A new connection has this long to get going before it is measured.
 const WARM_UP: Duration = Duration::from_secs(1);
 const AFTER_SPAN: Duration = Duration::from_secs(4);

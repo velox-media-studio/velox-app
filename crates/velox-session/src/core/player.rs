@@ -3,8 +3,8 @@
 //! Signals carry no attempt. They belong to the playlist entry of the last
 //! `StartFile`, and count only when that is the current attempt's entry.
 
-use super::refill::CacheSample;
 use super::attempt::{Content, Phase, PlayerFile, StartRule};
+use super::refill::CacheSample;
 use super::subtitles::Wish;
 use super::*;
 use velox_player::{
@@ -642,6 +642,7 @@ impl<R: Clone> SessionCore<R> {
             attempt.mirror.duration_ms,
             attempt.restarted,
             self.wait_sent,
+            self.now,
         );
         self.dirty |= before != attempt.refill.missing();
         if let Some(wait) = wait {
