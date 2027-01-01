@@ -63,12 +63,21 @@ final class VeloxUITests: XCTestCase {
             let summary = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", text.summary)).firstMatch
             XCTAssertTrue(summary.waitForExistence(timeout: 10), "\(text.language): missing summary")
             // Past the time the controls would have hidden: the way out stays up
-            // and clear of the status bar, and nothing covers Retry.
+            // and clear of the screen's edges, and nothing covers Retry.
             sleep(4)
             let close = app.buttons["playerClose"]
             XCTAssertTrue(close.isHittable, "\(text.language): no way out")
+            // The phone lies down for the player. The island and the corners are
+            // then at the sides, and no status bar is above.
             if !isPad() {
-                XCTAssertGreaterThanOrEqual(close.frame.minY, 40, "close button is under the status bar")
+                let window = app.windows.firstMatch.frame
+                if window.width > window.height {
+                    XCTAssertGreaterThanOrEqual(close.frame.minX, 44, "close button is beside the island")
+                    XCTAssertLessThanOrEqual(close.frame.maxX, window.width - 44, "close button is beside the island")
+                    XCTAssertGreaterThanOrEqual(close.frame.minY, 8, "close button is on the top edge")
+                } else {
+                    XCTAssertGreaterThanOrEqual(close.frame.minY, 40, "close button is under the status bar")
+                }
             }
             XCTAssertTrue(app.buttons["playerRetry"].isHittable)
             XCTAssertFalse(app.buttons["playerPlayPause"].exists)
