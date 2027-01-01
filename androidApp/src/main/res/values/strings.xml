@@ -446,4 +446,10 @@
     <string name="player_sub_backing_black">Black</string>
     <string name="player_sub_style_fixed">These subtitles carry their own style. Only size and position can change.</string>
     <string name="player_sub_style_remembered">Pick once and the whole show remembers.</string>
+    <string name="player_crop_bars">Cut black bars</string>
+    <string name="player_crop_bars_note">Removes letterbox and pillarbox bars encoded in the video.</string>
+    <string name="player_crop_bars_finding">Looking for black bars…</string>
+    <string name="player_crop_bars_found">Black bars removed</string>
+    <string name="player_crop_bars_none">No black bars found</string>
+    <string name="player_add_audio">Add external audio</string>
 </resources>

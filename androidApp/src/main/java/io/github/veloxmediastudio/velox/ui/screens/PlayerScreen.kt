@@ -116,6 +116,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.veloxmediastudio.velox.R
+import io.github.veloxmediastudio.velox.player.BlackBarsStatus
 import io.github.veloxmediastudio.velox.player.EqualizerPreset
 import io.github.veloxmediastudio.velox.player.PictureAspect
 import io.github.veloxmediastudio.velox.player.PictureDeinterlace
@@ -251,6 +252,9 @@ fun PlayerScreen(
     val subtitlePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
         if (uri != null) controller.addExternalSubtitleUri(uri)
     }
+    val audioPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) controller.addExternalAudioUri(uri)
+    }
 
     // Manage phone orientation via PlayerTurning + OrientationEventListener; restore on exit.
     DisposableEffect(activity, isPhone) {
@@ -283,10 +287,10 @@ fun PlayerScreen(
         turning.locked = locked
         applyOrientation(turning.allowed)
     }
-    LaunchedEffect(ui.videoWidth, ui.videoHeight, ui.videoRotation, ui.picture.shape.normalizedRotation, isPhone) {
+    LaunchedEffect(ui.effectiveVideoWidth, ui.effectiveVideoHeight, ui.videoRotation, ui.picture.shape.normalizedRotation, isPhone) {
         if (!isPhone) return@LaunchedEffect
         val totalRot = ui.videoRotation + ui.picture.shape.normalizedRotation
-        val upright = PlayerTurning.isUpright(ui.videoWidth, ui.videoHeight, totalRot) ?: return@LaunchedEffect
+        val upright = PlayerTurning.isUpright(ui.effectiveVideoWidth, ui.effectiveVideoHeight, totalRot) ?: return@LaunchedEffect
         val remembered = PlayerDirection.fromStored(prefs.getString("playerDirection", null))
         if (turning.videoShape(upright, remembered) != null) {
             applyOrientation(turning.allowed)
@@ -304,8 +308,8 @@ fun PlayerScreen(
     val safeBottomDp = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding().value
     val totalVideoRotation = ui.videoRotation + ui.picture.shape.normalizedRotation
     val effectiveAspect = UprightLayout.effectiveAspect(
-        videoWidth = ui.videoWidth,
-        videoHeight = ui.videoHeight,
+        videoWidth = ui.effectiveVideoWidth,
+        videoHeight = ui.effectiveVideoHeight,
         rotation = totalVideoRotation,
         pictureAspect = ui.picture.shape.aspect,
     )
@@ -391,7 +395,7 @@ fun PlayerScreen(
         val shouldLift = showingControls && !isScrubbingBar && openPanel == null &&
             ui.activeSubtitleTrackId != null && uprightLayout?.subtitlesBelow != true
         if (!shouldLift) {
-            controller.setSubtitleMinLift(0)
+            controller.setSubtitleMinLift(0.0)
             return@LaunchedEffect
         }
         val winW = config.screenWidthDp.toFloat()
@@ -412,7 +416,7 @@ fun PlayerScreen(
             scale = ui.subtitleStyle.size / 100f,
             styled = SubtitleRules.keepsOwnStyle(activeSubtitleTrack?.codec),
         )
-        controller.setSubtitleMinLift(lift.roundToInt())
+        controller.setSubtitleMinLift(lift.toDouble())
     }
 
     // Poll playback details for top-bar quality badges and live File Info Card
@@ -1224,9 +1228,11 @@ fun PlayerScreen(
                     onSetHdrPassthrough = controller::setHdrPassthrough,
                     onSetDeinterlace = controller::setDeinterlace,
                     onSetHardwareDecoding = controller::setHardwareDecoding,
+                    onSetCropBars = controller::setCropBars,
                     onSelectAudio = controller::selectAudioTrack,
                     onAudioDelay = controller::setAudioDelay,
                     onUpdateSound = controller::setSound,
+                    onPickExternalAudio = { audioPicker.launch(arrayOf("audio/*")) },
                     onSelectPrimarySub = controller::selectSubtitleTrack,
                     onSelectSecondarySub = controller::selectSecondarySubtitle,
                     onSubtitleDelay = controller::setSubtitleDelay,
@@ -1768,9 +1774,11 @@ private fun PlayerPanelDrawer(
     onSetHdrPassthrough: (Boolean) -> Unit,
     onSetDeinterlace: (PictureDeinterlace) -> Unit,
     onSetHardwareDecoding: (Boolean) -> Unit,
+    onSetCropBars: (Boolean) -> Unit,
     onSelectAudio: (Long) -> Unit,
     onAudioDelay: (Long) -> Unit,
     onUpdateSound: ((SoundChoice) -> SoundChoice) -> Unit,
+    onPickExternalAudio: () -> Unit,
     onSelectPrimarySub: (Long?) -> Unit,
     onSelectSecondarySub: (Long?) -> Unit,
     onSubtitleDelay: (Long) -> Unit,
@@ -1833,6 +1841,7 @@ private fun PlayerPanelDrawer(
                 PlayerPanelTab.Picture -> {
                     PicturePanelContent(
                         picture = ui.picture,
+                        barsStatus = ui.barsStatus,
                         screenShowsHdr = screenShowsHdr,
                         twoColumns = twoColumns,
                         onSetFit = onSetFit,
@@ -1843,6 +1852,7 @@ private fun PlayerPanelDrawer(
                         onSetHdrPassthrough = onSetHdrPassthrough,
                         onSetDeinterlace = onSetDeinterlace,
                         onSetHardwareDecoding = onSetHardwareDecoding,
+                        onSetCropBars = onSetCropBars,
                         modifier = Modifier.weight(1f),
                     )
                 }
@@ -1859,6 +1869,17 @@ private fun PlayerPanelDrawer(
                                     selected = track.id == ui.activeAudioTrackId,
                                     onClick = { onSelectAudio(track.id) },
                                 )
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button, onClick = onPickExternalAudio)
+                                    .padding(vertical = 10.dp, horizontal = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(Icons.Default.Add, null, tint = colors.lp, modifier = Modifier.size(18.dp))
+                                Text(stringResource(R.string.player_add_audio), color = colors.lp, style = VeloxType.small)
                             }
                         }
                     }
@@ -2417,6 +2438,7 @@ private fun TrackChoiceRow(
 @Composable
 private fun PicturePanelContent(
     picture: PictureSettings,
+    barsStatus: BlackBarsStatus,
     screenShowsHdr: Boolean,
     twoColumns: Boolean = false,
     onSetFit: (PictureFit) -> Unit,
@@ -2427,6 +2449,7 @@ private fun PicturePanelContent(
     onSetHdrPassthrough: (Boolean) -> Unit,
     onSetDeinterlace: (PictureDeinterlace) -> Unit,
     onSetHardwareDecoding: (Boolean) -> Unit,
+    onSetCropBars: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val colors = LocalVeloxColors.current
@@ -2445,7 +2468,7 @@ private fun PicturePanelContent(
             onSelect = onSetFit,
         )
 
-        // 2. Aspect ratio pills + Rotate button
+        // 2. Aspect ratio pills + Rotate button + Cut black bars switch
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(stringResource(R.string.player_aspect), color = colors.t2, style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold))
             Row(
@@ -2492,6 +2515,42 @@ private fun PicturePanelContent(
                     text = stringResource(R.string.player_degrees, shape.normalizedRotation),
                     color = if (shape.normalizedRotation != 0) colors.lp else colors.t2,
                     style = VeloxType.micro.copy(fontWeight = FontWeight.SemiBold),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(VeloxRadii.thumb))
+                    .background(colors.g)
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(stringResource(R.string.player_crop_bars), color = colors.tx, style = VeloxType.small)
+                    val noteRes = if (general.cropBars) {
+                        when (barsStatus) {
+                            BlackBarsStatus.Finding -> R.string.player_crop_bars_finding
+                            BlackBarsStatus.Found -> R.string.player_crop_bars_found
+                            BlackBarsStatus.NotFound -> R.string.player_crop_bars_none
+                            BlackBarsStatus.Unknown -> R.string.player_crop_bars_note
+                        }
+                    } else {
+                        R.string.player_crop_bars_note
+                    }
+                    Text(
+                        text = stringResource(noteRes),
+                        color = if (general.cropBars && barsStatus == BlackBarsStatus.Found) colors.lp else colors.t2,
+                        style = VeloxType.micro,
+                    )
+                }
+                Switch(
+                    checked = general.cropBars,
+                    onCheckedChange = onSetCropBars,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = colors.knob,
+                        checkedTrackColor = colors.lp,
+                    ),
                 )
             }
         }
