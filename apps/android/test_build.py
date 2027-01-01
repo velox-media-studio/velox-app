@@ -103,27 +103,60 @@ class BuildScriptHardeningTests(unittest.TestCase):
     def test_apk_cache_key_includes_own_jnilibs_and_assets(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            jni = root / "main" / "jniLibs" / "arm64-v8a"
-            assets = root / "main" / "assets"
+            shared = root / "shared"
+            mobile = root / "mobile"
+            jni = shared / "jniLibs" / "arm64-v8a"
+            assets = shared / "assets"
             jni.mkdir(parents=True)
             assets.mkdir(parents=True)
             so = jni / "libmpv.so"
             asset = assets / "sample.txt"
             so.write_bytes(b"native-v1")
             asset.write_bytes(b"asset-v1")
-            with mock.patch.object(build, "SRC_ROOT", root):
+            with mock.patch.object(build, "SHARED_ROOT", shared), mock.patch.object(build, "MOBILE_ROOT", mobile):
                 h1 = build.apk_source_hash("debug")
                 so.write_bytes(b"native-v2")
                 h2 = build.apk_source_hash("debug")
                 asset.write_bytes(b"asset-v2")
                 h3 = build.apk_source_hash("debug")
-                rel = root / "release" / "assets"
+                rel = shared / "release" / "assets"
                 rel.mkdir(parents=True)
                 (rel / "only-release.txt").write_bytes(b"r")
                 h4 = build.apk_source_hash("release")
             self.assertNotEqual(h1, h2)
             self.assertNotEqual(h2, h3)
             self.assertNotEqual(h3, h4)
+
+    def test_variant_sources_separates_shared_mobile_and_tv(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            shared = root / "shared"
+            mobile = root / "mobile"
+            tv = root / "tv"
+            for rel in (
+                "shared/kotlin/Core.kt",
+                "shared/debug/kotlin/DebugBindings.kt",
+                "shared/release/kotlin/ReleaseBindings.kt",
+                "mobile/kotlin/MainActivity.kt",
+                "tv/kotlin/TvMainActivity.kt",
+            ):
+                p = root / rel
+                p.parent.mkdir(parents=True, exist_ok=True)
+                p.write_text("package test\n", encoding="utf-8")
+            with (
+                mock.patch.object(build, "SHARED_ROOT", shared),
+                mock.patch.object(build, "MOBILE_ROOT", mobile),
+                mock.patch.object(build, "TV_ROOT", tv),
+                mock.patch.object(build, "UNIFFI_BINDINGS_DIR", shared / "kotlin" / "uniffi"),
+            ):
+                shared_names = [p.name for p in build.variant_sources("debug", scope="shared")]
+                mobile_names = [p.name for p in build.variant_sources("debug", scope="mobile")]
+                tv_names = [p.name for p in build.variant_sources("debug", scope="tv")]
+                release_names = [p.name for p in build.variant_sources("release", scope="mobile")]
+            self.assertEqual(shared_names, ["Core.kt", "DebugBindings.kt"])
+            self.assertEqual(mobile_names, ["Core.kt", "DebugBindings.kt", "MainActivity.kt"])
+            self.assertEqual(tv_names, ["Core.kt", "DebugBindings.kt", "TvMainActivity.kt"])
+            self.assertEqual(release_names, ["Core.kt", "ReleaseBindings.kt", "MainActivity.kt"])
 
     def test_signing_uses_env_and_errors_redact_passwords(self):
         class FakeTools:
@@ -388,6 +421,10 @@ class LockTests(unittest.TestCase):
         for entry in runtime:
             self.assertNotIn("-desktop", entry["official_url"], entry["coordinate"])
             self.assertNotIn("-jvmstubs", entry["official_url"], entry["coordinate"])
+            self.assertFalse(
+                entry["coordinate"].startswith("net.java.dev.jna:"),
+                f"Runtime lock must not depend on JNA: {entry['coordinate']}",
+            )
         coords = [entry["coordinate"] for entry in runtime]
         self.assertEqual(coords, sorted(coords))
 

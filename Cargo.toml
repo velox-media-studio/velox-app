@@ -42,7 +42,11 @@ tokio = { version = "1.42", features = ["fs", "io-util", "macros", "net", "rt-mu
 tokio-util = { version = "0.7", features = ["rt"] }
 tracing = "0.1"
 unicode-normalization = "0.1"
-uniffi = "0.28"
+# Pinned past v0.33.0 to include Android kotlin-jni callback ClassLoader (#3116)
+# and async continuation deadlock fixes until v0.33.1/v0.34.0 is published.
+uniffi = { git = "https://github.com/mozilla/uniffi-rs", rev = "77c83b415e7c37e8c56d9e4a92c6b7f672417f42" }
+uniffi-bindgen-kotlin-jni = { git = "https://github.com/mozilla/uniffi-rs", rev = "77c83b415e7c37e8c56d9e4a92c6b7f672417f42" }
+uniffi-bindgen-kotlin-jni-runtime = { git = "https://github.com/mozilla/uniffi-rs", rev = "77c83b415e7c37e8c56d9e4a92c6b7f672417f42" }
 url = "2.5"
 uuid = { version = "1.11", features = ["v4"] }
 

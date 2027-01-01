@@ -1,7 +1,7 @@
 # Sync between devices
 
 Status: implemented in `crates/velox-storage/src/sync/` and
-`crates/velox-ffi/src/core/sync.rs`.
+`crates/velox-ffi/src/native_core/sync.rs`.
 
 Sources, watch progress and playback settings follow the user between their
 Apple devices. The work is split:
