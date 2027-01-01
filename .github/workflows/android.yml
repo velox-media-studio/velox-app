@@ -5,6 +5,7 @@ on:
     paths:
       - "androidApp/**"
       - "crates/velox-ffi/**"
+      - "crates/uniffi-bindgen/**"
       - "scripts/generate-bindings.sh"
       - ".github/workflows/android.yml"
   push:
@@ -12,6 +13,7 @@ on:
     paths:
       - "androidApp/**"
       - "crates/velox-ffi/**"
+      - "crates/uniffi-bindgen/**"
       - "scripts/generate-bindings.sh"
       - ".github/workflows/android.yml"
   workflow_dispatch:
@@ -25,6 +27,8 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
+  RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
 
 jobs:
   android:
@@ -35,6 +39,10 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
+      - name: Install lld
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq --no-install-recommends lld
       - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: ~/.cache/velox-android-build
@@ -42,16 +50,9 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-velox-android-
       - name: Cache cargo
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-android-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-android-cargo-
+          key: android-bindgen
       - name: Use JDK 21
         run: |
           if [ -n "${JAVA_HOME_21_X64:-}" ] && [ -d "$JAVA_HOME_21_X64" ]; then
@@ -76,8 +77,8 @@ jobs:
         run: python3 -m unittest discover -s androidApp -p 'test_build.py' -v
       - name: Generate UniFFI Kotlin bindings
         run: |
-          cargo build -p velox-ffi --locked
-          cargo run -p velox-ffi --locked --bin uniffi-bindgen -- generate \
+          cargo build -p velox-ffi --lib --locked
+          cargo run -p uniffi-bindgen --locked -- generate \
             --library target/debug/libvelox_ffi.so \
             --language kotlin \
             --out-dir androidApp/src/main/java

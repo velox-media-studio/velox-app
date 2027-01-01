@@ -19,7 +19,6 @@ deny:
 
 # Generate Kotlin & Swift UniFFI bindings from host library
 bindgen:
-    cargo build -p velox-ffi
     ./scripts/generate-bindings.sh
 
 # Build Android .so (arm64-v8a, armeabi-v7a, x86_64) + Kotlin bindings

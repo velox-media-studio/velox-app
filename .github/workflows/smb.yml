@@ -25,6 +25,7 @@ concurrency:
 
 env:
   CARGO_INCREMENTAL: "0"
+  RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
 
 jobs:
   smb:
@@ -55,21 +56,14 @@ jobs:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
         with:
           persist-credentials: false
-      - name: Install Samba
+      - name: Install lld and Samba
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -y -qq samba samba-common-bin
+          sudo apt-get install -y -qq --no-install-recommends lld samba samba-common-bin
       - name: Cache cargo
-        uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: |
-            ${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-cargo-
+          key: smb
       - name: Start test Samba servers
         env:
           VELOX_SMB_TEST_SAMBA_DIR: ${{ runner.temp }}/velox-smb
