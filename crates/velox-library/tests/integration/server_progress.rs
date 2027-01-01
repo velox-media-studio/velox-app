@@ -689,12 +689,19 @@ async fn lists_that_fail_are_not_read_again_at_once() {
 /// Against a real server; see the design document. It changes the watch state
 /// of one film, which has to be restored afterwards.
 #[tokio::test(flavor = "multi_thread")]
-async fn a_real_server_and_the_library_agree() {
-    let (Ok(address), Ok(user), Ok(password)) = (
-        std::env::var("VELOX_JELLYFIN_URL"),
-        std::env::var("VELOX_JELLYFIN_USER"),
-        std::env::var("VELOX_JELLYFIN_PASSWORD"),
-    ) else {
+async fn a_real_jellyfin_server_and_the_library_agree() {
+    real_server_and_library_agree("VELOX_JELLYFIN", SourceKind::Jellyfin).await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_real_emby_server_and_the_library_agree() {
+    real_server_and_library_agree("VELOX_EMBY", SourceKind::Emby).await;
+}
+
+async fn real_server_and_library_agree(prefix: &str, kind: SourceKind) {
+    let read = |name: &str| std::env::var(format!("{prefix}_{name}"));
+    let (Ok(address), Ok(user), Ok(password)) = (read("URL"), read("USER"), read("PASSWORD"))
+    else {
         return;
     };
     let db = memory_db();
@@ -704,7 +711,7 @@ async fn a_real_server_and_the_library_agree() {
         Arc::new(velox_sources::PathLocalRoots),
         velox_sources::SourceManagerConfig::default(),
     );
-    let draft = velox_sources::Draft::new(SourceKind::Jellyfin, address)
+    let draft = velox_sources::Draft::new(kind, address)
         .with_username(user)
         .with_password(password);
     let all = [velox_sources::FolderSelection {
@@ -874,6 +881,26 @@ async fn a_real_server_and_the_library_agree() {
         .await
         .unwrap();
     println!("length {duration}, a quarter in: {:?}", there().await);
+    // A position changed on the server comes here.
+    let id = item.clone();
+    let changed_at = now() + 60;
+    server
+        .request(move |server| {
+            let id = id.clone();
+            async move {
+                server
+                    .set_user_data(&id, duration / 3, false, Some(changed_at))
+                    .await
+            }
+        })
+        .await
+        .unwrap();
+    progress
+        .sync_source(&manager, source, Pull::Now)
+        .await
+        .unwrap();
+    let here = db.get_play_state(longest.id).unwrap().unwrap();
+    assert_eq!((here.position_ms, here.watched), (duration / 3, false));
     // And cleared there, cleared here.
     let id = item.clone();
     server

@@ -15,7 +15,7 @@ pub(crate) enum Backend {
 }
 
 impl Backend {
-    /// Detects the backend from the public ProductName field.
+    /// Detects the backend from the public ProductName field, which Emby leaves out.
     pub(crate) fn from_product_name(product_name: &str) -> Option<Self> {
         let lower = product_name.to_ascii_lowercase();
         if lower.contains("jellyfin") {
@@ -124,7 +124,13 @@ impl Backend {
             Self::Jellyfin => pairs,
             Self::Emby => pairs
                 .into_iter()
-                .map(|(key, value)| (capitalize_first(&key), value))
+                .map(|(key, mut value)| {
+                    // Emby lists only one version of an item unless asked for the rest.
+                    if key == "fields" && value.split(',').any(|field| field == "MediaSources") {
+                        value.push_str(",AlternateMediaSources");
+                    }
+                    (capitalize_first(&key), value)
+                })
                 .collect(),
         }
     }
