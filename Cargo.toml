@@ -5,6 +5,7 @@ members = [
     "crates/velox-probe",
     "crates/velox-player",
     "crates/velox-session",
+    "crates/velox-naming",
     "crates/velox-metadata",
     "crates/velox-protocol",
     "crates/velox-scan",

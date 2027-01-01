@@ -2562,9 +2562,7 @@ name = "velox-metadata"
 version = "0.1.0"
 dependencies = [
  "encoding_rs",
- "libc",
  "quick-xml",
- "regex",
  "reqwest",
  "serde",
  "serde_json",
@@ -2572,6 +2570,7 @@ dependencies = [
  "tokio",
  "unicode-normalization",
  "velox-model",
+ "velox-naming",
  "velox-test-support",
 ]
 
@@ -2580,6 +2579,17 @@ name = "velox-model"
 version = "0.1.0"
 dependencies = [
  "serde",
+]
+
+[[package]]
+name = "velox-naming"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "regex",
+ "serde",
+ "unicode-normalization",
+ "velox-model",
 ]
 
 [[package]]
@@ -2720,8 +2730,8 @@ dependencies = [
  "tracing",
  "url",
  "uuid",
- "velox-metadata",
  "velox-model",
+ "velox-naming",
  "velox-protocol",
  "velox-scan",
  "velox-smb",
@@ -2740,8 +2750,8 @@ dependencies = [
  "tracing",
  "unicode-normalization",
  "url",
- "velox-metadata",
  "velox-model",
+ "velox-naming",
  "velox-test-support",
 ]
 

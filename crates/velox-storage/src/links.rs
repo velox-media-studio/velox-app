@@ -1,7 +1,7 @@
 use crate::media::load_movie;
 use crate::util::{bump_revision, match_status_str, now_epoch_sec};
 use crate::{StorageError, VeloxDatabase};
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, params_from_iter, types::Value, Connection, OptionalExtension};
 use std::collections::{HashMap, HashSet};
 use velox_model::library::{
     FileTarget, LibraryFile, MatchOrigin, MatchOutcome, MatchStatus, Movie,
@@ -687,85 +687,7 @@ impl VeloxDatabase {
     ) -> Result<Movie, StorageError> {
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
-        let movie_exists: Option<i64> = tx
-            .query_row(
-                "SELECT id FROM movies WHERE id = ?1",
-                params![movie_id as i64],
-                |row| row.get(0),
-            )
-            .optional()?;
-        if movie_exists.is_none() {
-            return Err(StorageError::NotFound {
-                entity: "movie",
-                id: movie_id,
-            });
-        }
-        let mut unique_files: Vec<u64> = Vec::new();
-        for file_id in file_ids {
-            if !unique_files.contains(file_id) {
-                unique_files.push(*file_id);
-            }
-        }
-        if unique_files.is_empty() {
-            return Err(StorageError::InvalidState(
-                "split_movie requires at least one file".to_string(),
-            ));
-        }
-        let total_linked: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM movie_files WHERE movie_id = ?1",
-            params![movie_id as i64],
-            |row| row.get(0),
-        )?;
-        for file_id in &unique_files {
-            let belongs: Option<i64> = tx
-                .query_row(
-                    "SELECT 1 FROM movie_files WHERE file_id = ?1 AND movie_id = ?2",
-                    params![*file_id as i64, movie_id as i64],
-                    |row| row.get(0),
-                )
-                .optional()?;
-            if belongs.is_none() {
-                return Err(StorageError::InvalidState(format!(
-                    "file {file_id} is not linked to movie {movie_id}"
-                )));
-            }
-        }
-        if total_linked > 0 && unique_files.len() as i64 >= total_linked {
-            return Err(StorageError::InvalidState(
-                "split_movie must leave at least one file on the original movie".to_string(),
-            ));
-        }
-        let now = now_epoch_sec();
-        let sort_fields = crate::sort::sort_fields(title);
-        tx.execute(
-            "INSERT INTO movies (
-                title, original_title, sort_title, year, overview, runtime_ms,
-                rating, tmdb_id, imdb_id, match_status, added_at_epoch_sec,
-                title_search, original_search, sort_key, title_pinyin,
-                title_initials, original_pinyin, original_initials
-             ) VALUES (?1, NULL, ?1, ?2, NULL, NULL, NULL, NULL, NULL, ?3, ?4, ?5, '', ?6, ?7, ?8, '', '')",
-            params![
-                title,
-                year.map(|v| v as i64),
-                match_status_str(MatchStatus::Unmatched),
-                now,
-                crate::util::title_search_text(title),
-                sort_fields.sort_key,
-                sort_fields.pinyin_full,
-                sort_fields.pinyin_initials,
-            ],
-        )?;
-        let new_id = tx.last_insert_rowid() as u64;
-        apply_links_in_tx(
-            &tx,
-            &unique_files,
-            &FileTarget::Movie(new_id),
-            MatchOrigin::Manual,
-        )?;
-        let movie = load_movie(&tx, new_id)?.ok_or(StorageError::NotFound {
-            entity: "movie",
-            id: new_id,
-        })?;
+        let movie = split_movie_in_tx(&tx, movie_id, file_ids, title, year)?;
         crate::util::bump_revision(&tx)?;
         tx.commit()?;
         Ok(movie)
@@ -780,90 +702,7 @@ impl VeloxDatabase {
     pub fn restore_auto_match(&self, file_ids: &[u64]) -> Result<(), StorageError> {
         let mut conn = self.write_conn()?;
         let tx = conn.transaction()?;
-        let mut movie_ids: Vec<u64> = Vec::new();
-        let mut show_ids: Vec<u64> = Vec::new();
-        let mut changed_any = false;
-        for file_id in file_ids {
-            let changed = tx.execute(
-                "UPDATE files SET match_state = 'pending'
-                 WHERE id = ?1 AND match_state != 'pending'",
-                params![*file_id as i64],
-            )?;
-            if changed == 0 {
-                continue;
-            }
-            changed_any = true;
-            if let Some(movie_id) = tx
-                .query_row(
-                    "SELECT movie_id FROM movie_files WHERE file_id = ?1",
-                    params![*file_id as i64],
-                    |row| row.get::<_, i64>(0),
-                )
-                .optional()?
-            {
-                let movie_id = movie_id as u64;
-                if !movie_ids.contains(&movie_id) {
-                    movie_ids.push(movie_id);
-                }
-            }
-            let mut stmt = tx.prepare(
-                "SELECT DISTINCT e.show_id
-                 FROM episode_files ef
-                 JOIN episodes e ON e.id = ef.episode_id
-                 WHERE ef.file_id = ?1",
-            )?;
-            let rows = stmt.query_map(params![*file_id as i64], |row| row.get::<_, i64>(0))?;
-            for row in rows {
-                let show_id = row? as u64;
-                if !show_ids.contains(&show_id) {
-                    show_ids.push(show_id);
-                }
-            }
-        }
-        for movie_id in movie_ids {
-            let manual_files: i64 = tx.query_row(
-                "SELECT COUNT(*)
-                 FROM movie_files mf
-                 JOIN files f ON f.id = mf.file_id
-                 WHERE mf.movie_id = ?1 AND f.match_state = 'manual'",
-                params![movie_id as i64],
-                |row| row.get(0),
-            )?;
-            if manual_files == 0 {
-                changed_any |= tx.execute(
-                    "UPDATE movies
-                     SET match_status = CASE
-                         WHEN tmdb_id IS NOT NULL OR imdb_id IS NOT NULL THEN 'auto'
-                         ELSE 'unmatched'
-                     END
-                     WHERE id = ?1 AND match_status = 'manual'",
-                    params![movie_id as i64],
-                )? > 0;
-            }
-        }
-        for show_id in show_ids {
-            let manual_files: i64 = tx.query_row(
-                "SELECT COUNT(*)
-                 FROM episodes e
-                 JOIN episode_files ef ON ef.episode_id = e.id
-                 JOIN files f ON f.id = ef.file_id
-                 WHERE e.show_id = ?1 AND f.match_state = 'manual'",
-                params![show_id as i64],
-                |row| row.get(0),
-            )?;
-            if manual_files == 0 {
-                changed_any |= tx.execute(
-                    "UPDATE shows
-                     SET match_status = CASE
-                         WHEN tmdb_id IS NOT NULL OR imdb_id IS NOT NULL THEN 'auto'
-                         ELSE 'unmatched'
-                     END
-                     WHERE id = ?1 AND match_status = 'manual'",
-                    params![show_id as i64],
-                )? > 0;
-            }
-        }
-        if changed_any {
+        if restore_auto_match_in_tx(&tx, file_ids)? {
             crate::util::bump_revision(&tx)?;
         }
         tx.commit()?;
@@ -915,6 +754,255 @@ impl VeloxDatabase {
         tx.commit()?;
         Ok(())
     }
+}
+
+pub(crate) fn split_movie_in_tx(
+    tx: &Connection,
+    movie_id: u64,
+    file_ids: &[u64],
+    title: &str,
+    year: Option<u16>,
+) -> Result<Movie, StorageError> {
+    let movie_exists: Option<i64> = tx
+        .query_row(
+            "SELECT id FROM movies WHERE id = ?1",
+            params![movie_id as i64],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if movie_exists.is_none() {
+        return Err(StorageError::NotFound {
+            entity: "movie",
+            id: movie_id,
+        });
+    }
+    let mut unique_files: Vec<u64> = Vec::new();
+    for file_id in file_ids {
+        if !unique_files.contains(file_id) {
+            unique_files.push(*file_id);
+        }
+    }
+    if unique_files.is_empty() {
+        return Err(StorageError::InvalidState(
+            "split_movie requires at least one file".to_string(),
+        ));
+    }
+    let total_linked: i64 = tx.query_row(
+        "SELECT COUNT(*) FROM movie_files WHERE movie_id = ?1",
+        params![movie_id as i64],
+        |row| row.get(0),
+    )?;
+    for file_id in &unique_files {
+        let belongs: Option<i64> = tx
+            .query_row(
+                "SELECT 1 FROM movie_files WHERE file_id = ?1 AND movie_id = ?2",
+                params![*file_id as i64, movie_id as i64],
+                |row| row.get(0),
+            )
+            .optional()?;
+        if belongs.is_none() {
+            return Err(StorageError::InvalidState(format!(
+                "file {file_id} is not linked to movie {movie_id}"
+            )));
+        }
+    }
+    if total_linked > 0 && unique_files.len() as i64 >= total_linked {
+        return Err(StorageError::InvalidState(
+            "split_movie must leave at least one file on the original movie".to_string(),
+        ));
+    }
+    let now = now_epoch_sec();
+    let sort_fields = crate::sort::sort_fields(title);
+    tx.execute(
+            "INSERT INTO movies (
+                title, original_title, sort_title, year, overview, runtime_ms,
+                rating, tmdb_id, imdb_id, match_status, added_at_epoch_sec,
+                title_search, original_search, sort_key, title_pinyin,
+                title_initials, original_pinyin, original_initials
+             ) VALUES (?1, NULL, ?1, ?2, NULL, NULL, NULL, NULL, NULL, ?3, ?4, ?5, '', ?6, ?7, ?8, '', '')",
+            params![
+                title,
+                year.map(|v| v as i64),
+                match_status_str(MatchStatus::Unmatched),
+                now,
+                crate::util::title_search_text(title),
+                sort_fields.sort_key,
+                sort_fields.pinyin_full,
+                sort_fields.pinyin_initials,
+            ],
+        )?;
+    let new_id = tx.last_insert_rowid() as u64;
+    apply_links_in_tx(
+        tx,
+        &unique_files,
+        &FileTarget::Movie(new_id),
+        MatchOrigin::Manual,
+    )?;
+    let movie = load_movie(tx, new_id)?.ok_or(StorageError::NotFound {
+        entity: "movie",
+        id: new_id,
+    })?;
+    Ok(movie)
+}
+
+/// Returns whether anything changed.
+pub(crate) fn restore_auto_match_in_tx(
+    tx: &Connection,
+    file_ids: &[u64],
+) -> Result<bool, StorageError> {
+    let mut movie_ids: Vec<u64> = Vec::new();
+    let mut show_ids: Vec<u64> = Vec::new();
+    let mut changed_any = false;
+    for file_id in file_ids {
+        let changed = tx.execute(
+            "UPDATE files SET match_state = 'pending'
+                 WHERE id = ?1 AND match_state != 'pending'",
+            params![*file_id as i64],
+        )?;
+        if changed == 0 {
+            continue;
+        }
+        changed_any = true;
+        if let Some(movie_id) = tx
+            .query_row(
+                "SELECT movie_id FROM movie_files WHERE file_id = ?1",
+                params![*file_id as i64],
+                |row| row.get::<_, i64>(0),
+            )
+            .optional()?
+        {
+            let movie_id = movie_id as u64;
+            if !movie_ids.contains(&movie_id) {
+                movie_ids.push(movie_id);
+            }
+        }
+        let mut stmt = tx.prepare(
+            "SELECT DISTINCT e.show_id
+                 FROM episode_files ef
+                 JOIN episodes e ON e.id = ef.episode_id
+                 WHERE ef.file_id = ?1",
+        )?;
+        let rows = stmt.query_map(params![*file_id as i64], |row| row.get::<_, i64>(0))?;
+        for row in rows {
+            let show_id = row? as u64;
+            if !show_ids.contains(&show_id) {
+                show_ids.push(show_id);
+            }
+        }
+    }
+    for movie_id in movie_ids {
+        let manual_files: i64 = tx.query_row(
+            "SELECT COUNT(*)
+                 FROM movie_files mf
+                 JOIN files f ON f.id = mf.file_id
+                 WHERE mf.movie_id = ?1 AND f.match_state = 'manual'",
+            params![movie_id as i64],
+            |row| row.get(0),
+        )?;
+        if manual_files == 0 {
+            changed_any |= tx.execute(
+                "UPDATE movies
+                     SET match_status = CASE
+                         WHEN tmdb_id IS NOT NULL OR imdb_id IS NOT NULL THEN 'auto'
+                         ELSE 'unmatched'
+                     END
+                     WHERE id = ?1 AND match_status = 'manual'",
+                params![movie_id as i64],
+            )? > 0;
+        }
+    }
+    for show_id in show_ids {
+        let manual_files: i64 = tx.query_row(
+            "SELECT COUNT(*)
+                 FROM episodes e
+                 JOIN episode_files ef ON ef.episode_id = e.id
+                 JOIN files f ON f.id = ef.file_id
+                 WHERE e.show_id = ?1 AND f.match_state = 'manual'",
+            params![show_id as i64],
+            |row| row.get(0),
+        )?;
+        if manual_files == 0 {
+            changed_any |= tx.execute(
+                "UPDATE shows
+                     SET match_status = CASE
+                         WHEN tmdb_id IS NOT NULL OR imdb_id IS NOT NULL THEN 'auto'
+                         ELSE 'unmatched'
+                     END
+                     WHERE id = ?1 AND match_status = 'manual'",
+                params![show_id as i64],
+            )? > 0;
+        }
+    }
+    Ok(changed_any)
+}
+
+/// Drops the links that match either condition, ahead of putting copies back.
+pub(crate) fn clear_links_for_restore_in_tx(
+    conn: &Connection,
+    movie_links: &str,
+    episode_links: &str,
+) -> Result<(), StorageError> {
+    conn.execute(&format!("DELETE FROM movie_files WHERE {movie_links}"), [])?;
+    conn.execute(
+        &format!("DELETE FROM episode_files WHERE {episode_links}"),
+        [],
+    )?;
+    Ok(())
+}
+
+/// Puts back one copied row of `movie_files` or `episode_files`.
+pub(crate) fn restore_link_row_in_tx(
+    conn: &Connection,
+    movie: bool,
+    columns: &[String],
+    row: &[Value],
+) -> Result<(), StorageError> {
+    let table = if movie {
+        "movie_files"
+    } else {
+        "episode_files"
+    };
+    let marks = vec!["?"; columns.len()].join(", ");
+    conn.execute(
+        &format!(
+            "INSERT INTO {table} ({}) VALUES ({marks})",
+            columns.join(", ")
+        ),
+        params_from_iter(row),
+    )?;
+    Ok(())
+}
+
+/// Puts back what a file was before a change that is being taken back.
+pub(crate) fn restore_file_state_in_tx(
+    conn: &Connection,
+    file_id: &Value,
+    match_state: &Value,
+    linked: &Value,
+    changed_at: &Value,
+) -> Result<(), StorageError> {
+    // The state first: its trigger stamps the time, which is then put back.
+    conn.execute(
+        "UPDATE files SET match_state = ?2, linked = ?3 WHERE id = ?1",
+        params![file_id, match_state, linked],
+    )?;
+    conn.execute(
+        "UPDATE files SET match_changed_at_ms = ?2 WHERE id = ?1",
+        params![file_id, changed_at],
+    )?;
+    Ok(())
+}
+
+/// Makes the files of unmuted review groups wait for matching again.
+pub(crate) fn retry_review_files_in_tx(conn: &Connection) -> Result<(), StorageError> {
+    conn.execute(
+        "UPDATE files SET match_state = 'pending'
+         WHERE match_state = 'auto' AND id IN (
+             SELECT f.file_id FROM review_group_files f
+             JOIN review_groups g ON g.id = f.group_id WHERE g.muted = 0)",
+        [],
+    )?;
+    Ok(())
 }
 
 /// Returns automatic matches in one folder (or its subtree) to pending.

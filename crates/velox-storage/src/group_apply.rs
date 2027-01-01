@@ -136,6 +136,14 @@ fn set_show_completion_in_tx(
     Ok(changed > 0)
 }
 
+fn exists(conn: &Connection, table: &str, id: u64) -> Result<bool, StorageError> {
+    Ok(conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE id = ?1)"),
+        [id as i64],
+        |row| row.get(0),
+    )?)
+}
+
 impl VeloxDatabase {
     /// Applies all writes for one match group in a single transaction and
     /// bumps the library revision at most once, and only when something
@@ -205,7 +213,7 @@ impl VeloxDatabase {
                     file_ids,
                     movie_id,
                     parts,
-                } => {
+                } if exists(&tx, "movies", *movie_id)? => {
                     let outcome = crate::links::apply_links_in_tx(
                         &tx,
                         file_ids,
@@ -231,7 +239,7 @@ impl VeloxDatabase {
                     season_writes,
                     episode_scrapes,
                     needs_completion,
-                } => {
+                } if exists(&tx, "shows", *show_id)? => {
                     let now = input.now;
                     let mut changes = Vec::new();
                     for (file_id, season, episodes) in entries {
@@ -279,6 +287,8 @@ impl VeloxDatabase {
                         }
                     }
                 }
+                // The user moved the title away while it was being matched.
+                GroupLinkWrite::FollowMovie { .. } | GroupLinkWrite::FollowShow { .. } => {}
                 GroupLinkWrite::LinkMovie {
                     files,
                     scrape,

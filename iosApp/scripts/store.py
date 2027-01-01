@@ -44,6 +44,8 @@ LIMITS = {
     "keywords": (100, "bytes"), "release_notes": (4000, "chars"),
 }
 REVIEW_NOTES_BYTES = 4000
+# The price is free everywhere; Apple derives the other currencies from this one.
+BASE_TERRITORY = "USA"
 PLACEHOLDER = "TO BE FILLED IN"
 URL_FIELDS = ("support_url", "privacy_url", "marketing_url")
 BANNED = [r"最好", r"最强", r"第一", r"唯一", r"免费", r"价格", r"杜比", r"\bbest\b",
@@ -175,6 +177,17 @@ class Client:
     def get(self, path, **query):
         return self.call("GET", path, query=query or None)["data"]
 
+    def pages(self, path, **query):
+        """Every page of a list, following the links Apple gives."""
+        query = query or None
+        while path:
+            page = self.call("GET", path, query=query)
+            yield page
+            link = (page.get("links") or {}).get("next")
+            if link and not link.startswith(self.base + "/"):
+                raise Fail("a next page link points somewhere else")
+            path, query = (link[len(self.base):] if link else None), None
+
 
 def resource(kind, attributes=None, ident=None, **related):
     data = {"type": kind}
@@ -209,6 +222,7 @@ def changed(current, wanted):
 def find_app(client):
     for app in client.get("/v1/apps", **{"filter[bundleId]": BUNDLE_ID}) or []:
         if app["attributes"]["bundleId"] == BUNDLE_ID:
+            print(f"app    {app['attributes'].get('name')} ({BUNDLE_ID})")
             return app["id"]
     raise Fail("no app with this bundle ID; create it in App Store Connect first")
 
@@ -218,6 +232,76 @@ def editable_version(client, app):
                           **{"filter[platform]": PLATFORM, "limit": 200}) or []
     open_ones = [v for v in versions if v["attributes"].get("appStoreState") in EDITABLE]
     return (open_ones[0] if open_ones else None), versions
+
+
+def availability(client, write, app):
+    """Where the app is sold: everywhere except the excluded territories."""
+    wanted = json.loads(read(STORE / "availability.json"))
+    excluded, new = set(wanted["excluded"]), wanted["new_territories"]
+    codes = [t["id"] for page in client.pages("/v1/territories", limit=200)
+             for t in page["data"]]
+    if excluded - set(codes):
+        raise Fail(f"unknown territories: {', '.join(sorted(excluded - set(codes)))}")
+    now = client.get(f"/v1/apps/{app}/appAvailabilityV2")
+    if not now:
+        local = {code: "${" + code + "}" for code in codes}
+        body = resource("appAvailabilities", {"availableInNewTerritories": new},
+                        app=("apps", app))
+        body["data"]["relationships"]["territoryAvailabilities"] = {"data": [
+            {"type": "territoryAvailabilities", "id": local[c]} for c in codes]}
+        body["included"] = [
+            resource("territoryAvailabilities", {"available": c not in excluded},
+                     local[c], territory=("territories", c))["data"] for c in codes]
+        write(f"availability: {len(set(codes) - excluded)} of {len(codes)} territories, "
+              f"not {', '.join(sorted(excluded))}; new ones "
+              f"{'included' if new else 'left out'}",
+              "POST", "/v2/appAvailabilities", body)
+        return
+    if now["attributes"].get("availableInNewTerritories") != new:
+        print("by hand: the setting for new territories cannot be changed here")
+    for page in client.pages(f"/v2/appAvailabilities/{now['id']}/territoryAvailabilities",
+                             include="territory", limit=200):
+        for item in page["data"]:
+            code = item["relationships"]["territory"]["data"]["id"]
+            on = code not in excluded
+            if item["attributes"]["available"] != on:
+                write(f"availability {code}: {'on' if on else 'off'}", "PATCH",
+                      f"/v1/territoryAvailabilities/{item['id']}",
+                      resource("territoryAvailabilities", {"available": on}, item["id"]))
+
+
+def current_prices(client, app):
+    """The customer prices that are in force for the territories set by hand."""
+    schedule = client.get(f"/v1/apps/{app}/appPriceSchedule")
+    if not schedule:
+        return []
+    found = []
+    for page in client.pages(f"/v1/appPriceSchedules/{schedule['id']}/manualPrices",
+                             include="appPricePoint", limit=200):
+        points = {x["id"]: x["attributes"]["customerPrice"]
+                  for x in page.get("included", []) if x["type"] == "appPricePoints"}
+        found += [points[p["relationships"]["appPricePoint"]["data"]["id"]]
+                  for p in page.get("data") or [] if not p["attributes"].get("endDate")]
+    return found
+
+
+def price(client, write, app):
+    now = current_prices(client, app)
+    if now and all(float(p) == 0 for p in now):
+        return
+    free = next((p["id"] for page in client.pages(
+        f"/v1/apps/{app}/appPricePoints",
+        **{"filter[territory]": BASE_TERRITORY, "limit": 200})
+        for p in page["data"] if float(p["attributes"]["customerPrice"]) == 0), None)
+    if not free:
+        raise Fail("no free price point found")
+    body = resource("appPriceSchedules", app=("apps", app),
+                    baseTerritory=("territories", BASE_TERRITORY))
+    body["data"]["relationships"]["manualPrices"] = {
+        "data": [{"type": "appPrices", "id": "${free}"}]}
+    body["included"] = [resource("appPrices", {"startDate": None}, "${free}",
+                                 appPricePoint=("appPricePoints", free))["data"]]
+    write("price: free", "POST", "/v1/appPriceSchedules", body)
 
 
 def sync(client, apply, icloud, contact):
@@ -321,6 +405,8 @@ def sync(client, apply, icloud, contact):
               resource("appStoreReviewDetails",
                        {**wanted, "demoAccountRequired": False},
                        appStoreVersion=("appStoreVersions", ident)))
+    availability(client, write, app)
+    price(client, write, app)
     print(f"{write.count} change(s) {'made' if apply else 'pending'}")
 
 

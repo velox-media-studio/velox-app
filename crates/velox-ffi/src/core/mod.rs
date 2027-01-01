@@ -9,6 +9,7 @@ mod cursor;
 mod errors;
 mod events;
 mod images;
+mod matching;
 mod media_info;
 mod platform;
 mod playback;
@@ -21,6 +22,7 @@ mod types;
 
 pub use errors::*;
 pub use events::FfiCoreListener;
+pub use matching::*;
 pub use platform::*;
 pub use queue::*;
 pub use sources::FfiSources;
@@ -72,6 +74,8 @@ pub(crate) struct CoreShared {
     closed: AtomicBool,
     foreground: AtomicBool,
     language: String,
+    /// Where metadata comes from; a key and a language are added to it.
+    pub(crate) tmdb_defaults: Mutex<TmdbConfig>,
 }
 
 impl CoreShared {
@@ -239,6 +243,7 @@ pub struct FfiCore {
     shared: Arc<CoreShared>,
     library: Arc<FfiLibrary>,
     sources: Arc<FfiSources>,
+    matching: Arc<FfiMatching>,
 }
 
 impl FfiCore {
@@ -313,6 +318,7 @@ impl FfiCore {
                     closed: AtomicBool::new(false),
                     foreground: AtomicBool::new(true),
                     language: config.language,
+                    tmdb_defaults: Mutex::new(TmdbConfig::default()),
                 }))
             })
             .await
@@ -340,6 +346,7 @@ impl FfiCore {
             sources: Arc::new(FfiSources {
                 core: Arc::clone(&shared),
             }),
+            matching: FfiMatching::new(Arc::clone(&shared)),
             shared,
         }))
     }
@@ -416,7 +423,12 @@ impl FfiCore {
                 let config = TmdbConfig {
                     credential,
                     language: self.shared.language.clone(),
-                    ..TmdbConfig::default()
+                    ..self
+                        .shared
+                        .tmdb_defaults
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner())
+                        .clone()
                 };
                 Some(
                     TmdbClient::new(config).map_err(|_| FfiCoreError::InvalidArgument {

@@ -7,7 +7,6 @@ license.workspace = true
 [dependencies]
 encoding_rs = "0.8"
 quick-xml.workspace = true
-regex.workspace = true
 reqwest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
@@ -15,9 +14,7 @@ thiserror.workspace = true
 tokio.workspace = true
 unicode-normalization.workspace = true
 velox-model = { path = "../velox-model" }
+velox-naming = { path = "../velox-naming" }
 
 [dev-dependencies]
 velox-test-support = { path = "../velox-test-support" }
-
-[target.'cfg(unix)'.dev-dependencies]
-libc = "0.2"

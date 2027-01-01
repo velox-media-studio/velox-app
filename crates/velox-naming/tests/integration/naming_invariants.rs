@@ -9,8 +9,8 @@ use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use regex::Regex;
-use velox_metadata::{parse_folder, Numbering, ParsedKind, ParsedMedia, TitleOrigin};
 use velox_model::library::FolderKind;
+use velox_naming::{parse_folder, Numbering, ParsedKind, ParsedMedia, TitleOrigin};
 
 use crate::naming_support;
 

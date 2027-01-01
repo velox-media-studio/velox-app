@@ -16,8 +16,8 @@ tokio-util.workspace = true
 tracing.workspace = true
 url.workspace = true
 uuid.workspace = true
-velox-metadata = { path = "../velox-metadata" }
 velox-model = { path = "../velox-model" }
+velox-naming = { path = "../velox-naming" }
 velox-protocol = { path = "../velox-protocol" }
 velox-scan = { path = "../velox-scan" }
 velox-smb = { path = "../velox-smb" }
