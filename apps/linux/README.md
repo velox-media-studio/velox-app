@@ -1,8 +1,8 @@
 # apps/linux (GTK4 + Libadwaita + libmpv)
 
-Native Linux shell written in Rust with GTK4 + Libadwaita (`gtk4-rs`) and
-Blueprint (`.blp`), calling `crates/velox-core` directly without an FFI layer
-and rendering 4K HDR video with `libmpv` (`vo=gpu-next`).
+Native Linux shell written in Rust with GTK4 + Libadwaita (`gtk4-rs`), calling
+`crates/velox-core` directly without an FFI layer and rendering 4K HDR video
+with `libmpv` (`vo=gpu-next`).
 
 > **Status: Shell only.** Application bootstrap, Libadwaita window shell,
 > Wayland/X11 HDR surface abstraction, desktop entry, and Flatpak manifest
@@ -11,8 +11,10 @@ and rendering 4K HDR video with `libmpv` (`vo=gpu-next`).
 
 ## Architecture
 
-- **UI**: GTK4 + Libadwaita (LGPL-2.1, compatible with MPL-2.0 and Velox's
-  no-GPL rule) with declarative Blueprint templates under `data/ui/`.
+- **UI**: Pure Rust GTK4 + Libadwaita (`gtk4-rs`, LGPL-2.1, compatible with
+  MPL-2.0 and Velox's no-GPL rule) with generated CSS theme tokens under
+  `data/style/`. Widgets are constructed directly in Rust (no Blueprint `.blp`
+  or GtkBuilder XML layer, and no Meson wrapper).
 - **Core integration**: Links `crates/velox-core`, `crates/velox-player`, and
   `crates/velox-session` directly in Rust — no UniFFI or C ABI bridge needed.
 - **System integration**: VA-API / Vulkan hardware decoding, PipeWire audio via
@@ -33,7 +35,6 @@ and rendering 4K HDR video with `libmpv` (`vo=gpu-next`).
 
 - Rust stable toolchain
 - GTK 4.14+ (`libgtk-4-dev`), Libadwaita 1.5+ (`libadwaita-1-dev`), `pkg-config`
-- `blueprint-compiler` (for compiling `data/ui/*.blp`)
 - LGPL `libmpv` built with `libplacebo` + Wayland Vulkan (`waylandvk`)
 
 ## Build

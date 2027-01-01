@@ -8,10 +8,16 @@ license.workspace = true
 name = "velox_ffi"
 crate-type = ["cdylib", "rlib"]
 
+[features]
+# Enables generated Rust JNI scaffolding on non-Android hosts (for compile-checking in CI).
+# Android targets always include it automatically.
+kotlin-jni = ["dep:uniffi-bindgen-kotlin-jni-runtime"]
+
 [dependencies]
 thiserror.workspace = true
 tokio.workspace = true
 uniffi = { workspace = true, features = ["tokio"] }
+uniffi-bindgen-kotlin-jni-runtime = { workspace = true, optional = true }
 velox-metadata = { path = "../velox-metadata" }
 velox-model = { path = "../velox-model" }
 velox-player = { path = "../velox-player" }
@@ -24,6 +30,12 @@ velox-core = { path = "../velox-core" }
 velox-library = { path = "../velox-library" }
 velox-scan = { path = "../velox-scan" }
 velox-sources = { path = "../velox-sources" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+uniffi-bindgen-kotlin-jni-runtime.workspace = true
+
+[build-dependencies]
+uniffi-bindgen-kotlin-jni.workspace = true
 
 [dev-dependencies]
 velox-test-support = { path = "../velox-test-support" }
