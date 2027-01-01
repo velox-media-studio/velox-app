@@ -3,6 +3,7 @@
 
   store.py check
   store.py plan
+                   (the version goes on sale by itself once approved)
   store.py push --yes
                    (without --contact: no contact details, no copyright line)
   store.py register-bundle-id --yes
@@ -388,9 +389,9 @@ def sync(client, apply, icloud, contact, rights=False):
     first = all(v["attributes"].get("appStoreState") in EDITABLE for v in versions)
     if not contact:
         print("skipped: contact details and copyright line (no --contact)")
-    # Released by hand once approved, never on its own.
+    # Goes on sale by itself once approved.
     wanted = {"versionString": VERSION, "copyright": (contact or {}).get("COPYRIGHT"),
-              "releaseType": "MANUAL"}
+              "releaseType": "AFTER_APPROVAL"}
     if version:
         ident = version["id"]
         diff = changed(version["attributes"], wanted)
@@ -631,8 +632,8 @@ def missing(client, app):
     if not version:
         return found + ["there is no editable version (run push)"]
     ident = version["id"]
-    if version["attributes"].get("releaseType") != "MANUAL":
-        found.append("the version is not set to manual release (run push)")
+    if version["attributes"].get("releaseType") != "AFTER_APPROVAL":
+        found.append("the version is not set to release after approval (run push)")
     if not version["attributes"].get("copyright"):
         found.append("no copyright line (push --contact)")
 
