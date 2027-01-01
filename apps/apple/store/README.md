@@ -69,3 +69,5 @@ Tests: `cd apps/apple/scripts && python3 -m unittest test_store`
   while dragging. Confirm each one on a real device with the TestFlight build,
   and take out of every language whatever does not work.
 - `status` lists nothing as missing.
+
+While the screenshots are taken, the made-up servers ("Home NAS", "Media Box" and their Chinese names) also show up on other devices on the same network, and cannot be connected to. The script withdraws them when it finishes.
