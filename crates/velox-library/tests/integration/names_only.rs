@@ -461,7 +461,7 @@ const SEASONS: [&str; 3] = [
 async fn seasons_with_their_own_years_are_one_show_in_either_order() {
     for order in [[0, 1, 2], [2, 1, 0], [1, 0, 2], [1, 2, 0]] {
         let mut library = Library::new(Tree::default());
-        let mut seen: Vec<(&str, u64, (Option<u64>, Vec<u64>))> = Vec::new();
+        let mut seen = Vec::new();
         for index in order {
             let path = SEASONS[index];
             library.tree.add(path);
