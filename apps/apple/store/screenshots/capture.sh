@@ -37,7 +37,7 @@ serve() { # language
     $SMBSERVER -smb2support -ip 127.0.0.1 -port 14455 -username demo -password lantern-42 \
         demo "$library" >"$out/smb.log" 2>&1 &
     pids="$!"
-    dns-sd -P "$nas" _smb._tcp local 14455 home-nas.local 127.0.0.1 >/dev/null 2>&1 &
+    dns-sd -P "$nas" _smb._tcp local 445 home-nas.local 127.0.0.1 >/dev/null 2>&1 &
     pids="$pids $!"
     dns-sd -P "$other" _webdav._tcp local 80 media-box.local 192.168.1.31 >/dev/null 2>&1 &
     pids="$pids $!"

@@ -70,6 +70,9 @@ DISPLAY_TYPES = {
 BY_HAND = ("App Privacy answers are published",
            "the EU Digital Services Act trader declaration is made")
 CONTENT_RIGHTS = "DOES_NOT_USE_THIRD_PARTY_CONTENT"
+# A language without its own screenshots shows the primary language's, so only
+# these have to have them.
+SCREENSHOT_LOCALES = ("en-US", "zh-Hans")
 
 
 class Fail(Exception):
@@ -640,6 +643,8 @@ def missing(client, app):
         for key in ("description", "keywords", "supportUrl"):
             if not locales[locale]["attributes"].get(key):
                 found.append(f"{locale}: no {key}")
+        if locale not in SCREENSHOT_LOCALES:
+            continue
         have = set()
         for shots in client.get(f"/v1/appStoreVersionLocalizations/{locales[locale]['id']}"
                                 "/appScreenshotSets", limit=50) or []:

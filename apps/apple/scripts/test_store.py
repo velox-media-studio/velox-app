@@ -398,6 +398,22 @@ class StoreTest(unittest.TestCase):
         self.assertEqual((code, Fake.writes), (0, []), out)
         self.assertIn("by hand", out)
 
+    def test_other_languages_need_no_screenshots(self):
+        self.ready()
+        with mock.patch.object(store, "SCREENSHOT_LOCALES", ("en-US",)):
+            for item in list(Fake.items.values()):
+                if (item["type"] == "appStoreVersionLocalizations"
+                        and item["attributes"]["locale"] == "zh-Hans"):
+                    for key, shots in list(Fake.items.items()):
+                        if (shots["type"] == "appScreenshotSets"
+                                and shots["parent"] == item["id"]):
+                            del Fake.items[key]
+            code, out = self.run_store("status")
+        self.assertEqual(code, 0, out)
+        code, out = self.run_store("status")
+        self.assertIn("zh-Hans: no iPad screenshots", out)
+        self.assertEqual(store.SCREENSHOT_LOCALES, ("en-US", "zh-Hans"))
+
     def test_submit_needs_its_own_switch(self):
         self.ready()
         Fake.writes.clear()

@@ -31,16 +31,30 @@ final class StoreShotUITests: XCTestCase {
         sleep(3)
         shot("4-sources")
 
-        server.tap()
-        XCTAssertTrue(app.textFields["addAddress"].waitForExistence(timeout: 10))
+        // The list is pictured with the usual SMB port; the share itself listens
+        // on another, typed by hand.
+        typeShare(app)
         signIn(app)
         scanEverything(app)
+        // An iPad's wall takes no taps right after the first source is added;
+        // launched again it does. The password is in the keychain.
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 60))
+        sleep(5)
+        XCTAssertFalse(app.staticTexts["libraryOffline"].exists, "the share is reachable")
 
         open(app, film)
         app.buttons["playButton"].tap()
         waitForPicture(app)
         seek(app, toSeconds: 42 * 60)
         waitForPicture(app)
+        // An iPhone plays on its side; upright fills a tall screenshot.
+        let turn = app.buttons["playerTurn"]
+        if UIDevice.current.userInterfaceIdiom == .phone, turn.exists {
+            turn.tap()
+            sleep(3)
+        }
         app.buttons["playerSubtitlesAudio"].tap()
         let second = app.buttons["playerSecondSubtitle"]
         XCTAssertTrue(second.waitForExistence(timeout: 8))
@@ -64,12 +78,8 @@ final class StoreShotUITests: XCTestCase {
         shot("2-detail")
         goBack(app)
 
-        // Launched again so that the wall is ordered anew, with the film to
-        // carry on at its top.
-        app.terminate()
-        app.launch()
-        XCTAssertTrue(app.buttons["libraryResume"].waitForExistence(timeout: 60))
-        sleep(8)
+        showPostersOnly(app)
+        XCTAssertFalse(app.staticTexts["libraryOffline"].exists, "the share is reachable")
         shot("1-library")
     }
 
@@ -87,11 +97,7 @@ final class StoreShotUITests: XCTestCase {
         if !kind.waitForExistence(timeout: 3) { app.buttons["addBack"].tap() }
         XCTAssertTrue(kind.waitForExistence(timeout: 8))
         sleep(2)
-        kind.tap()
-        let address = app.textFields["addAddress"]
-        XCTAssertTrue(address.waitForExistence(timeout: 8))
-        address.tap()
-        address.typeText("127.0.0.1:14455\n")
+        typeShare(app)
         signIn(app)
         sleep(2)
         scanEverything(app)
@@ -127,7 +133,7 @@ final class StoreShotUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", chinese ? "(zh-Hans)" : "(en)", "-AppleLocale", chinese ? "zh_CN" : "en_US",
-            "-appearance", "dark", "-memorySecrets", "-muteForTesting", "-veloxKeepControls",
+            "-appearance", "dark", "-muteForTesting", "-veloxKeepControls",
             // Nothing else on the network is listed.
             "-nearbyOnly", "home-nas.local,media-box.local",
         ]
@@ -144,6 +150,40 @@ final class StoreShotUITests: XCTestCase {
         let back = app.buttons["addBack"]
         XCTAssertTrue(back.waitForExistence(timeout: 8))
         back.tap()
+    }
+
+    @MainActor
+    private func typeShare(_ app: XCUIApplication) {
+        // The list of servers reaches the form through "Network Share".
+        let kind = app.buttons["addKind-smb"]
+        if !kind.waitForExistence(timeout: 2) { app.buttons["addShare"].tap() }
+        XCTAssertTrue(kind.waitForExistence(timeout: 8))
+        kind.tap()
+        let address = app.textFields["addAddress"]
+        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        address.tap()
+        address.typeText("127.0.0.1:14455\n")
+    }
+
+    @MainActor
+    private func toTop(_ app: XCUIApplication) {
+        for _ in 0..<8 { app.swipeDown(velocity: .fast) }
+        sleep(2)
+    }
+
+    /// The wall scrolled until its first row is at the top: the filters above
+    /// it name picture formats that the store texts do not mention.
+    @MainActor
+    private func showPostersOnly(_ app: XCUIApplication) {
+        toTop(app)
+        let first = app.buttons["wallPoster"].firstMatch
+        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        let distance = first.frame.minY - 70
+        let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
+        start.press(
+            forDuration: 0.05, thenDragTo: start.withOffset(CGVector(dx: 0, dy: -distance)),
+            withVelocity: .slow, thenHoldForDuration: 0.5)
+        sleep(6)
     }
 
     @MainActor
@@ -198,9 +238,15 @@ final class StoreShotUITests: XCTestCase {
             NSPredicate(format: "identifier == 'wallPoster' AND label CONTAINS %@", title)
         ).firstMatch
         XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30))
-        for _ in 0..<12 where !(poster.exists && poster.isHittable) { app.swipeUp() }
-        XCTAssertTrue(poster.isHittable, "\(title) is on the wall")
-        poster.tap()
+        // An iPad calls posters that are plainly on screen not hittable, so the
+        // frame decides and the tap goes to its middle.
+        let screen = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 60)
+        var onScreen: Bool { poster.exists && screen.contains(CGPoint(x: poster.frame.midX, y: poster.frame.midY)) }
+        // It may be above where the wall was left, so look from the top down.
+        if !onScreen { toTop(app) }
+        for _ in 0..<20 where !onScreen { app.swipeUp() }
+        XCTAssertTrue(onScreen, "\(title) is on the wall")
+        poster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
         XCTAssertTrue(app.buttons["backButton"].waitForExistence(timeout: 20), title)
     }
 
