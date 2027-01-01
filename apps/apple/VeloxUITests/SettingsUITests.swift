@@ -226,7 +226,11 @@ final class SettingsUITests: XCTestCase {
 
     @MainActor
     func testPreferredLanguagesAreKeptAcrossLaunches() {
-        let prefs = ["-uiPage", "settings", "-uiCase", "settings", "-uiPrefs", "velox.uitest.languages"]
+        // A wide window opens on the sources; the category is named for it.
+        let prefs = [
+            "-uiPage", "settings", "-uiSettings", "playback", "-uiCase", "settings",
+            "-uiPrefs", "velox.uitest.languages",
+        ]
         var app = launch(prefs + ["-uiAppearance", "light"])
         var audio = app.buttons["settingsAudioLanguage"]
         var subtitle = app.buttons["settingsSubtitleLanguage"]
