@@ -49,6 +49,16 @@ public enum PlayerInfoText {
     }
 
     /// The name of the system's decoder, from what the player calls it.
+    /// The name of what the picture is drawn through, for the player's
+    /// `gpu-context` value.
+    public static func graphics(_ context: String) -> String {
+        switch context {
+        case "metal": "Metal"
+        case "moltenvk": "MoltenVK"
+        default: context
+        }
+    }
+
     public static func decoder(_ name: String) -> String {
         let base = name.lowercased().replacingOccurrences(of: "-copy", with: "")
         let known = [

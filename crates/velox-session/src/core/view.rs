@@ -343,6 +343,7 @@ fn apply_mirror<R>(state: &mut PlayerState, attempt: &Attempt<R>) {
     state.audio_delay_ms = attempt.content.audio_delay_ms;
     state.subtitle_delay_ms = attempt.content.subtitle_delay_ms;
     state.hwdec_active = mirror.hwdec.clone();
+    state.gpu_context = mirror.gpu_context.clone();
     state.active_audio_track_id = selected_audio(&mirror.tracks);
     state.active_subtitle_track_id = selected_subtitle(&mirror.tracks);
     state.secondary_subtitle_track_id = selected_secondary_subtitle(&mirror.tracks);

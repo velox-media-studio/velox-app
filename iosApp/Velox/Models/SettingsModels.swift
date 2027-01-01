@@ -48,6 +48,36 @@ final class AppearancePreference {
     }
 }
 
+// MARK: - Graphics API
+
+/// What the picture is drawn through, as chosen. Remembered across launches.
+enum GraphicsChoice: String, CaseIterable {
+    case moltenvk, metal
+
+    /// A product name, the same in every language.
+    var name: String { self == .metal ? "Metal" : "MoltenVK" }
+}
+
+@MainActor
+@Observable
+final class GraphicsPreference {
+    static let key = "graphicsAPI"
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored var onChange: ((GraphicsChoice) -> Void)?
+
+    var choice: GraphicsChoice {
+        didSet {
+            defaults.set(choice.rawValue, forKey: Self.key)
+            onChange?(choice)
+        }
+    }
+
+    init(defaults: UserDefaults = .standard) {
+        self.defaults = defaults
+        choice = defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init) ?? .moltenvk
+    }
+}
+
 // MARK: - Seek bar pictures
 
 /// Whether a drag on the progress bar shows pictures. Remembered across launches.

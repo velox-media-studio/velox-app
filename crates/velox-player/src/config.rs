@@ -106,6 +106,10 @@ pub struct PlayerConfig {
     /// Keep the tracks and delays the user chooses and use them again. When
     /// off, nothing is kept or applied, and what was kept stays.
     pub remember_tracks: bool,
+    /// Draw with Metal where `libmpv` has it, and with MoltenVK otherwise.
+    /// Only iOS and macOS read it, and only when the player is created.
+    #[serde(default)]
+    pub prefer_metal: bool,
     /// Subtitle rendering preferences.
     pub subtitle: SubtitleConfig,
 }
@@ -217,6 +221,7 @@ impl PlayerConfig {
             demuxer_max_bytes_mb: 128,
             preferred_audio_languages: Vec::new(),
             remember_tracks: true,
+            prefer_metal: false,
             subtitle: SubtitleConfig {
                 font_family,
                 ..SubtitleConfig::default()
@@ -231,6 +236,14 @@ impl PlayerConfig {
     /// `mpv_initialize`, or with `set_property_string` after initialization.
     pub fn to_mpv_options(&self) -> BTreeMap<String, String> {
         let mut opts = platform_defaults(self.platform);
+
+        if self.prefer_metal && matches!(self.platform, PlayerPlatform::Ios | PlayerPlatform::Macos)
+        {
+            // `gpu-api=vulkan` would filter `metal` out. MoltenVK stays as the
+            // second choice for when Metal does not start.
+            opts.insert("gpu-api".into(), "auto".into());
+            opts.insert("gpu-context".into(), "metal,moltenvk".into());
+        }
 
         if let Some(hwdec) = self.hwdec {
             opts.insert("hwdec".into(), hwdec.as_mpv_value().into());

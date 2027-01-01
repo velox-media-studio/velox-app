@@ -88,6 +88,10 @@ public final class PlayerModel {
     public private(set) var audioDelayMs: Int64 = 0
     public private(set) var subtitleDelayMs: Int64 = 0
     public private(set) var hwdecActive: String?
+    /// What the picture is drawn through: `metal` or `moltenvk`.
+    public private(set) var gpuContext: String?
+    /// Draw with Metal where the player has it. Read when a file is opened.
+    @ObservationIgnored public var prefersMetal = false
     public private(set) var tracks: [PlayerTrackInfo] = []
     public private(set) var activeAudioTrackId: Int64?
     public private(set) var activeSubtitleTrackId: Int64?
@@ -295,6 +299,7 @@ public final class PlayerModel {
     }
 
     private func dispatchSourceOpen(_ request: PlayRequest, ticket: Int, paused: Bool) {
+        ensureEngine().setPrefersMetal(prefersMetal)
         ensureEngine().openTarget(
             request, paused: paused, picture: FfiPictureSettings(picture), sound: FfiSoundSettings(sound),
             style: FfiSubtitleStyle(subtitleStyle), subtitles: subtitlePlacement
@@ -383,6 +388,7 @@ public final class PlayerModel {
         audioDelayMs = 0
         subtitleDelayMs = 0
         hwdecActive = nil
+        gpuContext = nil
         position.reset()
         preview.follow(nil)
         seekLanding = nil
@@ -391,6 +397,7 @@ public final class PlayerModel {
     private func dispatchOpen(url: URL, generation: Int, startAtMs: UInt64?, paused: Bool) {
         didDispatchOpen = true
         let engine = ensureEngine()
+        engine.setPrefersMetal(prefersMetal)
         let startAt: FfiStartAt
         if let startAtMs {
             startAt = .position(positionMs: startAtMs)
@@ -684,6 +691,7 @@ public final class PlayerModel {
         audioDelayMs = snapshot.audioDelayMs
         subtitleDelayMs = snapshot.subtitleDelayMs
         hwdecActive = snapshot.hwdecActive
+        gpuContext = snapshot.gpuContext
         tracks = snapshot.tracks
         activeAudioTrackId = snapshot.activeAudioTrackId
         activeSubtitleTrackId = snapshot.activeSubtitleTrackId

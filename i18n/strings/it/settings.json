@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "I titoli delle cartelle rimosse usciranno dalla libreria. I file restano al loro posto.",
   "settings.t.folders.remove.title": "Rimuovere queste cartelle?",
   "settings.t.folders.save": "Salva",
+  "settings.t.graphics": "API grafica",
+  "settings.t.graphics.detail": "Ha effetto alla prossima apertura di un video",
   "settings.t.help": "Aiuto",
   "settings.t.inLibrary": "{1} titoli in libreria",
   "settings.t.inLibrary.one": "{1} titolo in libreria",

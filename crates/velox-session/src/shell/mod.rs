@@ -137,11 +137,7 @@ impl Inner {
         listener: Arc<dyn PlayerListener>,
         options: SessionOptions,
     ) -> Result<Arc<Self>, SessionError> {
-        for (name, value) in options.player.to_mpv_options() {
-            bridge
-                .set_option(&name, &value)
-                .map_err(|error| SessionError::Player(PlayerError::Bridge(error)))?;
-        }
+        player::set_initial_options(&bridge, &options.player)?;
         bridge
             .initialize()
             .map_err(|error| SessionError::Player(PlayerError::Bridge(error)))?;

@@ -84,6 +84,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "这块屏幕不支持 HDR",
   "player.info.range": "动态范围",
+  "player.info.renderer": "画面",
   "player.info.resolution": "分辨率",
   "player.info.software": "软件",
   "player.info.stereo": "按立体声放",

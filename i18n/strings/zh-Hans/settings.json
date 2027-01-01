@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "去掉的文件夹里的片子会从媒体库消失。文件不动。",
   "settings.t.folders.remove.title": "去掉这些文件夹？",
   "settings.t.folders.save": "保存",
+  "settings.t.graphics": "图形接口",
+  "settings.t.graphics.detail": "下次打开视频时生效",
   "settings.t.help": "帮助",
   "settings.t.inLibrary": "{1} 部在媒体库里",
   "settings.t.inLibrary.one": "{1} 部在媒体库里",

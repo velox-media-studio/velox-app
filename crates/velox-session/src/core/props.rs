@@ -35,6 +35,7 @@ pub enum Prop {
     FileRotation(i64),
     Title(Option<String>),
     Hwdec(Option<String>),
+    GpuContext(Option<String>),
 }
 
 impl Prop {
@@ -86,6 +87,7 @@ impl Prop {
             "hwdec-current" => {
                 Self::Hwdec(text(value).filter(|name| !name.is_empty() && name != "no"))
             }
+            "current-gpu-context" => Self::GpuContext(text(value).filter(|name| !name.is_empty())),
             _ => return None,
         })
     }
@@ -110,6 +112,7 @@ impl Prop {
             Self::StreamPos(_) => 15,
             Self::DisplaySize(_) => 16,
             Self::FileRotation(_) => 17,
+            Self::GpuContext(_) => 18,
         }
     }
 
@@ -150,6 +153,7 @@ impl QueryKind {
                 "video-out-params",
                 "media-title",
                 "hwdec-current",
+                "current-gpu-context",
             ],
         }
     }
@@ -210,6 +214,7 @@ pub(crate) struct Mirror {
     pub file_rotation: i64,
     pub title: Option<String>,
     pub hwdec: Option<String>,
+    pub gpu_context: Option<String>,
     /// Properties that were notified after the file loaded. A notification is
     /// newer than the full query answered later.
     notified: u32,
@@ -238,6 +243,7 @@ impl Mirror {
             Prop::FileRotation(value) => self.file_rotation = value,
             Prop::Title(value) => self.title = value,
             Prop::Hwdec(value) => self.hwdec = value,
+            Prop::GpuContext(value) => self.gpu_context = value,
         }
     }
 

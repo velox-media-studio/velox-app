@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "Os títulos das pastas removidas saem da biblioteca. Os arquivos permanecem.",
   "settings.t.folders.remove.title": "Remover estas pastas?",
   "settings.t.folders.save": "Salvar",
+  "settings.t.graphics": "API gráfica",
+  "settings.t.graphics.detail": "Vale na próxima vez que você abrir um vídeo",
   "settings.t.help": "Ajuda",
   "settings.t.inLibrary": "{1} títulos na biblioteca",
   "settings.t.inLibrary.one": "{1} título na biblioteca",

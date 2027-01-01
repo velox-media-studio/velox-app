@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "Los títulos de las carpetas quitadas saldrán de la biblioteca. Los archivos se mantienen.",
   "settings.t.folders.remove.title": "¿Quitar estas carpetas?",
   "settings.t.folders.save": "Guardar",
+  "settings.t.graphics": "API gráfica",
+  "settings.t.graphics.detail": "Se aplica la próxima vez que abras un vídeo",
   "settings.t.help": "Ayuda",
   "settings.t.inLibrary": "{1} títulos en la biblioteca",
   "settings.t.inLibrary.one": "{1} título en la biblioteca",

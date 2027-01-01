@@ -64,6 +64,8 @@
   "settings.t.folders.remove.text": "已移除資料夾中的影片會自媒體庫消失，原始檔案不會受到影響。",
   "settings.t.folders.remove.title": "移除這些資料夾？",
   "settings.t.folders.save": "儲存",
+  "settings.t.graphics": "圖形介面",
+  "settings.t.graphics.detail": "下次打開影片時生效",
   "settings.t.help": "說明",
   "settings.t.inLibrary": "媒體庫中有 {1} 部影片",
   "settings.t.inLibrary.one": "媒體庫中有 {1} 部影片",

@@ -316,6 +316,9 @@ pub struct PlayerState {
     pub subtitle_style: SubtitleStyle,
     pub subtitle_placement: SubtitlePlacement,
     pub ab_loop: AbLoop,
+    /// What the picture is drawn through (`metal` or `moltenvk`), once there
+    /// is a video output.
+    pub gpu_context: Option<String>,
 }
 
 impl Default for PlayerState {
@@ -355,6 +358,7 @@ impl Default for PlayerState {
             subtitle_style: SubtitleStyle::default(),
             subtitle_placement: SubtitlePlacement::default(),
             ab_loop: AbLoop::default(),
+            gpu_context: None,
         }
     }
 }

@@ -84,6 +84,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "this screen cannot show HDR",
   "player.info.range": "Range",
+  "player.info.renderer": "Graphics",
   "player.info.resolution": "Size",
   "player.info.software": "Software",
   "player.info.stereo": "played as stereo",

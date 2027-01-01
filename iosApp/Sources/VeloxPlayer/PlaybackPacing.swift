@@ -189,7 +189,7 @@ nonisolated enum PlaybackRecordRules {
         "estimated-vf-fps", "hwdec-current", "frame-drop-count", "decoder-frame-drop-count",
         "mistimed-frame-count", "vo-delayed-frame-count", "avsync", "demuxer-cache-duration",
         "cache-speed", "paused-for-cache", "audio-codec-name", "audio-params/channel-count",
-        "audio-params/samplerate", "sid", "current-tracks/sub/codec",
+        "audio-params/samplerate", "sid", "current-tracks/sub/codec", "current-gpu-context",
     ]
 
     /// Bits per sample, from the name of a pixel format such as `yuv420p10` or

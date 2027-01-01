@@ -84,6 +84,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "この画面はHDR非対応",
   "player.info.range": "ダイナミックレンジ",
+  "player.info.renderer": "描画",
   "player.info.resolution": "解像度",
   "player.info.software": "ソフトウェア",
   "player.info.stereo": "ステレオで再生",

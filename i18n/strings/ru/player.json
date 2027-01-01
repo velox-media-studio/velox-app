@@ -84,6 +84,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "этот экран не поддерживает HDR",
   "player.info.range": "Диапазон",
+  "player.info.renderer": "Графика",
   "player.info.resolution": "Разрешение",
   "player.info.software": "Программное",
   "player.info.stereo": "воспроизводится в стерео",

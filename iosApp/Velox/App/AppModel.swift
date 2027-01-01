@@ -28,6 +28,7 @@ final class AppModel {
     let imageCache: any ImageCacheClient
     let previewCache: any ImageCacheClient
     let scrubPictures: ScrubPicturePreference
+    let graphics: GraphicsPreference
 
     init(
         client: any LibraryClient,
@@ -69,13 +70,17 @@ final class AppModel {
         PlayerModel.shared.soundStore = SoundStore(defaults: SourcesSession.debugDefaults(configuration))
         PlayerModel.shared.subtitleStore = SubtitleStore(defaults: SourcesSession.debugDefaults(configuration))
         scrubPictures = ScrubPicturePreference(defaults: SourcesSession.debugDefaults(configuration))
+        graphics = GraphicsPreference(defaults: SourcesSession.debugDefaults(configuration))
         #if os(iOS)
         PlayerOrientation.shared.defaults = SourcesSession.debugDefaults(configuration)
         #endif
         #else
         appearance = AppearancePreference(defaults: .standard)
         scrubPictures = ScrubPicturePreference(defaults: .standard)
+        graphics = GraphicsPreference(defaults: .standard)
         #endif
+        PlayerModel.shared.prefersMetal = graphics.choice == .metal
+        graphics.onChange = { PlayerModel.shared.prefersMetal = $0 == .metal }
         PlayerModel.shared.setPreviewsEnabled(scrubPictures.isOn)
         scrubPictures.onChange = { PlayerModel.shared.setPreviewsEnabled($0) }
         // Sample screens open no core and keep their sample numbers.
