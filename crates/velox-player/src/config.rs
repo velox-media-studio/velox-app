@@ -73,10 +73,75 @@ pub struct SubtitleConfig {
     pub preferred_languages: Vec<String>,
 }
 
+/// The default subtitle font on Apple platforms, made for Chinese, Japanese,
+/// and Korean text.
+const APPLE_CJK_FONT: &str = "PingFang SC";
+/// The default on Apple platforms for every other language. PingFang lacks
+/// some accented letters or draws them its own way, and the font the system
+/// puts in their place does not match the size of the letters beside them.
+const APPLE_LATIN_FONT: &str = "Helvetica Neue";
+/// `sub-scale` factor that draws capitals in [`APPLE_LATIN_FONT`] as tall as in
+/// [`APPLE_CJK_FONT`], measured in pictures drawn by the player.
+const APPLE_LATIN_SCALE: f64 = 0.83;
+
+/// The font of text subtitles, and what `sub-scale` is multiplied by so that
+/// the text keeps its size in that font.
+#[derive(Debug, Clone, PartialEq)]
+pub struct SubtitleFont {
+    pub family: String,
+    pub scale: f64,
+}
+
+impl SubtitleFont {
+    /// A font used at its own size.
+    pub fn named(family: impl Into<String>) -> Self {
+        Self {
+            family: family.into(),
+            scale: 1.0,
+        }
+    }
+}
+
+/// The subtitle font to use where the user chose none. `language` is that of
+/// the shown subtitle; without one the first preferred language stands for it.
+///
+/// Only Apple platforms choose by language, and only while the configured font
+/// is their default: another one is a choice and stays as it is.
+pub fn subtitle_font(
+    platform: PlayerPlatform,
+    subtitle: &SubtitleConfig,
+    language: Option<&str>,
+) -> SubtitleFont {
+    let configured = SubtitleFont::named(subtitle.font_family.clone());
+    let apple = matches!(
+        platform,
+        PlayerPlatform::Ios | PlayerPlatform::Macos | PlayerPlatform::Tvos
+    );
+    if !apple || subtitle.font_family != APPLE_CJK_FONT {
+        return configured;
+    }
+    let preferred = subtitle.preferred_languages.first().map(String::as_str);
+    let Some(language) = language.or(preferred) else {
+        return configured;
+    };
+    let primary = language
+        .split(['-', '_', '.', '@'])
+        .next()
+        .unwrap_or_default();
+    let cjk = ["zh", "chi", "zho", "cmn", "yue", "ja", "jpn", "ko", "kor"];
+    if cjk.iter().any(|code| primary.eq_ignore_ascii_case(code)) {
+        return configured;
+    }
+    SubtitleFont {
+        family: APPLE_LATIN_FONT.to_string(),
+        scale: APPLE_LATIN_SCALE,
+    }
+}
+
 impl Default for SubtitleConfig {
     fn default() -> Self {
         Self {
-            font_family: "PingFang SC".to_string(),
+            font_family: APPLE_CJK_FONT.to_string(),
             font_size: 46,
             ass_override: false,
             preferred_languages: Vec::new(),
@@ -96,7 +161,9 @@ pub struct PlayerConfig {
     pub audio_mode: AudioOutputMode,
     /// Enables `target-colorspace-hint`.
     pub enable_hdr_passthrough: bool,
-    /// Enables `hdr-compute-peak`.
+    /// Lets the player measure the peak of each frame (`hdr-compute-peak`).
+    /// Apple platforms leave it off while HDR is passed through, whatever this
+    /// says: see [`PlayerConfig::to_mpv_options`].
     pub hdr_compute_peak: bool,
     /// `cache-secs` value.
     pub cache_secs: u32,
@@ -297,7 +364,19 @@ impl PlayerConfig {
             yes_no(self.enable_hdr_passthrough),
         );
         opts.insert("tone-mapping".into(), "auto".into());
-        opts.insert("hdr-compute-peak".into(), yes_no(self.hdr_compute_peak));
+        // Passed through, the picture must carry the file's own values and the
+        // system fits them to the screen. Measuring the peak darkens them first
+        // (a 1000 nit white left as 850), so it is only for converting to SDR.
+        // Only the Apple platforms have been measured.
+        let passed_through = self.enable_hdr_passthrough
+            && matches!(
+                self.platform,
+                PlayerPlatform::Ios | PlayerPlatform::Macos | PlayerPlatform::Tvos
+            );
+        opts.insert(
+            "hdr-compute-peak".into(),
+            yes_no(self.hdr_compute_peak && !passed_through),
+        );
         opts.insert("video-sync".into(), "audio".into());
 
         match self.audio_mode {
@@ -432,6 +511,39 @@ fn yes_no(v: bool) -> String {
         "yes".into()
     } else {
         "no".into()
+    }
+}
+
+#[cfg(test)]
+mod peak_tests {
+    use super::*;
+
+    fn peak(platform: PlayerPlatform, passthrough: bool, wanted: bool) -> String {
+        let mut config = PlayerConfig::for_platform(platform);
+        config.enable_hdr_passthrough = passthrough;
+        config.hdr_compute_peak = wanted;
+        config.to_mpv_options()["hdr-compute-peak"].clone()
+    }
+
+    #[test]
+    fn apple_platforms_measure_the_peak_only_when_converting() {
+        use PlayerPlatform::{Ios, Macos, Tvos};
+        for platform in [Ios, Macos, Tvos] {
+            assert_eq!(peak(platform, true, true), "no");
+            assert_eq!(peak(platform, false, true), "yes");
+            assert_eq!(peak(platform, false, false), "no");
+        }
+    }
+
+    #[test]
+    fn other_platforms_follow_the_config() {
+        use PlayerPlatform::{Android, HarmonyOs, Linux, Windows};
+        for platform in [Android, Windows, Linux, HarmonyOs] {
+            for passthrough in [true, false] {
+                assert_eq!(peak(platform, passthrough, true), "yes");
+                assert_eq!(peak(platform, passthrough, false), "no");
+            }
+        }
     }
 }
 

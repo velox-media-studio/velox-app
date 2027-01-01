@@ -4,8 +4,8 @@ A server is a source. The core shows it as a read-only filesystem, so browsing,
 the folder cache, source status, playback and scrub previews work as they do for
 other sources.
 
-This document covers signing in, browsing and direct play. Putting server items
-into the library and syncing progress both ways come later.
+This document covers signing in, browsing, direct play and putting server items
+into the library. Syncing progress both ways comes later.
 
 Server-side transcoding is not supported.
 
@@ -176,22 +176,136 @@ New:
 Source states are the existing ones: `Online`, `Offline`, `WrongPassword`,
 `CertificateUntrusted`, `CertificateChanged`, `KeychainUnavailable`.
 
-## For the library and progress work
+## Library import
 
-- Scanning a server source still returns `UnsupportedSourceKind`. This is where
-  library import goes: list items through `velox-mediaserver`, not by walking
-  the filesystem.
-- Store each file with the locator in the table above. Use
-  `velox_sources::media_server::video_path` so that both sides agree.
-- Write the poster path to `images.source_path` and the image tag to
-  `images.source_etag`.
-- Playing a server file already creates a `files` row and saves local progress.
-  Its locator is ids, so any list that shows file names must take the title from
-  the library instead.
-- Browsing a server source records nothing for search. Search has to come from
-  the library entries.
+Scanning a Jellyfin or Emby source imports its items. It lists them through the
+API, one library at a time, and never walks the filesystem. The app calls the
+same scan interface and reads the same scan state as for other sources.
+
+### What is imported
+
+| Library | Imported |
+|---|---|
+| Movies | movies |
+| Shows | series, seasons, episodes (each kind listed for the whole library) |
+| Mixed (no type) | both |
+| Home videos and other video libraries | nothing |
+
+Discs, episodes without a file and episodes without a number are skipped. A
+skipped item's file, if a folder listing already recorded it, is left as it is.
+
+Pages hold 200 items; a page that times out is asked again at half the size.
+Each page starts with the last item of the one before, so a list that moved
+between two requests is noticed. Lists of ids alone hold 1000 items a page.
+People are asked for movies and series, not for episodes.
+
+A series is written with the first of its episodes. A series with no episode is
+not added, and is only updated if the library already has it. When an incremental
+import meets an episode whose series it does not have, or a series that became
+another one, it does a full import of that library right after.
+
+### Storage (schema version 2)
+
+- `files.display_name`: `Title (Year).mkv` for server files, empty otherwise.
+  Every file name shown or searched comes from it. Ids are never shown.
+- `files.server_file_name`: the name, without folders, of the file on the
+  server's own disk, if the server tells it. It is not logged or shown.
+- `server_items`: which library item each server item became, with the values
+  the entry had before this server wrote to it and the values it wrote.
+- `server_play_states`: the playback state last seen on the server.
+
+Server files have `probed = 1`: their media information and tracks come from the
+server. Posters and backdrops are `images` rows with `source_path` and
+`source_etag`.
+
+Version 2 is not released. It has its own fingerprint, so that a database made
+by an earlier development build is carried into a new one.
+
+### Merging
+
+A movie joins, in this order:
+
+1. the entry with the same TMDB or IMDb id;
+2. the entry that has the same file from another source;
+3. the entry with the same title and year, where a year is missing by the rules
+   for files named by hand;
+4. an entry of the same year whose title is the item's original title, or the
+   other way round.
+
+A show is found by id, then by the episodes of the same files, then by title.
+An episode uses the entry its file already has in that show, even where the
+server numbers it differently.
+
+#### The same file
+
+One file is a media server's and the other is not, they have the same number of
+bytes, and:
+
+- if the server tells its file name, the names are equal, ignoring case and
+  Unicode form;
+- if it does not, the size is at least 50 MB and no other file that is not a
+  server's has it.
+
+This works in either order, whichever source was added first. It never moves a
+local file to another entry. A manually matched entry is joined too, and only its
+empty fields are filled.
+
+#### Whose details count
+
+The user's manual choice, then a local NFO, then the server, then the file name.
+So a server:
+
+- replaces details of an entry only known by its file names;
+- otherwise fills empty fields only, and may later update what it wrote itself;
+- never changes which item a manually matched file belongs to.
+
+Genres and people are lists: a server replaces one only while it is empty or
+still as that server left it. With two servers, the first one to fill a field
+keeps it. Server images rank below local images and TMDB images.
+
+#### When the server's answer changes
+
+When an item gets another TMDB or IMDb id, its files move to the entry that has
+the new id. If there is none, the entry is updated in place when only this item
+uses it, and a new one is made when other files use it. A renumbered episode
+moves the same way. An entry an item leaves gets back what the item wrote to it.
+
+Removing a server source restores every value and list it wrote that is still
+unchanged, and removes its images.
+
+### Missing items and refreshing
+
+The first scan and a scan the user starts list everything, also while an
+automatic scan is running. An automatic scan asks for items saved since the last
+import, less 24 hours, then lists ids only to find deletions.
+
+Files are marked missing only after a library was listed to the end: no skipped
+entry, every page reporting the same total, and that many different ids. A file
+of a listed item that was not imported is not marked. A library that suddenly
+lists nothing marks nothing, as for folders.
+
+Cancelling or losing the connection keeps what was imported. The next scan does
+it all again and finishes.
+
+### Search
+
+A server file is indexed under its path, so equal names stay apart. A search
+result has the path to open in `open_path` and no folder. The app opens
+`open_path` when it is set, and `path` otherwise.
+
+### Playback state
+
+The first time a file is imported, the server's watched flag and position are
+copied to local progress. If both sides have them, the newer one wins; a local
+state without a time loses. Nothing is written to the server. Progress of server
+files never goes to iCloud.
+
+## For the progress work
+
+- `server_play_states` has the last state seen on the server and a flag for a
+  local change not yet sent. Import never sets or clears the flag.
+- A change of playback state does not change an item's save date, so the
+  incremental listing above does not see it.
 - `SourceManager::media_server(source_id)` gives the server of a source. Make
   every API call through `MediaServerFileSystem::request`, which signs in again
-  when the token is rejected. Server progress does not go to iCloud.
-- Where the core shows or matches a file by name it asks
-  `velox_core::names::file_name`. A stored display name plugs in there.
+  when the token is rejected.

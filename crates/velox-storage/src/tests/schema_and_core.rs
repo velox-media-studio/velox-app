@@ -3,26 +3,35 @@ use super::*;
 #[test]
 fn newer_schema_version_is_rejected_without_touching_file() {
     let _serial = serial_test_guard();
-    let path = unique_db_path();
-    remove_db_files(&path);
-    {
-        let conn = Connection::open(&path).expect("raw open");
-        conn.execute_batch("CREATE TABLE marker (x INTEGER); PRAGMA user_version = 99;")
-            .expect("newer schema");
-    }
-    let before = fs::read(&path).expect("read before");
-    let result = VeloxDatabase::open(&path);
-    match result {
-        Err(StorageError::UnsupportedSchemaVersion { found, supported }) => {
-            assert_eq!(found, 99);
-            assert_eq!(supported, 1);
+    // A library of this build that a later one upgraded, and an unknown file.
+    for (newer, library) in [(3, true), (99, false)] {
+        let path = unique_db_path();
+        remove_db_files(&path);
+        if library {
+            drop(VeloxDatabase::open(&path).expect("current library"));
         }
-        Err(other) => panic!("unexpected error: {other}"),
-        Ok(_) => panic!("newer schema must be rejected"),
+        {
+            let conn = Connection::open(&path).expect("raw open");
+            conn.execute_batch(&format!(
+                "CREATE TABLE marker (x INTEGER); PRAGMA user_version = {newer};
+                 PRAGMA wal_checkpoint(TRUNCATE);"
+            ))
+            .expect("newer schema");
+        }
+        let before = fs::read(&path).expect("read before");
+        let result = VeloxDatabase::open(&path);
+        match result {
+            Err(StorageError::UnsupportedSchemaVersion { found, supported }) => {
+                assert_eq!(found, newer);
+                assert_eq!(supported, crate::schema::CURRENT_SCHEMA_VERSION);
+            }
+            Err(other) => panic!("unexpected error: {other}"),
+            Ok(_) => panic!("newer schema must be rejected"),
+        }
+        let after = fs::read(&path).expect("read after");
+        assert_eq!(before, after, "version {newer}");
+        remove_db_files(&path);
     }
-    let after = fs::read(&path).expect("read after");
-    assert_eq!(before, after);
-    remove_db_files(&path);
 }
 
 #[test]

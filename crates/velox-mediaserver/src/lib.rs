@@ -20,12 +20,12 @@ mod url_util;
 use crate::client::{probe_exact_base_url, probe_server, ServerClient};
 pub use crate::error::MediaServerError;
 pub use crate::types::{
-    AllItemsPage, Chapter, ClientOptions, CollectionKind, ImageType, ItemPage, ItemQuery, Library,
-    LibraryPage, MediaItem, MediaKind, MediaSort, MediaTrack, MediaVersion, PlayMethod,
-    PlaybackDelivery, PlaybackMode, PlaybackPlan, PlaybackReport, PlaybackRequest,
-    QuickConnectChallenge, QuickConnectStatus, RequestSpec, ServerCapabilities, ServerInfo,
-    ServerKind, Session, SortOrder, SubtitleRequest, TimeRange, TrackKind, TranscodeOptions,
-    UnavailableSubtitle, UserItemData, DEFAULT_PAGE_SIZE, JELLYFIN_MIN_VERSION,
+    AllItemsPage, Chapter, ClientOptions, CollectionKind, HdrKind, ImageType, ItemPage, ItemPerson,
+    ItemQuery, Library, LibraryPage, MediaItem, MediaKind, MediaSort, MediaTrack, MediaVersion,
+    PlayMethod, PlaybackDelivery, PlaybackMode, PlaybackPlan, PlaybackReport, PlaybackRequest,
+    QueryDetail, QuickConnectChallenge, QuickConnectStatus, RequestSpec, ServerCapabilities,
+    ServerInfo, ServerKind, Session, SortOrder, SubtitleRequest, TimeRange, TrackKind,
+    TranscodeOptions, UnavailableSubtitle, UserItemData, DEFAULT_PAGE_SIZE, JELLYFIN_MIN_VERSION,
 };
 use async_trait::async_trait;
 use std::sync::Arc;

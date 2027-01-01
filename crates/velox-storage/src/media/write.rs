@@ -214,29 +214,36 @@ pub(crate) fn write_show_match_in_tx(
         let target = if entry.episode_numbers.is_empty() {
             FileTarget::None
         } else if let Some(show_id) = show_id {
-            let season_id = if let Some(id) = season_ids.get(&(show_id, entry.season_number)) {
-                *id
-            } else {
-                conn.execute(
-                    "INSERT OR IGNORE INTO seasons (show_id, season_number) VALUES (?1, ?2)",
-                    params![show_id as i64, entry.season_number as i64],
-                )?;
-                let id: i64 = conn.query_row(
-                    "SELECT id FROM seasons WHERE show_id = ?1 AND season_number = ?2",
-                    params![show_id as i64, entry.season_number as i64],
-                    |row| row.get(0),
-                )?;
-                season_ids.insert((show_id, entry.season_number), id);
-                id
+            // The same file under a server may number its episode otherwise.
+            let mut ids = match origin {
+                MatchOrigin::Auto => super::same_file_episodes(conn, entry.file_id, show_id)?,
+                MatchOrigin::Manual => Vec::new(),
             };
-            let ids = crate::links::ensure_episode_placeholders_in_season(
-                conn,
-                show_id,
-                entry.season_number,
-                season_id,
-                &entry.episode_numbers,
-                now,
-            )?;
+            if ids.is_empty() {
+                let season_id = if let Some(id) = season_ids.get(&(show_id, entry.season_number)) {
+                    *id
+                } else {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO seasons (show_id, season_number) VALUES (?1, ?2)",
+                        params![show_id as i64, entry.season_number as i64],
+                    )?;
+                    let id: i64 = conn.query_row(
+                        "SELECT id FROM seasons WHERE show_id = ?1 AND season_number = ?2",
+                        params![show_id as i64, entry.season_number as i64],
+                        |row| row.get(0),
+                    )?;
+                    season_ids.insert((show_id, entry.season_number), id);
+                    id
+                };
+                ids = crate::links::ensure_episode_placeholders_in_season(
+                    conn,
+                    show_id,
+                    entry.season_number,
+                    season_id,
+                    &entry.episode_numbers,
+                    now,
+                )?;
+            }
             FileTarget::Episodes(ids)
         } else {
             FileTarget::None

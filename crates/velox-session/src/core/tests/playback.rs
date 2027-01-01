@@ -39,7 +39,11 @@ struct Rig {
 
 impl Rig {
     fn new() -> Self {
-        let config = PlayerConfig::for_platform(PlayerPlatform::Linux);
+        Self::on(PlayerPlatform::Linux)
+    }
+
+    fn on(platform: PlayerPlatform) -> Self {
+        let config = PlayerConfig::for_platform(platform);
         Self {
             core: SessionCore::new(config, CoreOptions::default()),
             url: "file:///a.mp4",
@@ -1312,4 +1316,60 @@ fn a_load_after_a_failure_shows_hidden_subtitles_again() {
         .position(|c| matches!(c, PlayerCommand::Load(_)))
         .expect("loaded again");
     assert!(shown < load);
+}
+
+/// The values the player got for `name` since `from`.
+fn options_since(rig: &Rig, from: usize, name: &str) -> Vec<String> {
+    rig.sent[from..]
+        .iter()
+        .filter_map(|command| match command {
+            PlayerCommand::SetOption { name: sent, value } if sent == name => Some(value.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn the_subtitle_font_follows_the_shown_track() {
+    let mut rig = Rig::on(PlayerPlatform::Macos);
+    rig.open();
+    let show = |rig: &mut Rig, id, language: &str, codec: &str| {
+        let mut track = super::player::track(id, velox_player::TrackType::Subtitle, language);
+        track.is_selected = true;
+        track.codec = Some(codec.into());
+        rig.now += 1_000;
+        let from = rig.sent.len();
+        rig.prop(Prop::Tracks(vec![track]));
+        rig.settle();
+        options_since(rig, from, "sub-font")
+    };
+    assert_eq!(show(&mut rig, 1, "spa", "subrip"), ["Helvetica Neue"]);
+    assert_eq!(show(&mut rig, 2, "chi", "subrip"), ["PingFang SC"]);
+    assert_eq!(show(&mut rig, 3, "fre", "subrip"), ["Helvetica Neue"]);
+    // No language and no preference: as it was before.
+    assert_eq!(show(&mut rig, 4, "und", "subrip"), ["PingFang SC"]);
+
+    // The factor is for plain text only: styled subtitles and pictures keep
+    // their sizes.
+    let mut scale = |id, codec: &str| {
+        let from = rig.sent.len();
+        show(&mut rig, id, "spa", codec);
+        options_since(&rig, from, "sub-scale")
+    };
+    assert_eq!(scale(7, "subrip"), ["0.83"]);
+    assert_eq!(scale(8, "ass"), ["1.00"]);
+    assert_eq!(scale(9, "subrip"), ["0.83"]);
+    assert_eq!(scale(10, "hdmv_pgs_subtitle"), ["1.00"]);
+
+    // A chosen font stays, whatever the track.
+    rig.now += 1_000;
+    rig.must(Command::Adjust(AdjustCommand::SubtitleStyle(
+        velox_player::SubtitleStyle {
+            font: Some("Courier New".into()),
+            ..Default::default()
+        },
+    )));
+    rig.settle();
+    assert_eq!(show(&mut rig, 5, "es", "subrip"), Vec::<String>::new());
+    assert_eq!(show(&mut rig, 6, "ja", "subrip"), Vec::<String>::new());
 }

@@ -316,7 +316,8 @@ pub(crate) fn load_art_refs(
              FROM images
              WHERE owner_type = ?1 AND owner_id IN ({placeholders})
              ORDER BY owner_id ASC, kind ASC,
-                      CASE WHEN remote_url IS NULL THEN 0 ELSE 1 END,
+                      CASE WHEN remote_url IS NOT NULL THEN 1
+                           WHEN sidecar_rank >= 1000 THEN 2 ELSE 0 END,
                       sidecar_rank ASC, created_at_epoch_sec ASC, id ASC"
         );
         let mut values: Vec<rusqlite::types::Value> =

@@ -75,8 +75,8 @@ pub(super) type ExistingProbeRow = (
 pub(crate) const FILE_COLUMNS: &str = "id, source_id, locator, folder, size_bytes, \
     modified_at_epoch_sec, etag, duration_ms, width, height, video_codec, hdr_format, \
     audio_codec, audio_channels, bit_rate_bps, has_atmos, first_seen_at_epoch_sec, \
-    missing_since_epoch_sec, match_state, in_library";
-pub(crate) const FILE_COLUMN_COUNT: usize = 20;
+    missing_since_epoch_sec, match_state, in_library, display_name";
+pub(crate) const FILE_COLUMN_COUNT: usize = 21;
 
 pub(crate) fn file_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<LibraryFile> {
     let id: i64 = row.get(offset)?;
@@ -103,6 +103,7 @@ pub(crate) fn file_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<Li
         )
     })?;
     let in_library = row.get::<_, i64>(offset + 19)? != 0;
+    let display_name: String = row.get(offset + 20)?;
     let hdr_format = match hdr_raw {
         Some(raw) => Some(
             hdr_from_str(&raw)
@@ -114,6 +115,7 @@ pub(crate) fn file_from_row(row: &Row<'_>, offset: usize) -> rusqlite::Result<Li
         id: id as u64,
         source_id: source_id as u64,
         locator,
+        display_name: Some(display_name).filter(|name| !name.is_empty()),
         folder,
         metadata: FileMetadata {
             size_bytes: size_bytes.max(0) as u64,
@@ -247,7 +249,7 @@ pub(super) fn validate_source_input(input: &SourceInput) -> Result<(), StorageEr
     validate_source_parts(input.kind, &input.address, &input.options)
 }
 
-pub(super) fn trim_scans(conn: &Connection, source_id: i64) -> rusqlite::Result<()> {
+pub(crate) fn trim_scans(conn: &Connection, source_id: i64) -> rusqlite::Result<()> {
     conn.execute(
         "DELETE FROM scans
          WHERE source_id = ?1 AND id NOT IN (

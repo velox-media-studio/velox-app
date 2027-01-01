@@ -159,6 +159,45 @@ pub fn video_path(folder: &str, item_id: &str, version: &MediaVersion) -> String
     join(folder, &file)
 }
 
+/// One playable version of an item, as a library import stores it.
+pub struct LibraryVersion<'a> {
+    pub path: String,
+    /// The name to show instead of the path.
+    pub name: String,
+    pub version: &'a MediaVersion,
+    /// Stream index and path of each external subtitle.
+    pub subtitles: Vec<(i32, String)>,
+}
+
+/// The folder under a library, and under a series and season, for these ids.
+pub fn library_folder(ids: &[&str]) -> String {
+    ids.iter()
+        .fold(String::new(), |folder, id| join(&folder, &encode_id(id)))
+}
+
+/// The versions of a movie or episode in `folder`, with the paths and names
+/// browsing gives them. Discs are left out.
+pub fn library_versions<'a>(folder: &str, item: &'a MediaItem) -> Vec<LibraryVersion<'a>> {
+    let entries = item_entries(folder, item);
+    item.versions
+        .iter()
+        .filter(|version| !version.disc)
+        .filter_map(|version| {
+            let path = video_path(folder, &item.id, version);
+            let video = entries.iter().find(|entry| entry.path == path)?;
+            Some(LibraryVersion {
+                subtitles: subtitle_files(folder, video, version)
+                    .into_iter()
+                    .map(|subtitle| (subtitle.stream_index, subtitle.path))
+                    .collect(),
+                name: video.name.clone(),
+                path,
+                version,
+            })
+        })
+        .collect()
+}
+
 /// A server title made fit to be a file name.
 pub(crate) fn display_name(title: &str) -> String {
     let mut clean: String = title

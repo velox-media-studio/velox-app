@@ -10,9 +10,10 @@ use crate::parse::{
 use crate::types::{
     ms_to_ticks, AllItemsPage, ClientOptions, ImageType, ItemPage, ItemQuery, LibraryPage,
     MediaItem, MediaKind, MediaSort, MediaTrack, MediaVersion, PlaybackDelivery, PlaybackMode,
-    PlaybackPlan, PlaybackReport, PlaybackRequest, QuickConnectChallenge, QuickConnectStatus,
-    RequestSpec, ServerCapabilities, ServerInfo, Session, SortOrder, SubtitleRequest, TrackKind,
-    TranscodeOptions, UnavailableSubtitle, DEFAULT_PAGE_SIZE, JELLYFIN_MIN_VERSION,
+    PlaybackPlan, PlaybackReport, PlaybackRequest, QueryDetail, QuickConnectChallenge,
+    QuickConnectStatus, RequestSpec, ServerCapabilities, ServerInfo, Session, SortOrder,
+    SubtitleRequest, TrackKind, TranscodeOptions, UnavailableSubtitle, DEFAULT_PAGE_SIZE,
+    JELLYFIN_MIN_VERSION,
 };
 use crate::url_util::{
     address_changed, address_plan, endpoint_url, join_base_path, normalized_base_string,
@@ -41,6 +42,8 @@ const DIRECT_CONTAINERS: &str = "mkv,mp4,m4v,mov,avi,wmv,flv,ts,m2ts,mts,webm,mp
 const DIRECT_VIDEO_CODECS: &str = "h264,hevc,h265,av1,vp8,vp9,mpeg2video,mpeg4,msmpeg4v3,wmv3,wmv2,vc1,flv1,theora,prores,dnxhd,rawvideo";
 const DIRECT_AUDIO_CODECS: &str = "aac,ac3,eac3,dts,dtshd,truehd,flac,mp3,mp2,opus,vorbis,wma,wmapro,alac,pcm_s16le,pcm_s24le,pcm_s32le,pcm_f32le,pcm_bluray,pcm_dvd";
 const LIST_FIELDS: &str = "Overview,MediaSources,MediaStreams,Chapters";
+const LIBRARY_FIELDS: &str = "Overview,MediaSources,MediaStreams,ProviderIds,People,Genres,\
+PremiereDate,DateCreated,OriginalTitle,CommunityRating,ProductionYear";
 
 const GRAPHICAL_SUBTITLE_FORMATS: &[&str] = &[
     "pgs",
@@ -1099,6 +1102,28 @@ fn graphical_subtitle_format(codec: Option<&str>) -> Option<&'static str> {
     }
 }
 
+/// Seconds since 1970 as the UTC date and time both servers read.
+fn date_time(epoch_sec: i64) -> String {
+    let days = epoch_sec.div_euclid(86_400);
+    let seconds = epoch_sec.rem_euclid(86_400);
+    // The Gregorian date of a day number.
+    let shifted = days + 719_468;
+    let era = shifted.div_euclid(146_097);
+    let of_era = shifted - era * 146_097;
+    let year_of_era = (of_era - of_era / 1460 + of_era / 36_524 - of_era / 146_096) / 365;
+    let of_year = of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
+    let shifted_month = (5 * of_year + 2) / 153;
+    let day = of_year - (153 * shifted_month + 2) / 5 + 1;
+    let month = (shifted_month + 2) % 12 + 1;
+    let year = year_of_era + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        seconds / 3600,
+        seconds % 3600 / 60,
+        seconds % 60
+    )
+}
+
 fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)> {
     let mut pairs = Vec::new();
     if query.start_index > 0 {
@@ -1153,9 +1178,21 @@ fn item_query_pairs(backend: Backend, query: &ItemQuery) -> Vec<(String, String)
             ));
         }
     }
-    pairs.push(("fields".to_string(), LIST_FIELDS.to_string()));
-    pairs.push(("enableUserData".to_string(), "true".to_string()));
-    pairs.push(("enableImages".to_string(), "true".to_string()));
+    if let Some(since) = query.min_date_saved_epoch_sec {
+        pairs.push(("minDateLastSaved".to_string(), date_time(since)));
+    }
+    let (fields, extras) = match query.detail {
+        QueryDetail::Browse => (LIST_FIELDS, true),
+        QueryDetail::Library | QueryDetail::LibraryNoPeople => (LIBRARY_FIELDS, true),
+        QueryDetail::IdsOnly => ("", false),
+    };
+    let fields = match query.detail {
+        QueryDetail::LibraryNoPeople => fields.replace("People,", ""),
+        _ => fields.to_string(),
+    };
+    pairs.push(("fields".to_string(), fields));
+    pairs.push(("enableUserData".to_string(), extras.to_string()));
+    pairs.push(("enableImages".to_string(), extras.to_string()));
     let _ = backend;
     pairs
 }

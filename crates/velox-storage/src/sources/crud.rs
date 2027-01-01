@@ -175,6 +175,7 @@ impl VeloxDatabase {
             "DELETE FROM images WHERE source_id = ?1",
             params![source_id as i64],
         )?;
+        crate::media::revert_server_metadata(&tx, source_id)?;
         let mark = || -> Result<(), StorageError> {
             tx.execute(
                 "UPDATE sources

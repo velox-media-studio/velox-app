@@ -89,6 +89,8 @@ pub struct SourceManagerConfig {
     pub connect_timeout: Duration,
     /// Timeout for a single check operation.
     pub check_timeout: Duration,
+    /// Timeout for one request to a media server.
+    pub server_request_timeout: Duration,
 }
 
 impl Default for SourceManagerConfig {
@@ -97,6 +99,7 @@ impl Default for SourceManagerConfig {
             cache_dir: None,
             connect_timeout: Duration::from_secs(20),
             check_timeout: Duration::from_secs(20),
+            server_request_timeout: Duration::from_secs(30),
         }
     }
 }

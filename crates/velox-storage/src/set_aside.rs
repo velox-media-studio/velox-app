@@ -17,9 +17,10 @@ const MARK: &str = ".set-aside-";
 const KEPT: usize = 2;
 const SIDE_FILES: [&str; 3] = ["", "-wal", "-shm"];
 
-/// Replaces the database at `path` when it is at version 1 but was not built
-/// from the released statements. A released database, and one at any later
-/// version, is left alone.
+/// Replaces the database at `path` when it was built by an earlier development
+/// build: version 1 not from the released statements, or version 2 not from the
+/// current ones. A released database, and one at any later version, is left
+/// alone.
 pub(crate) fn set_aside_if_stale(path: &Path) -> Result<(), StorageError> {
     if !path.is_file() || !is_stale(&connect(path)?)? {
         return Ok(());
@@ -72,7 +73,8 @@ fn connect(path: &Path) -> Result<Connection, StorageError> {
 fn is_stale(connection: &Connection) -> Result<bool, StorageError> {
     let version: i64 = connection.query_row("PRAGMA user_version", [], |row| row.get(0))?;
     let built: i32 = connection.query_row("PRAGMA application_id", [], |row| row.get(0))?;
-    Ok(version == 1 && built != schema::RELEASED_V1_FINGERPRINT)
+    Ok((version == 1 && built != schema::RELEASED_V1_FINGERPRINT)
+        || (version == 2 && built != schema::UNRELEASED_V2_FINGERPRINT))
 }
 
 /// Takes the database for this process alone, or returns `None` if it is no
