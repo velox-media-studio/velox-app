@@ -129,6 +129,23 @@ struct PlaybackPacingTests {
         #expect(PlaybackRecordRules.bitDepth(pixelFormat: nil) == nil)
     }
 
+    @Test("A line keeps the connections and what trying another gave")
+    func connections() throws {
+        var link = LinkRecord()
+        link.speed = 700_000
+        link.lanes = 2
+        link.laneSpeeds = [350_000, 350_000]
+        link.trialBefore = 350_000
+        link.trialAfter = 700_000
+        link.rttMs = 45
+        link.waitedMs = 4_000
+        var line = PlaybackRecordLine()
+        line.link = link
+        let data = try JSONEncoder().encode(line)
+        #expect(try JSONDecoder().decode(PlaybackRecordLine.self, from: data).link == link)
+        #expect(!link.sawActivity)
+    }
+
     @Test("The file starts over when it is full")
     func rotation() throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).jsonl")

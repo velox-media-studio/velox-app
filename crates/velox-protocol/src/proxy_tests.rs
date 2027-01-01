@@ -25,6 +25,10 @@ impl MediaSource for MemorySource {
         None
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<crate::LinkState>> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.0.len() as u64
     }
@@ -379,6 +383,10 @@ mod delivery_tests {
         }
 
         fn silence_limit(&self) -> Option<std::time::Duration> {
+            None
+        }
+
+        fn parallel_link(&self) -> Option<std::sync::Arc<crate::LinkState>> {
             None
         }
 

@@ -1,4 +1,5 @@
 use crate::error::{ErrorCategory, ProtocolError};
+use crate::link::{Demand, LinkReport};
 use crate::lock;
 use crate::source::{BoxFuture, MediaSource};
 use bytes::Bytes;
@@ -20,6 +21,12 @@ const TRACKED_RUNS: usize = 4;
 /// The window holds about this much of what the source has been delivering.
 const WINDOW_SPAN: Duration = Duration::from_secs(1);
 const SPEED_SPAN: Duration = Duration::from_secs(2);
+/// How much time spent reading the reported speed looks back on.
+const BUSY_SPAN: Duration = Duration::from_secs(4);
+/// Least of it before there is a speed to report.
+const BUSY_LEAST: Duration = Duration::from_millis(300);
+/// Chunks the window holds at least for each of several connections.
+const CHUNKS_PER_LANE: u64 = 3;
 /// A single read may wait this many silence limits while other reads deliver.
 const CEILING_FACTOR: u32 = 4;
 
@@ -122,6 +129,11 @@ pub struct ReadStats {
     pub reconnects: u64,
     /// Time spent reconnecting, in milliseconds.
     pub reconnect_ms: u64,
+    /// Bytes per second while reads were outstanding, lately; zero while
+    /// unknown.
+    pub speed: u64,
+    /// The connections of a source that can use several; zeros otherwise.
+    pub link: LinkReport,
 }
 
 impl ReadStats {
@@ -134,6 +146,11 @@ impl ReadStats {
         self.slowest_ms = self.slowest_ms.max(other.slowest_ms);
         self.reconnects += other.reconnects;
         self.reconnect_ms += other.reconnect_ms;
+        // A video and what is read beside it share the link.
+        self.speed = self.speed.max(other.speed);
+        if (other.link.lanes, other.link.rtt_ms) > (self.link.lanes, self.link.rtt_ms) {
+            self.link = other.link;
+        }
     }
 }
 
@@ -152,6 +169,14 @@ struct Meter {
     since: Instant,
     last: Instant,
     done: VecDeque<(Instant, usize)>,
+    /// Reads outstanding, and a clock that only runs while there are any: a
+    /// reader that has enough does not make the source look slow.
+    outstanding: usize,
+    busy: Duration,
+    busy_from: Instant,
+    /// Deliveries by that clock.
+    busy_done: VecDeque<(Duration, usize)>,
+    rate: u64,
 }
 
 impl Meter {
@@ -161,15 +186,44 @@ impl Meter {
             since: now,
             last: now,
             done: VecDeque::new(),
+            outstanding: 0,
+            busy: Duration::ZERO,
+            busy_from: now,
+            busy_done: VecDeque::new(),
+            rate: 0,
+        }
+    }
+
+    fn busy_now(&self, now: Instant) -> Duration {
+        match self.outstanding {
+            0 => self.busy,
+            _ => self.busy + now.duration_since(self.busy_from),
         }
     }
 
     fn started_reading(&mut self) {
         let now = Instant::now();
+        if self.outstanding == 0 {
+            self.busy_from = now;
+        }
+        self.outstanding += 1;
         self.forget(now);
         if self.done.is_empty() {
             self.since = now;
         }
+    }
+
+    /// Every read that started ends here, whatever became of it.
+    fn stopped_reading(&mut self) {
+        let now = Instant::now();
+        self.busy = self.busy_now(now);
+        self.busy_from = now;
+        self.outstanding = self.outstanding.saturating_sub(1);
+    }
+
+    /// Bytes per second of reading lately, zero while unknown.
+    fn rate(&self) -> u64 {
+        self.rate
     }
 
     fn delivered(&mut self, bytes: usize) {
@@ -177,6 +231,17 @@ impl Meter {
         self.last = now;
         self.done.push_back((now, bytes));
         self.forget(now);
+        let busy = self.busy_now(now);
+        self.busy_done.push_back((busy, bytes));
+        let from = busy.saturating_sub(BUSY_SPAN);
+        while self.busy_done.front().is_some_and(|(at, _)| *at < from) {
+            self.busy_done.pop_front();
+        }
+        let span = busy.min(BUSY_SPAN);
+        if span >= BUSY_LEAST {
+            let bytes: usize = self.busy_done.iter().map(|(_, bytes)| bytes).sum();
+            self.rate = (bytes as f64 / span.as_secs_f64()) as u64;
+        }
     }
 
     fn forget(&mut self, now: Instant) {
@@ -623,7 +688,10 @@ impl ReadAheadBuffer {
     pub fn stats(&self) -> ReadStats {
         let counters = &self.inner.counters;
         let (reconnects, spent) = self.inner.source.reconnects();
+        let link = self.inner.source.parallel_link();
         ReadStats {
+            speed: lock(&self.inner.meter).rate(),
+            link: link.map(|link| link.report()).unwrap_or_default(),
             bytes_read: counters.bytes_read.load(Ordering::Relaxed),
             requests: counters.requests.load(Ordering::Relaxed),
             timeouts: counters.timeouts.load(Ordering::Relaxed),
@@ -631,6 +699,19 @@ impl ReadAheadBuffer {
             slowest_ms: counters.slowest_ms.swap(0, Ordering::Relaxed),
             reconnects,
             reconnect_ms: spent.as_millis() as u64,
+        }
+    }
+
+    /// Bytes per second of reading lately, zero while unknown.
+    pub fn speed(&self) -> u64 {
+        lock(&self.inner.meter).rate()
+    }
+
+    /// Tells a source that can read over several connections how badly its
+    /// data is wanted.
+    pub fn set_demand(&self, demand: Demand) {
+        if let Some(link) = self.inner.source.parallel_link() {
+            link.set_demand(demand);
         }
     }
 
@@ -756,7 +837,18 @@ impl ReadAheadBuffer {
             .prefetch_chunks
             .min(inner.source.max_parallel_reads())
             .min(inner.config.max_cached_bytes / chunk_size / 2) as u64;
-        (1u64 << (length - 1).min(16)).min(fill.max(2)).min(limit)
+        let ramp = 1u64 << (length - 1).min(16);
+        let lanes = inner.source.parallel_link().map_or(0, |link| link.lanes());
+        let window = match lanes {
+            0 | 1 => ramp.min(fill.max(2)),
+            // Chunks arriving late must not shrink the window below what keeps
+            // several connections busy.
+            lanes => {
+                let floor = lanes as u64 * CHUNKS_PER_LANE;
+                ramp.max(floor).min(fill.max(floor))
+            }
+        };
+        window.min(limit)
     }
 
     fn update_window(&self, chunk_idx: u64) {
@@ -1017,6 +1109,7 @@ impl BufferInner {
             }
             _ => {}
         }
+        lock(&self.meter).stopped_reading();
         flight.in_air.store(false, Ordering::SeqCst);
         self.counters
             .slowest_ms

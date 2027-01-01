@@ -150,6 +150,17 @@ nonisolated struct LinkRecord: Codable, Equatable, Sendable {
     var reconnects: UInt64 = 0
     var reconnectMs: UInt64 = 0
     var wastedBytes: UInt64 = 0
+    /// As things stand, not counted since the line before: bytes per second of
+    /// the source and of each connection, and their number.
+    var speed: UInt64 = 0
+    var lanes: UInt32 = 0
+    var laneSpeeds: [UInt64] = []
+    /// The total speed before and after the last extra connection was tried.
+    var trialBefore: UInt64 = 0
+    var trialAfter: UInt64 = 0
+    var rttMs: UInt64 = 0
+    /// How long the last wait for data took to recover.
+    var waitedMs: UInt64 = 0
 
     /// Something was read, waited for or lost.
     var sawActivity: Bool {

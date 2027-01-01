@@ -145,6 +145,13 @@ final class PlaybackRecorder {
             link.wastedBytes = grown[5]
             // The longest since the line before: reading it starts it over.
             link.slowestMs = stats.slowestMs
+            link.speed = stats.speed
+            link.lanes = stats.lanes
+            link.laneSpeeds = stats.laneSpeeds
+            link.trialBefore = stats.trialBefore
+            link.trialAfter = stats.trialAfter
+            link.rttMs = stats.rttMs
+            link.waitedMs = stats.waitedMs
             guard moving || link.sawActivity else { return }
             line.link = link
             for name in PlaybackRecordRules.properties {

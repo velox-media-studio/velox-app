@@ -160,6 +160,10 @@ impl MediaSource for FakeSource {
         None
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
+        None
+    }
+
     fn content_length(&self) -> u64 {
         self.data.len() as u64
     }
@@ -1138,6 +1142,10 @@ impl MediaSource for ProgressThenErrorSource {
     }
 
     fn silence_limit(&self) -> Option<std::time::Duration> {
+        None
+    }
+
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
         None
     }
 

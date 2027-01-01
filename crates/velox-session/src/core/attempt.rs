@@ -5,6 +5,7 @@ use super::audio_files::AddedAudio;
 use super::memory::Memory;
 use super::player::{EndRecheck, PendingSeek, Sent};
 use super::props::Mirror;
+use super::refill::{Refill, PLAIN_WAIT_MS};
 use super::subtitles::{Subtitles, Wish};
 use super::waiting::Waiting;
 use super::*;
@@ -226,6 +227,7 @@ pub(super) struct Attempt<R> {
     /// Where the user went and playback did not get; a retry starts there.
     pub wanted_ms: Option<u64>,
     pub waiting: Waiting,
+    pub refill: Refill,
     /// Position notified since the last query was sent; newer than its answer.
     pub heard_position: Option<u64>,
     /// Playback started, so the position is real and may be saved.
@@ -273,6 +275,7 @@ impl<R> Attempt<R> {
             unseen: None,
             wanted_ms: None,
             waiting: Waiting::default(),
+            refill: Refill::default(),
             heard_position: None,
             position_known: false,
             restarted: false,
@@ -953,6 +956,13 @@ impl<R: Clone> SessionCore<R> {
             .and_then(|found| found.rect);
         let video_crop = crop.map(|rect| rect.to_string()).unwrap_or_default();
         self.adjust.sent.insert("video-crop", video_crop.clone());
+        // A file of this device starts at once; one from a network gathers
+        // some data first.
+        let local = match prepared.route {
+            Route::Descriptor(_) => true,
+            Route::Proxy(_) => false,
+            Route::Direct => prepared.url.starts_with("file:") || !prepared.url.contains("://"),
+        };
         let params = Box::new(LoadParams {
             attempt: attempt.id,
             url: prepared.url.clone(),
@@ -980,16 +990,17 @@ impl<R: Clone> SessionCore<R> {
             audio_delay_ms: content.audio_delay_ms,
             subtitle_delay_ms: content.subtitle_delay_ms,
             video_crop,
+            gather_first: !local,
         });
         content.in_player = true;
-        content.local = match prepared.route {
-            Route::Descriptor(_) => true,
-            Route::Proxy(_) => false,
-            Route::Direct => prepared.url.starts_with("file:") || !prepared.url.contains("://"),
-        };
+        content.local = local;
         attempt.url = Some(prepared.url);
         attempt.loaded_with = Some(params.clone());
         self.show_subtitles();
+        // The wait of the last file says nothing about this one.
+        if self.wait_sent != PLAIN_WAIT_MS {
+            self.set_wait(PLAIN_WAIT_MS);
+        }
         let id = self.send(
             PlayerCommand::Load(params),
             Sent::Load {

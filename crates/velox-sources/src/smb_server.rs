@@ -197,6 +197,10 @@ impl MediaSource for TrackedMediaSource {
         self.inner.silence_limit()
     }
 
+    fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
+        self.inner.parallel_link()
+    }
+
     fn content_length(&self) -> u64 {
         self.inner.content_length()
     }
@@ -458,6 +462,10 @@ mod tests {
 
         fn silence_limit(&self) -> Option<std::time::Duration> {
             Some(std::time::Duration::from_secs(33))
+        }
+
+        fn parallel_link(&self) -> Option<std::sync::Arc<velox_protocol::LinkState>> {
+            None
         }
     }
 

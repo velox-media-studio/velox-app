@@ -2,6 +2,7 @@ pub mod buffer;
 pub mod error;
 pub mod fs;
 pub mod http;
+pub mod link;
 pub mod proxy;
 pub mod source;
 pub mod tls;
@@ -15,6 +16,7 @@ pub use fs::{
     path_segments, DirEntries, DirEntry, EntryKind, FileSystem, LocalFileSystem, DEFAULT_LIST_BATCH,
 };
 pub use http::{Auth, HttpClient, HttpConfig, HttpMediaSource, HttpProbe};
+pub use link::{Demand, LanePolicy, LinkReport, LinkState, Step, MAX_LANES};
 pub use proxy::{LocalRangeProxy, ProxyAddrStatus, ProxyError, SourceEnd};
 pub use source::{guess_mime, LocalFileSource, MediaSource};
 pub use webdav::WebDavFileSystem;
