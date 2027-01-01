@@ -136,6 +136,10 @@
   "settings.t.toast.fixFirst": "Corrija o problema acima primeiro",
   "settings.t.toast.folderUsed": "Essa pasta já pertence a outra fonte.",
   "settings.t.toast.offline": "Não foi possível conectar. Verifique a rede primeiro",
+  "settings.t.tracks": "Áudio e legendas",
+  "settings.t.tracks.audio": "Áudio preferido",
+  "settings.t.tracks.original": "Original",
+  "settings.t.tracks.subtitle": "Legendas preferidas",
   "settings.t.username": "Nome de usuário",
   "settings.t.version": "Versão",
   "settings.t.version.value": "{1} ({2})"

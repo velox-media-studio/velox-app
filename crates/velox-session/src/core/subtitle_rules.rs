@@ -15,7 +15,22 @@ pub(crate) struct Facts<'a> {
     pub same_name_without_language: bool,
     pub forced: bool,
     pub default: bool,
+    /// ASS and SSA carry their own styling; plain text formats do not.
+    pub styled: bool,
     pub sort_name: &'a str,
+}
+
+/// The embedded subtitle track the player selected.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Embedded<'a> {
+    pub language: Option<&'a str>,
+    pub styled: bool,
+}
+
+/// Whether a file name or codec name stands for a styled subtitle format.
+pub(crate) fn is_styled(name: &str) -> bool {
+    let kind = name.rsplit('.').next().unwrap_or(name);
+    kind.eq_ignore_ascii_case("ass") || kind.eq_ignore_ascii_case("ssa")
 }
 
 fn companion_rank(
@@ -30,11 +45,17 @@ fn companion_rank(
     }
 }
 
-/// Sort key: preferred languages first, then forced and default tags, then name.
+/// Styling only decides between subtitles once a language is wanted.
+fn styled_wins(facts: Facts<'_>, preferences: &[String]) -> bool {
+    facts.styled && !preferences.is_empty()
+}
+
+/// Sort key: preferred languages first, then forced tags, styling, default
+/// tags and name.
 pub(crate) fn sort_key(
     facts: Facts<'_>,
     preferences: &[String],
-) -> (u8, usize, u8, u8, u8, u8, String) {
+) -> (u8, usize, u8, u8, u8, u8, u8, String) {
     let (ranked, index, quality, fallback) = match companion_rank(
         facts.language,
         facts.same_name_without_language,
@@ -49,22 +70,25 @@ pub(crate) fn sort_key(
         quality,
         fallback,
         facts.forced as u8,
+        (!styled_wins(facts, preferences)) as u8,
         (!facts.default) as u8,
         facts.sort_name.to_string(),
     )
 }
 
 /// Picks the subtitle to select automatically, or `None` to keep what the
-/// player chose. `embedded_language` belongs to the selected embedded track.
+/// player chose. `embedded` is the selected embedded track: it stays when it is
+/// in a wanted language that no file puts earlier, and it is styled where the
+/// file is plain text.
 pub(crate) fn pick_automatic<'a>(
     candidates: impl IntoIterator<Item = (usize, Facts<'a>)>,
-    embedded_language: Option<&str>,
+    embedded: Option<Embedded<'_>>,
     preferences: &[String],
 ) -> Option<usize> {
     let embedded_rank = if preferences.is_empty() {
         None
     } else {
-        language_rank(embedded_language, false, preferences)
+        language_rank(embedded.and_then(|e| e.language), false, preferences)
     };
     candidates
         .into_iter()
@@ -75,10 +99,17 @@ pub(crate) fn pick_automatic<'a>(
                 facts.same_name_without_language,
                 preferences,
             )?;
-            if embedded_rank.is_some_and(|embedded| rank > embedded) {
+            let keeps_styling = !facts.styled
+                && embedded.is_some_and(|track| track.styled)
+                && embedded_rank.is_some_and(|(language, ..)| language <= rank.0);
+            if keeps_styling || embedded_rank.is_some_and(|embedded| rank > embedded) {
                 return None;
             }
-            Some(((rank, !facts.default, facts.sort_name.to_string()), index))
+            let plain = !styled_wins(facts, preferences);
+            Some((
+                (rank, plain, !facts.default, facts.sort_name.to_string()),
+                index,
+            ))
         })
         .min()
         .map(|(_, index)| index)
@@ -105,6 +136,7 @@ impl RemoteCandidate {
             same_name_without_language: self.same_name_without_language,
             forced: self.tags.forced,
             default: self.tags.default,
+            styled: is_styled(&self.sort_name),
             sort_name: &self.sort_name,
         }
     }
@@ -318,4 +350,131 @@ pub(crate) fn nested_dirs(children: &[CompanionEntry], video_filename: &str) -> 
         })
         .map(|entry| entry.path.clone())
         .collect()
+}
+
+#[cfg(test)]
+mod choice_tests {
+    use super::*;
+    use crate::subtitles::normalize_language_preference;
+
+    const SYSTEM: [&str; 2] = ["zh-Hans-SG", "en-SG"];
+
+    fn preferences(values: &[&str]) -> Vec<String> {
+        values.iter().map(|value| value.to_string()).collect()
+    }
+
+    fn file(name: &'static str, language: Option<&'static str>) -> Facts<'static> {
+        Facts {
+            language,
+            same_name_without_language: language.is_none(),
+            forced: false,
+            default: false,
+            styled: is_styled(name),
+            sort_name: name,
+        }
+    }
+
+    fn pick(
+        files: &[Facts<'static>],
+        embedded: Option<(Option<&str>, bool)>,
+        wanted: &[&str],
+    ) -> Option<&'static str> {
+        let candidates = files.iter().enumerate().map(|(i, f)| (i, *f));
+        let embedded = embedded.map(|(language, styled)| Embedded { language, styled });
+        pick_automatic(candidates, embedded, &preferences(wanted)).map(|i| files[i].sort_name)
+    }
+
+    #[test]
+    fn system_language_forms_keep_their_language_and_script() {
+        for (given, wanted) in [
+            ("zh-Hans-SG", "zh-hans"),
+            ("zh-Hans-CN", "zh-hans"),
+            ("zh-CN", "zh-hans"),
+            ("zh_CN.UTF-8", "zh-hans"),
+            ("zh-SG", "zh-hans"),
+            ("zh-Hant-TW", "zh-hant"),
+            ("zh-Hant-CN", "zh-hant"),
+            ("zh-TW", "zh-hant"),
+            ("zh-HK", "zh-hant"),
+            ("zh", "zh"),
+            ("chi", "zh"),
+            ("zho", "zh"),
+            ("jpn", "ja"),
+            ("pt-BR", "pt"),
+            ("en-SG", "en"),
+            ("ca-ES", "ca"),
+            ("id-ID", "id"),
+            ("ind", "id"),
+            ("hi-IN", "hi"),
+            ("hin", "hi"),
+        ] {
+            assert_eq!(normalize_language_preference(given), wanted, "{given}");
+        }
+    }
+
+    #[test]
+    fn a_tagged_file_in_the_system_language_is_picked() {
+        for name in ["movie.chs.ass", "movie.sc.ass"] {
+            let files = [file(name, Some("zh-Hans"))];
+            assert_eq!(pick(&files, None, &SYSTEM), Some(name));
+        }
+        let traditional = [file("movie.cht.ass", Some("zh-Hant"))];
+        assert_eq!(pick(&traditional, None, &SYSTEM), None);
+    }
+
+    #[test]
+    fn a_styled_file_is_preferred_to_plain_text_in_the_same_language() {
+        let mut plain = file("movie.chs.srt", Some("zh-Hans"));
+        plain.default = true;
+        let styled = file("movie.chs.ssa", Some("zh-Hans"));
+        let files = [plain, styled];
+        assert_eq!(pick(&files, None, &SYSTEM), Some("movie.chs.ssa"));
+        let wanted = preferences(&SYSTEM);
+        assert!(sort_key(styled, &wanted) < sort_key(plain, &wanted));
+    }
+
+    #[test]
+    fn a_more_exact_language_still_comes_before_styling() {
+        let files = [
+            file("movie.zh.ass", Some("zh")),
+            file("movie.chs.srt", Some("zh-Hans")),
+        ];
+        assert_eq!(pick(&files, None, &SYSTEM), Some("movie.chs.srt"));
+    }
+
+    #[test]
+    fn a_styled_embedded_track_keeps_its_place_over_plain_text() {
+        let tagged = [file("movie.chs.srt", Some("zh-Hans"))];
+        let same_name = [file("movie.srt", None)];
+        for language in ["zh", "zh-hans"] {
+            let embedded = Some((Some(language), true));
+            assert_eq!(pick(&tagged, embedded, &SYSTEM), None, "{language}");
+            assert_eq!(pick(&same_name, embedded, &SYSTEM), None, "{language}");
+        }
+    }
+
+    #[test]
+    fn an_external_file_wins_when_the_embedded_track_is_no_better() {
+        let plain = [file("movie.chs.srt", Some("zh-Hans"))];
+        let chosen = Some("movie.chs.srt");
+        // Another language, a later one, no tag, and plain embedded text.
+        assert_eq!(pick(&plain, Some((Some("fr"), true)), &SYSTEM), chosen);
+        assert_eq!(pick(&plain, Some((Some("en"), true)), &SYSTEM), chosen);
+        assert_eq!(pick(&plain, Some((None, true)), &SYSTEM), chosen);
+        assert_eq!(pick(&plain, Some((Some("zh"), false)), &SYSTEM), chosen);
+        let styled = [file("movie.chs.ass", Some("zh-Hans"))];
+        let embedded = Some((Some("zh"), true));
+        assert_eq!(pick(&styled, embedded, &SYSTEM), Some("movie.chs.ass"));
+    }
+
+    #[test]
+    fn without_preferences_nothing_changes() {
+        let files = [file("movie.ssa", None), file("movie.srt", None)];
+        assert_eq!(pick(&files, None, &[]), Some("movie.srt"));
+        let plain = [file("movie.srt", None)];
+        assert_eq!(
+            pick(&plain, Some((Some("zh"), true)), &[]),
+            Some("movie.srt")
+        );
+    }
 }

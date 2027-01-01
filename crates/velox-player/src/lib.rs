@@ -4,6 +4,7 @@ pub mod adjust;
 pub mod bridge;
 pub mod config;
 pub mod mpv_c;
+pub mod mpv_log;
 pub mod state;
 
 pub use adjust::{

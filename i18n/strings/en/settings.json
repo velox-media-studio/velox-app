@@ -136,6 +136,10 @@
   "settings.t.toast.fixFirst": "Fix the problem above first",
   "settings.t.toast.folderUsed": "That folder is already another source.",
   "settings.t.toast.offline": "Can't connect. Check the network first",
+  "settings.t.tracks": "Audio and subtitles",
+  "settings.t.tracks.audio": "Preferred audio",
+  "settings.t.tracks.original": "Original",
+  "settings.t.tracks.subtitle": "Preferred subtitles",
   "settings.t.username": "User name",
   "settings.t.version": "Version",
   "settings.t.version.value": "{1} ({2})"

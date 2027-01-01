@@ -136,6 +136,68 @@ final class ScrubPicturePreference {
     }
 }
 
+// MARK: - Preferred tracks
+
+/// The audio and subtitle languages a video opens with. Remembered across
+/// launches.
+@MainActor
+@Observable
+final class TrackLanguagePreference {
+    static let audioKey = "preferredAudioLanguage"
+    static let subtitleKey = "preferredSubtitleLanguage"
+    /// What can be chosen, each under its own name, the same in every language.
+    nonisolated static let languages: [(code: String, name: String)] = [
+        ("zh-Hans", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"), ("ja", "日本語"),
+        ("ko", "한국어"), ("fr", "Français"), ("de", "Deutsch"), ("es", "Español"),
+        ("pt", "Português"), ("it", "Italiano"), ("ru", "Русский"), ("th", "ไทย"),
+        ("vi", "Tiếng Việt"), ("id", "Bahasa Indonesia"), ("ar", "العربية"), ("hi", "हिन्दी"),
+    ]
+
+    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored private let system: () -> [String]
+    @ObservationIgnored var onChange: (() -> Void)?
+
+    /// `nil` leaves the choice to the file.
+    var audio: String? {
+        didSet { save(audio, Self.audioKey) }
+    }
+
+    /// `nil` follows the system.
+    var subtitle: String? {
+        didSet { save(subtitle, Self.subtitleKey) }
+    }
+
+    init(defaults: UserDefaults = .standard, system: @escaping () -> [String] = { Locale.preferredLanguages }) {
+        self.defaults = defaults
+        self.system = system
+        audio = defaults.string(forKey: Self.audioKey)
+        subtitle = defaults.string(forKey: Self.subtitleKey)
+    }
+
+    /// Empty for the file's own default track.
+    var audioList: [String] {
+        audio.map { Self.unique([$0] + system()) } ?? []
+    }
+
+    var subtitleList: [String] {
+        Self.unique((subtitle.map { [$0] } ?? []) + system())
+    }
+
+    nonisolated static func name(of code: String) -> String {
+        languages.first { $0.code == code }?.name ?? code
+    }
+
+    private static func unique(_ codes: [String]) -> [String] {
+        var seen: Set<String> = []
+        return codes.filter { seen.insert($0).inserted }
+    }
+
+    private func save(_ code: String?, _ key: String) {
+        defaults.set(code, forKey: key)
+        onChange?()
+    }
+}
+
 // MARK: - Source problems
 
 /// What is wrong with a source, and so which button fixes it.
