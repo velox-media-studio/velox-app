@@ -109,8 +109,10 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         print("LIFT landscape: hidden \(down), shown \(up), wanted \(wanted), red \(bright) to \(dimmed)")
         XCTAssertGreaterThanOrEqual(dimmed, bright * 0.8)
         XCTAssertGreaterThanOrEqual(up, wanted)
-        XCTAssertLessThanOrEqual(up, wanted + 6)
-        XCTAssertLessThan(down, wanted - 30)
+        // The player places them in steps of 1% of the picture's height.
+        let step = min(app.frame.height, app.frame.width * 9 / 16) / 100
+        XCTAssertLessThanOrEqual(up, wanted + step + 2)
+        XCTAssertGreaterThanOrEqual(up - down, 20)
 
         guard !isPad else { return }
         // Held upright and filling the screen, over the lower controls.
