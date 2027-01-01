@@ -837,22 +837,145 @@ pub(crate) fn fingerprint() -> i32 {
     hash as i32
 }
 
-/// Applies the schema. Before the first release there are no published databases
-/// to upgrade, so schema changes are made directly in version 1.
-pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
+/// One transactional schema migration step.
+pub(crate) struct MigrationStep {
+    pub(crate) version: i64,
+    pub(crate) apply: fn(&rusqlite::Transaction<'_>) -> Result<(), StorageError>,
+}
+
+fn apply_v1(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
+    tx.execute_batch(&migration_v1())?;
+    tx.pragma_update(None, "application_id", fingerprint())?;
+    Ok(())
+}
+
+const MIGRATIONS: &[MigrationStep] = &[MigrationStep {
+    version: 1,
+    apply: apply_v1,
+}];
+
+/// Applies all pending migration steps up to `current_version`, each inside its
+/// own transaction so partial upgrades are never persisted.
+pub(crate) fn apply_migrations(
+    conn: &mut Connection,
+    steps: &[MigrationStep],
+    current_version: i64,
+) -> Result<(), StorageError> {
     let version: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
-    if version > CURRENT_SCHEMA_VERSION {
+    if version > current_version {
         return Err(StorageError::UnsupportedSchemaVersion {
             found: version,
-            supported: CURRENT_SCHEMA_VERSION,
+            supported: current_version,
         });
     }
-    if version < 1 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(&migration_v1())?;
-        tx.pragma_update(None, "user_version", 1)?;
-        tx.pragma_update(None, "application_id", fingerprint())?;
-        tx.commit()?;
+    for step in steps {
+        if step.version > version && step.version <= current_version {
+            let tx = conn.transaction()?;
+            (step.apply)(&tx)?;
+            tx.pragma_update(None, "user_version", step.version)?;
+            tx.commit()?;
+        }
     }
     Ok(())
+}
+
+/// Applies the schema. Before the first release there are no published databases
+/// to upgrade, so schema changes are made directly in version 1; once 1.0 ships,
+/// set `UNRELEASED = false` and append new [`MigrationStep`] entries to [`MIGRATIONS`].
+pub(crate) fn migrate(conn: &mut Connection) -> Result<(), StorageError> {
+    apply_migrations(conn, MIGRATIONS, CURRENT_SCHEMA_VERSION)
+}
+
+#[cfg(test)]
+mod migration_tests {
+    use super::*;
+
+    #[test]
+    fn incremental_migration_upgrades_v1_to_v2_and_preserves_rows() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrate(&mut conn).expect("v1 init");
+        conn.execute(
+            "INSERT INTO settings (key, value, updated_at_epoch_sec) VALUES ('lang', 'zh-CN', 42)",
+            [],
+        )
+        .expect("seed setting");
+
+        fn apply_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
+            tx.execute_batch(
+                "CREATE TABLE migration_probe (id INTEGER PRIMARY KEY, label TEXT NOT NULL);",
+            )?;
+            Ok(())
+        }
+
+        let steps = [
+            MigrationStep {
+                version: 1,
+                apply: apply_v1,
+            },
+            MigrationStep {
+                version: 2,
+                apply: apply_v2,
+            },
+        ];
+        apply_migrations(&mut conn, &steps, 2).expect("v1 -> v2 upgrade");
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("user_version");
+        assert_eq!(version, 2);
+
+        let lang: String = conn
+            .query_row("SELECT value FROM settings WHERE key = 'lang'", [], |row| {
+                row.get(0)
+            })
+            .expect("preserved row");
+        assert_eq!(lang, "zh-CN");
+
+        // Running migrate against a v2 database with CURRENT_SCHEMA_VERSION == 1 fails cleanly.
+        assert!(matches!(
+            migrate(&mut conn),
+            Err(StorageError::UnsupportedSchemaVersion {
+                found: 2,
+                supported: 1
+            })
+        ));
+    }
+
+    #[test]
+    fn failed_migration_step_rolls_back_user_version_and_ddl() {
+        let mut conn = Connection::open_in_memory().expect("in-memory db");
+        migrate(&mut conn).expect("v1 init");
+
+        fn failing_v2(tx: &rusqlite::Transaction<'_>) -> Result<(), StorageError> {
+            tx.execute_batch("CREATE TABLE half_applied (id INTEGER PRIMARY KEY);")?;
+            Err(StorageError::InvalidState(
+                "simulated upgrade failure".into(),
+            ))
+        }
+
+        let steps = [
+            MigrationStep {
+                version: 1,
+                apply: apply_v1,
+            },
+            MigrationStep {
+                version: 2,
+                apply: failing_v2,
+            },
+        ];
+        assert!(apply_migrations(&mut conn, &steps, 2).is_err());
+
+        let version: i64 = conn
+            .query_row("PRAGMA user_version", [], |row| row.get(0))
+            .expect("user_version");
+        assert_eq!(version, 1);
+
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = 'half_applied'",
+                [],
+                |row| row.get(0),
+            )
+            .expect("table check");
+        assert_eq!(exists, 0);
+    }
 }
