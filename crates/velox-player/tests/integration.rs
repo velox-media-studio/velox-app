@@ -2,7 +2,8 @@ use velox_player::adjust::{
     placed_properties, PictureSettings, SubtitlePlacement, SubtitleStyle, VideoFit,
 };
 use velox_player::config::{
-    platform_defaults, AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform,
+    platform_defaults, subtitle_font, AudioOutputMode, HwDecodeMode, PlayerConfig, PlayerPlatform,
+    SubtitleConfig, SubtitleFont,
 };
 use velox_player::state::*;
 
@@ -214,7 +215,13 @@ fn subtitle_placement_is_merged_with_the_picture_and_the_style() {
             scale_percent,
             ..Default::default()
         };
-        let properties = placed_properties(&picture, &style, placement, "font", graphic);
+        let properties = placed_properties(
+            &picture,
+            &style,
+            placement,
+            &SubtitleFont::named("font"),
+            graphic,
+        );
         let mut found = properties.iter().filter(|(n, _)| *n == name);
         let value = found.next().map(|(_, v)| v.clone()).unwrap();
         assert!(found.next().is_none(), "{name} is set twice");
@@ -261,7 +268,13 @@ fn the_picture_can_stay_on_top_with_the_subtitles_on_it() {
             ..Default::default()
         };
         let style = SubtitleStyle::default();
-        let properties = placed_properties(&picture, &style, placement, "font", false);
+        let properties = placed_properties(
+            &picture,
+            &style,
+            placement,
+            &SubtitleFont::named("font"),
+            false,
+        );
         ["video-align-y", "sub-use-margins", "sub-ass-force-margins"].map(|name| {
             let mut found = properties.iter().filter(|(n, _)| *n == name);
             let value = found.next().map(|(_, v)| v.clone()).unwrap();
@@ -287,7 +300,13 @@ fn controls_lift_subtitles_without_lowering_the_users_position() {
             ..Default::default()
         };
         let picture = PictureSettings::default();
-        let properties = placed_properties(&picture, &style, placement, "font", false);
+        let properties = placed_properties(
+            &picture,
+            &style,
+            placement,
+            &SubtitleFont::named("font"),
+            false,
+        );
         let mut found = properties.iter().filter(|(n, _)| *n == "sub-pos");
         let value = found.next().map(|(_, v)| v.clone()).unwrap();
         assert!(found.next().is_none(), "sub-pos is set twice");
@@ -423,4 +442,92 @@ fn preferring_metal_changes_only_the_apple_graphics_options() {
         cfg.prefer_metal = true;
         assert_eq!(cfg.to_mpv_options(), plain);
     }
+}
+
+#[test]
+fn the_apple_subtitle_font_follows_the_language() {
+    let config = SubtitleConfig::default();
+    let font = |platform, language| subtitle_font(platform, &config, language);
+    for platform in [
+        PlayerPlatform::Ios,
+        PlayerPlatform::Macos,
+        PlayerPlatform::Tvos,
+    ] {
+        for language in [
+            "zh",
+            "zh-hans",
+            "zh-Hant-TW",
+            "chi",
+            "yue",
+            "ja",
+            "jpn",
+            "ko",
+        ] {
+            assert_eq!(
+                font(platform, Some(language)),
+                SubtitleFont::named("PingFang SC"),
+                "{language}"
+            );
+        }
+        for language in ["es", "fr", "ru", "el", "en", "vi"] {
+            let chosen = font(platform, Some(language));
+            assert_eq!(chosen.family, "Helvetica Neue", "{language}");
+        }
+        assert_eq!(font(platform, None), SubtitleFont::named("PingFang SC"));
+    }
+    for platform in [
+        PlayerPlatform::Android,
+        PlayerPlatform::Windows,
+        PlayerPlatform::Linux,
+        PlayerPlatform::HarmonyOs,
+    ] {
+        assert_eq!(
+            font(platform, Some("es")),
+            SubtitleFont::named("PingFang SC")
+        );
+    }
+}
+
+#[test]
+fn an_unknown_language_follows_the_first_preference_and_a_chosen_font_stays() {
+    let mut config = SubtitleConfig {
+        preferred_languages: vec!["pl-PL".into(), "ja".into()],
+        ..Default::default()
+    };
+    let font = |config: &SubtitleConfig, language| {
+        subtitle_font(PlayerPlatform::Ios, config, language).family
+    };
+    assert_eq!(font(&config, None), "Helvetica Neue");
+    assert_eq!(font(&config, Some("ja")), "PingFang SC");
+    config.preferred_languages = vec!["zh-Hans-CN".into(), "fr".into()];
+    assert_eq!(font(&config, None), "PingFang SC");
+    assert_eq!(font(&config, Some("fr")), "Helvetica Neue");
+    config.font_family = "Courier New".into();
+    assert_eq!(font(&config, Some("fr")), "Courier New");
+}
+
+#[test]
+fn the_font_factor_leaves_a_chosen_font_and_pictures_alone() {
+    let default = SubtitleFont {
+        family: "Default".into(),
+        scale: 1.2,
+    };
+    let sent = |style: &SubtitleStyle, graphic| {
+        placed_properties(
+            &PictureSettings::default(),
+            style,
+            SubtitlePlacement::default(),
+            &default,
+            graphic,
+        )
+        .into_iter()
+        .filter(|(name, _)| matches!(*name, "sub-font" | "sub-scale"))
+        .map(|(_, value)| value)
+        .collect::<Vec<_>>()
+    };
+    let mut style = SubtitleStyle::default();
+    assert_eq!(sent(&style, false), ["Default", "1.20"]);
+    assert_eq!(sent(&style, true), ["Default", "1.00"]);
+    style.font = Some("Chosen".into());
+    assert_eq!(sent(&style, false), ["Chosen", "1.00"]);
 }
