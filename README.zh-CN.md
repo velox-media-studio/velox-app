@@ -48,8 +48,11 @@ Velox 是一个离线优先的跨平台媒体播放器：Rust 核心，各平台
 | `crates/velox-core` | 纯 Rust 应用编排层（运行时、扫描调度、图片/探测队列、播放与列表解析） |
 | `crates/velox-ffi` | 基于 `velox-core` 给 Swift 和 Kotlin 用的薄 UniFFI 绑定 |
 | `crates/velox-test-support` | 测试用的假文件系统、假 HTTP 和 TMDB 服务 |
-| [`apps/android/`](apps/android/README.md) | Android 手机和平板的 Jetpack Compose App（无 Gradle） |
-| [`apps/apple/`](apps/apple/README.md) | iPhone、iPad、Mac 的 SwiftUI App |
+| [`apps/apple/`](apps/apple/README.md) | iPhone、iPad、Mac 的 SwiftUI App，含 Apple TV 壳（[`apps/apple/TV/`](apps/apple/TV/README.md)） |
+| [`apps/android/`](apps/android/README.md) | Android 手机和平板的 Jetpack Compose App（无 Gradle），含 Android TV 壳（[`apps/android/tv/`](apps/android/tv/README.md)） |
+| [`apps/windows/`](apps/windows/README.md) | Windows 原生壳（WinUI 3 + D3D11 `SwapChainPanel` HDR 合成） |
+| [`apps/linux/`](apps/linux/README.md) | Linux 原生壳（GTK4 + Libadwaita / `gtk4-rs` + Wayland HDR subsurface） |
+| [`apps/harmonyos/`](apps/harmonyos/README.md) | 鸿蒙 HarmonyOS NEXT 原生壳（ArkUI / ArkTS + `XComponent` `OHNativeWindow` HDR） |
 
 数据按这样送到播放器：
 

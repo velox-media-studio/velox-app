@@ -48,8 +48,11 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | `crates/velox-core` | Pure-Rust application orchestration (runtime, scan queue, artwork/probe scheduling, playback/queue resolution) |
 | `crates/velox-ffi` | Thin UniFFI bindings for Swift and Kotlin over `velox-core` |
 | `crates/velox-test-support` | Fake file system, HTTP and TMDB servers for tests |
-| [`apps/android/`](apps/android/README.md) | Jetpack Compose app for Android phones and tablets (no Gradle; built with `apps/android/build.py`) |
-| [`apps/apple/`](apps/apple/README.md) | SwiftUI app for iPhone, iPad and Mac |
+| [`apps/apple/`](apps/apple/README.md) | SwiftUI app for iPhone, iPad, Mac, and Apple TV shell ([`apps/apple/TV/`](apps/apple/TV/README.md)) |
+| [`apps/android/`](apps/android/README.md) | Jetpack Compose app for Android phones, tablets, and Android TV shell ([`apps/android/tv/`](apps/android/tv/README.md)) (no Gradle; built with `apps/android/build.py`) |
+| [`apps/windows/`](apps/windows/README.md) | WinUI 3 native shell for Windows (D3D11 `SwapChainPanel` HDR composition) |
+| [`apps/linux/`](apps/linux/README.md) | GTK4 + Libadwaita (`gtk4-rs`) native shell for Linux (Wayland HDR subsurface / X11 fallback) |
+| [`apps/harmonyos/`](apps/harmonyos/README.md) | ArkUI / ArkTS native shell for HarmonyOS NEXT (`XComponent` `OHNativeWindow` HDR) |
 
 How data reaches the player:
 

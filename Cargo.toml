@@ -20,6 +20,7 @@ members = [
     "crates/velox-preview",
     "crates/uniffi-bindgen",
 ]
+exclude = ["apps/linux"]
 
 [workspace.package]
 version = "0.1.0"
