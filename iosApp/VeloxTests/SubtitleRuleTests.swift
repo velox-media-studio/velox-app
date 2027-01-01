@@ -133,8 +133,9 @@ struct SubtitleRuleTests {
             for above in stride(from: foot, through: foot + 70, by: 5) {
                 #expect(dark(stops, above, height) <= 0.2)
             }
-            #expect(dark(stops, bar, height) >= 0.5)
-            #expect(dark(stops, times, height) >= 0.55)
+            #expect(dark(stops, bar, height) >= 0.35)
+            #expect(dark(stops, times, height) >= 0.48)
+            noEdge(stops, height: height)
             #expect(stops.last?.opacity == SubtitleShade.plain(layout).last?.opacity)
             darkens(stops)
         }
@@ -145,9 +146,22 @@ struct SubtitleRuleTests {
         let stops = SubtitleShade.stops(height: height, foot: foot, layout: .upright)
         #expect(dark(stops, foot, height) <= 0.2)
         #expect(dark(stops, foot + 70, height) <= 0.2)
-        #expect(dark(stops, foot - 36, height) >= 0.69)
+        #expect(dark(stops, foot - 36, height) >= 0.35)
+        #expect(dark(stops, foot - 90, height) >= 0.68)
+        noEdge(stops, height: height)
         #expect(stops.last?.opacity == 0.88)
         darkens(stops)
+    }
+
+    /// Nowhere from the clear middle down does the dark grow fast enough, or
+    /// change its pace sharply enough, to be seen as a line.
+    private func noEdge(_ stops: [SubtitleShade.Stop], height: Double) {
+        let from = stops[2].location * height
+        let slopes = stride(from: height - from - 4, through: 4, by: -4).map {
+            (dark(stops, $0 - 4, height) - dark(stops, $0, height)) / 4
+        }
+        #expect(slopes.allSatisfy { $0 <= 0.011 })
+        #expect(zip(slopes, slopes.dropFirst()).allSatisfy { abs($1 - $0) <= 0.004 })
     }
 
     /// Below the clear middle the shade only gets darker, in order.

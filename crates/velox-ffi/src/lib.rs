@@ -1,6 +1,6 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::PathBuf;
-use std::sync::{Arc, Condvar, Mutex};
+use std::sync::{Arc, Condvar, Mutex, Weak};
 use velox_metadata::parse_media_filename;
 use velox_player::{
     AudioOutputMode, BarsState, Chapter, ConnectionLostKind, ConnectionState, EndFileReason,
@@ -9,7 +9,9 @@ use velox_player::{
     PropertyFormat, PropertyValue, SeekMode, SubtitleConfig, SubtitleRole, TrackType, VideoInfo,
 };
 use velox_protocol::ErrorCategory;
-use velox_session::{OpenRequest, PlayerSession, SessionError, StartAt, SubtitleLocation};
+use velox_session::{
+    OpenRequest, PlayerSession, SessionError, SessionOptions, StartAt, SubtitleLocation,
+};
 
 uniffi::setup_scaffolding!();
 
@@ -20,6 +22,7 @@ mod library;
 mod preview;
 pub use preview::{FfiPreviewListener, FfiPreviewPicture, FfiPreviewPolicy, FfiPreviewUnavailable};
 mod quality;
+mod rules;
 mod subtitle_offers;
 // The directory is `core`; the module name avoids shadowing the `core` crate.
 #[path = "core/mod.rs"]
@@ -1236,12 +1239,55 @@ fn open_request(
     }
 }
 
+/// Raw RGBA window frame captured directly from `libmpv`.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct FfiRawScreenshot {
+    pub width: u32,
+    pub height: u32,
+    pub stride: u32,
+    pub data: Vec<u8>,
+}
+
+#[cfg(unix)]
+struct SessionEventSink(Weak<PlayerSession>);
+
+#[cfg(unix)]
+impl velox_player::MpvEventSink for SessionEventSink {
+    fn on_event(&self, event: PlayerEvent) {
+        if let Some(session) = self.0.upgrade() {
+            let _ = session.on_event(event);
+        }
+    }
+
+    fn on_property_changed(&self, name: &str, value: PropertyValue) {
+        if let Some(session) = self.0.upgrade() {
+            let _ = session.on_property_changed(name, value);
+        }
+    }
+}
+
 /// Complete playback session exposed to Swift and Kotlin.
 #[derive(uniffi::Object)]
 pub struct FfiPlayerSession {
     inner: Arc<PlayerSession>,
     /// Set for a session that saves into the library.
     library: Option<Arc<velox_storage::VeloxDatabase>>,
+    /// Present when this session owns a direct Rust `libmpv` C-ABI bridge.
+    #[cfg(unix)]
+    native_mpv: Option<Arc<velox_player::MpvCBridge>>,
+    /// Keeps the weak-forwarding event sink alive for the lifetime of the session.
+    #[cfg(unix)]
+    _event_sink: Option<Arc<SessionEventSink>>,
+}
+
+impl Drop for FfiPlayerSession {
+    fn drop(&mut self) {
+        let _ = self.inner.close();
+        #[cfg(unix)]
+        if let Some(mpv) = &self.native_mpv {
+            mpv.terminate();
+        }
+    }
 }
 
 #[uniffi::export]
@@ -1272,7 +1318,82 @@ impl FfiPlayerSession {
         Ok(Arc::new(Self {
             inner,
             library: None,
+            #[cfg(unix)]
+            native_mpv: None,
+            #[cfg(unix)]
+            _event_sink: None,
         }))
+    }
+
+    /// Creates a session backed directly by Rust's `libmpv` C-ABI bridge.
+    ///
+    /// Resolves `libmpv` symbols dynamically at runtime (`RTLD_DEFAULT` on
+    /// Apple platforms, `libmpv.so` on Android/Linux), creates the mpv handle,
+    /// sets optional `initial_wid`, initializes `PlayerSession`, and starts the
+    /// Rust-owned `mpv_wait_event` thread. When `library` is `Some`, resume
+    /// positions and playback progress are persisted into that library database.
+    #[uniffi::constructor]
+    #[allow(clippy::too_many_arguments)]
+    pub fn new_native(
+        config: FfiPlayerConfig,
+        listener: Box<dyn FfiPlayerListener>,
+        cache_dir: String,
+        initial_wid: Option<i64>,
+        debug_logs: bool,
+        library: Option<Arc<library::FfiLibrary>>,
+    ) -> Result<Arc<Self>, VeloxFfiError> {
+        #[cfg(not(unix))]
+        {
+            let _ = (
+                config,
+                listener,
+                cache_dir,
+                initial_wid,
+                debug_logs,
+                library,
+            );
+            Err(VeloxFfiError::Unsupported {
+                feature: "native libmpv C bridge".into(),
+            })
+        }
+        #[cfg(unix)]
+        {
+            let mpv = velox_player::MpvCBridge::open_default(initial_wid, debug_logs).map_err(
+                |detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                },
+            )?;
+            let mut options = SessionOptions::new(config.into(), PathBuf::from(cache_dir));
+            let db = library.map(|lib| Arc::clone(&lib.db));
+            if let Some(ref db) = db {
+                options.progress_store = Arc::new(library::progress::DatabaseProgressStore::new(
+                    Arc::clone(db),
+                ));
+            }
+            let bridge: Arc<dyn MpvBridge> = Arc::clone(&mpv) as Arc<dyn MpvBridge>;
+            let inner = match PlayerSession::with_options(
+                bridge,
+                Arc::new(ListenerAdapter::new(listener)),
+                options,
+            ) {
+                Ok(session) => session,
+                Err(error) => {
+                    mpv.terminate();
+                    return Err(session_error(error));
+                }
+            };
+            inner.set_bar_search(Arc::new(velox_session::CFrameGrabberFactory::new()));
+            let event_sink = Arc::new(SessionEventSink(Arc::downgrade(&inner)));
+            mpv.start_event_loop(Arc::downgrade(&event_sink));
+            Ok(Arc::new(Self {
+                inner,
+                library: db,
+                native_mpv: Some(mpv),
+                _event_sink: Some(event_sink),
+            }))
+        }
     }
 
     /// Opens an absolute local path directly in mpv, bypassing the proxy.
@@ -1633,7 +1754,79 @@ impl FfiPlayerSession {
     /// exported `close`. Kotlin callers may also use that generated `close()`
     /// (it releases the handle and runs the same shutdown via `Drop`).
     pub fn shutdown(&self) -> Result<(), VeloxFfiError> {
-        self.inner.close().map_err(session_error)
+        let result = self.inner.close().map_err(session_error);
+        #[cfg(unix)]
+        if let Some(mpv) = &self.native_mpv {
+            mpv.terminate();
+        }
+        result
+    }
+
+    /// Attaches a native window/surface handle (`wid`) at runtime on a session
+    /// created with `new_native`.
+    pub fn attach_window(
+        &self,
+        wid: i64,
+        vo: Option<String>,
+        force_window: bool,
+    ) -> Result<(), VeloxFfiError> {
+        #[cfg(unix)]
+        if let Some(mpv) = &self.native_mpv {
+            return mpv
+                .attach_window(wid, vo.as_deref(), force_window)
+                .map_err(|detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                });
+        }
+        #[cfg(not(unix))]
+        let _ = (wid, vo, force_window);
+        Err(VeloxFfiError::Unsupported {
+            feature: "attach_window requires new_native session".into(),
+        })
+    }
+
+    /// Detaches the native surface cleanly (`vo = null`, `wid = 0`) on a
+    /// session created with `new_native`.
+    pub fn detach_window(&self) -> Result<(), VeloxFfiError> {
+        #[cfg(unix)]
+        if let Some(mpv) = &self.native_mpv {
+            return mpv
+                .detach_window()
+                .map_err(|detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                });
+        }
+        Err(VeloxFfiError::Unsupported {
+            feature: "detach_window requires new_native session".into(),
+        })
+    }
+
+    /// Captures the last presented window frame via `screenshot-raw window rgba`
+    /// on a session created with `new_native`.
+    pub fn screenshot_raw_window(&self) -> Result<FfiRawScreenshot, VeloxFfiError> {
+        #[cfg(unix)]
+        if let Some(mpv) = &self.native_mpv {
+            let shot = mpv
+                .screenshot_raw_window()
+                .map_err(|detail| VeloxFfiError::Playback {
+                    kind: FfiPlayerErrorKind::Other,
+                    code: 0,
+                    detail,
+                })?;
+            return Ok(FfiRawScreenshot {
+                width: shot.width,
+                height: shot.height,
+                stride: shot.stride,
+                data: shot.data,
+            });
+        }
+        Err(VeloxFfiError::Unsupported {
+            feature: "screenshot_raw_window requires new_native session".into(),
+        })
     }
 
     /// Forwards an mpv property change from the native event thread.

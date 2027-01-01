@@ -131,7 +131,7 @@ data class PlayerUiState(
 }
 
 /**
- * Owns the single Android `FfiPlayerSession` + `MpvAndroidBridge`, serial control executor,
+ * Owns the single Android `FfiPlayerSession` (backed by Rust `MpvCBridge`), serial control executor,
  * split UI/position state flows, AudioManager audio focus, and noisy-audio receiver.
  */
 class PlayerController(
@@ -184,7 +184,7 @@ class PlayerController(
     private val openGate = PlayerOpenGate()
     private val pauseRules = SystemPauseRules()
 
-    @Volatile private var bridge: MpvAndroidBridge? = null
+    private var surfaceGlobalRef: Long = 0L
     @Volatile private var session: FfiPlayerSession? = null
     @Volatile private var currentTarget: PlayTarget? = null
     @Volatile private var pendingSurface: Surface? = null
@@ -334,14 +334,42 @@ class PlayerController(
     fun attachSurface(surface: Surface) {
         pendingSurface = surface
         controlExecutor.execute {
-            bridge?.attachSurface(surface)
+            attachSurfaceOnControl(surface)
         }
     }
 
     fun detachSurface() {
         pendingSurface = null
         controlExecutor.execute {
-            bridge?.detachSurface()
+            detachSurfaceOnControl()
+        }
+    }
+
+    private fun attachSurfaceOnControl(surface: Surface) {
+        val activeSession = session ?: return
+        if (!MpvNativeHelper.ensureLoaded()) return
+        val newRef = MpvNativeHelper.newGlobalRef(surface)
+        if (newRef == 0L) return
+        val oldRef = surfaceGlobalRef
+        val attached = runCatching {
+            activeSession.attachWindow(newRef, "gpu-next", true)
+        }.isSuccess
+        if (attached) {
+            surfaceGlobalRef = newRef
+            if (oldRef != 0L && oldRef != newRef) {
+                MpvNativeHelper.deleteGlobalRef(oldRef)
+            }
+        } else {
+            MpvNativeHelper.deleteGlobalRef(newRef)
+        }
+    }
+
+    private fun detachSurfaceOnControl() {
+        runCatching { session?.detachWindow() }
+        val oldRef = surfaceGlobalRef
+        surfaceGlobalRef = 0L
+        if (oldRef != 0L) {
+            MpvNativeHelper.deleteGlobalRef(oldRef)
         }
     }
 
@@ -892,12 +920,14 @@ class PlayerController(
         unregisterAudioSystem()
         controlExecutor.execute {
             val s = session
-            val b = bridge
             session = null
-            bridge = null
             runCatching { s?.setPreviewListener(null) }
             runCatching { s?.shutdown() }
-            runCatching { b?.terminateMpv() }
+            val oldRef = surfaceGlobalRef
+            surfaceGlobalRef = 0L
+            if (oldRef != 0L) {
+                MpvNativeHelper.deleteGlobalRef(oldRef)
+            }
         }
     }
 
@@ -913,26 +943,35 @@ class PlayerController(
         session?.let { return it }
         FontConfigSetup.ensureConfigured(appContext)
         if (!MpvNativeHelper.ensureLoaded()) return null
+        var initialRef = 0L
         return try {
-            val mpvBridge = MpvAndroidBridge()
-            pendingSurface?.let { mpvBridge.attachSurface(it) }
+            val surface = pendingSurface
+            if (surface != null) {
+                initialRef = MpvNativeHelper.newGlobalRef(surface)
+            }
             val config = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
             val cacheDir = File(appContext.cacheDir, "velox-player").apply { mkdirs() }.absolutePath
             val lib = coreHost?.gate?.waitForLibrary(2_000L)
-            val created = if (lib != null) {
-                FfiPlayerSession.withLibrary(config, mpvBridge, listener, cacheDir, lib)
-            } else {
-                FfiPlayerSession(config, mpvBridge, listener, cacheDir)
-            }
+            val created = FfiPlayerSession.newNative(
+                config = config,
+                listener = listener,
+                cacheDir = cacheDir,
+                initialWid = initialRef.takeIf { it != 0L },
+                debugLogs = false,
+                library = lib,
+            )
+            surfaceGlobalRef = initialRef
+            initialRef = 0L
             val startPolicy = currentPreviewPolicy()
             sentPreviewPolicy = startPolicy
             runCatching { created.setPreviewListener(previewListener) }
             runCatching { created.setPreviewPolicy(startPolicy) }
-            mpvBridge.startEventLoop(created)
-            bridge = mpvBridge
             session = created
             created
         } catch (_: Throwable) {
+            if (initialRef != 0L) {
+                MpvNativeHelper.deleteGlobalRef(initialRef)
+            }
             null
         }
     }

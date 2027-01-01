@@ -19,6 +19,14 @@ pub enum MediaServerError {
     /// The server presented a TLS certificate that could not be trusted.
     #[error("the server certificate is not trusted")]
     UntrustedCertificate,
+    /// The server presented a certificate whose SHA-256 fingerprint does not match the pinned one.
+    #[error("the server certificate changed")]
+    CertificateChanged {
+        /// Expected SHA-256 fingerprint.
+        expected: String,
+        /// Certificate presented by the server.
+        presented: velox_protocol::CertificateInfo,
+    },
     /// No session is available, or the server rejected the session token.
     #[error("not authenticated or session expired")]
     NotAuthenticated,

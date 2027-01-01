@@ -60,8 +60,8 @@ async fn carry(from: &FfiSync, to: &FfiSync) -> FfiSyncOutcome {
 }
 
 fn add_share(core: &FfiCore) -> u64 {
-    core.shared
-        .db
+    core.inner
+        .db()
         .create_source(&SourceInput {
             kind: SourceKind::Smb,
             name: "share".into(),
@@ -125,11 +125,11 @@ async fn a_source_arrives_asks_for_its_password_and_leaves_again() {
     a.sources().remove(source).await.unwrap();
     let outcome = carry(&a.sync(), &b.sync()).await;
     assert_eq!(outcome.sources_removed, vec![copy]);
-    assert!(b.shared.db.list_sources().unwrap().is_empty());
+    assert!(b.inner.db().list_sources().unwrap().is_empty());
     assert!(second.secrets.load(reference).unwrap().is_none());
     assert!(b.sync().source_credentials().await.unwrap().is_empty());
-    a.shared.close();
-    b.shared.close();
+    a.shutdown();
+    b.shutdown();
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -137,7 +137,7 @@ async fn positions_saved_while_playing_are_announced_seldom() {
     let app = App::new();
     let core = app.open().await;
     let source = add_share(&core);
-    let db = Arc::clone(&core.shared.db);
+    let db = Arc::clone(core.inner.db());
     let scan = db.begin_scan(source).unwrap();
     db.write_scan_batch(
         scan.id,
@@ -152,8 +152,7 @@ async fn positions_saved_while_playing_are_announced_seldom() {
     db.finish_scan(scan.id, true, &[]).unwrap();
     let file = db.list_folder(source, "").unwrap()[0].file_id;
 
-    core.shared
-        .sync
+    core.sync_hub
         .set_routine_interval(Duration::from_secs(3_600));
     let calls = Calls::default();
     core.sync().set_listener(Some(Box::new(calls.clone())));
@@ -185,7 +184,7 @@ async fn positions_saved_while_playing_are_announced_seldom() {
         .unwrap();
     settle().await;
     assert_eq!(calls.pending(), 4);
-    core.shared.close();
+    core.shutdown();
     assert!(core.sync().pending_record_names().await.is_err());
 }
 
@@ -198,7 +197,7 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     let other = add_share(&a);
     carry(&a.sync(), &b.sync()).await;
     let webdav_copy = || {
-        let sources = b.shared.db.list_sources().unwrap();
+        let sources = b.inner.db().list_sources().unwrap();
         sources
             .into_iter()
             .find(|one| one.kind == SourceKind::Webdav)
@@ -208,14 +207,20 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     let copy = webdav_copy();
 
     let online = || async {
-        let status = b.shared.manager.source_status(copy).await.unwrap().unwrap();
+        let status = b
+            .inner
+            .manager()
+            .source_status(copy)
+            .await
+            .unwrap()
+            .unwrap();
         status.state.is_online()
     };
     b.sources().check(copy, None).await.unwrap();
     assert!(online().await);
     let playing = b
-        .shared
-        .manager
+        .inner
+        .manager()
         .file_system(copy)
         .open("Movies/One.mkv")
         .await
@@ -224,7 +229,7 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     for change in ["name", "order", "folders", "pin", "check on open"] {
         match change {
             "name" => a.sources().rename(source, "Renamed".into()).await.unwrap(),
-            "order" => a.shared.db.reorder_sources(&[other, source]).unwrap(),
+            "order" => a.inner.db().reorder_sources(&[other, source]).unwrap(),
             "folders" => a
                 .library()
                 .set_folder_in_library(source, "Shows".into(), true, FfiFolderKind::Show)
@@ -244,10 +249,10 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     }
 
     // A new address, as another device would record it.
-    let mut moved = a.shared.db.get_source(source).unwrap().unwrap();
+    let mut moved = a.inner.db().get_source(source).unwrap().unwrap();
     moved.address = format!("http://{}/moved/", server.addr);
-    a.shared
-        .db
+    a.inner
+        .db()
         .update_source(
             source,
             &SourceInput {
@@ -269,10 +274,10 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     assert_eq!(playing.read_at(64, 16).await.unwrap().len(), 16);
 
     // Removed and then back, the source works without restarting.
-    let mut back = a.shared.db.get_source(source).unwrap().unwrap();
+    let mut back = a.inner.db().get_source(source).unwrap().unwrap();
     back.address = format!("http://{}/dav/", server.addr);
-    a.shared
-        .db
+    a.inner
+        .db()
         .update_source(
             source,
             &SourceInput {
@@ -296,6 +301,6 @@ async fn only_what_a_connection_is_made_with_drops_it() {
     assert_eq!(outcome.sources_added, vec![copy]);
     b.sources().check(copy, None).await.unwrap();
     assert!(online().await);
-    a.shared.close();
-    b.shared.close();
+    a.shutdown();
+    b.shutdown();
 }

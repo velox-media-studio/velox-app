@@ -14,26 +14,39 @@ import kotlin.math.roundToInt
 import kotlin.math.roundToLong
 import kotlin.math.sqrt
 
-/** Logarithmic playback speed helpers matching iOS SpeedScale. */
+/** Logarithmic playback speed helpers matching Rust/iOS SpeedScale golden vectors. */
 object SpeedScale {
     const val MIN_RATE = 0.25
     const val MAX_RATE = 4.0
+    private const val SNAP = 0.08
     val PRESETS: List<Double> = listOf(0.5, 1.0, 1.25, 1.5, 2.0, 3.0)
+    private val STEPS: List<Double> = listOf(0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0)
 
     fun holdRate(current: Double): Double = if (current >= 2.0) 3.0 else 2.0
 
+    fun positionOf(rate: Double): Double =
+        ln(rate.coerceIn(MIN_RATE, MAX_RATE)) / ln(2.0)
+
+    fun rateAt(position: Double): Double {
+        if (abs(position) < SNAP) return 1.0
+        val raw = exp(position * ln(2.0))
+        val snapped = (raw * 20.0).roundToInt() / 20.0
+        return snapped.coerceIn(MIN_RATE, MAX_RATE)
+    }
+
     fun rateToSlider(rate: Double): Float {
-        val clamped = rate.coerceIn(MIN_RATE, MAX_RATE)
-        val t = (ln(clamped) - ln(MIN_RATE)) / (ln(MAX_RATE) - ln(MIN_RATE))
+        val t = (positionOf(rate) + 2.0) / 4.0
         return t.toFloat().coerceIn(0f, 1f)
     }
 
     fun sliderToRate(fraction: Float): Double {
         val f = fraction.coerceIn(0f, 1f).toDouble()
-        val raw = exp(ln(MIN_RATE) + f * (ln(MAX_RATE) - ln(MIN_RATE)))
-        val snapped = (raw * 20.0).roundToInt() / 20.0
-        return if (abs(snapped - 1.0) <= 0.04) 1.0 else snapped.coerceIn(MIN_RATE, MAX_RATE)
+        return rateAt(f * 4.0 - 2.0)
     }
+
+    fun step(rate: Double, up: Boolean): Double =
+        if (up) STEPS.firstOrNull { it > rate + 0.001 } ?: MAX_RATE
+        else STEPS.lastOrNull { it < rate - 0.001 } ?: MIN_RATE
 
     fun formatRate(rate: Double): String {
         val rounded = (rate * 100.0).roundToInt() / 100.0

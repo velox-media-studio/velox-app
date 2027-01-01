@@ -21,6 +21,8 @@ struct PlayerInfoLayer: View {
             let place = PlayerInfoPlace.of(
                 layout, width: size.width, height: size.height, safeLeading: safe.leading, headerTop: headerTop)
             PlayerInfoCard(model: model, page: page, store: store, place: place, locale: locale)
+                // A pinch on the card does nothing.
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { page.infoFrame = $0 }
                 .padding(.leading, place.x)
                 .padding(.top, place.y)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

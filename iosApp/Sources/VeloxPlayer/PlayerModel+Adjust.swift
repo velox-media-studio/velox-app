@@ -21,7 +21,7 @@ extension FfiPictureSettings {
             brightness: Int32(general.brightness), contrast: Int32(general.contrast),
             saturation: Int32(general.saturation), gamma: Int32(general.gamma), hue: Int32(general.hue),
             hdrPassthrough: general.hdrPassthrough, deinterlace: deinterlace,
-            hardwareDecoding: general.hardwareDecoding)
+            hardwareDecoding: general.hardwareDecoding, cropBars: general.cropBars)
     }
 }
 
@@ -64,6 +64,7 @@ extension PictureChoice {
         general.hue = Int(settings.hue)
         general.hdrPassthrough = settings.hdrPassthrough
         general.hardwareDecoding = settings.hardwareDecoding
+        general.cropBars = settings.cropBars
         shape = PictureShape(aspect: PictureAspect(ratio: settings.aspect), rotation: Int(settings.rotation))
     }
 }

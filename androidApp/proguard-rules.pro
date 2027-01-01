@@ -61,7 +61,6 @@
 -keep class io.github.veloxmediastudio.velox.player.MpvNativeHelper {
     public static native <methods>;
 }
--keep class io.github.veloxmediastudio.velox.player.MpvLibrary** { *; }
 
 # Strip verbose/debug/info Android logs in Release builds
 -assumenosideeffects class android.util.Log {

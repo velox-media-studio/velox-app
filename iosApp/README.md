@@ -49,10 +49,11 @@ xcodebuild -project iosApp/Velox.xcodeproj -scheme Velox -configuration Release 
 - `VeloxCoreBindings`: UniFFI-generated Swift bindings (Swift 5 mode, nonisolated
   default) over `Frameworks/VeloxCore.xcframework` (Rust core static library).
 - `VeloxPlayer`: Swift 6 strict-concurrency playback module in
-  `Sources/VeloxPlayer/`: `MpvSwiftBridge` (native libmpv callback interface),
-  `PlayerEngine` (single session + serial control queue), `PlayerModel`
-  (`@MainActor @Observable` UI model with separate `PlayerPosition`), and
-  `PlayerSurface` (one shared `CAMetalLayer` sublayer).
+  `Sources/VeloxPlayer/`: `MpvSwiftBridge` (`Libmpv` symbol anchor and debug
+  screenshot wrapper; the C-ABI bridge and event loop live in Rust's
+  `velox-player`), `PlayerEngine` (single session + serial control queue),
+  `PlayerModel` (`@MainActor @Observable` UI model with separate
+  `PlayerPosition`), and `PlayerSurface` (one shared `CAMetalLayer` sublayer).
 - `Velox`: SwiftUI app and temporary player page. `Libmpv.xcframework` and
   `MoltenVK.xcframework` are embedded and signed.
 - Debug builds accept `-playFile <path>` (or a resource filename) to open the

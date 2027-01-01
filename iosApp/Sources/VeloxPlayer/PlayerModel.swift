@@ -897,16 +897,20 @@ public final class PlayerModel {
         belowPicture: false, scalePercent: 100, pictureOnTop: false, minLift: 0)
 
     public private(set) var video = PlayerVideoInfo()
+    public private(set) var bars = PlayerBars.unknown
     public private(set) var secondarySubtitleTrackId: Int64?
     /// The points of the A-B loop, as the player reports them.
     public private(set) var loopStartMs: UInt64?
     public private(set) var loopEndMs: UInt64?
     @ObservationIgnored var framePacer = FramePacer()
     /// Files picked outside the sandbox, readable until the film is closed.
-    @ObservationIgnored private var subtitleScopes: [URL] = []
+    @ObservationIgnored private var fileScopes: [URL] = []
+    /// Grows with each film let go, so a late answer about a file is dropped.
+    @ObservationIgnored private var detailsGeneration = 0
 
     private func applyDetails(_ snapshot: PlayerSnapshot) {
         if video != snapshot.video { video = snapshot.video }
+        if bars != snapshot.bars { bars = snapshot.bars }
         secondarySubtitleTrackId = snapshot.secondarySubtitleTrackId
         if loopStartMs != snapshot.loopStartMs { loopStartMs = snapshot.loopStartMs }
         if loopEndMs != snapshot.loopEndMs { loopEndMs = snapshot.loopEndMs }
@@ -914,11 +918,13 @@ public final class PlayerModel {
 
     private func clearDetails() {
         video = PlayerVideoInfo()
+        bars = .unknown
+        detailsGeneration += 1
         secondarySubtitleTrackId = nil
         loopStartMs = nil
         loopEndMs = nil
-        for url in subtitleScopes { url.stopAccessingSecurityScopedResource() }
-        subtitleScopes = []
+        for url in fileScopes { url.stopAccessingSecurityScopedResource() }
+        fileScopes = []
     }
 
     public func selectSecondarySubtitle(_ trackId: Int64?) {
@@ -929,10 +935,26 @@ public final class PlayerModel {
     /// whether the player took it.
     public func addSubtitleFile(_ url: URL, completion: @escaping @MainActor (Bool) -> Void) {
         guard let engine, hasMedia else { return completion(false) }
-        if url.startAccessingSecurityScopedResource() { subtitleScopes.append(url) }
+        if url.startAccessingSecurityScopedResource() { fileScopes.append(url) }
         engine.addSubtitleFile(path: url.path) { added in
             DispatchQueue.main.async {
                 MainActor.assumeIsolated { completion(added) }
+            }
+        }
+    }
+
+    /// Adds an audio file to what is playing and switches to it. `completion`
+    /// hears why not, or nil; nothing once the film has been let go.
+    public func addAudioFile(_ url: URL, completion: @escaping @MainActor (AudioFileProblem?) -> Void) {
+        guard let engine, hasMedia else { return completion(.cannotOpen) }
+        if url.startAccessingSecurityScopedResource() { fileScopes.append(url) }
+        let generation = detailsGeneration
+        engine.addAudioFile(url: url) { problem in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { [weak self] in
+                    guard self?.detailsGeneration == generation else { return }
+                    completion(problem)
+                }
             }
         }
     }

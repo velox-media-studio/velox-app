@@ -4933,6 +4933,33 @@
         "positional": false
       }
     },
+    "player.audio.add": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "audio.add",
+        "positional": false
+      }
+    },
+    "player.audio.add.failed": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "audio.add.failed",
+        "positional": false
+      }
+    },
+    "player.audio.add.noSound": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "audio.add.noSound",
+        "positional": false
+      }
+    },
     "player.audio.busy": {
       "domain": "player",
       "args": [],
@@ -6071,6 +6098,33 @@
         "key": "player_contrast"
       }
     },
+    "player.picture.crop": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "picture.crop",
+        "positional": false
+      }
+    },
+    "player.picture.crop.none": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "picture.crop.none",
+        "positional": false
+      }
+    },
+    "player.picture.crop.note": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "picture.crop.note",
+        "positional": false
+      }
+    },
     "player.picture.decoding": {
       "domain": "player",
       "args": [],
@@ -6260,6 +6314,15 @@
       },
       "android": {
         "key": "player_hue"
+      }
+    },
+    "player.picture.info": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "picture.info",
+        "positional": false
       }
     },
     "player.picture.reset": {

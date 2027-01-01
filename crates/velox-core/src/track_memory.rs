@@ -17,7 +17,7 @@ struct FileMemory {
 }
 
 /// Gives a file that is about to play its memory.
-pub(super) fn remembering(
+pub(crate) fn remembering(
     media: ResolvedMedia,
     db: &Arc<VeloxDatabase>,
     source_id: u64,

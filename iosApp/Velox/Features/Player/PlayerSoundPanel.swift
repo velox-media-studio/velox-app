@@ -4,6 +4,7 @@ import VeloxPlayer
 /// Audio tracks, delay, boost, night mode and the equalizer.
 struct PlayerSoundPanel: View {
     let model: PlayerModel
+    let page: PlayerPageState
     let locale: Locale
     /// The equalizer beside the rest, on an iPad held upright.
     var columns = false
@@ -37,6 +38,8 @@ struct PlayerSoundPanel: View {
                 }
                 .accessibilityIdentifier("playerAudioTrack")
             }
+            if !tracks.isEmpty { PlayerLine() }
+            PlayerAddRow(title: text("audio.add"), identifier: "playerAddAudio") { page.pick(.audio) }
         }
     }
 

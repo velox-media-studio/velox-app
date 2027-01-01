@@ -51,6 +51,8 @@ public struct PictureGeneral: Codable, Equatable, Sendable {
     public var hdrPassthrough = true
     public var deinterlace = PictureDeinterlace.auto
     public var hardwareDecoding = true
+    /// Black bars that are part of the film's frame are cut away.
+    public var cropBars = false
 
     public init() {}
 
@@ -66,6 +68,7 @@ public struct PictureGeneral: Codable, Equatable, Sendable {
         hdrPassthrough = try stored.value(.hdrPassthrough, or: hdrPassthrough)
         deinterlace = try stored.value(.deinterlace, or: deinterlace)
         hardwareDecoding = try stored.value(.hardwareDecoding, or: hardwareDecoding)
+        cropBars = try stored.value(.cropBars, or: cropBars)
     }
 
     public var hasColourChanges: Bool {
