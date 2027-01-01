@@ -2331,6 +2331,53 @@ def run_tests(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -
     print(f"Unit tests passed: {count}")
 
 
+def check_tv(cache: DiskCache, tools: AndroidTools, jobs: int, offline: bool) -> None:
+    tv_sources = sorted((APP_ROOT / "tv").rglob("*.kt"))
+    require(bool(tv_sources), "no Android TV Kotlin sources found under apps/android/tv")
+    lock = load_dependency_lock()
+    needed = ("runtime", "compiler", "manifest_merger")
+    artifact_paths: dict[str, Path] = {}
+    for group in needed:
+        artifact_paths.update(fetch_locked(cache, lock[group], offline, jobs))
+    runtime = extract_runtime_artifacts(cache, lock["runtime"], artifact_paths)
+    with concurrent.futures.ThreadPoolExecutor(max_workers=2) as stage_pool:
+        res_fut = stage_pool.submit(
+            prepare_resources, cache, tools, lock, "debug", artifact_paths, jobs, runtime,
+        )
+        uniffi_fut = stage_pool.submit(
+            compile_uniffi_stage, cache, tools, lock, artifact_paths, runtime, jobs,
+        )
+        resources_dir = res_fut.result()
+        uniffi_dir = uniffi_fut.result()
+    r_jar = resources_dir / "R.jar"
+    uniffi_jar = uniffi_dir / "uniffi-classes.jar"
+    kotlin_dir = compile_kotlin_stage(cache, tools, lock, "debug", artifact_paths, runtime, r_jar, uniffi_jar, jobs)
+    main_jar = kotlin_dir / "app-classes.jar"
+
+    compiler_jars, plugins, _ = compiler_paths(artifact_paths, lock)
+    classpath = [str(tools.android_jar), str(main_jar), str(uniffi_jar), str(r_jar)] + [
+        str(p) for p in runtime["jars"]
+    ]
+    with tempfile.TemporaryDirectory(prefix="velox-tv-check-") as tmp_str:
+        classes = Path(tmp_str) / "classes"
+        classes.mkdir()
+        cmd = [
+            tools.java, "-Xmx2048m", *SHORT_JVM_FLAGS,
+            "-cp", os.pathsep.join(str(p) for p in compiler_jars),
+            "org.jetbrains.kotlin.cli.jvm.K2JVMCompiler",
+            "-no-stdlib", "-no-reflect", "-jvm-target", "17",
+            f"-Xbackend-threads={max(1, jobs)}",
+            *kotlin_plugin_flags(plugins),
+            "-classpath", os.pathsep.join(classpath),
+            "-d", str(classes),
+            *[str(p) for p in tv_sources],
+        ]
+        run_cmd(cmd, env=tools.env, timeout=300)
+        compiled = list(classes.rglob("*.class"))
+        require(bool(compiled), "Android TV Kotlin check produced no class files")
+        print(f"Android TV shell check OK: {len(compiled)} class file(s)")
+
+
 # ----------------------------- CLI -----------------------------
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -2351,6 +2398,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         p.add_argument("--install", action="store_true", help="install APK with adb after building")
         p.add_argument("-s", "--serial", default=None, help="adb device serial for --install")
     add_common(sub.add_parser("test", help="compile and run JVM unit tests"))
+    add_common(sub.add_parser("check-tv", help="compile-check apps/android/tv Kotlin sources"))
     add_common(sub.add_parser("lock", help="resolve dependencies and rewrite dependencies.json"))
     args = parser.parse_args(argv)
     if args.jobs < 1:
@@ -2373,6 +2421,9 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "test":
             tools = AndroidTools()
             run_tests(cache, tools, args.jobs, args.offline)
+        elif args.command == "check-tv":
+            tools = AndroidTools()
+            check_tv(cache, tools, args.jobs, args.offline)
         else:
             raise BuildError(f"unknown command: {args.command}")
     except BuildError as exc:

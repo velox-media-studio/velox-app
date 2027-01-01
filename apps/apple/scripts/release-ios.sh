@@ -1,13 +1,12 @@
 #!/usr/bin/env bash
 # Builds, checks and uploads the iPhone and iPad release.
 #
-#   release-ios.sh archive [--team ID] [--bundle-id ID] [--without-tmdb] [--allow-provisioning-updates]
-#   release-ios.sh check   [--bundle-id ID] [--without-tmdb]
+#   release-ios.sh archive [--team ID] [--bundle-id ID] [--allow-provisioning-updates]
+#   release-ios.sh check   [--bundle-id ID]
 #   release-ios.sh upload  --conf asc.conf --yes
 #
-# The team comes from --team or VELOX_TEAM. The TMDB key comes from
-# Config/Local.xcconfig or the VELOX_TMDB_KEY environment variable; it is never
-# printed. Everything is written below build/release of this checkout.
+# The team comes from --team or VELOX_TEAM. Everything is written below
+# build/release of this checkout.
 # Without --allow-provisioning-updates nothing is created in the developer
 # account: signing uses the certificates and profiles already on this Mac.
 set -euo pipefail
@@ -17,7 +16,7 @@ OUT="${ROOT}/build/release"
 ARCHIVE="${OUT}/Velox.xcarchive"
 PROJECT="${ROOT}/apps/apple/Velox.xcodeproj"
 
-usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
+usage() { sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' >&2; exit 2; }
 
 [ $# -ge 1 ] || usage
 command="$1"
@@ -26,7 +25,6 @@ shift
 team="${VELOX_TEAM:-}"
 bundle="io.github.veloxmediastudio.velox"
 conf="${VELOX_ASC_CONF:-}"
-without_tmdb=0
 provisioning=0
 yes=0
 while [ $# -gt 0 ]; do
@@ -34,7 +32,6 @@ while [ $# -gt 0 ]; do
         --team) team="${2:?--team needs a value}"; shift 2 ;;
         --bundle-id) bundle="${2:?--bundle-id needs a value}"; shift 2 ;;
         --conf) conf="${2:?--conf needs a file}"; shift 2 ;;
-        --without-tmdb) without_tmdb=1; shift ;;
         --allow-provisioning-updates) provisioning=1; shift ;;
         --yes) yes=1; shift ;;
         *) usage ;;
@@ -42,9 +39,7 @@ while [ $# -gt 0 ]; do
 done
 
 check() {
-    local tmdb=()
-    [ "$without_tmdb" = 0 ] || tmdb=(--without-tmdb)
-    python3 "${ROOT}/apps/apple/scripts/check-ios-archive.py" "$ARCHIVE" --bundle-id "$bundle" ${tmdb[@]+"${tmdb[@]}"}
+    python3 "${ROOT}/apps/apple/scripts/check-ios-archive.py" "$ARCHIVE" --bundle-id "$bundle"
 }
 
 archive() {
@@ -62,19 +57,9 @@ archive() {
         DEBUG_INFORMATION_FORMAT=dwarf-with-dsym VELOX_PLAYBACK_RECORD=NO
     )
     [ "$provisioning" = 0 ] || settings+=(-allowProvisioningUpdates)
-    if [ "$without_tmdb" = 1 ]; then
-        settings+=(VELOX_TMDB_KEY=)
-    elif ! xcodebuild -showBuildSettings "${settings[@]}" 2>/dev/null \
-        | grep -E '^ *VELOX_TMDB_KEY = [^ ]' >/dev/null; then
-        echo "No TMDB key (Config/Local.xcconfig or VELOX_TMDB_KEY). Pass --without-tmdb to build without it." >&2
-        exit 1
-    fi
-
     rm -rf "$ARCHIVE"
     local log="${OUT}/archive.log" status=0
     xcodebuild archive "${settings[@]}" -archivePath "$ARCHIVE" -jobs 4 > "$log" 2>&1 || status=$?
-    # The build log lists build settings, the key among them.
-    sed -i '' '/VELOX_TMDB/d' "$log"
     if [ "$status" != 0 ]; then
         grep -E 'error:|ARCHIVE FAILED' "$log" | head -20 >&2 || true
         echo "Archive failed; full log: $log" >&2

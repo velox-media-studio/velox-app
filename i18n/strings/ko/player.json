@@ -87,6 +87,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "이 화면은 HDR을 지원하지 않습니다",
   "player.info.range": "다이내믹 레인지",
+  "player.info.renderer": "그래픽",
   "player.info.resolution": "해상도",
   "player.info.software": "소프트웨어",
   "player.info.stereo": "스테레오로 재생 중",

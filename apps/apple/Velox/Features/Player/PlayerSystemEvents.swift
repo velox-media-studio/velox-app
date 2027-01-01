@@ -16,7 +16,7 @@ struct PlayerSystemEvents: ViewModifier {
         content
             .onChange(of: model.keepsDisplayAwake, initial: true) { _, on in awake.set(on) }
             .onDisappear { awake.set(false) }
-            .onChange(of: model.cannotPlayCount) { _, _ in page.say(cannotPlay) }
+            .onChange(of: model.cannotPlayCount) { _, _ in page.say(cannotPlay, kind: .problem) }
             .onChange(of: model.returnCount) { _, _ in
                 if page.locked { page.revealUnlock() } else { page.show() }
             }

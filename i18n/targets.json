@@ -4797,15 +4797,6 @@
         "positional": true
       }
     },
-    "library.lib.unk.nokey": {
-      "domain": "library",
-      "args": [],
-      "apple": {
-        "table": "Library",
-        "key": "lib.unk.nokey",
-        "positional": false
-      }
-    },
     "library.lib.unk.open": {
       "domain": "library",
       "args": [],
@@ -5513,6 +5504,15 @@
       },
       "android": {
         "key": "player_info_range"
+      }
+    },
+    "player.info.renderer": {
+      "domain": "player",
+      "args": [],
+      "apple": {
+        "table": "Player",
+        "key": "info.renderer",
+        "positional": false
       }
     },
     "player.info.resolution": {
@@ -8189,6 +8189,24 @@
         "key": "add_save"
       }
     },
+    "settings.t.graphics": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.graphics",
+        "positional": false
+      }
+    },
+    "settings.t.graphics.detail": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.graphics.detail",
+        "positional": false
+      }
+    },
     "settings.t.help": {
       "domain": "settings",
       "args": [],
@@ -8838,24 +8856,6 @@
       },
       "android": {
         "key": "nav_settings"
-      }
-    },
-    "settings.t.tmdb": {
-      "domain": "settings",
-      "args": [],
-      "apple": {
-        "table": "Settings",
-        "key": "t.tmdb",
-        "positional": false
-      }
-    },
-    "settings.t.tmdb.notice": {
-      "domain": "settings",
-      "args": [],
-      "apple": {
-        "table": "Settings",
-        "key": "t.tmdb.notice",
-        "positional": false
       }
     },
     "settings.t.toast.failed": {

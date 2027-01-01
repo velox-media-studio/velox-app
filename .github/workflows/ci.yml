@@ -62,7 +62,7 @@ jobs:
           if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|apps/apple/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
-          if echo "$changed" | grep -qE '^(apps/apple/|i18n/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(apps/apple/|i18n/|design/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
             apple=true
           fi
           if echo "$changed" | grep -qE '^(apps/apple/|crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|scripts/test-swift-core\.sh$|scripts/start-live-servers\.sh$|\.github/workflows/ci\.yml$)'; then
@@ -178,6 +178,10 @@ jobs:
         run: |
           python3 -m unittest discover -s scripts -p 'test_i18n.py' -v
           python3 scripts/i18n.py check
+      - name: Check cross-platform design tokens and theme files
+        run: |
+          python3 -m unittest discover -s design/scripts -p 'test_theme.py' -v
+          python3 design/scripts/theme.py check
       - name: Test the string catalog converter
         run: python3 -m unittest discover -s apps/apple/scripts
       - name: Generate strings

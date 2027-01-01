@@ -105,7 +105,6 @@
   "library.lib.title": "Libreria",
   "library.lib.toast.failed": "Impossibile caricare. Riprova più tardi.",
   "library.lib.unk.message": "{1} contiene {2} video i cui nomi non corrispondono ad alcun titolo. Sono comunque riproducibili: trovali per nome in Sorgenti.",
-  "library.lib.unk.nokey": "Questa build non può cercare i titoli online, quindi i video senza un file di informazioni accanto restano per ora non riconosciuti.",
   "library.lib.unk.open": "Apri Sorgenti",
   "library.lib.unk.title": "Scansione completata, nessun titolo riconosciuto"
 }

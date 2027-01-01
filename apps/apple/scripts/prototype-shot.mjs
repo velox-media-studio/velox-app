@@ -66,7 +66,7 @@ try {
   await send('Runtime.enable');
   await send('Emulation.setDeviceMetricsOverride', { width: 1600, height: 1400, deviceScaleFactor: 1, mobile: false });
   const loaded = once('Page.loadEventFired');
-  await send('Page.navigate', { url: `file://${root}/docs/prototype/ui.html${hash}` });
+  await send('Page.navigate', { url: `file://${root}/design/ui.html${hash}` });
   await loaded;
   await sleep(450);
   const js = `(() => {

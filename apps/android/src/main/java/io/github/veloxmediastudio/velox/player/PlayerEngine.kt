@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import uniffi.velox_ffi.FfiAudioOutputMode
 import uniffi.velox_ffi.FfiChapter
 import uniffi.velox_ffi.FfiConnectionState
 import uniffi.velox_ffi.FfiHdrType
@@ -98,6 +99,7 @@ data class PlayerUiState(
     val videoDisplayWidth: Int = 0,
     val videoDisplayHeight: Int = 0,
     val videoRotation: Int = 0,
+    val videoFps: Double? = null,
     val videoHdr: HdrFormat = HdrFormat.Sdr,
     val barsStatus: BlackBarsStatus = BlackBarsStatus.Unknown,
     val picture: PictureSettings = PictureSettings(),
@@ -138,6 +140,7 @@ class PlayerController(
     private val context: Context,
     private val coreHost: CoreHost?,
     private val onCloseRequested: () -> Unit,
+    private val preferAudioPassthrough: Boolean = false,
 ) {
     private val appContext = context.applicationContext
     private val prefs = appContext.getSharedPreferences("velox_prefs", Context.MODE_PRIVATE)
@@ -288,6 +291,7 @@ class PlayerController(
                     videoDisplayWidth = state.video.displayWidth.toInt(),
                     videoDisplayHeight = state.video.displayHeight.toInt(),
                     videoRotation = state.video.rotation,
+                    videoFps = state.video.fps,
                     videoHdr = state.video.hdr.toModel(),
                     barsStatus = BlackBarsStatus.fromFfi(state.bars),
                     picture = PictureSettings.fromFfi(state.picture),
@@ -949,7 +953,12 @@ class PlayerController(
             if (surface != null) {
                 initialRef = MpvNativeHelper.newGlobalRef(surface)
             }
-            val config = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
+            val baseConfig = defaultPlayerConfig(FfiPlayerPlatform.ANDROID)
+            val config = if (preferAudioPassthrough) {
+                baseConfig.copy(audioMode = FfiAudioOutputMode.PASSTHROUGH)
+            } else {
+                baseConfig
+            }
             val cacheDir = File(appContext.cacheDir, "velox-player").apply { mkdirs() }.absolutePath
             val lib = coreHost?.gate?.waitForLibrary(2_000L)
             val created = FfiPlayerSession.newNative(

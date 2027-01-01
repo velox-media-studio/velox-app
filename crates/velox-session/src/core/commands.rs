@@ -539,6 +539,11 @@ impl<R: Clone> SessionCore<R> {
             if name == "sub-font" {
                 continue;
             }
+            // The video output is chosen when the player is created; changing
+            // it under a running one can leave the picture blank.
+            if name == "gpu-api" || name == "gpu-context" {
+                continue;
+            }
             let refused = self.refused_options.remove(&name);
             if refused || previous.get(&name) != Some(&value) {
                 let sent = Sent::Option(name.clone());

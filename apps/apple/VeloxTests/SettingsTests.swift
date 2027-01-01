@@ -130,6 +130,20 @@ struct LibraryRuleTests {
         }
     }
 
+    @Test @MainActor func theGraphicsChoiceStartsWithMoltenVKAndIsRemembered() {
+        let name = "velox.tests.graphics"
+        let defaults = UserDefaults(suiteName: name)!
+        defaults.removePersistentDomain(forName: name)
+        let first = GraphicsPreference(defaults: defaults)
+        #expect(first.choice == .moltenvk)
+        var told: [GraphicsChoice] = []
+        first.onChange = { told.append($0) }
+        first.choice = .metal
+        #expect(told == [.metal])
+        #expect(GraphicsPreference(defaults: defaults).choice == .metal)
+        defaults.removePersistentDomain(forName: name)
+    }
+
     @Test func twoStatusUpdatesBothApply() {
         var state = SourcesState(sources: [item(1), item(2)])
         state.apply(ScanState(sourceId: 1, phase: .completed(added: 3, unmatched: 0, metadata: .ok)))
@@ -284,7 +298,7 @@ struct SourceDetailTests {
             id: SampleSourcesClient.webdavID, store: store,
             setup: SampleSourceSetupClient(sources: sample), locale: zh.locale)
         model.rescan()
-        #expect(model.toast == "连不上，先检查网络")
+        #expect(model.toast?.text == "连不上，先检查网络")
         #expect(model.task == nil)
     }
 

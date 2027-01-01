@@ -1,0 +1,6 @@
+{
+  "name": "libvelox_ohos_bridge.so",
+  "types": "./index.d.ts",
+  "version": "1.0.0",
+  "description": "Velox HarmonyOS NEXT XComponent + libmpv HDR native bridge"
+}

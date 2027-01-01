@@ -53,6 +53,8 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | [`apps/windows/`](apps/windows/README.md) | WinUI 3 native shell for Windows (D3D11 `SwapChainPanel` HDR composition) |
 | [`apps/linux/`](apps/linux/README.md) | GTK4 + Libadwaita (`gtk4-rs`) native shell for Linux (Wayland HDR subsurface / X11 fallback) |
 | [`apps/harmonyos/`](apps/harmonyos/README.md) | ArkUI / ArkTS native shell for HarmonyOS NEXT (`XComponent` `OHNativeWindow` HDR) |
+| [`design/`](design/README.md) | Single source of truth for cross-platform design tokens (`tokens.json`), UI prototype (`ui.html`), and theme sync script |
+| [`i18n/`](i18n/README.md) | Single source of truth for cross-platform UI translations |
 
 How data reaches the player:
 
@@ -119,13 +121,15 @@ script creates its own simulators, deletes them when it ends, and writes to
 
 Velox has no server of its own, no accounts and no analytics.
 
-- The apps make no network requests of their own today. When you open a file
-  kept in iCloud Drive, the Apple app asks the system to download it first.
+- The Apple app looks nothing up online: posters and summaries come only from
+  files kept next to your videos. When you open a file kept in iCloud Drive, it
+  asks the system to download it first.
 - The core connects to the sources you give it (HTTP, WebDAV, SMB, Jellyfin,
   Emby). If such a server redirects a request, the core may follow it to another
   host.
-- The core can query TMDB (`api.themoviedb.org`, `image.tmdb.org`) only when it
-  is given your own TMDB key.
+- The core still has an optional TMDB client (`api.themoviedb.org`,
+  `image.tmdb.org`). It is used only when the core is given your own TMDB key:
+  the Android app can take one, the Apple app cannot.
 - The playback proxy listens on `127.0.0.1` only.
 
 This product uses the TMDB API but is not endorsed or certified by TMDB.

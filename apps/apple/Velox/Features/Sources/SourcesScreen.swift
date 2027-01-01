@@ -18,7 +18,7 @@ struct SourcesScreen: View {
     var body: some View {
         content
             .background(palette.background)
-            .overlay(alignment: .bottom) { toast }
+            .veloxToast($session.toast, palette: palette)
             .fileImporter(
                 isPresented: $session.picksFile, allowedContentTypes: PlayerFileTypes.allowedContentTypes,
                 allowsMultipleSelection: false
@@ -81,46 +81,6 @@ struct SourcesScreen: View {
         case .home: SourcesHomeView(session: session)
         case .local: LocalFoldersView(session: session)
         case .folder(let folder): FolderPageView(folder: folder, session: session)
-        }
-    }
-
-    @ViewBuilder
-    private var toast: some View {
-        if let toast = session.toast {
-            HStack(spacing: 4) {
-                Text(verbatim: toast.message)
-                    .sourceFont(14)
-                    .foregroundStyle(Color(hex: 0xF3F1EC))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .padding(.vertical, 10)
-                if let undo = toast.undo {
-                    Button {
-                        session.toast = nil
-                        undo()
-                    } label: {
-                        Text(verbatim: session.strings("undo"))
-                            .sourceFont(14, .semibold)
-                            .foregroundStyle(Color(hex: 0xFFD9A0))
-                            .padding(.horizontal, 10)
-                            .frame(minHeight: 44)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityIdentifier("sourceUndo")
-                }
-            }
-            .padding(.leading, 18)
-            .padding(.trailing, toast.undo == nil ? 18 : 6)
-            .background(Color(hex: 0x18181C).opacity(0.94), in: Capsule(style: .circular))
-            .padding(.horizontal, 16)
-            .padding(.bottom, 24)
-            .transition(.opacity)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("sourceToast")
-            .task(id: toast.id) {
-                AccessibilityNotification.Announcement(toast.message).post()
-                try? await Task.sleep(for: .seconds(toast.undo == nil ? 1.9 : 5))
-                if !Task.isCancelled, session.toast?.id == toast.id { session.toast = nil }
-            }
         }
     }
 }

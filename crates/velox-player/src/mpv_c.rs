@@ -165,11 +165,55 @@ unsafe fn transmute_fn<F: Copy>(symbol: *mut c_void) -> F {
     std::mem::transmute_copy(&symbol)
 }
 
+#[cfg(windows)]
+mod win_dl {
+    use std::ffi::{c_char, c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn GetModuleHandleW(name: *const u16) -> *mut c_void;
+        fn LoadLibraryW(name: *const u16) -> *mut c_void;
+        fn GetProcAddress(module: *mut c_void, proc_name: *const c_char) -> *mut c_void;
+    }
+
+    fn to_wide_nul(s: &OsStr) -> Vec<u16> {
+        s.encode_wide().chain(std::iter::once(0)).collect()
+    }
+
+    pub(super) fn get_module(name: &str) -> *mut c_void {
+        let wide = to_wide_nul(OsStr::new(name));
+        // SAFETY: NUL-terminated UTF-16 string.
+        unsafe { GetModuleHandleW(wide.as_ptr()) }
+    }
+
+    pub(super) fn load_library(path: &OsStr) -> *mut c_void {
+        let wide = to_wide_nul(path);
+        // SAFETY: NUL-terminated UTF-16 string; module stays loaded for process lifetime.
+        unsafe { LoadLibraryW(wide.as_ptr()) }
+    }
+
+    pub(super) unsafe fn get_proc(module: *mut c_void, name: *const c_char) -> *mut c_void {
+        GetProcAddress(module, name)
+    }
+}
+
 impl MpvSymbols {
     fn resolve(handle: *mut c_void) -> Result<Self, String> {
+        let lookup = |name: &CStr| -> *mut c_void {
+            #[cfg(unix)]
+            {
+                // SAFETY: `handle` is RTLD_DEFAULT or came from dlopen and stays open.
+                unsafe { libc::dlsym(handle, name.as_ptr()) }
+            }
+            #[cfg(windows)]
+            {
+                // SAFETY: `handle` is a loaded HMODULE kept open for process lifetime.
+                unsafe { win_dl::get_proc(handle, name.as_ptr()) }
+            }
+        };
         let req = |name: &CStr| -> Result<*mut c_void, String> {
-            // SAFETY: `handle` is RTLD_DEFAULT or came from dlopen and stays open.
-            let ptr = unsafe { libc::dlsym(handle, name.as_ptr()) };
+            let ptr = lookup(name);
             if ptr.is_null() {
                 Err(format!("libmpv symbol missing: {}", name.to_string_lossy()))
             } else {
@@ -177,8 +221,7 @@ impl MpvSymbols {
             }
         };
         let opt = |name: &CStr| -> Option<*mut c_void> {
-            // SAFETY: `handle` is RTLD_DEFAULT or came from dlopen and stays open.
-            let ptr = unsafe { libc::dlsym(handle, name.as_ptr()) };
+            let ptr = lookup(name);
             (!ptr.is_null()).then_some(ptr)
         };
         // SAFETY: symbol names match libmpv/client.h C ABI signatures.
@@ -209,11 +252,14 @@ impl MpvSymbols {
     }
 
     fn resolve_default() -> Result<Self, String> {
-        #[cfg(any(target_os = "macos", target_os = "ios"))]
+        #[cfg(any(target_os = "macos", target_os = "ios", target_os = "tvos"))]
         {
             Self::resolve(libc::RTLD_DEFAULT)
         }
-        #[cfg(not(any(target_os = "macos", target_os = "ios")))]
+        #[cfg(all(
+            unix,
+            not(any(target_os = "macos", target_os = "ios", target_os = "tvos"))
+        ))]
         {
             let candidates = [c"libmpv.so", c"libmpv.so.2", c"libmpv.so.1"];
             for name in candidates {
@@ -238,18 +284,51 @@ impl MpvSymbols {
             }
             Self::resolve(libc::RTLD_DEFAULT)
         }
+        #[cfg(windows)]
+        {
+            let candidates = ["libmpv-2.dll", "mpv-2.dll", "libmpv.dll", "mpv.dll"];
+            for name in candidates {
+                let loaded = win_dl::get_module(name);
+                if !loaded.is_null() {
+                    if let Ok(syms) = Self::resolve(loaded) {
+                        return Ok(syms);
+                    }
+                }
+            }
+            for name in candidates {
+                let loaded = win_dl::load_library(std::ffi::OsStr::new(name));
+                if !loaded.is_null() {
+                    if let Ok(syms) = Self::resolve(loaded) {
+                        return Ok(syms);
+                    }
+                }
+            }
+            Err("failed to load libmpv-2.dll / mpv-2.dll".to_string())
+        }
     }
 
     fn resolve_from_path(path: &Path) -> Result<Self, String> {
-        use std::os::unix::ffi::OsStrExt;
-        let c_path = CString::new(path.as_os_str().as_bytes())
-            .map_err(|_| "library path contains interior NUL".to_string())?;
-        // SAFETY: valid NUL-terminated path; kept open for process lifetime.
-        let handle = unsafe { libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
-        if handle.is_null() {
-            return Err(format!("failed to dlopen {}", path.display()));
+        #[cfg(unix)]
+        {
+            use std::os::unix::ffi::OsStrExt;
+            let c_path = CString::new(path.as_os_str().as_bytes())
+                .map_err(|_| "library path contains interior NUL".to_string())?;
+            // SAFETY: valid NUL-terminated path; kept open for process lifetime.
+            let handle =
+                unsafe { libc::dlopen(c_path.as_ptr(), libc::RTLD_NOW | libc::RTLD_LOCAL) };
+            if handle.is_null() {
+                return Err(format!("failed to dlopen {}", path.display()));
+            }
+            Self::resolve(handle)
         }
-        Self::resolve(handle)
+        #[cfg(windows)]
+        {
+            let handle = win_dl::load_library(path.as_os_str());
+            if handle.is_null() {
+                return Err(format!("failed to LoadLibraryW {}", path.display()));
+            }
+            Self::resolve(handle)
+        }
     }
 }
 
@@ -410,6 +489,85 @@ impl MpvCBridge {
                 return Err(self.error_string(rc_wid));
             }
             Ok(())
+        })
+    }
+
+    /// Best-effort `mpv_set_option_string` for version-gated options (such as
+    /// `target-colorspace-hint-mode=target` on mpv 0.40+). Returns `true` if
+    /// accepted by the loaded `libmpv`.
+    pub fn try_set_option(&self, name: &str, value: &str) -> bool {
+        let Ok(c_name) = CString::new(name) else {
+            return false;
+        };
+        let Ok(c_value) = CString::new(value) else {
+            return false;
+        };
+        self.with_handle(|handle| {
+            let rc = unsafe {
+                (self.syms.mpv_set_option_string)(handle, c_name.as_ptr(), c_value.as_ptr())
+            };
+            if rc >= 0 {
+                Ok(())
+            } else {
+                Err(self.error_string(rc))
+            }
+        })
+        .is_ok()
+    }
+
+    /// Reads mpv's `display-swapchain` (`IDXGISwapChain*` on Windows
+    /// `--d3d11-output-mode=composition`, mpv 0.41+) as an opaque pointer int64.
+    pub fn display_swapchain(&self) -> Result<i64, String> {
+        self.get_int64_property(c"display-swapchain")
+    }
+
+    /// Updates `d3d11-composition-size` in physical pixels for Windows
+    /// DirectComposition (`SwapChainPanel`) HDR output.
+    pub fn set_d3d11_composition_size(&self, width_px: u32, height_px: u32) -> Result<(), String> {
+        let w = width_px.max(1);
+        let h = height_px.max(1);
+        let value = format!("{w}x{h}");
+        let c_value = CString::new(value).map_err(|_| "invalid size string".to_string())?;
+        self.with_handle(|handle| {
+            let rc = unsafe {
+                (self.syms.mpv_set_property_string)(
+                    handle,
+                    c"d3d11-composition-size".as_ptr(),
+                    c_value.as_ptr(),
+                )
+            };
+            if rc < 0 {
+                Err(self.error_string(rc))
+            } else {
+                Ok(())
+            }
+        })
+    }
+
+    /// Reads `(wl_display, wl_surface)` pointers exposed by a Wayland
+    /// subsurface-patched `libmpv` (`wayland-display`, `wayland-surface`).
+    pub fn wayland_handles(&self) -> Result<(i64, i64), String> {
+        let display = self.get_int64_property(c"wayland-display")?;
+        let surface = self.get_int64_property(c"wayland-surface")?;
+        Ok((display, surface))
+    }
+
+    fn get_int64_property(&self, name: &CStr) -> Result<i64, String> {
+        self.with_handle(|handle| {
+            let mut value: i64 = 0;
+            let rc = unsafe {
+                (self.syms.mpv_get_property)(
+                    handle,
+                    name.as_ptr(),
+                    MPV_FORMAT_INT64,
+                    (&mut value as *mut i64).cast(),
+                )
+            };
+            if rc < 0 {
+                Err(self.error_string(rc))
+            } else {
+                Ok(value)
+            }
         })
     }
 

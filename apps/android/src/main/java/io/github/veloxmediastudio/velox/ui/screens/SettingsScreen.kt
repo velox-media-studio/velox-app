@@ -62,6 +62,7 @@ import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 import kotlinx.coroutines.launch
@@ -135,7 +136,7 @@ fun SettingsScreen(
                                 ) {
                                     Text(
                                         text = stringResource(labelRes),
-                                        color = if (selected) colors.knob else colors.tx,
+                                        color = if (selected) PlayInk else colors.tx,
                                         style = VeloxType.small.copy(fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal),
                                     )
                                 }

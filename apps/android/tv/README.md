@@ -5,7 +5,7 @@ bindings, and `libmpv` `SurfaceView` playback engine with `apps/android/`.
 
 > **Status: Shell only.** Stored under `apps/android/tv/` so the current phone/
 > tablet build (`apps/android/build.py`) does not require `androidx.tv`
-> artifacts yet. Once the TV design prototype (`docs/prototype/ui.html`) is
+> artifacts yet. Once the TV design prototype (`design/ui.html`) is
 > merged, add `androidx.tv:tv-material` / `tv-foundation` to `build.py` and
 > wire `TvMainActivity` + `LEANBACK_LAUNCHER` into `apps/android/src/main/`.
 

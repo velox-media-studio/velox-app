@@ -73,6 +73,7 @@ import io.github.veloxmediastudio.velox.ui.components.BackButton
 import io.github.veloxmediastudio.velox.ui.components.CircleIconButton
 import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.VeloxRadii
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 
@@ -317,7 +318,7 @@ private fun FormStep(
                     ) {
                         Text(
                             text = stringResource(if (kind == SourceKind.Smb) R.string.add_smb else R.string.add_webdav),
-                            color = if (selected) colors.knob else colors.tx,
+                            color = if (selected) PlayInk else colors.tx,
                             style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                         )
                     }
@@ -421,11 +422,11 @@ private fun FormStep(
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.connecting) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.knob)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PlayInk)
                 } else {
                     Text(
                         text = stringResource(if (state.isEditMode) R.string.add_save else R.string.add_connect),
-                        color = colors.knob,
+                        color = PlayInk,
                         style = VeloxType.button,
                     )
                 }
@@ -569,11 +570,11 @@ private fun FoldersStep(
                 contentAlignment = Alignment.Center,
             ) {
                 if (state.saving) {
-                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = colors.knob)
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PlayInk)
                 } else {
                     Text(
                         text = stringResource(if (state.isRepickMode) R.string.add_save else R.string.add_start_scan),
-                        color = colors.knob,
+                        color = PlayInk,
                         style = VeloxType.button,
                     )
                 }

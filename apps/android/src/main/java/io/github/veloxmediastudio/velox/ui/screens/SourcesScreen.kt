@@ -96,6 +96,7 @@ import io.github.veloxmediastudio.velox.ui.format.formatDuration
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
 import io.github.veloxmediastudio.velox.ui.format.rememberFormatStrings
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
+import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.VeloxShapes
 import io.github.veloxmediastudio.velox.ui.theme.VeloxType
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -612,7 +613,7 @@ fun FolderPageScreen(
                                         .clickable { session.updatePrefs(ref.sourceId) { it.copy(showAll = true) } }
                                         .padding(horizontal = 18.dp, vertical = 8.dp),
                                 ) {
-                                    Text(stringResource(R.string.src_show_all_files), color = colors.knob, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
+                                    Text(stringResource(R.string.src_show_all_files), color = PlayInk, style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold))
                                 }
                             }
                         }
@@ -956,7 +957,7 @@ private fun FolderErrorView(
                         .clickable(onClick = onRetry)
                         .padding(horizontal = 20.dp, vertical = 10.dp),
                 ) {
-                    Text(stringResource(R.string.retry), color = colors.knob, style = VeloxType.button)
+                    Text(stringResource(R.string.retry), color = PlayInk, style = VeloxType.button)
                 }
                 if (error is SourceError.WrongPassword || error is SourceError.CertificateUntrusted || error is SourceError.CertificateChanged) {
                     Box(

@@ -100,6 +100,8 @@ struct PlayerSnapshot: Sendable, Equatable {
     var audioDelayMs: Int64 = 0
     var subtitleDelayMs: Int64 = 0
     var hwdecActive: String?
+    /// What the picture is drawn through: `metal` or `moltenvk`.
+    var gpuContext: String?
     var tracks: [PlayerTrackInfo] = []
     var activeAudioTrackId: Int64?
     var activeSubtitleTrackId: Int64?
@@ -149,6 +151,7 @@ struct PlayerSnapshot: Sendable, Equatable {
         audioDelayMs = state.audioDelayMs
         subtitleDelayMs = state.subtitleDelayMs
         hwdecActive = state.hwdecActive
+        gpuContext = state.gpuContext
         tracks = state.tracks.map { track in
             let type: PlayerTrackType
             switch track.trackType {

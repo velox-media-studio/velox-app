@@ -224,6 +224,7 @@ private struct SettingsSplitView: View {
                 .frame(width: min(listWidth, proxy.size.width * 0.42))
                 Rectangle().fill(palette.hairline).frame(width: 0.5).ignoresSafeArea()
                 detail(top: max(0, detailTop - safeTop))
+                    .environment(\.veloxToastReach, min(listWidth, proxy.size.width * 0.42) + 0.5)
                     .frame(maxWidth: .infinity)
             }
             .ignoresSafeArea(.container, edges: safeTop < listTop ? [] : .top)
@@ -303,6 +304,7 @@ struct PlaybackSection: View {
 
     var body: some View {
         @Bindable var pictures = app.scrubPictures
+        @Bindable var graphics = app.graphics
         SettingsGroup(title: strings("playback"), top: top) {
             SettingsRow(title: strings("playback.preview"), detail: strings("playback.preview.detail")) {
                 Toggle(isOn: $pictures.isOn) {
@@ -312,6 +314,22 @@ struct PlaybackSection: View {
                 .toggleStyle(.switch)
                 .accessibilityIdentifier("settingsScrubPictures")
             }
+            Menu {
+                Picker(strings("graphics"), selection: $graphics.choice) {
+                    ForEach(GraphicsChoice.allCases, id: \.self) { choice in
+                        Text(verbatim: choice.name).tag(choice)
+                    }
+                }
+                .pickerStyle(.inline)
+            } label: {
+                SettingsRow(title: strings("graphics"), detail: strings("graphics.detail")) {
+                    SettingsValue(text: graphics.choice.name)
+                }
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("settingsGraphics")
+            .accessibilityValue(Text(verbatim: graphics.choice.name))
         }
     }
 }
@@ -454,15 +472,6 @@ struct AboutSection: View {
             row("source", "settingsSourceCode") { openURL(AboutLinks.repository) }
             row("privacy", "settingsPrivacy") { openURL(AboutLinks.privacy(app.locale)) }
             row("help", "settingsHelp") { openURL(AboutLinks.help(app.locale)) }
-            // The logo stays smaller than the app's own mark, as TMDB asks.
-            SettingsRow(title: strings("tmdb"), detail: strings("tmdb.notice")) {
-                Image("TMDBLogo")
-                    .resizable()
-                    .scaledToFit()
-                    .frame(width: 70)
-                    .accessibilityLabel(Text(verbatim: "TMDB"))
-            }
-            .accessibilityElement(children: .combine)
         }
     }
 

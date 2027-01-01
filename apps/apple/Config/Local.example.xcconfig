@@ -1,4 +1,1 @@
 // Copy to Local.xcconfig (git ignores it) and fill in your own values.
-// VELOX_TMDB_KEY is a TMDB API key or read access token; without it the app
-// works as before and looks nothing up online.
-VELOX_TMDB_KEY =

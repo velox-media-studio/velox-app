@@ -15,12 +15,11 @@ struct LibraryView: View {
     var openSettings: (() -> Void)?
     /// Carries on with a title, from the big picture or the row under it.
     var onContinue: (ContinueItem) -> Void = { _ in }
-    /// This build can not look anything up online.
-    var missingKey = false
 
     @State private var store: LibraryBrowseStore
     @State private var scroll = LibraryScrollModel()
     @State private var position = ScrollPosition()
+    @State private var toast: ToastMessage?
     @State private var range: Range<Int> = 0..<0
     @State private var menu: LibraryMenu?
     @State private var layout: WallLayout?
@@ -51,8 +50,7 @@ struct LibraryView: View {
         pastHero: Binding<Bool> = .constant(false),
         covered: Bool = false,
         openSettings: (() -> Void)? = nil,
-        onContinue: @escaping (ContinueItem) -> Void = { _ in },
-        missingKey: Bool = false
+        onContinue: @escaping (ContinueItem) -> Void = { _ in }
     ) {
         _store = State(initialValue: store)
         self.namespace = namespace
@@ -61,7 +59,6 @@ struct LibraryView: View {
         self.covered = covered
         self.openSettings = openSettings
         self.onContinue = onContinue
-        self.missingKey = missingKey
     }
 
     static func route(_ key: WallItemKey) -> LibraryRoute {
@@ -110,7 +107,11 @@ struct LibraryView: View {
             #endif
         }
         .task(id: posterBadges) { await store.setPosterBadges(posterBadges) }
-        .veloxToast(message: toast, palette: palette)
+        .veloxToast($toast, palette: palette)
+        .onChange(of: store.message, initial: true) { _, message in toast = said(message) }
+        .onChange(of: toast) { _, toast in
+            if toast == nil { store.message = nil }
+        }
         .onChange(of: covered) { _, covered in
             if covered {
                 leftAt = scroll.offset
@@ -138,17 +139,12 @@ struct LibraryView: View {
         }
     }
 
-    private var toast: Binding<String?> {
-        Binding(
-            get: {
-                switch store.message {
-                case .loadFailed: text("toast.failed")
-                case .stillOffline: text("offline.still")
-                case nil: nil
-                }
-            },
-            set: { if $0 == nil { store.message = nil } }
-        )
+    private func said(_ message: LibraryBrowseStore.Message?) -> ToastMessage? {
+        switch message {
+        case .loadFailed: ToastMessage(text("toast.failed"), kind: .problem)
+        case .stillOffline: ToastMessage(text("offline.still"), kind: .problem)
+        case nil: nil
+        }
     }
 
     // MARK: - States
@@ -167,7 +163,6 @@ struct LibraryView: View {
                     symbol: "folder", title: text("unk.title"),
                     message: text.format("unk.message", found.sourceName, found.videoCount),
                     actionTitle: text("unk.open"), identifier: "libraryUnrecognized",
-                    footnote: missingKey ? text("unk.nokey") : nil,
                     palette: palette, action: showSources
                 ))
             } else if overview.isBare {

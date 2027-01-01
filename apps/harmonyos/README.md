@@ -8,7 +8,7 @@ via N-API and rendering 4K HDR video through an `XComponent` surface backed by
 > **Status: Shell only.** Stage Model project configuration, `EntryAbility`,
 > `XComponent(SURFACE)` page host, and the C++ `OH_NativeXComponent` HDR surface
 > bridge skeleton are in place. Full screens wait for the design prototype
-> (`docs/prototype/ui.html`) and OHOS `libmpv` artifacts from `velox-mpv-builds`.
+> (`design/ui.html`) and OHOS `libmpv` artifacts from `velox-mpv-builds`.
 
 ## Architecture
 

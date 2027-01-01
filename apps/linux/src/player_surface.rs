@@ -36,6 +36,10 @@ impl PlayerSurface {
         self.container.upcast_ref()
     }
 
+    pub fn backend(&self) -> LinuxVideoBackend {
+        self.backend
+    }
+
     pub fn backend_summary(&self) -> &'static str {
         match self.backend {
             LinuxVideoBackend::WaylandSubsurface => "Wayland (waylandvk HDR subsurface)",

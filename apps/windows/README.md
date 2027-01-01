@@ -6,7 +6,7 @@ to the Rust core via `crates/velox-ffi` and rendering 4K HDR video with `libmpv`
 
 > **Status: Shell only.** Window chrome, Mica backdrop, and the HDR
 > `SwapChainPanel` host skeleton are in place. Full library/player screens will
-> be implemented after the desktop design prototype (`docs/prototype/ui.html`)
+> be implemented after the desktop design prototype (`design/ui.html`)
 > is merged.
 
 ## Architecture

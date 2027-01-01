@@ -87,6 +87,7 @@
   "player.info.hdr": "HDR",
   "player.info.noScreen": "此螢幕不支援 HDR",
   "player.info.range": "動態範圍",
+  "player.info.renderer": "畫面",
   "player.info.resolution": "解析度",
   "player.info.software": "軟體",
   "player.info.stereo": "以立體聲播放",
