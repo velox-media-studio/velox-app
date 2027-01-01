@@ -105,7 +105,6 @@
   "library.lib.title": "ライブラリ",
   "library.lib.toast.failed": "読み込めませんでした。しばらくしてからもう一度お試しください。",
   "library.lib.unk.message": "{1}に作品名と一致しない動画が{2}件あります。そのまま再生できます。「ソース」からファイル名で探してください。",
-  "library.lib.unk.nokey": "このビルドではオンラインで作品情報を取得できないため、情報ファイルが隣にない動画は未認識のままになります。",
   "library.lib.unk.open": "ソースを開く",
   "library.lib.unk.title": "スキャン完了（認識された作品なし）"
 }

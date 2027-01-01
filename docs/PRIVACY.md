@@ -13,16 +13,15 @@ backups may include this data, depending on your settings.
 
 ## What leaves your device
 
-- **Movie information (TMDB).** To find posters and summaries, Velox sends
-  [TMDB](https://www.themoviedb.org) the title and year it works out from file and
-  folder names (or an ID found in them or in files next to them), your language, and the app's name and version.
-  Images are downloaded from TMDB. TMDB can see your IP address, and
-  [its privacy policy](https://www.themoviedb.org/privacy-policy) applies. This
-  happens when your folders are scanned. A file
-  whose name cannot be understood may have most of that name sent as the title.
+Velox connects only to the sources you add. It does not send titles, file names
+or any other information to any other server, and it looks nothing up online:
+posters and summaries come only from files kept next to your videos. Web
+addresses written inside those files are not opened.
+
 - **Your own servers.** Velox connects to the SMB and WebDAV servers you add, and
   sends them your user name and password to sign in. It looks for such servers on
-  your local network. A WebDAV address starting with `http://` is not encrypted.
+  your local network. If a server redirects a request, Velox may follow it to
+  another host. A WebDAV address starting with `http://` is not encrypted.
 
 Nothing is sent to us. If you have chosen in your system settings to share crash
 data with app developers, Apple may give us anonymous crash reports.

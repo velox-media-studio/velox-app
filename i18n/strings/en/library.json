@@ -105,7 +105,6 @@
   "library.lib.title": "Library",
   "library.lib.toast.failed": "Couldn’t load. Try again later.",
   "library.lib.unk.message": "{1} has {2} videos whose file names match no title. They all play; find them by name in Sources.",
-  "library.lib.unk.nokey": "This build can't look titles up online, so videos without an info file beside them stay unrecognized for now.",
   "library.lib.unk.open": "Open Sources",
   "library.lib.unk.title": "Scan finished, nothing recognized"
 }

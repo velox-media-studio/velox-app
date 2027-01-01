@@ -105,7 +105,6 @@
   "library.lib.title": "媒体库",
   "library.lib.toast.failed": "读取失败，稍后再试",
   "library.lib.unk.message": "{1} 里有 {2} 个视频，文件名对不上任何一部影片。它们都能放，在文件源里按文件名找就行。",
-  "library.lib.unk.nokey": "这个版本不能联网查影片资料，旁边没有资料文件的影片暂时认不出来。",
   "library.lib.unk.open": "去文件源看",
   "library.lib.unk.title": "扫描完了，一部都没认出来"
 }
