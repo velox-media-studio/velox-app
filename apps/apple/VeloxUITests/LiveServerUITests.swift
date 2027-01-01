@@ -166,19 +166,24 @@ final class LiveServerUITests: XCTestCase {
         sleep(3)
         shot("14-server-movies")
 
-        openTab(app, "搜索")
-        let field = app.textFields["searchField"].firstMatch.exists
-            ? app.textFields["searchField"].firstMatch : app.searchFields.firstMatch
+        if isPad {
+            openTab(app, "搜索")
+        } else {
+            let tab = app.tabBars.buttons["搜索"].firstMatch
+            XCTAssertTrue(tab.waitForExistence(timeout: 20))
+            tab.tap()
+        }
+        let field = isPad ? app.textFields["searchField"] : app.searchFields.firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText(shared)
         sleep(4)
         shot("15-search")
         let files = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'searchRow-files' AND label CONTAINS %@", shared))
+            NSPredicate(format: "identifier BEGINSWITH 'searchRow-' AND label CONTAINS %@", shared + " (2017)"))
         print("velox-server file results: \(files.allElementsBoundByIndex.map(\.label))")
         // The server's copy rather than the one in the app's own folder.
-        let found = files.matching(NSPredicate(format: "NOT label CONTAINS '这台'")).firstMatch
+        let found = files.matching(NSPredicate(format: "NOT label CONTAINS 'Velox 文件夹'")).firstMatch
         let target = found.exists ? found : files.firstMatch
         XCTAssertTrue(scrollTo(app, target))
         target.tap()
@@ -205,7 +210,8 @@ final class LiveServerUITests: XCTestCase {
             gear.tap()
         }
         let source = app.buttons.matching(
-            NSPredicate(format: "identifier BEGINSWITH 'settingsSource-' AND NOT label CONTAINS '这台'")
+            NSPredicate(format: "identifier BEGINSWITH 'settingsSource-' AND "
+                + "(label CONTAINS '媒体服务器' OR label CONTAINS '127.0.0.1')")
         ).firstMatch
         for identifier in ["settingsSources", "settingsCategory-sources"] {
             let entry = app.buttons[identifier]
