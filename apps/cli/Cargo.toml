@@ -1,0 +1,25 @@
+[package]
+name = "velox-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish = false
+
+[[bin]]
+name = "velox"
+path = "src/main.rs"
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+url.workspace = true
+velox-core = { path = "../../crates/velox-core" }
+velox-model = { path = "../../crates/velox-model" }
+velox-naming = { path = "../../crates/velox-naming" }
+velox-player = { path = "../../crates/velox-player" }
+velox-probe = { path = "../../crates/velox-probe" }
+velox-protocol = { path = "../../crates/velox-protocol" }
+velox-session = { path = "../../crates/velox-session" }
+velox-sources = { path = "../../crates/velox-sources" }
+velox-storage = { path = "../../crates/velox-storage" }

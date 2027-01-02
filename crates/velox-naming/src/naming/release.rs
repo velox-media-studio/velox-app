@@ -44,8 +44,7 @@ fn find_contextual_label(re: &Regex, text: &str) -> Option<usize> {
         &CONTEXT,
         r"(?i)(?:19|20)\d{2}|2160p|1080p|1080i|720p|576p|480p|4k|uhd|blu-?ray|web-?dl|webrip|bdrip|remux|hdtv|S\d{1,2}[ ._-]?E\d{1,3}|\d{1,2}x\d{1,2}|(?:Season|Series)[ ._-]*\d{1,2}|第\s*[0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]+\s*[季集话話期回]",
     );
-    for cap in re.captures_iter(text) {
-        let full = cap.get(0).unwrap();
+    for full in re.find_iter(text) {
         let (start, end) = token_bounds(full);
         if start == 0 {
             continue;
@@ -172,21 +171,25 @@ pub(crate) fn detect_hdr_formats(text: &str) -> Vec<HdrFormat> {
         r"(?i)HDR[ ._-]?10[ ._-]?(?:\+|＋|PLUS)|HDR[ ._-]?Vivid|HDR10|HDR|HLG|DOLBY[ .]?VISION|DOVI|DV|杜比视界",
     );
     let mut out = Vec::new();
-    for cap in re.captures_iter(text) {
-        let Some(m) = cap.get(0) else {
-            continue;
-        };
+    for m in re.find_iter(text) {
+        let s = m.as_str();
         // Chinese has no word boundaries to hold its words to.
-        let chinese = m.as_str() == "杜比视界";
+        let chinese = s == "杜比视界";
         if !chinese && !token_boundaries_ok(text, m.start(), m.end()) {
             continue;
         }
-        let upper = m.as_str().to_ascii_uppercase();
-        let hdr = if chinese || upper.starts_with("DOLBY") || upper == "DOVI" || upper == "DV" {
+        let hdr = if chinese
+            || s.len() >= 5 && s[..5].eq_ignore_ascii_case("dolby")
+            || s.eq_ignore_ascii_case("dovi")
+            || s.eq_ignore_ascii_case("dv")
+        {
             HdrFormat::DolbyVision
-        } else if upper.ends_with('+') || upper.ends_with('＋') || upper.ends_with("PLUS") {
+        } else if s.ends_with('+')
+            || s.ends_with('＋')
+            || (s.len() >= 4 && s[s.len() - 4..].eq_ignore_ascii_case("plus"))
+        {
             HdrFormat::Hdr10Plus
-        } else if upper == "HLG" {
+        } else if s.eq_ignore_ascii_case("hlg") {
             HdrFormat::Hlg
         } else {
             HdrFormat::Hdr10
@@ -204,34 +207,41 @@ fn detect_source(text: &str) -> Option<String> {
         &SOURCE,
         r"(?i)(?:^|[^A-Za-z0-9])(REMUX|Blu-?Ray|BDRip|BRRip|WEB-?DL|WEBRip|HDTVRip|HDTV|DVDRip|HDRip|DVD)(?:$|[^A-Za-z0-9])",
     );
-    let mut values = Vec::new();
+    let mut first: Option<&'static str> = None;
     for cap in re.captures_iter(text) {
         if let Some(m) = cap.get(1) {
-            let upper = m.as_str().to_ascii_uppercase();
-            let normalized = match upper.as_str() {
-                "REMUX" => "REMUX",
-                "BLURAY" | "BLU-RAY" => "BluRay",
-                "BDRIP" => "BDRip",
-                "BRRIP" => "BRRip",
-                "WEBDL" | "WEB-DL" => "WEB-DL",
-                "WEBRIP" => "WEBRip",
-                "HDTVRIP" => "HDTVRip",
-                "HDTV" => "HDTV",
-                "DVDRIP" => "DVDRip",
-                "HDRIP" => "HDRip",
-                "DVD" => "DVD",
-                other => other,
+            let s = m.as_str();
+            let normalized = if s.eq_ignore_ascii_case("remux") {
+                return Some("REMUX".to_owned());
+            } else if s.eq_ignore_ascii_case("bluray") || s.eq_ignore_ascii_case("blu-ray") {
+                "BluRay"
+            } else if s.eq_ignore_ascii_case("bdrip") {
+                "BDRip"
+            } else if s.eq_ignore_ascii_case("brrip") {
+                "BRRip"
+            } else if s.eq_ignore_ascii_case("webdl") || s.eq_ignore_ascii_case("web-dl") {
+                "WEB-DL"
+            } else if s.eq_ignore_ascii_case("webrip") {
+                "WEBRip"
+            } else if s.eq_ignore_ascii_case("hdtvrip") {
+                "HDTVRip"
+            } else if s.eq_ignore_ascii_case("hdtv") {
+                "HDTV"
+            } else if s.eq_ignore_ascii_case("dvdrip") {
+                "DVDRip"
+            } else if s.eq_ignore_ascii_case("hdrip") {
+                "HDRip"
+            } else if s.eq_ignore_ascii_case("dvd") {
+                "DVD"
+            } else {
+                continue;
             };
-            if !values.contains(&normalized.to_owned()) {
-                values.push(normalized.to_owned());
+            if first.is_none() {
+                first = Some(normalized);
             }
         }
     }
-    if values.iter().any(|v| v == "REMUX") {
-        Some("REMUX".to_owned())
-    } else {
-        values.into_iter().next()
-    }
+    first.map(str::to_owned)
 }
 
 fn detect_video_codec(text: &str) -> Option<String> {

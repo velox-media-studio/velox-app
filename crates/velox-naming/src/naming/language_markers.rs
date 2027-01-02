@@ -99,14 +99,24 @@ struct FoldedText {
     folded_starts: Vec<usize>,
     orig_starts: Vec<usize>,
     orig_ends: Vec<usize>,
+    ascii_identity: bool,
 }
 
 impl FoldedText {
     fn new(input: &str) -> Self {
+        if input.is_ascii() {
+            return Self {
+                text: input.to_ascii_lowercase(),
+                folded_starts: Vec::new(),
+                orig_starts: Vec::new(),
+                orig_ends: Vec::new(),
+                ascii_identity: true,
+            };
+        }
         let mut text = String::with_capacity(input.len());
-        let mut folded_starts = Vec::new();
-        let mut orig_starts = Vec::new();
-        let mut orig_ends = Vec::new();
+        let mut folded_starts = Vec::with_capacity(input.len());
+        let mut orig_starts = Vec::with_capacity(input.len());
+        let mut orig_ends = Vec::with_capacity(input.len());
         for (idx, ch) in input.char_indices() {
             if ch.is_ascii() {
                 folded_starts.push(text.len());
@@ -144,15 +154,22 @@ impl FoldedText {
             folded_starts,
             orig_starts,
             orig_ends,
+            ascii_identity: false,
         }
     }
 
     fn orig_start(&self, folded_pos: usize) -> Option<usize> {
+        if self.ascii_identity {
+            return Some(folded_pos);
+        }
         let idx = self.folded_starts.binary_search(&folded_pos).ok()?;
         self.orig_starts.get(idx).copied()
     }
 
     fn orig_end(&self, folded_end: usize) -> Option<usize> {
+        if self.ascii_identity {
+            return Some(folded_end);
+        }
         if self.folded_starts.is_empty() {
             return Some(0);
         }
@@ -166,6 +183,9 @@ impl FoldedText {
     }
 
     fn orig_range(&self, start: usize, end: usize) -> Option<(usize, usize)> {
+        if self.ascii_identity {
+            return Some((start, end));
+        }
         Some((self.orig_start(start)?, self.orig_end(end)?))
     }
 }
@@ -187,40 +207,49 @@ fn split_terms(terms: &[&'static str]) -> String {
         .join("|")
 }
 
-fn language_regexes() -> &'static LanguageRegexes {
-    static REGEXES: OnceLock<LanguageRegexes> = OnceLock::new();
-    REGEXES.get_or_init(|| {
-        let season_terms = split_terms(
-            &LANGUAGE_TERMS
-                .iter()
-                .flat_map(|t| t.season.iter().copied())
-                .collect::<Vec<_>>(),
-        );
-        let episode_terms = split_terms(
-            &LANGUAGE_TERMS
-                .iter()
-                .flat_map(|t| t.episode.iter().copied())
-                .collect::<Vec<_>>(),
-        );
-        LanguageRegexes {
-            season_word_num: Regex::new(&format!(
-                r"(?P<word>{season_terms})[ ._-]*(?P<num>[0-9]{{1,2}})"
-            ))
-            .expect("valid language season regex"),
-            season_num_word: Regex::new(&format!(
-                r"(?P<num>[0-9]{{1,2}})[ ._-]*(?P<word>{season_terms})"
-            ))
-            .expect("valid language season regex"),
-            episode_word_num: Regex::new(&format!(
-                r"(?P<word>{episode_terms})[ ._-]*(?P<num>[0-9]{{1,4}})"
-            ))
-            .expect("valid language episode regex"),
-            episode_num_word: Regex::new(&format!(
-                r"(?P<num>[0-9]{{1,4}})[ ._-]*(?P<word>{episode_terms})"
-            ))
-            .expect("valid language episode regex"),
-        }
-    })
+fn build_language_regexes(ascii_only: bool) -> LanguageRegexes {
+    let season_terms = split_terms(
+        &LANGUAGE_TERMS
+            .iter()
+            .flat_map(|t| t.season.iter().copied())
+            .filter(|t| !ascii_only || t.is_ascii())
+            .collect::<Vec<_>>(),
+    );
+    let episode_terms = split_terms(
+        &LANGUAGE_TERMS
+            .iter()
+            .flat_map(|t| t.episode.iter().copied())
+            .filter(|t| !ascii_only || t.is_ascii())
+            .collect::<Vec<_>>(),
+    );
+    LanguageRegexes {
+        season_word_num: Regex::new(&format!(
+            r"(?P<word>{season_terms})[ ._-]*(?P<num>[0-9]{{1,2}})"
+        ))
+        .expect("valid language season regex"),
+        season_num_word: Regex::new(&format!(
+            r"(?P<num>[0-9]{{1,2}})[ ._-]*(?P<word>{season_terms})"
+        ))
+        .expect("valid language season regex"),
+        episode_word_num: Regex::new(&format!(
+            r"(?P<word>{episode_terms})[ ._-]*(?P<num>[0-9]{{1,4}})"
+        ))
+        .expect("valid language episode regex"),
+        episode_num_word: Regex::new(&format!(
+            r"(?P<num>[0-9]{{1,4}})[ ._-]*(?P<word>{episode_terms})"
+        ))
+        .expect("valid language episode regex"),
+    }
+}
+
+fn language_regexes(ascii_only: bool) -> &'static LanguageRegexes {
+    static ASCII_REGEXES: OnceLock<LanguageRegexes> = OnceLock::new();
+    static FULL_REGEXES: OnceLock<LanguageRegexes> = OnceLock::new();
+    if ascii_only {
+        ASCII_REGEXES.get_or_init(|| build_language_regexes(true))
+    } else {
+        FULL_REGEXES.get_or_init(|| build_language_regexes(false))
+    }
 }
 
 /// Thai is written without spaces, so a marker may touch the title.
@@ -327,41 +356,54 @@ fn dedup_overlaps(markers: Vec<Marker>) -> Vec<Marker> {
 
 fn might_contain_language_marker(work: &str) -> bool {
     let bytes = work.as_bytes();
-    for pair in bytes.windows(2) {
-        let a = pair[0].to_ascii_lowercase();
-        let b = pair[1].to_ascii_lowercase();
+    if !bytes.iter().any(u8::is_ascii_digit) {
+        return false;
+    }
+    if !work.is_ascii()
+        && work.chars().any(|c| {
+            matches!(
+                c as u32,
+                0x00C0..=0x024F
+                    | 0x1E00..=0x1EFF
+                    | 0x0400..=0x04FF
+                    | 0x0E00..=0x0E7F
+                    | 0xAC00..=0xD7AF
+            )
+        })
+    {
+        return true;
+    }
+    for i in 0..bytes.len().saturating_sub(1) {
+        let a = bytes[i].to_ascii_lowercase();
+        let b = bytes[i + 1].to_ascii_lowercase();
+        if a == b'e' && b == b'p' {
+            return true;
+        }
+        let Some(&c_raw) = bytes.get(i + 2) else {
+            continue;
+        };
+        let c = c_raw.to_ascii_lowercase();
         if matches!(
-            (a, b),
-            (b's', b't')
-                | (b's', b'a')
-                | (b't', b'e')
-                | (b's', b'e')
-                | (b'm', b'u')
-                | (b'p', b'h')
-                | (b'f', b'o')
-                | (b'e', b'p')
-                | (b'c', b'a')
-                | (b'p', b'u')
-                | (b'a', b'f')
-                | (b'o', b'd')
-                | (b'b', b'o')
-                | (b't', b'a')
-                | (b'p', b'i')
-                | (b'l', b'e')
+            (a, b, c),
+            (b's', b't', b'a')
+                | (b's', b'a', b'i')
+                | (b't', b'e', b'm')
+                | (b's', b'e', b'z')
+                | (b's', b'e', b'i')
+                | (b'm', b'u', b's')
+                | (b'p', b'h', b'a')
+                | (b'f', b'o', b'l')
+                | (b'c', b'a', b'p')
+                | (b'p', b'u', b'n')
+                | (b'a', b'f', b'l')
+                | (b'o', b'd', b'c')
+                | (b'b', b'o', b'l')
+                | (b't', b'a', b'p')
         ) {
             return true;
         }
     }
-    work.chars().any(|c| {
-        matches!(
-            c as u32,
-            0x00C0..=0x024F
-                | 0x1E00..=0x1EFF
-                | 0x0400..=0x04FF
-                | 0x0E00..=0x0E7F
-                | 0xAC00..=0xD7AF
-        )
-    })
+    false
 }
 
 pub(crate) fn find_season_markers(work: &str) -> Vec<Marker> {
@@ -369,7 +411,7 @@ pub(crate) fn find_season_markers(work: &str) -> Vec<Marker> {
         return Vec::new();
     }
     let folded = FoldedText::new(work);
-    let regexes = language_regexes();
+    let regexes = language_regexes(folded.ascii_identity);
     dedup_overlaps(collect_markers(
         &regexes.season_word_num,
         &regexes.season_num_word,
@@ -386,7 +428,7 @@ pub(crate) fn find_language_markers(work: &str) -> LanguageMarkers {
         };
     }
     let folded = FoldedText::new(work);
-    let regexes = language_regexes();
+    let regexes = language_regexes(folded.ascii_identity);
     let season = collect_markers(
         &regexes.season_word_num,
         &regexes.season_num_word,

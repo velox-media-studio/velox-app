@@ -151,6 +151,7 @@ const PLATFORMS = [
  ["Windows","WinUI 3 · apps/windows","shell",["Window and video surface. Calls libmpv directly; not connected to the Rust core yet.","窗口和视频画面。直接调用 libmpv，还没接 Rust 核心。"]],
  ["Linux","GTK4 · apps/linux","shell",["Window and video surface. Uses the velox-player and velox-session crates, not velox-core yet.","窗口和视频画面。用到 velox-player、velox-session 两个模块，还没接 velox-core。"]],
  ["HarmonyOS","ArkUI · apps/harmonyos","shell",["Page and native video surface that loads libmpv. Not connected to the Rust core yet.","页面和加载 libmpv 的原生画面层。还没接 Rust 核心。"]],
+ ["CLI","Rust · apps/cli","works",["Command-line client directly over velox-core, velox-session and libmpv: filename parsing, header probing, source management, scanning, library search and playback with progress sync.","直接链接 velox-core、velox-session 和 libmpv 的命令行客户端：文件名解析、文件头探测、来源管理、扫描、媒体库搜索及带进度同步的播放。"]],
 ];
 
 const GROUPS = [

@@ -52,6 +52,9 @@ pub(crate) fn detect_season_only(work: &str) -> Option<(u32, usize, usize)> {
     }
     static RE_KO_SEASON: OnceLock<Regex> = OnceLock::new();
     let re_ko = re_cell(&RE_KO_SEASON, r"시즌\s*(\d{1,2})");
+    if work.is_ascii() {
+        return None;
+    }
     if let Some(cap) = re_ko.captures(work) {
         let sm = cap.get(1).unwrap();
         if let Ok(season) = sm.as_str().parse::<u32>() {
@@ -62,7 +65,12 @@ pub(crate) fn detect_season_only(work: &str) -> Option<(u32, usize, usize)> {
             ));
         }
     }
-    let re_cn = re_cell(&RE_CN, &format!(r"第?\s*({CN_NUM})\s*季"));
+    if !work.contains('季') {
+        return None;
+    }
+    let re_cn = RE_CN.get_or_init(|| {
+        Regex::new(&format!(r"第?\s*({CN_NUM})\s*季")).expect("valid naming regex")
+    });
     for cap in re_cn.captures_iter(work) {
         let nm = cap.get(1).unwrap();
         let Some(season) = parse_number_token(nm.as_str()) else {
@@ -132,8 +140,12 @@ pub(crate) fn match_bare_season_period(work: &str) -> Option<NumberingHit> {
 }
 
 pub(crate) fn match_period(work: &str) -> Option<NumberingHit> {
+    if !work.contains('期') {
+        return None;
+    }
     static RE_PERIOD: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE_PERIOD, &format!(r"第\s*({CN_NUM})\s*期"));
+    let re = RE_PERIOD
+        .get_or_init(|| Regex::new(&format!(r"第\s*({CN_NUM})\s*期")).expect("valid naming regex"));
     let cap = re.captures(work)?;
     let full = cap.get(0).unwrap();
     let nm = cap.get(1).unwrap();

@@ -76,7 +76,7 @@ jobs:
           apple=false
           swift_core=false
 
-          if echo "$changed" | grep -qE '^(crates/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|apps/apple/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
+          if echo "$changed" | grep -qE '^(crates/|apps/cli/|tests/vectors/|Cargo\.toml$|Cargo\.lock$|deny\.toml$|\.config/nextest\.toml$|mpv\.lock$|apps/apple/(licenses/|Velox/Licenses\.json$|scripts/generate-licenses\.py$)|\.github/workflows/ci\.yml$)'; then
             rust=true
           fi
           if echo "$changed" | grep -qE '^(apps/apple/|i18n/|design/|tests/vectors/|scripts/i18n\.py$|scripts/test_i18n\.py$|\.github/workflows/ci\.yml$)'; then
