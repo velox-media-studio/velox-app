@@ -16,7 +16,6 @@ final class PlayerUITests: XCTestCase {
     override func setUp() async throws {
         continueAfterFailure = true
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -162,11 +161,9 @@ final class PlayerUITests: XCTestCase {
             sleep(1)
             shot("error-details")
         }
-        XCUIDevice.shared.appearance = .light
-        app = try play("-veloxKeepControls", "-uiAppearance", "light")
+        app = try play("-veloxKeepControls", "-uiAppearance", "light", "-appearance", "light")
         sleep(2)
         shot("light-system")
-        XCUIDevice.shared.appearance = .dark
         app = try play("-veloxKeepControls", "-uiSize", "accessibility5")
         sleep(2)
         shot("largest-text")
@@ -408,7 +405,7 @@ final class PlayerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
-            "-veloxKeepControls",
+            "-veloxKeepControls", "-appearance", "dark",
         ]
         app.launch()
         // A tab on the iPhone, a row of the sidebar on the iPad, which lies down.
@@ -501,7 +498,7 @@ final class PlayerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
-        ] + arguments
+        ] + (arguments.contains("-appearance") ? [] : ["-appearance", "dark"]) + arguments
         app.launch()
         return app
     }

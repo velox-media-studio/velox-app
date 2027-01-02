@@ -14,7 +14,6 @@ final class PlayerAdjustUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_ADJUST"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -121,7 +120,7 @@ final class PlayerAdjustUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-veloxKeepControls",
+            "-memorySecrets", "-muteForTesting", "-veloxKeepControls", "-appearance", "dark",
         ]
         // The sidebar of an iPad is out when it lies down.
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
