@@ -111,14 +111,14 @@ impl PlayerCommand {
     }
 }
 
-/// Session-wide settings are written first; everything that belongs to one file
-/// travels in the options of `loadfile` and is dropped with the file.
 /// How far before an exact seek's target the demuxer is asked to go.
 pub(super) const SEEK_EARLY: &str = "hr-seek-demuxer-offset";
 /// A transport stream has no index and its demuxer lands on a keyframe after
 /// the place asked for. This covers keyframes up to this many seconds apart.
 pub(super) const TRANSPORT_STREAM_SEEK_EARLY: &str = "2.5";
 
+/// Session-wide settings are written first; everything that belongs to one file
+/// travels in the options of `loadfile` and is dropped with the file.
 fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
     let mut options = Vec::new();
     if let Some(start) = params.start_ms {
