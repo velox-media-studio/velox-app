@@ -769,6 +769,28 @@ Pictures are fetched ahead only while the player has 20 seconds buffered (or
 the rest of the file), and stop below 15; local files ignore the buffer. They
 are kept as JPEG under `<cache>/previews/<source>/<key>/`, 200 MB at most.
 
+Under the finger the keyframe nearest to it is fetched first. The exact frame
+follows, for network files too, once the finger has rested 130 ms or has moved
+no more than 2 s of film in the last 150 ms, when the picture shown is more than
+50 ms off. One place is tried once. A frame on its way is given up when the
+finger needs another keyframe, already sees a picture as close, or lifts, and
+after 2 s; that is no failure. The planner remembers how much film per second
+the file decoded last and does not ask for a frame expected to take over 1.5 s.
+
+When the finger lifts, the app starts playback at the picture's frame (seeking
+to its time plus 1 ms) if that is within the least of 3 points of finger
+movement, 5 s and a quarter of the distance dragged; otherwise it seeks to the
+finger. A slip of 4 points in the last 120 ms after a rest of 250 ms is taken
+back. The first and last places go by the finger. Only a picture that
+playback starts at grows to fill the screen; any other fades where it is.
+
+A transport stream has no index, and mpv's exact seek in one ends on the
+keyframe after the target. Once a file reports the `mpegts` format the session
+sets `hr-seek-demuxer-offset` to 2.5 s (each load sets it to 0 as a file
+option, so mpv restores it). Keyframes further apart can still land late; the
+bar then shows where the player says it is. A saved position is applied by the
+load itself, before the format is known, and is as before.
+
 Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
 Audio only, not seekable, unknown duration and server transcoding answer

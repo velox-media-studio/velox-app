@@ -4,6 +4,7 @@
 //! `StartFile`, and count only when that is the current attempt's entry.
 
 use super::attempt::{Content, Phase, PlayerFile, StartRule};
+use super::bridge::{SEEK_EARLY, TRANSPORT_STREAM_SEEK_EARLY};
 use super::refill::CacheSample;
 use super::subtitles::Wish;
 use super::*;
@@ -734,6 +735,7 @@ impl<R: Clone> SessionCore<R> {
         }
         let (mut eof, mut seeking, mut position) = (false, false, None);
         let (mut size, mut reached) = (None, None);
+        let mut transport_stream = false;
         for prop in props {
             match prop {
                 Prop::EofReached(value) => eof = value,
@@ -741,6 +743,7 @@ impl<R: Clone> SessionCore<R> {
                 Prop::Position(value) => position = value,
                 Prop::FileSize(value) => size = value,
                 Prop::StreamPos(value) => reached = value,
+                Prop::TransportStream(value) => transport_stream = value,
                 other => attempt.mirror.fill(other),
             }
         }
@@ -749,6 +752,16 @@ impl<R: Clone> SessionCore<R> {
             attempt.end_bytes = size.zip(reached);
         }
         self.dirty = true;
+        if transport_stream {
+            let early = PlayerCommand::SetOption {
+                name: SEEK_EARLY.into(),
+                value: TRANSPORT_STREAM_SEEK_EARLY.into(),
+            };
+            self.send(early, Sent::Other);
+        }
+        let Some(attempt) = self.attempt.as_mut() else {
+            return;
+        };
         if kind == QueryKind::Full {
             attempt.ready = true;
             self.restore_choices();

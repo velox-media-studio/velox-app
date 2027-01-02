@@ -33,7 +33,21 @@ pub struct PreviewInput {
     runtime: Handle,
     cancel: CancellationToken,
     silence: Duration,
+    /// Gives up the frame being grabbed, and only that.
+    frame: Mutex<FrameCancel>,
     state: Mutex<State>,
+}
+
+#[derive(Default)]
+struct FrameCancel {
+    token: CancellationToken,
+    deadline: Option<Instant>,
+}
+
+impl FrameCancel {
+    fn is_cancelled(&self) -> bool {
+        self.token.is_cancelled() || self.deadline.is_some_and(|at| Instant::now() >= at)
+    }
 }
 
 #[derive(Default)]
@@ -71,6 +85,7 @@ impl PreviewInput {
             runtime,
             cancel,
             silence,
+            frame: Mutex::default(),
             state: Mutex::new(State::default()),
         }
     }
@@ -84,9 +99,10 @@ impl PreviewInput {
         self.len() == 0
     }
 
-    /// Whether the pictures are no longer wanted; every read fails from then.
+    /// Whether the pictures, or the frame being grabbed, are no longer wanted;
+    /// every read fails while so.
     pub fn is_cancelled(&self) -> bool {
-        self.cancel.is_cancelled()
+        self.cancel.is_cancelled() || lock(&self.frame).is_cancelled()
     }
 
     /// The decoder is about to read `length` bytes from `offset`, so a fetch
@@ -144,10 +160,22 @@ impl PreviewInput {
     fn fetch(&self, at: u64, wanted: u64) -> Result<(), GrabError> {
         let size = self.chunk_size(at, wanted);
         let started = Instant::now();
+        let (frame, deadline) = {
+            let frame = lock(&self.frame);
+            (frame.token.clone(), frame.deadline)
+        };
         let data = self.runtime.block_on(async {
+            let late = async {
+                match deadline {
+                    Some(at) => tokio::time::sleep_until(at.into()).await,
+                    None => std::future::pending().await,
+                }
+            };
             tokio::select! {
                 biased;
                 _ = self.cancel.cancelled() => Err(GrabError::Cancelled),
+                _ = frame.cancelled() => Err(GrabError::Cancelled),
+                _ = late => Err(GrabError::Cancelled),
                 read = tokio::time::timeout(self.silence, self.source.read_at(at, size as usize)) => {
                     match read {
                         Ok(Ok(data)) => Ok(data),
@@ -223,7 +251,10 @@ impl PreviewInput {
         size.min(self.len() - at)
     }
 
-    pub(crate) fn begin_grab(&self) {
+    /// Starts a frame, which is given up once `token` is cancelled or after
+    /// `deadline`.
+    pub(crate) fn begin_grab(&self, token: CancellationToken, deadline: Option<Instant>) {
+        *lock(&self.frame) = FrameCancel { token, deadline };
         let mut state = lock(&self.state);
         state.served = 0;
         state.fetched = 0;
@@ -231,6 +262,7 @@ impl PreviewInput {
 
     /// Ends a frame and returns the bytes it had to fetch.
     pub(crate) fn end_grab(&self, keyframe: bool) -> u64 {
+        *lock(&self.frame) = FrameCancel::default();
         let mut state = lock(&self.state);
         if keyframe && state.served > 0 {
             state.keyframe_bytes = Some(state.served);

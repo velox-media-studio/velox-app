@@ -111,6 +111,12 @@ impl PlayerCommand {
     }
 }
 
+/// How far before an exact seek's target the demuxer is asked to go.
+pub(super) const SEEK_EARLY: &str = "hr-seek-demuxer-offset";
+/// A transport stream has no index and its demuxer lands on a keyframe after
+/// the place asked for. This covers keyframes up to this many seconds apart.
+pub(super) const TRANSPORT_STREAM_SEEK_EARLY: &str = "2.5";
+
 /// Session-wide settings are written first; everything that belongs to one file
 /// travels in the options of `loadfile` and is dropped with the file.
 fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
@@ -149,6 +155,9 @@ fn load_calls(params: &LoadParams) -> Vec<BridgeCall> {
     }
     // Always written, so that the file before cannot leave its crop behind.
     options.push(format!("video-crop={}", params.video_crop));
+    // Raised once a transport stream is open. As an option of the file, mpv
+    // puts it back when the file ends.
+    options.push(format!("{SEEK_EARLY}=0"));
     if params.gather_first {
         options.push("cache-pause-initial=yes".into());
     }

@@ -13,7 +13,6 @@ final class PlayerInfoUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_INFO"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -118,7 +117,7 @@ final class PlayerInfoUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-uiPrefs", "velox.info.ui",
+            "-memorySecrets", "-muteForTesting", "-appearance", "dark", "-uiPrefs", "velox.info.ui",
             "-playFile", "\(environment["VELOX_INFO"] ?? "")/\(film)",
         ] + arguments
         XCUIDevice.shared.orientation = .portrait

@@ -36,6 +36,8 @@ pub enum Prop {
     DisplaySize(Option<(u32, u32)>),
     /// The clockwise rotation the file asks for, without the user's.
     FileRotation(i64),
+    /// Only read with a query; the file is an MPEG transport stream.
+    TransportStream(bool),
     Title(Option<String>),
     Hwdec(Option<String>),
     GpuContext(Option<String>),
@@ -86,6 +88,7 @@ impl Prop {
             "current-tracks/video/demux-rotation" => {
                 Self::FileRotation(number(&value).map_or(0, |degrees| degrees as i64))
             }
+            "file-format" => Self::TransportStream(text(value).as_deref() == Some("mpegts")),
             "media-title" => Self::Title(text(value).filter(|title| !title.is_empty())),
             "hwdec-current" => {
                 Self::Hwdec(text(value).filter(|name| !name.is_empty() && name != "no"))
@@ -117,6 +120,7 @@ impl Prop {
             Self::FileRotation(_) => 17,
             Self::Cache(_) => 18,
             Self::GpuContext(_) => 19,
+            Self::TransportStream(_) => 20,
         }
     }
 
@@ -158,6 +162,7 @@ impl QueryKind {
                 "media-title",
                 "hwdec-current",
                 "current-gpu-context",
+                "file-format",
             ],
         }
     }
@@ -234,7 +239,8 @@ impl Mirror {
             | Prop::Position(_)
             | Prop::FileSize(_)
             | Prop::StreamPos(_)
-            | Prop::Cache(_) => {}
+            | Prop::Cache(_)
+            | Prop::TransportStream(_) => {}
             Prop::Buffering(value) => self.buffering = value,
             Prop::Seekable(value) => self.seekable = value,
             Prop::Duration(value) => self.duration_ms = value,
