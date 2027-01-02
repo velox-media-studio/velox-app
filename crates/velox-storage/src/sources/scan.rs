@@ -45,10 +45,7 @@ impl VeloxDatabase {
             let mut rows = stmt.query(params![source_id as i64])?;
             while let Some(row) = rows.next()? {
                 let id: i64 = row.get(0)?;
-                let locator = row
-                    .get_ref(1)?
-                    .as_str()
-                    .map_err(rusqlite::Error::from)?;
+                let locator = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
                 let size_bytes: i64 = row.get(2)?;
                 let modified_at_epoch_sec: Option<i64> = row.get(3)?;
                 let etag = row
@@ -83,10 +80,7 @@ impl VeloxDatabase {
             let mut rows = stmt.query(params![source_id as i64, scope, prefix])?;
             while let Some(row) = rows.next()? {
                 let id: i64 = row.get(0)?;
-                let locator = row
-                    .get_ref(1)?
-                    .as_str()
-                    .map_err(rusqlite::Error::from)?;
+                let locator = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
                 let size_bytes: i64 = row.get(2)?;
                 let modified_at_epoch_sec: Option<i64> = row.get(3)?;
                 let etag = row

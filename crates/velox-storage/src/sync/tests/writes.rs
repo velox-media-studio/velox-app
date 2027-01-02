@@ -86,7 +86,7 @@ const WRITERS: &[(&str, &str)] = &[
     ("sources/scan.rs: cancel_scan", "scan state is not synced"),
     ("sources/scan.rs: fail_scan", "scan state is not synced"),
     (
-        "sources/scan.rs: finish_scan_with_options",
+        "sources/scan.rs: finish_scan_inner",
         "scan state is not synced",
     ),
     ("sync/apply.rs: insert", "written back: muted"),

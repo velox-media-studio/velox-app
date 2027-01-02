@@ -295,12 +295,7 @@ async fn run_folder_task(
                         }
                         Some(Err(err)) => break err,
                         None => {
-                            let _ = send_event(
-                                &tx,
-                                &token,
-                                FolderEvent::Complete { folder },
-                            )
-                            .await;
+                            let _ = send_event(&tx, &token, FolderEvent::Complete { folder }).await;
                             return;
                         }
                     }
@@ -1121,7 +1116,8 @@ impl Scanner {
                 }
             }
             if let Some(best) = best {
-                let included = effective_rule(&self.rules, folder_of_locator(&best.locator)).included;
+                let included =
+                    effective_rule(&self.rules, folder_of_locator(&best.locator)).included;
                 let matched = if self.use_snapshot {
                     self.existing.match_file(
                         &best.locator,
@@ -1149,7 +1145,9 @@ impl Scanner {
                 }
             }
         }
-        if self.pending_files.len() >= self.options.batch_max_files {
+        if self.pending_files.len() >= self.options.batch_max_files
+            || (self.folder_events.is_some() && !self.pending_files.is_empty())
+        {
             match self.flush_files().await? {
                 Control::Continue => {}
                 other => return Ok(other),
@@ -1490,7 +1488,8 @@ impl Scanner {
                 Err(err) => return Err(ScanError::Storage(err.to_string())),
             };
             let no_missing_or_unseen = if self.use_snapshot {
-                unseen_present_ids.is_empty() && (self.totals_unchanged > 0 || !info.has_files_in_scope)
+                unseen_present_ids.is_empty()
+                    && (self.totals_unchanged > 0 || !info.has_files_in_scope)
             } else {
                 !info.has_files_in_scope
             };
@@ -1515,7 +1514,8 @@ impl Scanner {
             }
         }
         let scan_id = self.scan_id.expect("scan session started");
-        let candidates = if self.totals_new == 0 || (self.use_snapshot && unseen_all_ids.is_empty()) {
+        let candidates = if self.totals_new == 0 || (self.use_snapshot && unseen_all_ids.is_empty())
+        {
             Vec::new()
         } else {
             let db = Arc::clone(&self.db);
