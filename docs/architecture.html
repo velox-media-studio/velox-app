@@ -48,6 +48,47 @@ ol.flow span{display:block;color:var(--dim);font-size:13px}
 table{border-collapse:collapse;width:100%;font-size:14px}
 th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
 th{color:var(--dim);font-weight:600}
+.flows{display:grid;gap:0 20px;align-items:start}
+.flows h3{margin-top:16px}
+.flows ol.flow li{padding:6px 12px 6px 42px;margin-bottom:18px;font-size:14px;line-height:1.45}
+.flows ol.flow li::before{left:10px;top:8px;width:22px;height:22px;line-height:22px}
+.flows ol.flow li:not(:last-child)::after{left:15px;bottom:-19px;line-height:18px}
+.flows ol.flow span{font-size:12px}
+@media (min-width:900px){.flows{grid-template-columns:1fr 1fr}}
+.path{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.path .box{text-align:center;align-content:center}
+.path .a{text-align:center;color:var(--lamp);font-size:20px;line-height:28px}
+.path .a::before{content:"↓"}
+.p1{grid-area:1/1}.a1{grid-area:2/1}.p2{grid-area:3/1}.a2{grid-area:4/1}.p3{grid-area:5/1}.a3{grid-area:6/1}
+.path .local{grid-area:1/2}
+.path .direct{grid-area:2/2/7/3;display:flex;flex-direction:column;align-items:center;color:var(--dim);font-size:13px}
+.direct::before,.direct::after{content:"";flex:1;border-left:2px dashed var(--lamp)}
+.direct::after{min-height:24px}
+.direct i{font-style:normal;padding:4px 0;text-align:center}
+.direct b{color:var(--lamp);font-size:20px;line-height:20px;font-weight:400}
+.path .mpv{grid-area:7/1/8/3}
+@media (min-width:900px){
+.path{grid-template-columns:1.25fr 32px 1fr 32px 1fr 32px .8fr;gap:10px 0}
+.path .a{align-self:center}
+.path .a::before{content:"→"}
+.p1{grid-area:1/1}.a1{grid-area:1/2}.p2{grid-area:1/3}.a2{grid-area:1/4}.p3{grid-area:1/5}.a3{grid-area:1/6}
+.path .local{grid-area:2/1}
+.path .direct{grid-area:2/2/3/7;flex-direction:row;align-self:center}
+.direct::before,.direct::after{border-left:0;border-top:2px dashed var(--lamp);min-height:0}
+.direct i{padding:0 10px}
+.direct b{display:none}
+.direct::after{margin-right:0}
+.path .mpv{grid-area:1/7/3/8}
+}
+.groups button{border-width:2px}
+.groups button.dep,.key.dep{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.groups button.user,.key.user{border-color:var(--lamp);border-style:dashed;background:var(--surface)}
+.groups button.dep::before{content:"↓ "}
+.groups button.user::before{content:"↑ "}
+.groups button[aria-pressed=true]{background:var(--fill);border-color:var(--fill)}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;font-size:13px}
+.key{border:2px solid var(--line);border-radius:8px;padding:1px 10px}
+.key.sel{background:var(--fill);border-color:var(--fill);color:var(--ink)}
 footer{color:var(--dim);font-size:13px;margin:48px 0 32px}
 @media (max-width:560px){
 h1{font-size:25px}
@@ -217,6 +258,15 @@ function info() {
  return `<b><code>crates/${picked}</code></b><dl><dt>${t(["Does","做什么"])}</dt><dd>${t(what)}</dd><dt>${t(["Depends on","依赖"])}</dt><dd>${list(DEPS[picked])}</dd><dt>${t(["Used by","被谁用"])}</dt><dd>${list(users)}</dd><dt>${t(["Documents","相关文档"])}</dt><dd>${docs.length ? docs.map(doc).join("<br>") : t(["Comments in the source","看源码注释"])}</dd></dl>`;
 }
 
+function mark() {
+ document.querySelectorAll(".groups button").forEach(b => {
+  const n = b.dataset.crate;
+  b.setAttribute("aria-pressed", n === picked);
+  b.classList.toggle("dep", DEPS[picked].includes(n));
+  b.classList.toggle("user", DEPS[n].includes(picked));
+ });
+}
+
 function render() {
  document.documentElement.lang = zh ? "zh-CN" : "en";
  document.title = t(["Velox architecture","Velox 架构"]);
@@ -226,7 +276,16 @@ function render() {
 <p>${t(["An offline-first media player: one Rust core, a native interface on each platform, and libmpv for playback.","离线优先的媒体播放器：一套 Rust 核心，每个平台用原生界面，播放交给 libmpv。"])}</p>
 <nav>${SECTIONS.map((s,i)=>`<a href="#${s[0]}">${i+1}. ${t(s[1])}</a>`).join("")}</nav>`;
 
- let out = h2(0) + `<div class="grid">${PLATFORMS.map(([name,stack,state,note])=>`<div class="box"><b>${name}</b><small>${stack}</small><span class="chip ${state}">${t(STATE[state])}</span><small>${t(note)}</small></div>`).join("")}</div>` + down
+ const pbox = (cls, title, body, extra="") => box(title, body, cls + " " + extra);
+ const arrow = n => `<div class="a a${n}" aria-hidden="true"></div>`;
+ let out = h2(0) + `<h3>${t(["Where a film comes from","片子从哪来"])}</h3><div class="path">`
+  + pbox("p1", "SMB · WebDAV<br>HTTP<br>Jellyfin · Emby", t(["A NAS or a server","NAS 或服务器"])) + arrow(1)
+  + pbox("p2", t(["Sources and network","来源与网络"]), "velox-sources<br>velox-protocol<br>velox-smb<br>velox-mediaserver") + arrow(2)
+  + pbox("p3", t(["Local proxy","本机代理"]), "127.0.0.1") + arrow(3)
+  + pbox("local", t(["Local files","本地文件"]), t(["On this device","这台设备上"]))
+  + `<div class="direct"><i>${t(["handed over directly","直接给"])}</i><b aria-hidden="true">↓</b></div>`
+  + pbox("mpv", "libmpv", t(["Decodes and plays","解码播放"]), "core")
+  + `</div><h3>${t(["Who calls whom","谁调用谁"])}</h3><div class="grid">${PLATFORMS.map(([name,stack,state,note])=>`<div class="box"><b>${name}</b><small>${stack}</small><span class="chip ${state}">${t(STATE[state])}</span><small>${t(note)}</small></div>`).join("")}</div>` + down
   + box("velox-ffi", t(["UniFFI bindings for Swift and Kotlin. Linux is Rust and needs none.","给 Swift 和 Kotlin 的 UniFFI 接口。Linux 本身是 Rust，不需要。"]), "core") + down
   + box("velox-core", t(["Brings the parts together","把各部分组织起来"]), "core") + down
   + `<div class="grid">${GROUPS.slice(0,3).map(([g,m])=>box(t(g), m.join("<br>"))).join("")}</div>` + down
@@ -234,9 +293,10 @@ function render() {
   + box(t(["Screen and speakers","屏幕和声音"]), t(["The video surface belongs to each app; its controls are drawn above it.","视频画面层在各 App 里，控制按钮叠在上面。"]), "core");
 
  out += h2(1) + `<p>${t(["Pick a crate. The dependencies come from each Cargo.toml; dev-dependencies are left out.","点一个模块。依赖关系取自各个 Cargo.toml，不含 dev 依赖。"])}</p>
+<div class="legend"><span class="key sel">${t(["Selected","选中的"])}</span><span class="key dep">↓ ${t(["It depends on","它依赖的"])}</span><span class="key user">↑ ${t(["Uses it","用到它的"])}</span></div>
 <div class="groups">${GROUPS.map(([g,m])=>`<div class="box"><b>${t(g)}</b>${m.map(n=>`<button type="button" data-crate="${n}" aria-pressed="${n===picked}">${n}</button>`).join("")}</div>`).join("")}</div><div class="box" id="info">${info()}</div>`;
 
- out += h2(2) + FLOWS.map(([title,steps])=>`<h3>${t(title)}</h3><ol class="flow">${steps.map(([s,body,where])=>`<li><b>${t(s)}</b>${t(body)}<span>${where}</span></li>`).join("")}</ol>`).join("");
+ out += h2(2) + `<div class="flows">${FLOWS.map(([title,steps])=>`<div><h3>${t(title)}</h3><ol class="flow">${steps.map(([s,body,where])=>`<li><b>${t(s)}</b>${t(body)}<span>${where}</span></li>`).join("")}</ol></div>`).join("")}</div>`;
 
  out += h2(3) + `<p>${t(["Playback decisions live in one pure state machine, SessionCore. It has no threads, I/O or clock. A shell around it turns the outside world into events and carries out the effects it returns.","播放的决定都在一个纯逻辑状态机 SessionCore 里：没有线程、没有读写、没有时钟。外面一层外壳把外界变成事件喂进去，再执行它返回的效果。"])}</p>
 <div class="grid">${box(t(["Events in","事件进"]), t(["User commands, player signals, timers, resolved files","用户操作、播放器信号、定时器、解析到的文件"]))}${box("SessionCore::handle(now, input) →", "crates/velox-session/src/core", "core")}${box(t(["Effects out","效果出"]), t(["Load, seek, save progress, start a timer. Run by crates/velox-session/src/shell","加载、跳转、存进度、开定时器。由 crates/velox-session/src/shell 执行"]))}</div>
@@ -257,6 +317,7 @@ function render() {
  out += h2(6) + table([t(["Task","要改什么"]),t(["Folder","目录"]),t(["Document","文档"])], FIND.map(([a,dir,docs])=>[t(a),`<code>${dir}</code>`,docs.map(doc).join("<br>")]));
  out += `<footer>${t(["If this page and the code disagree, the code is right. Update the page in the same pull request as a change to the layout of crates/ or apps/.","本页和代码不一致时以代码为准。改了 crates/ 或 apps/ 的结构，要在同一个 PR 里改本页。"])}</footer>`;
  document.getElementById("page").innerHTML = out;
+ mark();
 }
 
 const dark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")) === "dark";
@@ -268,7 +329,7 @@ document.addEventListener("click", e => {
  else if (b.id === "theme") { document.documentElement.dataset.theme = dark() ? "light" : "dark"; themeLabel(); }
  else if (b.dataset.crate) {
   picked = b.dataset.crate;
-  document.querySelectorAll(".groups button").forEach(x => x.setAttribute("aria-pressed", x.dataset.crate === picked));
+  mark();
   const panel = document.getElementById("info");
   panel.innerHTML = info();
   panel.scrollIntoView({block:"nearest"});
