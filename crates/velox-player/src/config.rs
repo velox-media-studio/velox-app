@@ -176,11 +176,16 @@ pub struct PlayerConfig {
     /// off, nothing is kept or applied, and what was kept stays.
     pub remember_tracks: bool,
     /// Draw with Metal where `libmpv` has it, and with MoltenVK otherwise.
-    /// Only iOS and macOS read it, and only when the player is created.
-    #[serde(default)]
+    /// Only iOS and macOS read it, and only when the player is created. On by
+    /// default.
+    #[serde(default = "metal_by_default")]
     pub prefer_metal: bool,
     /// Subtitle rendering preferences.
     pub subtitle: SubtitleConfig,
+}
+
+fn metal_by_default() -> bool {
+    true
 }
 
 /// Default platform name for the current compile target.
@@ -331,7 +336,7 @@ impl PlayerConfig {
             },
             preferred_audio_languages: Vec::new(),
             remember_tracks: true,
-            prefer_metal: false,
+            prefer_metal: metal_by_default(),
             subtitle: SubtitleConfig {
                 font_family,
                 ..SubtitleConfig::default()

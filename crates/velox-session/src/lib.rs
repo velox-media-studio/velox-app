@@ -4,6 +4,7 @@ pub mod core;
 pub mod progress;
 pub mod queue;
 pub mod session;
+pub mod shader_cache;
 pub(crate) mod shell;
 pub mod subtitles;
 

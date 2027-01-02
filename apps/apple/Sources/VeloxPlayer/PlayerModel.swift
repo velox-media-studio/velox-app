@@ -91,7 +91,7 @@ public final class PlayerModel {
     /// What the picture is drawn through: `metal` or `moltenvk`.
     public private(set) var gpuContext: String?
     /// Draw with Metal where the player has it. Read when a file is opened.
-    @ObservationIgnored public var prefersMetal = false
+    @ObservationIgnored public var prefersMetal = true
     /// The languages wanted for sound and text. Read when a file is opened.
     @ObservationIgnored public var trackLanguages = TrackLanguages()
     public private(set) var tracks: [PlayerTrackInfo] = []

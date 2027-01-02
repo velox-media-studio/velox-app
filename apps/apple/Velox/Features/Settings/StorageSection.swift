@@ -69,7 +69,7 @@ struct StorageSection: View {
     }
 
     private var bar: some View {
-        let shown = usage.map { usage in usage.items.filter { $0.bytes > 0 } } ?? []
+        let shown = (usage?.items ?? []).filter { $0.bytes > 0 }
         let total = Double(usage?.totalBytes ?? 0)
         return GeometryReader { proxy in
             // Kinds are split by a 2 pt gap, as in the design.
