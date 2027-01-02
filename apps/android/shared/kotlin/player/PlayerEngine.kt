@@ -52,7 +52,6 @@ import uniffi.velox_ffi.FfiSubtitlePlacement
 import uniffi.velox_ffi.FfiTrackType
 import uniffi.velox_ffi.defaultPlayerConfig
 import java.io.File
-import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -139,6 +138,8 @@ data class PlayerUiState(
 private const val SURFACE_RELEASE_TIMEOUT_MS = 1_000L
 private const val DROP_LOG_INTERVAL_MS = 5_000L
 private const val SOFTWARE_WATCH_INTERVAL_MS = 500L
+/** A stop waits at most two seconds for the progress write. */
+private const val CLOSE_LIMIT_MS = 5_000L
 
 /**
  * Owns the single Android `FfiPlayerSession` (backed by Rust `MpvCBridge`), serial control executor,
@@ -155,9 +156,6 @@ class PlayerController(
     private val pictureStore = PictureStore(prefs)
     private val soundStore = SoundStore(prefs)
     private val subtitleStore = SubtitleStore(prefs)
-    private val controlExecutor = Executors.newSingleThreadScheduledExecutor { r ->
-        Thread(r, "velox-player-control").apply { isDaemon = true }
-    }
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _uiState = MutableStateFlow(
@@ -195,8 +193,10 @@ class PlayerController(
     private val openGate = PlayerOpenGate()
     private val pauseRules = SystemPauseRules()
 
-    private var surfaceGlobalRef: Long = 0L
+    @Volatile private var surfaceGlobalRef: Long = 0L
     @Volatile private var session: FfiPlayerSession? = null
+    /** Counts the sessions given up, so that one of them is no longer listened to. */
+    @Volatile private var sessionGeneration = 0
     @Volatile private var currentTarget: PlayTarget? = null
     private val surfaces = SurfaceLease<Surface>()
     private val dropLog = LogInterval(DROP_LOG_INTERVAL_MS)
@@ -274,15 +274,15 @@ class PlayerController(
         }
     }
 
-    init {
-        controlExecutor.scheduleWithFixedDelay(
-            { watchSoftwareDecoding() },
-            SOFTWARE_WATCH_INTERVAL_MS,
-            SOFTWARE_WATCH_INTERVAL_MS,
-            TimeUnit.MILLISECONDS,
-        )
-        if (BuildConfig.DIAGNOSTICS) {
-            controlExecutor.scheduleWithFixedDelay({ logPlayback() }, 1, 1, TimeUnit.SECONDS)
+
+    /** The same callbacks for one session only: one given up may still call. */
+    private fun listenerFor(generation: Int) = object : FfiPlayerListener {
+        override fun onStateChanged(state: FfiPlayerState) {
+            if (generation == sessionGeneration) listener.onStateChanged(state)
+        }
+
+        override fun onPositionChanged(positionMs: ULong, bufferedMs: ULong?, openId: ULong) {
+            if (generation == sessionGeneration) listener.onPositionChanged(positionMs, bufferedMs, openId)
         }
     }
 
@@ -365,6 +365,36 @@ class PlayerController(
                 )
             }
         }
+    }
+
+    private val controlExecutor = PlayerLane(
+        name = "velox-player-control",
+        limitMs = CLOSE_LIMIT_MS,
+        onAbandoned = ::forgetSession,
+        onStarted = { thread ->
+            thread.scheduleWithFixedDelay(
+                { watchSoftwareDecoding() },
+                SOFTWARE_WATCH_INTERVAL_MS,
+                SOFTWARE_WATCH_INTERVAL_MS,
+                TimeUnit.MILLISECONDS,
+            )
+            if (BuildConfig.DIAGNOSTICS) {
+                thread.scheduleWithFixedDelay({ logPlayback() }, 1, 1, TimeUnit.SECONDS)
+            }
+        },
+    )
+
+    /**
+     * A call into the session did not come back. Nothing more is asked of it and
+     * its surface reference is left to it; the next open makes a new session.
+     */
+    private fun forgetSession() {
+        VeloxLog.warn("playback did not close in time; a new session will be made")
+        sessionGeneration += 1
+        session = null
+        surfaceGlobalRef = 0L
+        sentPreviewPolicy = null
+        openGate.reset()
     }
 
     fun attachSurface(surface: Surface) {
@@ -755,15 +785,11 @@ class PlayerController(
                     runCatching { session?.setSound(latest.toFfi()) }
                 }
                 is SendGate.Answer.Wait -> {
-                    controlExecutor.schedule(
-                        {
-                            soundGate.due(System.currentTimeMillis())
-                            val latest = _uiState.value.sound
-                            runCatching { session?.setSound(latest.toFfi()) }
-                        },
-                        answer.delayMs,
-                        TimeUnit.MILLISECONDS,
-                    )
+                    controlExecutor.schedule(answer.delayMs) {
+                        soundGate.due(System.currentTimeMillis())
+                        val latest = _uiState.value.sound
+                        runCatching { session?.setSound(latest.toFfi()) }
+                    }
                 }
                 SendGate.Answer.Covered -> Unit
             }
@@ -782,15 +808,11 @@ class PlayerController(
                     runCatching { session?.setSubtitleStyle(latest.toFfi()) }
                 }
                 is SendGate.Answer.Wait -> {
-                    controlExecutor.schedule(
-                        {
-                            subtitleGate.due(System.currentTimeMillis())
-                            val latest = _uiState.value.subtitleStyle
-                            runCatching { session?.setSubtitleStyle(latest.toFfi()) }
-                        },
-                        answer.delayMs,
-                        TimeUnit.MILLISECONDS,
-                    )
+                    controlExecutor.schedule(answer.delayMs) {
+                        subtitleGate.due(System.currentTimeMillis())
+                        val latest = _uiState.value.subtitleStyle
+                        runCatching { session?.setSubtitleStyle(latest.toFfi()) }
+                    }
                 }
                 SendGate.Answer.Covered -> Unit
             }
@@ -968,13 +990,14 @@ class PlayerController(
         // The session reports the stop under no open at all, which the open gate drops.
         playbackEnded = true
         _uiState.update { it.copy(status = FfiPlaybackStatus.IDLE, paused = false) }
-        controlExecutor.execute {
-            runCatching { session?.previewEnd() }
-            runCatching { session?.setSubtitlesHidden(false) }
-            runCatching { session?.stop() }
+        controlExecutor.close {
+            // Held here: should this be given up, `session` is another one by the time it returns.
+            val closing = session
+            runCatching { closing?.previewEnd() }
+            runCatching { closing?.setSubtitlesHidden(false) }
+            runCatching { closing?.stop() }
             // Off this thread: a surface release queued behind this must not wait for the write.
-            val stopped = session
-            scope.launch { runCatching { stopped?.flush() } }
+            scope.launch { runCatching { closing?.flush() } }
         }
     }
 
@@ -1019,7 +1042,7 @@ class PlayerController(
             val lib = coreHost?.gate?.waitForLibrary(2_000L)
             val created = FfiPlayerSession.newNative(
                 config = config,
-                listener = listener,
+                listener = listenerFor(sessionGeneration),
                 cacheDir = cacheDir,
                 initialWid = null,
                 debugLogs = BuildConfig.DIAGNOSTICS,

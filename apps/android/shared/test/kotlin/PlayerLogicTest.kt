@@ -3,6 +3,7 @@ package io.github.veloxmediastudio.velox
 import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.player.PlayerChromeConditions
 import io.github.veloxmediastudio.velox.player.PlayerGestureMachine
+import io.github.veloxmediastudio.velox.player.PlayerLane
 import io.github.veloxmediastudio.velox.player.PlayerOpenGate
 import io.github.veloxmediastudio.velox.player.SoftwareDecodeRules
 import io.github.veloxmediastudio.velox.player.SoftwareDecodeWatch
@@ -11,6 +12,9 @@ import io.github.veloxmediastudio.velox.player.ScrubCoalescer
 import io.github.veloxmediastudio.velox.player.SpeedScale
 import io.github.veloxmediastudio.velox.player.SystemPauseRules
 import io.github.veloxmediastudio.velox.ui.format.FormatStrings
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -137,6 +141,35 @@ class PlayerLogicTest {
         assertTrue(SoftwareDecodeRules.allowsSeekPictures("no", 1920, 1080))
         assertTrue(SoftwareDecodeRules.allowsSeekPictures("mediacodec", 3840, 2160))
         assertTrue(SoftwareDecodeRules.allowsSeekPictures(null, 3840, 2160))
+    }
+
+    @Test fun aCloseThatNeverReturnsHoldsUpNeitherTheCallerNorTheNextOpen() {
+        val abandoned = AtomicInteger()
+        val threads = AtomicInteger()
+        val never = CountDownLatch(1)
+        val lane = PlayerLane("test", 200L, { abandoned.incrementAndGet() }, { threads.incrementAndGet() })
+        val began = System.nanoTime()
+        // A native call takes no notice of an interrupt.
+        lane.close {
+            while (never.count > 0) runCatching { never.await() }
+        }
+        val opened = CountDownLatch(1)
+        lane.execute { opened.countDown() }
+        assertTrue("close and open return at once", System.nanoTime() - began < 150_000_000L)
+        assertFalse("a wait behind it is bounded", lane.runAndWait(20L) {})
+        assertTrue("the next open still runs", opened.await(2, TimeUnit.SECONDS))
+        assertEquals(1, abandoned.get())
+        assertEquals(2, threads.get())
+        never.countDown()
+    }
+
+    @Test fun aCloseThatReturnsKeepsItsThread() {
+        val abandoned = AtomicInteger()
+        val lane = PlayerLane("test", 100L, { abandoned.incrementAndGet() })
+        lane.close {}
+        Thread.sleep(250L)
+        assertTrue(lane.runAndWait(1_000L) {})
+        assertEquals(0, abandoned.get())
     }
 
     @Test fun scrubCoalescerAndOpenGateAndSystemPauseRules() {
