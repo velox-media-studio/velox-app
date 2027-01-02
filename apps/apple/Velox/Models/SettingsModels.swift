@@ -1,9 +1,6 @@
 // What the settings pages need besides the source clients: the image cache, the
 // appearance choice and the rules of the source pages. Foundation only.
 import Foundation
-#if canImport(Metal)
-import Metal
-#endif
 import Observation
 
 // MARK: - Image cache
@@ -61,36 +58,12 @@ enum GraphicsChoice: String, CaseIterable {
     var name: String { self == .metal ? "Metal" : "MoltenVK" }
 }
 
-/// Whether this device can be offered Metal. The Metal renderer needs linear
-/// filtering of 32-bit float textures, without which HDR colors come out wrong.
-nonisolated enum MetalSupport {
-    static func onThisDevice() -> Bool {
-        #if canImport(Metal)
-        MTLCreateSystemDefaultDevice()?.supports32BitFloatFiltering ?? false
-        #else
-        false
-        #endif
-    }
-}
-
 @MainActor
 @Observable
 final class GraphicsPreference {
     static let key = "graphicsAPI"
     @ObservationIgnored private let defaults: UserDefaults
     @ObservationIgnored var onChange: ((GraphicsChoice) -> Void)?
-
-    /// Without Metal there is nothing to choose: MoltenVK is used, whatever
-    /// was chosen before. Finding out creates the Metal device, which costs
-    /// launch time, so it waits until something asks and is then remembered.
-    var offersChoice: Bool {
-        if let support { return support }
-        let found = supportsMetal()
-        support = found
-        return found
-    }
-    @ObservationIgnored private var support: Bool?
-    @ObservationIgnored private let supportsMetal: () -> Bool
 
     var choice: GraphicsChoice {
         didSet {
@@ -99,17 +72,10 @@ final class GraphicsPreference {
         }
     }
 
-    init(defaults: UserDefaults = .standard, supportsMetal: @escaping () -> Bool = MetalSupport.onThisDevice) {
+    /// Metal unless something else was chosen before.
+    init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
-        self.supportsMetal = supportsMetal
-        // Only a stored Metal choice has to be checked at launch.
-        if defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init) == .metal {
-            let found = supportsMetal()
-            support = found
-            choice = found ? .metal : .moltenvk
-        } else {
-            choice = .moltenvk
-        }
+        choice = defaults.string(forKey: Self.key).flatMap(GraphicsChoice.init) ?? .metal
     }
 }
 

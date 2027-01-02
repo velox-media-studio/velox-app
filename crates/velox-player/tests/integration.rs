@@ -426,7 +426,8 @@ fn parses_tracks_chapters_video_and_secondary_subtitle() {
 fn preferring_metal_changes_only_the_apple_graphics_options() {
     for platform in [PlayerPlatform::Ios, PlayerPlatform::Macos] {
         let mut cfg = PlayerConfig::for_platform(platform);
-        assert!(!cfg.prefer_metal);
+        assert!(cfg.prefer_metal);
+        cfg.prefer_metal = false;
         let plain = cfg.to_mpv_options();
         assert_eq!(plain["gpu-api"], "vulkan");
         assert_eq!(plain["gpu-context"], "moltenvk");
