@@ -45,10 +45,17 @@ case "${SLICE}" in
         ;;
 esac
 
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    SHA256_TOOL="shasum -a 256"
+else
+    SHA256_TOOL="sha256sum"
+fi
+
 hash_inputs() {
     {
         printf 'slice=%s\nprofile=%s\n' "${SLICE}" "${PROFILE}"
-        shasum -a 256 "${ROOT_DIR}/scripts/build-apple.sh"
+        # shellcheck disable=SC2086
+        ${SHA256_TOOL} "${ROOT_DIR}/scripts/build-apple.sh"
         rustc --version
         find \
             "${ROOT_DIR}/crates" \
@@ -56,11 +63,12 @@ hash_inputs() {
         printf '%s\n' "${ROOT_DIR}/Cargo.toml" "${ROOT_DIR}/Cargo.lock"
     } | while IFS= read -r line; do
         if [[ -f "${line}" ]]; then
-            shasum -a 256 "${line}"
+            # shellcheck disable=SC2086
+            ${SHA256_TOOL} "${line}"
         else
             printf '%s\n' "${line}"
         fi
-    done | sort | shasum -a 256 | awk '{print $1}'
+    done | sort | ${SHA256_TOOL} | awk '{print $1}'
 }
 
 outputs_valid() {
