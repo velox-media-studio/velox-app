@@ -112,6 +112,8 @@ pub struct Plan {
     /// Bytes each frame reads.
     pub frame_bytes: u64,
     pub decode: Duration,
+    /// How much longer an exact frame takes; it can be given up meanwhile.
+    pub exact_decode: Duration,
     pub open_error: Option<GrabError>,
     pub grab_error: Option<GrabError>,
     pub panics: bool,
@@ -127,6 +129,7 @@ impl Default for Plan {
             duration_ms: 3_600_000,
             frame_bytes: 4_096,
             decode: Duration::ZERO,
+            exact_decode: Duration::ZERO,
             open_error: None,
             grab_error: None,
             panics: false,
@@ -193,6 +196,15 @@ impl FakeGrabber {
         let at = time_ms * input.len() / self.plan.duration_ms;
         input.read(at, self.plan.frame_bytes as usize)?;
         std::thread::sleep(self.plan.decode);
+        if matches!(request, GrabRequest::Exact { .. }) {
+            let started = Instant::now();
+            while started.elapsed() < self.plan.exact_decode {
+                if input.is_cancelled() {
+                    return Err(GrabError::Cancelled);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
         let (width, height) = self.plan.size;
         let mut bgra = vec![(time_ms / 1000) as u8; (width * height * 4) as usize];
         if self.plan.bar > 0 {

@@ -711,7 +711,10 @@ async fn progress_of_an_unscanned_file_survives_the_first_scan() {
     let screen = Screen::new(&app, &core);
 
     screen.play(source, "Movies/new.mkv").await.unwrap();
-    assert_eq!(screen.player.last_options(), "video-crop=,pause=no");
+    assert_eq!(
+        screen.player.last_options(),
+        "video-crop=,hr-seek-demuxer-offset=0,pause=no"
+    );
     screen.watch_two_minutes();
     screen.stop();
     assert_eq!(
@@ -726,7 +729,7 @@ async fn progress_of_an_unscanned_file_survives_the_first_scan() {
     screen.play(source, "Movies/new.mkv").await.unwrap();
     assert_eq!(
         screen.player.last_options(),
-        "start=120.000,video-crop=,pause=no"
+        "start=120.000,video-crop=,hr-seek-demuxer-offset=0,pause=no"
     );
     screen.stop();
 
@@ -758,7 +761,7 @@ async fn remote_progress_is_kept_for_next_time() {
     screen.play(source, "Clips/a.mkv").await.unwrap();
     assert_eq!(
         screen.player.last_options(),
-        "start=120.000,video-crop=,cache-pause-initial=yes,pause=no"
+        "start=120.000,video-crop=,hr-seek-demuxer-offset=0,cache-pause-initial=yes,pause=no"
     );
     screen.shutdown();
 }

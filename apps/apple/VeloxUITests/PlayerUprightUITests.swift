@@ -12,7 +12,6 @@ final class PlayerUprightUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_UPRIGHT"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -229,7 +228,7 @@ final class PlayerUprightUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-uiPrefs", "velox.upright.ui",
+            "-memorySecrets", "-muteForTesting", "-appearance", "dark", "-uiPrefs", "velox.upright.ui",
             "-playFile", "\(environment["VELOX_UPRIGHT"] ?? "")/\(film)",
         ] + (keepControls ? ["-veloxKeepControls"] : []) + extra
         XCUIDevice.shared.orientation = .portrait
