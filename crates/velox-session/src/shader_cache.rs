@@ -11,6 +11,7 @@
 //! removed before the next player starts.
 
 use sha2::{Digest, Sha256};
+use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -77,12 +78,11 @@ fn prepare_named(cache_dir: &Path, name: &str, limit: u64) -> Option<PathBuf> {
 }
 
 fn checksum(path: &Path) -> Option<String> {
-    let mut line = String::new();
+    let mut hex = String::new();
     for byte in Sha256::digest(fs::read(path).ok()?) {
-        let _ = write!(line, "{byte:02x}");
+        let _ = write!(hex, "{byte:02x}");
     }
-    let _ = write!(line, " {}", path.file_name()?.to_str()?);
-    Some(line)
+    Some(hex)
 }
 
 /// Every file in the folder but the list of checksums.
@@ -95,11 +95,45 @@ fn shaders(dir: &Path) -> impl Iterator<Item = PathBuf> {
         .filter(|path| path.file_name().is_some_and(|name| name != SUMS))
 }
 
+/// The name, size and time of writing of a file, as one line of the list.
+fn stamp(path: &Path) -> Option<String> {
+    let meta = fs::metadata(path).ok()?;
+    let written = meta.modified().ok()?.duration_since(SystemTime::UNIX_EPOCH);
+    Some(format!(
+        "{} {} {}",
+        meta.len(),
+        written.ok()?.as_nanos(),
+        path.file_name()?.to_str()?
+    ))
+}
+
+/// The list as written: each stamp with the checksum of that file.
+fn read_sums(dir: &Path) -> HashMap<String, String> {
+    fs::read_to_string(dir.join(SUMS))
+        .unwrap_or_default()
+        .lines()
+        .filter_map(|line| line.split_once(' '))
+        .map(|(sum, stamp)| (stamp.to_string(), sum.to_string()))
+        .collect()
+}
+
+/// Lists the files there are now. Only a file that is new, or of another size
+/// or time than listed, is read, and with none the list is left alone.
 fn seal_folder(dir: &Path) {
-    let lines: Vec<String> = shaders(dir).filter_map(|path| checksum(&path)).collect();
-    if lines.is_empty() {
+    let listed = read_sums(dir);
+    let now: Vec<(PathBuf, String)> = shaders(dir)
+        .filter_map(|path| stamp(&path).map(|stamp| (path, stamp)))
+        .collect();
+    if now.len() == listed.len() && now.iter().all(|(_, stamp)| listed.contains_key(stamp)) {
         return;
     }
+    let lines: Vec<String> = now
+        .into_iter()
+        .filter_map(|(path, stamp)| {
+            let sum = listed.get(&stamp).cloned().or_else(|| checksum(&path))?;
+            Some(format!("{sum} {stamp}"))
+        })
+        .collect();
     // Replaced in one step, so that the list is never half written.
     let next = dir.with_extension("checksums");
     if fs::write(&next, lines.join("\n")).is_ok() {
@@ -108,10 +142,18 @@ fn seal_folder(dir: &Path) {
 }
 
 fn drop_unsealed(dir: &Path) {
-    let sums = fs::read_to_string(dir.join(SUMS)).unwrap_or_default();
-    let sealed: std::collections::HashSet<&str> = sums.lines().collect();
+    // By name and contents: the time is only a hint for what to read again.
+    let sealed: HashSet<(String, String)> = read_sums(dir)
+        .into_iter()
+        .filter_map(|(stamp, sum)| Some((stamp.splitn(3, ' ').nth(2)?.to_string(), sum)))
+        .collect();
     for path in shaders(dir) {
-        if !checksum(&path).is_some_and(|line| sealed.contains(line.as_str())) {
+        let found = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .zip(checksum(&path))
+            .map(|(name, sum)| (name.to_string(), sum));
+        if !found.is_some_and(|found| sealed.contains(&found)) {
             let _ = fs::remove_file(path);
         }
     }
@@ -293,6 +335,40 @@ mod tests {
         for name in ["changed", "cut", "later"] {
             assert!(!dir.join(name).exists(), "{name}");
         }
+        let _ = fs::remove_dir_all(&cache);
+    }
+
+    #[test]
+    fn sealing_reads_and_writes_only_after_a_change() {
+        let cache = temp("unchanged");
+        let dir = prepare_named(&cache, "v", LIMIT).unwrap();
+        let old = SystemTime::now() - std::time::Duration::from_secs(60);
+        let set_time = |path: &Path| {
+            let file = fs::File::options().write(true).open(path).unwrap();
+            file.set_modified(old).unwrap();
+        };
+        let (shader, list) = (dir.join("shader_1"), dir.join(SUMS));
+        fs::write(&shader, b"shader").unwrap();
+        set_time(&shader);
+        seal_folder(&dir);
+        set_time(&list);
+        let sealed = fs::read_to_string(&list).unwrap();
+        let written = || fs::metadata(&list).unwrap().modified().unwrap();
+        let before = written();
+
+        // Same size and time: the other contents go unread.
+        fs::write(&shader, b"shadex").unwrap();
+        set_time(&shader);
+        seal_folder(&dir);
+        assert_eq!(written(), before);
+        assert_eq!(fs::read_to_string(&list).unwrap(), sealed);
+
+        fs::write(dir.join("shader_2"), b"more").unwrap();
+        seal_folder(&dir);
+        assert_eq!(fs::read_to_string(&list).unwrap().lines().count(), 2);
+        // The file changed behind the list's back is still found at the start.
+        prepare_named(&cache, "v", LIMIT).unwrap();
+        assert!(!shader.exists() && dir.join("shader_2").exists());
         let _ = fs::remove_dir_all(&cache);
     }
 

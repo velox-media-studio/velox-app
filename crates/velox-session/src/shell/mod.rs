@@ -118,9 +118,9 @@ pub(crate) struct Inner {
     weak_self: OnceLock<Weak<Inner>>,
     preview: preview::Slot,
     preview_cache: OnceLock<Arc<velox_preview::PreviewCache>>,
-    /// Black bars found in this session, by file.
     /// True while the compiled shaders are waiting to be written down.
     sealing_shaders: Arc<AtomicBool>,
+    /// Black bars found in this session, by file.
     session_bars: Mutex<HashMap<String, velox_preview::bars::FoundBars>>,
     #[cfg(test)]
     pub test_hooks: Mutex<TestHooks>,
