@@ -14,6 +14,26 @@ nonisolated enum PlayerPanelTab: Int, CaseIterable {
     }
 }
 
+extension PlayerPanelTab {
+    nonisolated init(_ page: PanelMemory.Page) {
+        switch page {
+        case .picture: self = .picture
+        case .audio: self = .audio
+        case .subtitles: self = .subtitles
+        case .list: self = .list
+        }
+    }
+
+    nonisolated var page: PanelMemory.Page {
+        switch self {
+        case .picture: .picture
+        case .audio: .audio
+        case .subtitles: .subtitles
+        case .list: .list
+        }
+    }
+}
+
 nonisolated enum PlayerPanelKind: Hashable {
     case tabs(PlayerPanelTab)
     case speed
@@ -47,8 +67,29 @@ final class PlayerPageState {
     private var side = PlayerSideSurfaces<PlayerPanelKind>(info: PlayerPageState.argument("-veloxInfo"))
     var panel: PlayerPanelKind? {
         get { side.panel }
-        set { side.setPanel(newValue) }
+        set {
+            side.setPanel(newValue)
+            if case .tabs(let tab) = newValue { memory.saw(tab.page, defaults: defaults) }
+        }
     }
+    @ObservationIgnored private let defaults = UserDefaults.standard
+    @ObservationIgnored private var memory = PanelMemory(defaults: PlayerPageState.startingDefaults)
+    /// UI tests start from the first pages unless they ask for the kept ones.
+    private static let startingDefaults: UserDefaults = {
+        #if DEBUG
+        let arguments = ProcessInfo.processInfo.arguments
+        if arguments.contains("-muteForTesting"), !arguments.contains("-veloxKeepPanel") {
+            for key in [PanelMemory.moreKey, PanelMemory.tracksKey, PanelMemory.sectionKey] {
+                UserDefaults.standard.removeObject(forKey: key)
+            }
+        }
+        #endif
+        return .standard
+    }()
+    /// What the "subtitles and audio" button and its key open.
+    var tracksPanel: PlayerPanelKind { .tabs(PlayerPanelTab(memory.tracks)) }
+    /// What the "more" button opens for a video with or without a list.
+    func morePanel(hasList: Bool) -> PlayerPanelKind { .tabs(PlayerPanelTab(memory.morePage(hasList: hasList))) }
     /// The card stays while the controls hide.
     var infoOpen: Bool {
         get { side.info }
@@ -58,7 +99,12 @@ final class PlayerPageState {
     var sayingNetwork = false
     let scrub = PlayerScrubState()
     /// The half of the list tab last looked at.
-    var listSection = PlaylistSection.playlist
+    var listSection: PlaylistSection =
+        UserDefaults.standard.string(forKey: PanelMemory.sectionKey) == "chapters" ? .chapters : .playlist {
+        didSet {
+            defaults.set(listSection == .chapters ? "chapters" : "playlist", forKey: PanelMemory.sectionKey)
+        }
+    }
     private(set) var locked = false
     private(set) var unlockVisible = false
     private(set) var hud: PlayerHUD?

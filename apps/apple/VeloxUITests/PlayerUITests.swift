@@ -139,6 +139,30 @@ final class PlayerUITests: XCTestCase {
     }
 
     @MainActor
+    func testPanelsReopenWhereTheyWereLeft() throws {
+        var app = try play("-veloxKeepControls")
+        func open(_ button: String, _ tab: String) {
+            element(app, button).tap()
+            XCTAssertTrue(element(app, "playerTab-" + tab).waitForExistence(timeout: 5))
+        }
+        func close() { element(app, "playerPanelClose").tap() }
+        open("playerMore", "list")
+        element(app, "playerTab-list").tap()
+        element(app, "playerTab-audio").tap()
+        close()
+        open("playerMore", "list")
+        XCTAssertTrue(element(app, "playerTab-list").isSelected, "more: the list again")
+        close()
+        app.terminate()
+        app = try play("-veloxKeepControls", "-veloxKeepPanel")
+        open("playerSubtitlesAudio", "audio")
+        XCTAssertTrue(element(app, "playerTab-audio").isSelected, "sound again after a restart")
+        close()
+        open("playerMore", "list")
+        XCTAssertTrue(element(app, "playerTab-list").isSelected, "the list again after a restart")
+    }
+
+    @MainActor
     func test05States() throws {
         try XCTSkipIf(isPad)
         var app = try play("-veloxKeepControls", "-veloxScrub", "0.42")
