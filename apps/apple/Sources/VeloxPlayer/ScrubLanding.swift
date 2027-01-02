@@ -32,14 +32,6 @@ public struct ScrubRelease: Equatable, Sendable {
         // start a keyframe earlier for a target just short of it.
         return ScrubRelease(seekMs: pictureMs + 1, shownMs: pictureMs, onPicture: true)
     }
-
-    /// Whether the player's exact seek can end on a given frame of the file at
-    /// `path`. In a transport stream, which has no index, it ends on a later
-    /// keyframe.
-    public static func seeksToTheFrame(path: String) -> Bool {
-        let name = path.lowercased()
-        return ![".ts", ".m2ts", ".mts", ".m2t", ".tp", ".trp"].contains { name.hasSuffix($0) }
-    }
 }
 
 /// Takes back the little slip a finger makes as it lifts off a place it had

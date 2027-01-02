@@ -65,13 +65,6 @@ struct ScrubLandingTests {
             seekMs: 600_000, shownMs: 600_000, onPicture: false))
     }
 
-    @Test func aTransportStreamIsNotPromisedTheFrame() {
-        #expect(!ScrubRelease.seeksToTheFrame(path: "/films/a.M2TS"))
-        #expect(!ScrubRelease.seeksToTheFrame(path: "a.ts"))
-        #expect(ScrubRelease.seeksToTheFrame(path: "/films/a.mkv"))
-        #expect(ScrubRelease.seeksToTheFrame(path: ""))
-    }
-
     /// Moves at the given times to the given places, then a lift.
     private func lift(_ moves: [(at: Double, x: Double)], at: Double) -> Int? {
         var filter = LiftFilter<Int>()

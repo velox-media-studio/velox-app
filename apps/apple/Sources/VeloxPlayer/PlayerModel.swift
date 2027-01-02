@@ -849,9 +849,8 @@ public final class PlayerModel {
         at fraction: Double, pictureMs: UInt64? = nil, originMs: UInt64 = 0, msPerPoint: Double = 0
     ) -> Bool {
         guard let target = position.scrub.end(at: fraction, durationMs: durationMs) else { return false }
-        let path = sourceFile?.path ?? currentURL?.path ?? ""
         let release = ScrubRelease.decide(
-            fingerMs: target, pictureMs: ScrubRelease.seeksToTheFrame(path: path) ? pictureMs : nil,
+            fingerMs: target, pictureMs: pictureMs,
             originMs: originMs, durationMs: durationMs ?? 0, msPerPoint: msPerPoint)
         finishScrub(seek: release.seekMs, shown: release.shownMs)
         return release.onPicture

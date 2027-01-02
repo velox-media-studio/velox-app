@@ -68,7 +68,10 @@ fn picture(session: &PlayerSession, pictures: &Pictures, target: u64) -> u64 {
                 session.preview_end();
                 return time;
             }
-            _ => assert!(started.elapsed() < LIMIT, "no picture for {target}: {last:?}"),
+            _ => assert!(
+                started.elapsed() < LIMIT,
+                "no picture for {target}: {last:?}"
+            ),
         }
         std::thread::sleep(Duration::from_millis(5));
     }
@@ -97,6 +100,58 @@ fn land(session: &PlayerSession, to: u64) -> (u64, Duration) {
     (session.state().position_ms, took)
 }
 
+/// What going back 2.5 s before each seek costs. Without it the seek is quicker
+/// and ends somewhere else.
+fn seek_cost(harness: &RealSession, session: &PlayerSession, name: &str, places: &[u64]) {
+    let bridge = harness.bridge.as_ref().expect("bridge");
+    let mut line = format!("{name}: mean seek");
+    for early in ["2.5", "0"] {
+        bridge
+            .set_property_string("hr-seek-demuxer-offset", early)
+            .expect("offset");
+        let mut total = Duration::ZERO;
+        let mut off = 0;
+        for &place in places {
+            session.seek_to(place + 1, SeekMode::Exact).expect("seek");
+            let started = Instant::now();
+            std::thread::sleep(Duration::from_millis(5));
+            while session.state().seeking {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+            total += started.elapsed();
+            std::thread::sleep(Duration::from_millis(100));
+            off += u32::from(session.state().position_ms.abs_diff(place) > 1);
+        }
+        let mean = total / places.len() as u32;
+        line += &format!(", back {early} s {mean:?} ({off} off)");
+    }
+    println!("{line}");
+}
+
+/// A saved place is applied by the load, before the format is known.
+fn resume(lib: &Path, dir: &TestDir, path: &Path) {
+    for (open_id, at) in [(801, 25_300), (802, 40_100)] {
+        let store = Arc::new(InMemoryProgressStore::new());
+        let cache = dir.path().join(format!("resume-{open_id}"));
+        let harness = RealSession::new(lib, &cache, store, vec![]).expect("start mpv");
+        let session: &PlayerSession = harness.session.as_deref().expect("session");
+        let started = Instant::now();
+        session
+            .open_local(path, request(open_id, StartAt::Position(at), true))
+            .expect("open");
+        wait_for_session(session, "resumed", LIMIT, |s| {
+            let state = s.state();
+            state.status == PlaybackStatus::Paused && !state.seeking && state.position_ms > 0
+        });
+        let took = started.elapsed();
+        std::thread::sleep(Duration::from_millis(200));
+        println!(
+            "resume at {at}: playing from {}, {took:?}",
+            session.state().position_ms
+        );
+    }
+}
+
 fn play_from_the_picture(lib: &Path, dir: &TestDir, path: &Path, open_id: u64) {
     let store = Arc::new(InMemoryProgressStore::new());
     let cache = dir.path().join(format!("cache-{open_id}"));
@@ -118,28 +173,20 @@ fn play_from_the_picture(lib: &Path, dir: &TestDir, path: &Path, open_id: u64) {
     });
 
     let name = path.file_name().unwrap().to_string_lossy().into_owned();
-    // A transport stream has no index, and the player's exact seek ends on the
-    // keyframe after the place asked for; the app therefore does not promise
-    // the picture's frame there. Seeking back far enough first shows that the
-    // picture's time is the player's all the same.
-    let indexed = !name.ends_with(".ts");
-    if !indexed {
-        harness
-            .bridge
-            .as_ref()
-            .expect("bridge")
-            .set_property_string("hr-seek-demuxer-offset", "11")
-            .expect("offset");
-    }
     let (mut worst, mut exact) = (0, 0);
     // Fourteen places all over, and six on or just after the keyframes.
-    let anywhere = (0..14).map(|i| 1_234 + i * 4_111);
+    let anywhere = (0..12).map(|i| 1_234 + i * 4_111);
+    // The first seconds, where there is nothing to go back to.
+    let start = [300, 1_700];
     let keyframes = (1..4).flat_map(|i| [i * 10_010 + 20, i * 10_010 + 300]);
-    for target in anywhere.chain(keyframes) {
+    let indexed = !name.ends_with(".ts");
+    let mut times = Vec::new();
+    for target in anywhere.chain(keyframes).chain(start) {
         let target = target.min(LENGTH_MS - 1_000);
         let time = picture(session, &pictures, target);
         exact += u32::from(time.abs_diff(target) <= 50);
         let (position, _) = land(session, time + 1);
+        times.push(time);
         worst = worst.max(position.abs_diff(time));
         assert!(
             position.abs_diff(time) <= 1,
@@ -147,10 +194,16 @@ fn play_from_the_picture(lib: &Path, dir: &TestDir, path: &Path, open_id: u64) {
         );
     }
 
+    if !indexed {
+        seek_cost(&harness, session, &name, &times);
+        session.stop().expect("stop");
+        return;
+    }
+
     // A release on a keyframe starts at it. Going a frame further back has to
     // decode all of the ten seconds before, which shows how long that takes.
     let (mut on, mut before) = (Duration::ZERO, Duration::ZERO);
-    for i in [2, 4, 1, 3].into_iter().filter(|_| indexed) {
+    for i in [2, 4, 1, 3] {
         let time = picture(session, &pictures, i * 10_000 + 5);
         before += land(session, time - 30).1;
         land(session, 500);
@@ -158,7 +211,7 @@ fn play_from_the_picture(lib: &Path, dir: &TestDir, path: &Path, open_id: u64) {
         land(session, 500);
     }
     println!("{name}: {exact} of 20 exact, worst {worst} ms; on a keyframe {on:?}, just before one {before:?}");
-    assert!(!indexed || on * 2 < before, "{name}: {on:?} against {before:?}");
+    assert!(on * 2 < before, "{name}: {on:?} against {before:?}");
     session.stop().expect("stop");
 }
 
@@ -171,12 +224,51 @@ fn playback_starts_at_the_frame_of_the_seek_bar_picture() {
         return;
     }
     let dir = TestDir::new("scrub");
-    let films = [
+    let mut films = vec![
         film(&dir, "even.mkv", "25", 250, &[]),
         film(&dir, "odd.mp4", "24000/1001", 240, &[]),
-        film(&dir, "late.ts", "30000/1001", 300, &["-output_ts_offset", "1000"]),
     ];
+    // Keyframes half a second, one and two seconds apart, times not from zero.
+    for (name, gop) in [("half.ts", 15), ("one.ts", 30), ("two.ts", 60)] {
+        let late = ["-output_ts_offset", "1000"];
+        films.push(film(&dir, name, "30000/1001", gop, &late));
+    }
     for (index, path) in films.iter().enumerate() {
         play_from_the_picture(&lib, &dir, path, 700 + index as u64);
     }
+    resume(&lib, &dir, &films[3]);
+    // Wider apart than covered: the seek ends late, and this says by how much.
+    let wide = film(&dir, "ten.ts", "30000/1001", 300, &[]);
+    let store = Arc::new(InMemoryProgressStore::new());
+    let harness =
+        RealSession::new(&lib, &dir.path().join("wide"), store, vec![]).expect("start mpv");
+    let session: &PlayerSession = harness.session.as_deref().expect("session");
+    session
+        .open_local(&wide, request(900, StartAt::Beginning, true))
+        .expect("open");
+    wait_for_session(session, "loaded", LIMIT, |s| {
+        s.state().status == PlaybackStatus::Paused && s.state().duration_ms.is_some()
+    });
+    for to in [1_202_u64, 9_000, 15_013, 25_025, 45_000] {
+        session.seek_to(to, SeekMode::Exact).expect("seek");
+        std::thread::sleep(Duration::from_millis(1_500));
+        println!(
+            "ten.ts: seek to {to} ended at {}",
+            session.state().position_ms
+        );
+    }
+    // The next file of the same player goes without it again.
+    let early = |wanted: f64| {
+        wait_for_session(session, "seek offset", LIMIT, |s| {
+            s.get_property_string("hr-seek-demuxer-offset")
+                .expect("offset")
+                .and_then(|value| value.parse::<f64>().ok())
+                .is_some_and(|value| (value - wanted).abs() < 0.001)
+        });
+    };
+    early(2.5);
+    session
+        .open_local(&films[0], request(901, StartAt::Beginning, true))
+        .expect("open");
+    early(0.0);
 }

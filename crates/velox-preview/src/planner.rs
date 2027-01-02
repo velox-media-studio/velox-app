@@ -311,7 +311,10 @@ impl Planner {
     /// How much film is decoded to reach the exact frame at `target`.
     fn walk_to(&self, target: u64) -> Option<u64> {
         let from = if self.keyframes.is_empty() {
-            self.pictures.range(..=target).next_back().map(|(&at, _)| at)
+            self.pictures
+                .range(..=target)
+                .next_back()
+                .map(|(&at, _)| at)
         } else {
             let split = self.keyframes.partition_point(|&at| at <= target);
             split.checked_sub(1).map(|i| self.keyframes[i])

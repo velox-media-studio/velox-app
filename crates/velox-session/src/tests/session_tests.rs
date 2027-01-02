@@ -228,7 +228,7 @@ fn local_path_is_passed_directly_without_proxy() {
     assert_eq!(load[0], "loadfile");
     assert_eq!(load[1], path.to_string_lossy());
     assert_eq!(load[2], "replace");
-    assert_eq!(load[4], "video-crop=,pause=no");
+    assert_eq!(load[4], "video-crop=,hr-seek-demuxer-offset=0,pause=no");
     assert!(!load[4].contains("start="));
     assert!(env.session.test_proxy_arc().is_none());
     assert_eq!(
@@ -386,7 +386,10 @@ fn start_positions_beginning_position_resume_and_paused() {
         },
     );
     let beginning = env.bridge.last_load();
-    assert_eq!(beginning[4], "video-crop=,pause=no");
+    assert_eq!(
+        beginning[4],
+        "video-crop=,hr-seek-demuxer-offset=0,pause=no"
+    );
     assert!(!beginning[4].contains("start="));
 
     open_local_ready(
@@ -428,7 +431,7 @@ fn start_positions_beginning_position_resume_and_paused() {
     );
     let resumed = env.bridge.last_load();
     assert!(resumed[4].contains("start=34.567"));
-    assert!(resumed[4].contains("video-crop=,pause=no"));
+    assert!(resumed[4].contains("video-crop=,hr-seek-demuxer-offset=0,pause=no"));
 }
 
 #[test]

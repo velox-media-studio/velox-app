@@ -781,9 +781,15 @@ When the finger lifts, the app starts playback at the picture's frame (seeking
 to its time plus 1 ms) if that is within the least of 3 points of finger
 movement, 5 s and a quarter of the distance dragged; otherwise it seeks to the
 finger. A slip of 4 points in the last 120 ms after a rest of 250 ms is taken
-back. The first and last places go by the finger, and so do transport streams,
-where the player's exact seek ends on a later keyframe. Only a picture that
+back. The first and last places go by the finger. Only a picture that
 playback starts at grows to fill the screen; any other fades where it is.
+
+A transport stream has no index, and mpv's exact seek in one ends on the
+keyframe after the target. Once a file reports the `mpegts` format the session
+sets `hr-seek-demuxer-offset` to 2.5 s (each load sets it to 0 as a file
+option, so mpv restores it). Keyframes further apart can still land late; the
+bar then shows where the player says it is. A saved position is applied by the
+load itself, before the format is known, and is as before.
 
 Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
