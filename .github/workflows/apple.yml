@@ -51,11 +51,17 @@ jobs:
             label: iOS
             rust_target: aarch64-apple-ios
             slice: device
+            xcframework_slice: ios-arm64
+            swiftc_wrapper: ios-arm64-swiftc
+            rpath: "@executable_path/Frameworks"
             enable_ios: "true"
           - platform: macos
             label: macOS
             rust_target: aarch64-apple-darwin
             slice: mac
+            xcframework_slice: macos-arm64
+            swiftc_wrapper: macos-arm64-swiftc
+            rpath: "@executable_path/../Frameworks"
             enable_ios: "false"
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -100,25 +106,134 @@ jobs:
       - name: Build VeloxCore.xcframework and UniFFI Swift bindings
         run: scripts/build-apple.sh --slice ${{ matrix.slice }} --profile release
 
-      - name: Build Velox.xcodeproj (${{ matrix.label }} Release)
-        id: build
-        uses: ShintoKosei/apple-cross-action/actions/build-xcodeproj@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
+      - name: Compile VeloxCoreBindings, VeloxPlayer, and Velox (${{ matrix.label }} Release)
+        run: |
+          set -euo pipefail
+          SWIFTC="${{ matrix.swiftc_wrapper }}"
+          SLICE="${{ matrix.xcframework_slice }}"
+          OUT="dist-apple-${{ matrix.platform }}"
+          BUILD="$OUT/build"
+          MODS="$BUILD/modules"
+          MODCACHE="$BUILD/module-cache"
+          CORE_SLICE="apps/apple/Frameworks/VeloxCore.xcframework/$SLICE"
+          mkdir -p "$MODS" "$MODCACHE" "$OUT/resources" "$OUT/frameworks"
+
+          echo "==> Compiling VeloxCoreBindings..."
+          "$SWIFTC" \
+            -swift-version 5 \
+            -O \
+            -whole-module-optimization \
+            -parse-as-library \
+            -module-name VeloxCoreBindings \
+            -module-cache-path "$MODCACHE" \
+            -I "$CORE_SLICE/Headers" \
+            -emit-module -emit-module-path "$MODS/VeloxCoreBindings.swiftmodule" \
+            -emit-object -o "$BUILD/VeloxCoreBindings.o" \
+            apps/apple/Generated/velox_ffi.swift
+
+          echo "==> Compiling VeloxPlayer..."
+          mapfile -t PLAYER_SRCS < <(find apps/apple/Sources/VeloxPlayer -type f -name '*.swift' | sort)
+          "$SWIFTC" \
+            -swift-version 6 \
+            -O \
+            -whole-module-optimization \
+            -parse-as-library \
+            -module-name VeloxPlayer \
+            -module-cache-path "$MODCACHE" \
+            -I "$MODS" \
+            -I "$CORE_SLICE/Headers" \
+            -emit-module -emit-module-path "$MODS/VeloxPlayer.swiftmodule" \
+            -emit-object -o "$BUILD/VeloxPlayer.o" \
+            "${PLAYER_SRCS[@]}"
+
+          echo "==> Compiling and linking Velox..."
+          mapfile -t APP_SRCS < <(find apps/apple/Velox -type f -name '*.swift' | sort)
+          "$SWIFTC" \
+            -swift-version 6 \
+            -default-isolation MainActor \
+            -O \
+            -whole-module-optimization \
+            -parse-as-library \
+            -module-name Velox \
+            -module-cache-path "$MODCACHE" \
+            -I "$MODS" \
+            -I "$CORE_SLICE/Headers" \
+            -framework SystemConfiguration \
+            -Xlinker -rpath -Xlinker "${{ matrix.rpath }}" \
+            -o "$BUILD/Velox" \
+            "${APP_SRCS[@]}" \
+            "$BUILD/VeloxCoreBindings.o" \
+            "$BUILD/VeloxPlayer.o" \
+            "$CORE_SLICE/libvelox_ffi.a"
+
+          echo "==> Staging resources and embedded frameworks..."
+          python3 apps/apple/scripts/generate-strings.py
+          cp apps/apple/Velox/Licenses.json "$OUT/resources/"
+          cp -R apps/apple/Generated/L10n/*.lproj "$OUT/resources/"
+
+          python3 - "${{ matrix.platform }}" "$OUT/frameworks" <<'PY'
+          import plistlib, shutil, sys
+          from pathlib import Path
+
+          target_platform = sys.argv[1]
+          dest = Path(sys.argv[2])
+          for name in ("Libmpv", "MoltenVK"):
+              xcfw = Path("apps/apple/Frameworks") / f"{name}.xcframework"
+              info = plistlib.loads((xcfw / "Info.plist").read_bytes())
+              match = None
+              for lib in info.get("AvailableLibraries", []):
+                  if lib.get("SupportedPlatform") == target_platform and not lib.get("SupportedPlatformVariant"):
+                      if "arm64" in lib.get("SupportedArchitectures", []):
+                          match = lib
+                          break
+              if match is None:
+                  raise SystemExit(f"No {target_platform} arm64 slice found in {xcfw}")
+              src = xcfw / match["LibraryIdentifier"] / match["LibraryPath"]
+              dst = dest / src.name
+              if dst.exists():
+                  shutil.rmtree(dst)
+              shutil.copytree(src, dst, symlinks=True)
+              print(f"Staged {src} -> {dst}")
+          PY
+
+      - name: Package signed iOS .ipa
+        id: pkg_ios
+        if: matrix.platform == 'ios'
+        uses: ShintoKosei/apple-cross-action/actions/package-ipa@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
         with:
-          project-path: "apps/apple/Velox.xcodeproj"
-          scheme: "Velox"
-          target: "Velox"
-          configuration: "Release"
-          platform: ${{ matrix.platform }}
-          arch: "arm64"
-          output-dir: "dist-apple-${{ matrix.platform }}"
-          ipa-out: ${{ matrix.platform == 'ios' && 'dist-apple-ios/Velox.ipa' || '' }}
-          dmg-out: ${{ matrix.platform == 'macos' && 'dist-apple-macos/Velox.dmg' || '' }}
+          app-name: "Velox"
+          bundle-id: "io.github.veloxmediastudio.velox"
+          version: "1"
+          short-version: "1.0.0"
+          min-ios-version: "18.0"
+          arm64-binary: "dist-apple-ios/build/Velox"
+          privacy-manifest-path: "apps/apple/Velox/PrivacyInfo.xcprivacy"
+          resources-dir: "dist-apple-ios/resources"
+          frameworks-dir: "dist-apple-ios/frameworks"
+          output-dir: "dist-apple-ios"
+          ipa-out: "dist-apple-ios/Velox.ipa"
           check-linkage: "true"
+
+      - name: Package signed macOS .dmg
+        id: pkg_macos
+        if: matrix.platform == 'macos'
+        uses: ShintoKosei/apple-cross-action/actions/package@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
+        with:
+          app-name: "Velox"
+          bundle-id: "io.github.veloxmediastudio.velox"
+          version: "1.0.0"
+          short-version: "1.0.0"
+          min-macos-version: "15.0"
+          arm64-binary: "dist-apple-macos/build/Velox"
+          resources-dir: "dist-apple-macos/resources"
+          frameworks-dir: "dist-apple-macos/frameworks"
+          build-dmg: "true"
+          output-dir: "dist-apple-macos"
 
       - name: Verify ${{ matrix.label }} artifact
         uses: ShintoKosei/apple-cross-action/actions/verify@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
         with:
-          path: ${{ matrix.platform == 'ios' && steps.build.outputs.ipa-path || steps.build.outputs.dmg-path }}
+          path: ${{ matrix.platform == 'ios' && steps.pkg_ios.outputs.ipa-path || steps.pkg_macos.outputs.dmg-arm64-path }}
           arches: "arm64"
           require-signed: "true"
           check-linkage: "true"
