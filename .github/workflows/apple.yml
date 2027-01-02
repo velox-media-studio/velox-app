@@ -76,6 +76,14 @@ jobs:
           restore-keys: |
             ${{ runner.os }}-${{ runner.arch }}-apple-cross-v3.2.2-
 
+      - name: Cache Swift module cache
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/velox-apple-swift-modcache
+          key: ${{ runner.os }}-${{ runner.arch }}-apple-swift-modcache-v3.2.2-${{ matrix.platform }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-apple-swift-modcache-v3.2.2-
+
       - name: Cache libmpv and MoltenVK frameworks
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -114,7 +122,7 @@ jobs:
           OUT="dist-apple-${{ matrix.platform }}"
           BUILD="$OUT/build"
           MODS="$BUILD/modules"
-          MODCACHE="$BUILD/module-cache"
+          MODCACHE="$HOME/.cache/velox-apple-swift-modcache/${{ matrix.platform }}"
           CORE_SLICE="apps/apple/Frameworks/VeloxCore.xcframework/$SLICE"
           mkdir -p "$MODS" "$MODCACHE" "$OUT/resources" "$OUT/frameworks"
 
@@ -195,6 +203,14 @@ jobs:
               shutil.copytree(src, dst, symlinks=True)
               print(f"Staged {src} -> {dst}")
           PY
+
+          if [ "${{ matrix.platform }}" = "ios" ]; then
+            # Upstream iOS Libmpv.framework carries a macOS versioned-framework rpath
+            # (@loader_path/../../..) that escapes Velox.app in a shallow iOS bundle.
+            if otool -l "$OUT/frameworks/Libmpv.framework/Libmpv" | grep -q '@loader_path/\.\./\.\./\.\.'; then
+              install_name_tool -delete_rpath '@loader_path/../../..' "$OUT/frameworks/Libmpv.framework/Libmpv"
+            fi
+          fi
 
       - name: Package signed iOS .ipa
         id: pkg_ios
