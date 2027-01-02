@@ -37,6 +37,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
@@ -48,6 +49,7 @@ import io.github.veloxmediastudio.velox.data.CertificatePrompt
 import io.github.veloxmediastudio.velox.data.SourcesSession
 import io.github.veloxmediastudio.velox.data.model.AppearanceChoice
 import io.github.veloxmediastudio.velox.data.model.EmptyPreviewCacheClient
+import io.github.veloxmediastudio.velox.data.model.EmptyStorageClient
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryFolderRule
 import io.github.veloxmediastudio.velox.data.model.LibraryRules
@@ -57,6 +59,7 @@ import io.github.veloxmediastudio.velox.data.model.SourceItem
 import io.github.veloxmediastudio.velox.data.model.SourceKind
 import io.github.veloxmediastudio.velox.data.model.SourceProblem
 import io.github.veloxmediastudio.velox.data.model.SourceState
+import io.github.veloxmediastudio.velox.data.model.StorageClient
 import io.github.veloxmediastudio.velox.ui.components.BackButton
 import io.github.veloxmediastudio.velox.ui.components.GlassCard
 import io.github.veloxmediastudio.velox.ui.format.formatFileSize
@@ -82,6 +85,8 @@ fun SettingsScreen(
     onAddSource: () -> Unit,
     onOpenSourceDetail: (Long) -> Unit,
     onClearedCache: () -> Unit,
+    onOpenStorage: () -> Unit = {},
+    storage: StorageClient = EmptyStorageClient,
 ) {
     val colors = LocalVeloxColors.current
     val scope = rememberCoroutineScope()
@@ -92,10 +97,12 @@ fun SettingsScreen(
     var confirmClearCache by remember { mutableStateOf(false) }
     var confirmClearPreview by remember { mutableStateOf(false) }
     var posterBadgeMenuOpen by remember { mutableStateOf(false) }
+    var storageBytes by remember { mutableStateOf<Long?>(null) }
 
     LaunchedEffect(Unit) {
         cacheBytes = runCatching { imageCache.size() }.getOrDefault(0L)
         previewBytes = runCatching { previewCache.size() }.getOrDefault(0L)
+        storageBytes = runCatching { storage.usage().totalBytes }.getOrNull()
     }
 
     Column(Modifier.fillMaxSize().background(colors.g).statusBarsPadding()) {
@@ -263,6 +270,27 @@ fun SettingsScreen(
                                     style = VeloxType.small.copy(fontWeight = FontWeight.SemiBold),
                                     modifier = Modifier.clickable { confirmClearPreview = true },
                                 )
+                            }
+                            Box(Modifier.fillMaxWidth().height(0.5.dp).background(colors.hl))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button, onClick = onOpenStorage)
+                                    .padding(horizontal = 16.dp, vertical = 14.dp)
+                                    .testTag("settingsStorage"),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_storage),
+                                    color = colors.tx,
+                                    style = VeloxType.body,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                storageBytes?.let {
+                                    Text(formatFileSize(it, fmt), color = colors.t2, style = VeloxType.small)
+                                }
+                                Icon(Icons.Default.ChevronRight, null, tint = colors.t3, modifier = Modifier.size(18.dp))
                             }
                         }
                     }

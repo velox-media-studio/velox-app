@@ -3,6 +3,8 @@ package io.github.veloxmediastudio.velox.sample
 import io.github.veloxmediastudio.velox.core.NearbyDiscoveryClient
 import io.github.veloxmediastudio.velox.data.model.ConnectionUpdate
 import io.github.veloxmediastudio.velox.data.model.ContinueItem
+import io.github.veloxmediastudio.velox.data.model.DatabaseTable
+import io.github.veloxmediastudio.velox.data.model.DatabaseUsage
 import io.github.veloxmediastudio.velox.data.model.DraftConnection
 import io.github.veloxmediastudio.velox.data.model.DraftInfo
 import io.github.veloxmediastudio.velox.data.model.Episode
@@ -51,6 +53,10 @@ import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
 import io.github.veloxmediastudio.velox.data.model.SourceState
 import io.github.veloxmediastudio.velox.data.model.SourceStatus
 import io.github.veloxmediastudio.velox.data.model.SourcesClient
+import io.github.veloxmediastudio.velox.data.model.StorageClient
+import io.github.veloxmediastudio.velox.data.model.StorageItem
+import io.github.veloxmediastudio.velox.data.model.StorageKind
+import io.github.veloxmediastudio.velox.data.model.StorageUsage
 import io.github.veloxmediastudio.velox.data.model.SuggestedFolder
 import io.github.veloxmediastudio.velox.data.model.WallCategory
 import io.github.veloxmediastudio.velox.data.model.WallItem
@@ -423,4 +429,41 @@ class SamplePreviewCacheClient : io.github.veloxmediastudio.velox.data.model.Pre
     private var bytes = 48_600_000L
     override suspend fun size(): Long = bytes
     override suspend fun clear() { bytes = 0L }
+}
+
+/** A library of a few thousand titles, for the storage page screenshots. */
+class SampleStorageClient : StorageClient {
+    override suspend fun usage(): StorageUsage {
+        val sizes = mapOf(
+            StorageKind.App to (98_400_000L to 41L),
+            StorageKind.Database to (61_300_000L to 3L),
+            StorageKind.Images to (1_240_000_000L to 8_912L),
+            StorageKind.FolderListings to (3_800_000L to 212L),
+            StorageKind.Previews to (48_600_000L to 1_304L),
+            StorageKind.Subtitles to (2_100_000L to 37L),
+            StorageKind.Documents to (0L to 0L),
+            StorageKind.Other to (14_200_000L to 96L),
+        )
+        val items = sizes.map { (kind, value) ->
+            StorageItem(kind, value.first, value.second)
+        }
+        val tables = listOf(
+            "library_files" to 18_900_000L, "search_terms" to 12_400_000L, "images" to 9_800_000L,
+            "episodes" to 6_100_000L, "folder_entries" to 4_300_000L, "movies" to 2_600_000L,
+            "media_info" to 1_900_000L, "shows" to 900_000L, "progress" to 400_000L,
+            "sources" to 40_000L, "sync_records" to 30_000L,
+        ).map { DatabaseTable(it.first, it.second) }
+        return StorageUsage(
+            items = items,
+            totalBytes = items.sumOf { it.bytes },
+            database = DatabaseUsage(
+                fileBytes = 58_900_000L,
+                walBytes = 2_300_000L,
+                otherBytes = 100_000L,
+                freeBytes = 1_500_000L,
+                tables = tables,
+                unreadable = false,
+            ),
+        )
+    }
 }

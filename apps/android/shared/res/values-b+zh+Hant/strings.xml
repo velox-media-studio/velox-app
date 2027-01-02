@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">已移除黑邊</string>
     <string name="player_crop_bars_none">未偵測到黑邊</string>
     <string name="player_add_audio">新增外掛音軌</string>
+    <string name="settings_storage">儲存空間</string>
+    <string name="settings_storage_total">Velox 佔用</string>
+    <string name="settings_storage_measuring">正在計算…</string>
+    <string name="settings_storage_kind_app">App 本身</string>
+    <string name="settings_storage_kind_database">資料庫</string>
+    <string name="settings_storage_kind_images">封面與劇照</string>
+    <string name="settings_storage_kind_folders">離線資料夾列表</string>
+    <string name="settings_storage_kind_previews">預覽小圖</string>
+    <string name="settings_storage_kind_subtitles">字幕快取</string>
+    <string name="settings_storage_kind_documents">App 資料夾裡的檔案</string>
+    <string name="settings_storage_kind_other">其他</string>
+    <string name="settings_storage_files">%1$d 個檔案</string>
+    <string name="settings_storage_files_one">%1$d 個檔案</string>
+    <string name="settings_storage_db_data">資料</string>
+    <string name="settings_storage_db_free">內部閒置空間</string>
+    <string name="settings_storage_db_free_detail">寫入新資料時先用這部分，檔案不會因此變大。</string>
+    <string name="settings_storage_db_wal">預寫日誌</string>
+    <string name="settings_storage_db_shared">索引與日誌檔案</string>
+    <string name="settings_storage_db_tables">按資料表</string>
+    <string name="settings_storage_db_more_tables">其餘 %1$d 個資料表</string>
+    <string name="settings_storage_db_unreadable">暫時讀不到資料庫內容。</string>
+    <string name="settings_storage_footer">快取會在要用時重新取得，空間不足時系統也可能清掉它們。資料庫裡是你的媒體庫和觀看進度，這裡不會清除。</string>
+    <string name="settings_storage_empty">空</string>
 </resources>

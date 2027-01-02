@@ -9,6 +9,7 @@ import io.github.veloxmediastudio.velox.sample.SampleLibraryBrowseClient
 import io.github.veloxmediastudio.velox.sample.SampleLibraryClient
 import io.github.veloxmediastudio.velox.sample.SampleNearbyDiscoveryClient
 import io.github.veloxmediastudio.velox.sample.SamplePreviewCacheClient
+import io.github.veloxmediastudio.velox.sample.SampleStorageClient
 import io.github.veloxmediastudio.velox.sample.SampleSearchClient
 import io.github.veloxmediastudio.velox.sample.SampleSetupClient
 import io.github.veloxmediastudio.velox.sample.SampleSourcesClient
@@ -29,6 +30,7 @@ interface DebugClientsBindings {
                 nearbyClient = SampleNearbyDiscoveryClient(),
                 imageCacheClient = SampleImageCacheClient(),
                 previewCacheClient = SamplePreviewCacheClient(),
+                storageClient = SampleStorageClient(),
             )
         }
     }

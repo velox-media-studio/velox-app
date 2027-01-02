@@ -89,6 +89,7 @@ import io.github.veloxmediastudio.velox.ui.screens.SeriesScreen
 import io.github.veloxmediastudio.velox.ui.screens.SettingsScreen
 import io.github.veloxmediastudio.velox.ui.screens.SourceDetailScreen
 import io.github.veloxmediastudio.velox.ui.screens.SourcesHomeScreen
+import io.github.veloxmediastudio.velox.ui.screens.StorageScreen
 import io.github.veloxmediastudio.velox.ui.theme.LocalVeloxColors
 import io.github.veloxmediastudio.velox.ui.theme.PlayInk
 import io.github.veloxmediastudio.velox.ui.theme.SystemBarAppearance
@@ -105,6 +106,7 @@ import kotlinx.serialization.Serializable
 @Serializable data object SettingsKey : NavKey
 @Serializable data class FolderKey(val sourceId: Long, val path: String = "") : NavKey
 @Serializable data class SourceDetailKey(val sourceId: Long) : NavKey
+@Serializable data object StorageKey : NavKey
 @Serializable data class SearchPersonKey(val personId: Long, val personName: String) : NavKey
 @Serializable data class SearchGroupKey(val sectionName: String) : NavKey
 @Serializable data class DetailKey(val id: Long, val openQuality: Boolean = false) : NavKey
@@ -541,6 +543,18 @@ fun VeloxApp(
                                             onAddSource = { openAddSource(SetupStep.Choose) },
                                             onOpenSourceDetail = { id -> backStack.add(SourceDetailKey(id)) },
                                             onClearedCache = { app.artworkPipeline.clearAll() },
+                                            onOpenStorage = { backStack.add(StorageKey) },
+                                            storage = app.storageClient,
+                                        )
+                                    }
+
+                                    entry<StorageKey> { _ ->
+                                        StorageScreen(
+                                            storage = app.storageClient,
+                                            imageCache = app.imageCacheClient,
+                                            previewCache = app.previewCacheClient,
+                                            onBack = goBack,
+                                            onClearedImages = { app.artworkPipeline.clearAll() },
                                         )
                                     }
 

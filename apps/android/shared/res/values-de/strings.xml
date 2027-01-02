@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Schwarze Balken entfernt</string>
     <string name="player_crop_bars_none">Keine schwarzen Balken gefunden</string>
     <string name="player_add_audio">Externes Audio hinzufügen</string>
+    <string name="settings_storage">Speicher</string>
+    <string name="settings_storage_total">Von Velox belegt</string>
+    <string name="settings_storage_measuring">Wird berechnet …</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Datenbank</string>
+    <string name="settings_storage_kind_images">Poster und Standbilder</string>
+    <string name="settings_storage_kind_folders">Ordnerlisten für offline</string>
+    <string name="settings_storage_kind_previews">Vorschaubilder</string>
+    <string name="settings_storage_kind_subtitles">Untertitel</string>
+    <string name="settings_storage_kind_documents">Dateien im App-Ordner</string>
+    <string name="settings_storage_kind_other">Sonstiges</string>
+    <string name="settings_storage_files">%1$d Dateien</string>
+    <string name="settings_storage_files_one">%1$d Datei</string>
+    <string name="settings_storage_db_data">Daten</string>
+    <string name="settings_storage_db_free">Freier Platz darin</string>
+    <string name="settings_storage_db_free_detail">Wird vor dem Wachsen der Datei wiederverwendet.</string>
+    <string name="settings_storage_db_wal">Write-Ahead-Log</string>
+    <string name="settings_storage_db_shared">Index- und Journaldateien</string>
+    <string name="settings_storage_db_tables">Nach Tabelle</string>
+    <string name="settings_storage_db_more_tables">%1$d weitere Tabellen</string>
+    <string name="settings_storage_db_unreadable">Der Inhalt konnte gerade nicht gelesen werden.</string>
+    <string name="settings_storage_footer">Caches werden bei Bedarf neu geladen, und das System kann sie bei wenig Platz leeren. Die Datenbank enthält deine Mediathek und den Wiedergabestand und wird hier nie gelöscht.</string>
+    <string name="settings_storage_empty">Leer</string>
 </resources>

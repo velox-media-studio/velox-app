@@ -33,6 +33,7 @@ pub use preview::{FfiPreviewListener, FfiPreviewPicture, FfiPreviewPolicy, FfiPr
 pub mod native_core;
 pub mod quality;
 pub mod rules;
+pub mod storage;
 pub mod subtitle_offers;
 pub use native_core::{FfiOpenError, FfiQueueState};
 
