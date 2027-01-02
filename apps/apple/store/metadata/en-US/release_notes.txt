@@ -1,1 +1,6 @@
-The first release.
+• Add Jellyfin and Emby servers: pick your libraries, and your place and what you have watched stay in step with the server
+• A file opened on its own now continues where you stopped
+• HDR10 videos no longer look too dark
+• Subtitles with effects are chosen first, and stay in place when black bars are cut
+• Letters in Western subtitles are all the same size, and a second subtitle follows the size you set
+• On an upright iPad, Settings is in the top bar

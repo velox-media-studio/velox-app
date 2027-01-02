@@ -4,17 +4,20 @@ OÙ QUE SOIENT VOS FICHIERS
 • Les fichiers et dossiers de votre iPhone ou iPad
 • Les dossiers partagés d’un NAS ou d’un ordinateur (SMB)
 • Les serveurs WebDAV
-Les appareils de votre réseau local apparaissent tout seuls, ou vous saisissez une adresse. Velox se contente de lire vos fichiers : il ne les supprime, ne les renomme et ne les déplace jamais.
+• Les serveurs Jellyfin et Emby
+Les dossiers partagés et les serveurs WebDAV de votre réseau local apparaissent tout seuls, ou vous saisissez une adresse. Pour Jellyfin et Emby, vous saisissez l’adresse. Velox se contente de lire vos fichiers : il ne les supprime, ne les renomme et ne les déplace jamais.
 
 VOTRE BIBLIOTHÈQUE
 • Choisissez des dossiers : Velox les classe en films et séries d’après le nom des fichiers
 • Les affiches et les résumés viennent des images et des fichiers d’informations placés à côté de vos vidéos
+• Depuis Jellyfin ou Emby, choisissez les bibliothèques voulues. Leurs films et séries rejoignent la même bibliothèque, avec les affiches et les résumés du serveur
 • Filtrez par année, genre, non vus, 4K ou HDR ; triez par nom, année, note ou date d’ajout
 • Cherchez dans toute la bibliothèque
 • Ou laissez tout cela et parcourez les dossiers
 
 REPRENEZ OÙ VOUS EN ÉTIEZ
 • Retient la position dans chaque vidéo
+• Synchronise la position et ce que vous avez vu avec votre serveur Jellyfin ou Emby
 • Retient la piste audio et les sous-titres choisis
 • Lance l’épisode suivant à la fin d’un épisode
 
@@ -40,9 +43,11 @@ SOUS VOS DOIGTS
 • Vous prévient quand le réseau est lent ou coupé, et reprend à son retour
 
 CONFIDENTIALITÉ
-• Aucun compte
+• Aucun compte Velox
 • Ni publicité ni mesure d’audience
-• Les mots de passe du NAS sont conservés dans le trousseau du système
-• Se connecte uniquement aux stockages que vous ajoutez et n’envoie rien ailleurs
+• Les mots de passe du NAS et des serveurs sont conservés dans le trousseau du système
+• Se connecte uniquement aux stockages et aux serveurs que vous ajoutez. Un serveur Jellyfin ou Emby sait ce que vous lisez et où vous vous êtes arrêté ; rien n’est envoyé ailleurs
 
 En 11 langues, en clair et en sombre. Velox est un logiciel open source.
+
+Jellyfin et Emby sont des noms appartenant à leurs propriétaires respectifs. Velox n’a aucun lien avec eux.

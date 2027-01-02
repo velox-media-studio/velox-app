@@ -4,17 +4,20 @@ WHEREVER YOUR FILES ARE
 • Files and folders on your iPhone or iPad
 • Shared folders on a NAS or computer (SMB)
 • WebDAV servers
-Devices on your local network show up by themselves, or you can type an address. Velox only reads your files: it never deletes, renames or moves them.
+• Jellyfin and Emby servers
+Shared folders and WebDAV servers on your local network show up by themselves, or you can type an address. For Jellyfin and Emby you type the address. Velox only reads your files: it never deletes, renames or moves them.
 
 A LIBRARY OF YOUR OWN
 • Pick folders and Velox sorts them into movies and shows by file name
 • Posters and summaries come from the pictures and info files next to your videos
+• From Jellyfin or Emby, pick the libraries you want. Their movies and shows join the same library, with the server's posters and summaries
 • Filter by year, genre, unwatched, 4K or HDR; sort by name, year, rating or date added
 • Search your whole library
 • Or skip all that and browse by folder
 
 PICK UP WHERE YOU LEFT OFF
 • Remembers your place in each video
+• Keeps your place and what you have watched in step with your Jellyfin or Emby server
 • Remembers the audio track and subtitles you chose
 • Plays the next episode when one ends
 
@@ -40,9 +43,11 @@ AT YOUR FINGERTIPS
 • Tells you when the network is slow or gone, and resumes when it is back
 
 PRIVACY
-• No account
+• No Velox account
 • No ads, no analytics
-• NAS passwords are kept in the system keychain
-• Connects only to the storage you add, and sends nothing anywhere else
+• NAS and server passwords are kept in the system keychain
+• Connects only to the storage and servers you add. A Jellyfin or Emby server learns what you play and where you stopped; nothing goes anywhere else
 
 In 11 languages, light and dark. Velox is open source.
+
+Jellyfin and Emby are names of their respective owners. Velox is not affiliated with them.

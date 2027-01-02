@@ -4,17 +4,20 @@ EGAL, WO DEINE DATEIEN LIEGEN
 • Dateien und Ordner auf iPhone oder iPad
 • Freigegebene Ordner auf einem NAS oder Computer (SMB)
 • WebDAV-Server
-Geräte in deinem lokalen Netzwerk erscheinen von selbst, oder du gibst eine Adresse ein. Velox liest deine Dateien nur: Es löscht, benennt oder verschiebt nichts.
+• Jellyfin- und Emby-Server
+Freigegebene Ordner und WebDAV-Server in deinem lokalen Netzwerk erscheinen von selbst, oder du gibst eine Adresse ein. Bei Jellyfin und Emby gibst du die Adresse ein. Velox liest deine Dateien nur: Es löscht, benennt oder verschiebt nichts.
 
 DEINE EIGENE MEDIATHEK
 • Wähle Ordner aus, und Velox sortiert sie nach Dateinamen in Filme und Serien
 • Poster und Inhaltsangaben stammen aus den Bildern und Infodateien neben deinen Videos
+• Bei Jellyfin oder Emby wählst du die Bibliotheken aus, die du willst. Ihre Filme und Serien kommen in dieselbe Mediathek, mit den Postern und Inhaltsangaben des Servers
 • Filtern nach Jahr, Genre, ungesehen, 4K oder HDR; sortieren nach Name, Jahr, Bewertung oder Hinzufügedatum
 • Die ganze Mediathek durchsuchen
 • Oder du lässt das weg und gehst durch die Ordner
 
 DORT WEITERSCHAUEN, WO DU WARST
 • Merkt sich die Stelle in jedem Video
+• Gleicht die Stelle und den Gesehen-Status mit deinem Jellyfin- oder Emby-Server ab
 • Merkt sich die gewählte Audiospur und die Untertitel
 • Spielt nach einer Folge die nächste ab
 
@@ -40,9 +43,11 @@ ALLES ZUR HAND
 • Meldet, wenn das Netzwerk langsam ist oder ausfällt, und macht weiter, wenn es zurück ist
 
 DATENSCHUTZ
-• Kein Konto
+• Kein Velox-Konto
 • Keine Werbung, keine Analyse
-• NAS-Passwörter liegen im Schlüsselbund des Systems
-• Verbindet sich nur mit dem Speicher, den du hinzufügst, und sendet sonst nirgendwohin etwas
+• NAS- und Server-Passwörter liegen im Schlüsselbund des Systems
+• Verbindet sich nur mit den Speichern und Servern, die du hinzufügst. Ein Jellyfin- oder Emby-Server erfährt, was du abspielst und wo du aufgehört hast; sonst geht nirgendwohin etwas
 
 In 11 Sprachen, hell und dunkel. Velox ist Open Source.
+
+Jellyfin und Emby sind Namen ihrer jeweiligen Inhaber. Velox steht in keiner Verbindung zu ihnen.
