@@ -1,0 +1,125 @@
+name: Apple
+
+on:
+  pull_request:
+    paths:
+      - "apps/apple/**"
+      - "i18n/**"
+      - "design/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mpv.lock"
+      - "scripts/build-apple.sh"
+      - "scripts/fetch-mpv.sh"
+      - ".github/workflows/apple.yml"
+  push:
+    branches: [main]
+    paths:
+      - "apps/apple/**"
+      - "i18n/**"
+      - "design/**"
+      - "crates/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "mpv.lock"
+      - "scripts/build-apple.sh"
+      - "scripts/fetch-mpv.sh"
+      - ".github/workflows/apple.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_INCREMENTAL: "0"
+
+jobs:
+  apple-build:
+    name: Apple ${{ matrix.label }} Release build (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: ios
+            label: iOS
+            rust_target: aarch64-apple-ios
+            slice: device
+            enable_ios: "true"
+          - platform: macos
+            label: macOS
+            rust_target: aarch64-apple-darwin
+            slice: mac
+            enable_ios: "false"
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+
+      - name: Cache Apple cross-compilation SDK
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: /tmp/apple-cross-sdk-cache
+          key: ${{ runner.os }}-${{ runner.arch }}-apple-cross-v3.2.2-${{ matrix.platform }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-apple-cross-v3.2.2-
+
+      - name: Cache libmpv and MoltenVK frameworks
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ~/.cache/velox/mpv
+          key: ${{ runner.os }}-${{ runner.arch }}-apple-mpv-${{ hashFiles('mpv.lock') }}
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          key: apple-${{ matrix.platform }}
+
+      - name: Setup Apple cross-compilation toolchain
+        uses: ShintoKosei/apple-cross-action/actions/setup@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
+        with:
+          accept-apple-sdk-license: "true"
+          sdk-cache-dir: "/tmp/apple-cross-sdk-cache"
+          deployment-target: "15.0"
+          enable-ios: ${{ matrix.enable_ios }}
+          ios-deployment-target: "18.0"
+          install-swift: "true"
+
+      - name: Add Rust Apple target
+        run: rustup target add ${{ matrix.rust_target }}
+
+      - name: Fetch pinned libmpv and MoltenVK xcframeworks
+        run: scripts/fetch-mpv.sh apple
+
+      - name: Build VeloxCore.xcframework and UniFFI Swift bindings
+        run: scripts/build-apple.sh --slice ${{ matrix.slice }} --profile release
+
+      - name: Build Velox.xcodeproj (${{ matrix.label }} Release)
+        id: build
+        uses: ShintoKosei/apple-cross-action/actions/build-xcodeproj@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
+        with:
+          project-path: "apps/apple/Velox.xcodeproj"
+          scheme: "Velox"
+          target: "Velox"
+          configuration: "Release"
+          platform: ${{ matrix.platform }}
+          arch: "arm64"
+          output-dir: "dist-apple-${{ matrix.platform }}"
+          ipa-out: ${{ matrix.platform == 'ios' && 'dist-apple-ios/Velox.ipa' || '' }}
+          dmg-out: ${{ matrix.platform == 'macos' && 'dist-apple-macos/Velox.dmg' || '' }}
+          check-linkage: "true"
+
+      - name: Verify ${{ matrix.label }} artifact
+        uses: ShintoKosei/apple-cross-action/actions/verify@648d1020bd4a3dc06d2e67e97b096ed61e71b65f # v3.2.2
+        with:
+          path: ${{ matrix.platform == 'ios' && steps.build.outputs.ipa-path || steps.build.outputs.dmg-path }}
+          arches: "arm64"
+          require-signed: "true"
+          check-linkage: "true"
+          check-nested: "true"
