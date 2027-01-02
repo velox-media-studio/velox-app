@@ -335,6 +335,8 @@ final class SourcesUITests: XCTestCase {
         let kept = rows.element(boundBy: rows.count / 2)
         let name = kept.identifier
         let place = kept.frame.minY
+        // Scrolling down folds the tab bar into the one button on screen.
+        app.tabBars.buttons["文件源"].tap()
         app.tabBars.buttons["媒体库"].tap()
         XCTAssertTrue(anchor.waitForNonExistence(timeout: 5))
         app.tabBars.buttons["文件源"].tap()
@@ -355,9 +357,12 @@ final class SourcesUITests: XCTestCase {
         XCTAssertTrue(film.waitForNonExistence(timeout: 5))
         sidebar("客厅 NAS").tap()
         XCTAssertTrue(film.waitForExistence(timeout: 8), "still in the folder it was in")
+        // Away and offline, the sample's other source says so.
+        let offline = app.staticTexts["sourceOfflineBanner"]
         sidebar("老家 WebDAV").tap()
-        XCTAssertTrue(film.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(offline.waitForExistence(timeout: 5))
         sidebar("客厅 NAS").tap()
+        XCTAssertTrue(offline.waitForNonExistence(timeout: 8))
         XCTAssertTrue(film.waitForExistence(timeout: 8), "back in the folder after another source")
         sidebar("客厅 NAS").tap()
         sleep(2)
