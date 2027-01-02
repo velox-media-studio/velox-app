@@ -739,6 +739,14 @@ fn cut_factor(rect: CropRect, width: u32, height: u32, turn: i64) -> f64 {
     f64::from(whole) / f64::from(kept.max(1))
 }
 
+/// Whether a subtitle is made of pictures rather than text.
+fn is_graphic(track: &MediaTrack) -> bool {
+    matches!(
+        track.codec.as_deref(),
+        Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub")
+    )
+}
+
 #[cfg(test)]
 mod cut_factor_tests {
     use super::{cut_factor, CropRect};
@@ -763,12 +771,4 @@ mod cut_factor_tests {
         // The file's turn and the user's add up.
         assert_eq!(cut_factor(rect(1920, 804), 1920, 1080, 360), 1080.0 / 804.0);
     }
-}
-
-/// Whether a subtitle is made of pictures rather than text.
-fn is_graphic(track: &MediaTrack) -> bool {
-    matches!(
-        track.codec.as_deref(),
-        Some("hdmv_pgs_subtitle" | "dvd_subtitle" | "dvb_subtitle" | "xsub")
-    )
 }
