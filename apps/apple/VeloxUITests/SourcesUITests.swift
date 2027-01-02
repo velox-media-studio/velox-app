@@ -364,6 +364,34 @@ final class SourcesUITests: XCTestCase {
         XCTAssertTrue(film.exists, "picking the one shown changes nothing")
     }
 
+    /// The list of a long folder: an empty file says why it cannot be played, and
+    /// the last line can be tapped to show the rest. The sample screens have no
+    /// player, so coming back to a row is checked by `SourceSpeedTests`.
+    @MainActor
+    func testEmptyFileAndHiddenFilesOfALongFolder() throws {
+        try skipUnlessPhone()
+        let app = launch(["-uiCase", "notes"])
+        let empty = row(app, "VID_00000000_000000.mp4")
+        XCTAssertTrue(empty.waitForExistence(timeout: 15))
+        empty.tap()
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label CONTAINS '空文件，放不了'")).firstMatch
+                .waitForExistence(timeout: 5))
+        XCTAssertFalse(element(app, "playerClose").exists, "an empty file does not open the player")
+
+        let rail = element(app, "sourceRail")
+        rail.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.05)).press(
+            forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 1.05))
+        )
+        let last = row(app, lastRecording())
+        XCTAssertTrue(last.waitForExistence(timeout: 8))
+        let hint = app.buttons["sourceHiddenHint"]
+        XCTAssertTrue(hint.waitForExistence(timeout: 5), "the end of the list says what is left out")
+
+        hint.tap()
+        XCTAssertTrue(hint.waitForNonExistence(timeout: 8), "all files are shown")
+    }
+
     /// The 2000th file of the sample recordings, named as the sample makes it.
     private func lastRecording() -> String {
         var calendar = Calendar(identifier: .gregorian)

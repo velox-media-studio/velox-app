@@ -9,6 +9,7 @@ import VeloxPlayer
 
 struct RootView: View {
     @Environment(AppModel.self) private var app
+    @State private var folderPicker: SourceDetailModel?
     @State private var selectedTab: AppTab
     @State private var libraryPath: [LibraryRoute]
     @State private var pastHero = false
@@ -528,6 +529,29 @@ struct RootView: View {
         }
     }
 
+    private func partialLibrary() async -> PartialLibrary? {
+        guard let setup = app.sources.setupClient else { return nil }
+        var found: [(source: UInt64, rules: [LibraryFolderRule])] = []
+        // A media server's libraries cannot be told from the whole of it.
+        for source in app.sources.store.state.sources where !source.kind.isMediaServer {
+            guard let rules = try? await setup.libraryFolders(source: source.id) else { continue }
+            found.append((source.id, rules))
+        }
+        return LibraryRules.partial(found)
+    }
+
+    /// The folder picker of a source's settings, over the search.
+    private func chooseFolders(_ source: UInt64) {
+        guard let setup = app.sources.setupClient else { return }
+        let model = SourceDetailModel(
+            id: source, store: app.sources.store, setup: setup, locale: app.locale, names: app.sources.names)
+        folderPicker = model
+        Task {
+            await model.load()
+            model.changeFolders()
+        }
+    }
+
     private var searchScreen: some View {
         let store = app.sources.store
         var hasSources = !store.loaded || !store.state.sources.isEmpty
@@ -545,10 +569,18 @@ struct RootView: View {
                 selectedTab = .sources
             },
             addSource: { selectedTab = .sources },
+            partialLibrary: { await partialLibrary() },
+            chooseFolders: { chooseFolders($0) },
             leave: { selectedTab = tabBeforeSearch })
         return SearchScreen(
             model: app.search, hasSources: hasSources, updates: { app.browse.updates() },
-            actions: actions, detail: searchDestination)
+            actions: actions, detail: searchDestination
+        )
+        .background {
+            if let folderPicker {
+                Color.clear.modifier(SourceSetupSheet(model: folderPicker, session: app.sources))
+            }
+        }
     }
 
     @ViewBuilder

@@ -277,7 +277,7 @@ struct PlayerControls: View {
     }
 
     private var header: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             PlayerIconButton(
                 icon: layout == .mac ? "chevron.left" : "xmark",
                 label: L10n.string("player.close", locale: locale), identifier: "playerClose",
@@ -287,11 +287,14 @@ struct PlayerControls: View {
                     Text(verbatim: model.title ?? "")
                         .playerFont(16, weight: .semibold)
                         .foregroundStyle(.white)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
                         .accessibilityIdentifier("playerTitle")
                     PlayerTagRow(model: model, page: page, store: details, locale: locale)
                         .padding(.top, 3)
+                        .lineLimit(1)
                 }
-                .lineLimit(1)
                 .shadow(color: .black.opacity(0.5), radius: 2)
                 // Ahead of the spacer, so that the badges get all the room there is.
                 .layoutPriority(1)

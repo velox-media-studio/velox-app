@@ -96,6 +96,7 @@ var package = Package(
                 "AppFolderTests.swift",
                 "ArtworkDecodingTests.swift",
                 "ArtworkPipelineTests.swift",
+                "FileNameTests.swift",
                 "FilePositionTests.swift",
                 "FormattingTests.swift",
                 "GoldenVectorsTests.swift",

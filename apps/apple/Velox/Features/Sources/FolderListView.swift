@@ -55,6 +55,10 @@ struct FolderListView: View {
     @State private var typed = ""
     @State private var typedAt = Date.distantPast
     @FocusState private var focused: Bool
+    /// Whether some name of a long folder needs a second line. Worked out when
+    /// the entries or the width change, not while scrolling.
+    @State private var longNames = false
+    @ScaledMetric(relativeTo: .body) private var check: CGFloat = 17
 
     init(page: FolderPageState, session: SourcesSession, layout: FolderLayout, mode: FolderViewMode) {
         self.page = page
@@ -95,14 +99,75 @@ struct FolderListView: View {
         if mode == .grid {
             let count = CGFloat(columns)
             let card = (scroll.width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * (count - 1)) / count
-            return (card * 9 / 16 + 7 + 36 * scale + gridSpacing.y).rounded()
+            return (card * 9 / 16 + 7 + (36 + (longNames ? 19 : 0)) * scale + gridSpacing.y).rounded()
         }
-        return (layout.rowHeight * max(1, scale)).rounded()
+        let second = longNames ? (nameSize * 1.25 * scale).rounded() : 0
+        return (layout.rowHeight * max(1, scale)).rounded() + second
+    }
+
+    private var nameSize: CGFloat { mode == .grid ? 13.5 : layout == .phone ? 15 : layout.nameSize }
+
+    private var cardWidth: CGFloat {
+        (scroll.width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * CGFloat(columns - 1))
+            / CGFloat(columns)
+    }
+
+    /// The room a name has in a row or card; nothing before the list is laid out.
+    private func nameWidth(_ entry: FolderEntry?) -> CGFloat? {
+        guard scroll.width > 0 else { return nil }
+        if mode == .grid { return max(0, cardWidth) }
+        let row = scroll.width - inset - trailingInset
+        let marked = entry.map { $0.isFolder || (!$0.isEmptyFile && $0.isSeen) } ?? true
+        if layout == .phone {
+            return row - 16 - layout.thumbWidth - 12 - (marked ? 12 + check : 0)
+        }
+        if typeSize.isAccessibilitySize { return row - 20 - layout.thumbWidth - 2 * layout.columns.spacing - 18 }
+        let table = layout.columns
+        return row - 20 - layout.thumbWidth - 5 * table.spacing - table.size - table.date - table.length - 18
+    }
+
+    private func measureNames() {
+        longNames = isLarge && SourceRules.needsTwoLines(
+            entries, width: Double(nameWidth(nil) ?? 0), fontSize: Double(nameSize * scale))
+    }
+
+    private var hiddenCount: UInt64? {
+        SourceRules.hiddenHint(
+            complete: model.snapshot?.complete == true, hidden: model.snapshot?.hiddenOtherCount ?? 0,
+            showAll: session.showAll, entries: entries.count)
+    }
+
+    @ViewBuilder
+    private var hiddenHint: some View {
+        if let hiddenCount {
+            let strings = session.strings
+            Button {
+                session.showAll = true
+            } label: {
+                let count = Text(verbatim: strings.moreHidden(hiddenCount))
+                let action = Text(verbatim: strings("moreHidden.show")).foregroundStyle(palette.lampText)
+                Text("\(count)  \(action)")
+                    .sourceFont(13, style: .footnote)
+                    .foregroundStyle(palette.dimText)
+                    .multilineTextAlignment(.center)
+                    .frame(maxWidth: .infinity, minHeight: 44)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityIdentifier("sourceHiddenHint")
+        }
     }
 
     var body: some View {
         ScrollView {
-            if isLarge { longList } else { shortList }
+            if isLarge {
+                VStack(spacing: 0) {
+                    longList
+                    hiddenHint.padding(.horizontal, inset)
+                }
+            } else {
+                shortList
+            }
         }
         .scrollPosition($position)
         .scrollIndicators(isLarge ? .hidden : .automatic)
@@ -130,7 +195,13 @@ struct FolderListView: View {
             }
         }
         .modifier(FolderKeyboard(isEnabled: layout != .phone, focused: $focused, onKey: handleKey))
-        .onAppear { revealOrigin() }
+        .onAppear {
+            measureNames()
+            revealOrigin()
+        }
+        .onChange(of: entries) { measureNames() }
+        .onChange(of: scroll.width) { measureNames() }
+        .onChange(of: scale) { measureNames() }
         .onChange(of: entries.first?.id) { revealOrigin() }
     }
 
@@ -142,8 +213,6 @@ struct FolderListView: View {
             offset: Double(scroll.firstRow) * rowHeight, viewport: scroll.viewport, rowHeight: rowHeight,
             count: entries.count, columns: columns
         )
-        let cardWidth = (scroll.width - inset - trailingInset - gridPadding * 2 - gridSpacing.x * CGFloat(columns - 1))
-            / CGFloat(columns)
         return ZStack(alignment: .topLeading) {
             ForEach(Array(zip(range, entries[range])), id: \.1.id) { index, entry in
                 Group {
@@ -175,13 +244,17 @@ struct FolderListView: View {
             ) {
                 ForEach(entries) { cell($0, fixedHeight: nil) }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, inset + gridPadding)
             .padding(.vertical, layout == .phone ? 4 : layout == .mac ? 16 : 12)
+            hiddenHint.padding(.horizontal, inset)
         } else {
             LazyVStack(spacing: 0) {
                 ForEach(entries) { cell($0, fixedHeight: nil) }
                 if let footer { footer }
+                hiddenHint
             }
+            .scrollTargetLayout()
             .padding(.horizontal, inset)
             .padding(.top, layout == .mac ? 4 : 0)
         }
@@ -191,7 +264,8 @@ struct FolderListView: View {
         FolderCell(
             entry: entry, summary: model.summaries[entry.path],
             selected: layout != .phone && selection == entry.id, showsInfo: infoEntry == entry.id,
-            stale: model.isOffline, fixedHeight: fixedHeight, layout: layout, mode: mode, page: page,
+            stale: model.isOffline, fixedHeight: fixedHeight, nameWidth: nameWidth(entry),
+            nameLines: isLarge && !longNames ? 1 : 2, layout: layout, mode: mode, page: page,
             session: session,
             select: {
                 selection = entry.id
@@ -214,7 +288,12 @@ struct FolderListView: View {
     }
 
     private func reveal(_ index: Int) {
-        let height = isLarge ? rowHeight : mode == .grid ? rowHeight : layout.rowHeight * max(1, scale)
+        // Rows of a short list are as tall as their names make them.
+        guard isLarge else {
+            position.scrollTo(id: entries[index].id)
+            return
+        }
+        let height = rowHeight
         let top = CGFloat(index / columns) * height
         if top < scroll.offset {
             position.scrollTo(y: top)
@@ -272,6 +351,8 @@ private struct FolderCell: View, Equatable {
     let showsInfo: Bool
     let stale: Bool
     let fixedHeight: CGFloat?
+    let nameWidth: CGFloat?
+    let nameLines: Int
     let layout: FolderLayout
     let mode: FolderViewMode
     let page: FolderPageState
@@ -283,7 +364,7 @@ private struct FolderCell: View, Equatable {
     nonisolated static func == (a: FolderCell, b: FolderCell) -> Bool {
         MainActor.assumeIsolated {
             a.entry == b.entry && a.summary == b.summary && a.selected == b.selected && a.showsInfo == b.showsInfo
-                && a.stale == b.stale && a.fixedHeight == b.fixedHeight && a.layout == b.layout && a.mode == b.mode
+                && a.stale == b.stale && a.fixedHeight == b.fixedHeight && a.nameWidth == b.nameWidth && a.nameLines == b.nameLines && a.layout == b.layout && a.mode == b.mode
                 && a.page === b.page
         }
     }
@@ -293,7 +374,8 @@ private struct FolderCell: View, Equatable {
     var body: some View {
         let strings = session.strings
         let info = EntryInfo(
-            entry: entry, summary: summary, badges: strings.badges(entry, details: session.details(entry)),
+            entry: entry, summary: summary,
+            badges: entry.isEmptyFile ? [] : strings.badges(entry, details: session.details(entry)),
             strings: strings, stale: stale
         )
         let open = {
@@ -335,11 +417,16 @@ private struct FolderCell: View, Equatable {
     @ViewBuilder
     private func content(_ info: EntryInfo) -> some View {
         if mode == .grid {
-            FolderCard(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+            FolderCard(
+                info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight,
+                nameWidth: nameWidth, nameLines: nameLines)
         } else if layout == .phone {
-            PhoneRow(info: info, palette: palette, fixedHeight: fixedHeight)
+            PhoneRow(
+                info: info, palette: palette, fixedHeight: fixedHeight, nameWidth: nameWidth, nameLines: nameLines)
         } else {
-            TableRow(info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight)
+            TableRow(
+                info: info, palette: palette, layout: layout, selected: selected, fixedHeight: fixedHeight,
+                nameWidth: nameWidth, nameLines: nameLines)
         }
     }
 }
