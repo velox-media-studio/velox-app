@@ -1,10 +1,9 @@
 name: CI
 
 on:
+  # No path filter here: the incident report check runs on every pull request.
+  # "Detect changed areas" leaves documentation out for the other jobs.
   pull_request:
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
   push:
     branches: [main]
     paths-ignore:
@@ -25,6 +24,19 @@ env:
   VELOX_TEST_LIMIT_SECS: "180"
 
 jobs:
+  postmortems:
+    name: Incident reports (ubuntu-24.04-arm)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Test the checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_postmortems.py' -v
+      - name: Check the incident reports
+        run: python3 scripts/check-postmortems.py
+
   changes:
     name: Detect changed areas
     runs-on: ubuntu-24.04-arm
@@ -51,7 +63,8 @@ jobs:
 
           base="${{ github.event.pull_request.base.sha }}"
           head="${{ github.event.pull_request.head.sha }}"
-          changed="$(git diff --name-only "${base}...${head}")"
+          all_changed="$(git diff --name-only "${base}...${head}")"
+          changed="$(echo "$all_changed" | grep -vE '\.md$|^docs/' || true)"
           echo "Changed files:"
           echo "$changed"
 
