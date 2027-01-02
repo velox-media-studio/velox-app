@@ -489,7 +489,7 @@ struct LibraryView: View {
         let animation: Animation? = reduceMotion ? nil : .spring(response: 0.46, dampingFraction: 0.9)
         position.scrollTo(edge: .top)
         Task {
-            range = 0..<0
+            scroll.visibleRange = 0..<0
             await store.setQuery(next)
             withAnimation(animation) { scrolled(after: next) }
         }
@@ -498,9 +498,9 @@ struct LibraryView: View {
     /// Posters for the first screen, before the scroll view reports again.
     private func scrolled(after query: WallQuery) {
         guard let layout, store.query == query else { return }
-        range = layout.visible(offset: scroll.offset - scroll.wallTop,
-                               viewport: scroll.viewport, count: store.total ?? 0)
-        store.show(range)
+        scroll.visibleRange = layout.visible(offset: scroll.offset - scroll.wallTop,
+                                             viewport: scroll.viewport, count: store.total ?? 0)
+        store.show(scroll.visibleRange)
     }
 
     #if DEBUG

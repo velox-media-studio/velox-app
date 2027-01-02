@@ -118,6 +118,8 @@ pub(crate) struct Inner {
     weak_self: OnceLock<Weak<Inner>>,
     preview: preview::Slot,
     preview_cache: OnceLock<Arc<velox_preview::PreviewCache>>,
+    /// True while the compiled shaders are waiting to be written down.
+    sealing_shaders: Arc<AtomicBool>,
     /// Black bars found in this session, by file.
     session_bars: Mutex<HashMap<String, velox_preview::bars::FoundBars>>,
     #[cfg(test)]
@@ -137,7 +139,7 @@ impl Inner {
         listener: Arc<dyn PlayerListener>,
         options: SessionOptions,
     ) -> Result<Arc<Self>, SessionError> {
-        player::set_initial_options(&bridge, &options.player)?;
+        player::set_initial_options(&bridge, &options.player, &options.cache_dir)?;
         bridge
             .initialize()
             .map_err(|error| SessionError::Player(PlayerError::Bridge(error)))?;
@@ -196,6 +198,7 @@ impl Inner {
             public_handles: AtomicUsize::new(1),
             weak_self: OnceLock::new(),
             preview: preview::Slot::default(),
+            sealing_shaders: Arc::default(),
             session_bars: Mutex::default(),
             preview_cache: OnceLock::new(),
             #[cfg(test)]
@@ -638,6 +641,22 @@ impl Inner {
         }
     }
 
+    /// Writes down the compiled shaders once playback has had time to compile
+    /// them: an app is often ended without its session being shut down.
+    pub(crate) fn seal_shaders_soon(&self) {
+        if self.sealing_shaders.swap(true, Ordering::SeqCst) {
+            return;
+        }
+        let sealing = Arc::clone(&self.sealing_shaders);
+        let cache_dir = self.options.cache_dir.clone();
+        self.runtime_handle.spawn(async move {
+            tokio::time::sleep(Duration::from_secs(3)).await;
+            let _ =
+                tokio::task::spawn_blocking(move || crate::shader_cache::seal(&cache_dir)).await;
+            sealing.store(false, Ordering::SeqCst);
+        });
+    }
+
     pub(crate) fn shutdown(&self) -> Result<(), SessionError> {
         let notifier_current = self.notifier.get().is_some_and(Notifier::is_current_thread);
         {
@@ -662,6 +681,7 @@ impl Inner {
                 }
             }
         }
+        crate::shader_cache::seal(&self.options.cache_dir);
         let started = Instant::now();
         let deadline = started + Duration::from_secs(5);
         let _ = self.send_command(Command::Close);

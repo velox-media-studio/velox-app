@@ -203,6 +203,12 @@ pub fn preview_cache_size(cache_dir: String) -> u64 {
     PreviewCache::new(Path::new(&cache_dir)).size()
 }
 
+/// Removes the compiled shaders kept for the next launch.
+#[uniffi::export]
+pub fn clear_shader_cache(cache_dir: String) {
+    velox_session::shader_cache::clear(Path::new(&cache_dir));
+}
+
 /// Removes the kept pictures. Safe while a player is writing them.
 #[uniffi::export]
 pub fn clear_preview_cache(cache_dir: String) {

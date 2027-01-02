@@ -196,7 +196,7 @@ const FLOWS = [
   [["Read","读取"],["SMB, WebDAV, HTTP and server files go through a proxy on 127.0.0.1. A local file is handed over directly.","SMB、WebDAV、HTTP 和服务器上的文件走 127.0.0.1 的本机代理；本地文件直接给。"],"velox-protocol"],
   [["libmpv","libmpv"],["The session opens the file and follows the player's events.","会话打开文件，跟着播放器的事件走。"],"velox-session · velox-player"],
   [["Decode","解码"],["Hardware decoding: VideoToolbox on Apple, MediaCodec on Android.","硬件解码：苹果用 VideoToolbox，安卓用 MediaCodec。"],"velox-player"],
-  [["Draw","绘制"],["gpu-next. On iPhone, iPad and Mac it uses MoltenVK by default; Metal can be chosen on supported devices. Android draws to a Surface.","gpu-next。iPhone、iPad、Mac 默认用 MoltenVK，支持的设备可在设置里选 Metal；安卓画到 Surface。"],"velox-player"],
+  [["Draw","绘制"],["gpu-next. On iPhone, iPad and Mac it uses Metal by default, with MoltenVK if Metal does not start; MoltenVK can be chosen in the settings. Compiled shaders are kept in the cache folder. Android draws to a Surface.","gpu-next。iPhone、iPad、Mac 默认用 Metal，Metal 起不来时退回 MoltenVK；设置里可以改选 MoltenVK。编译好的着色器保存在缓存目录里。Android 画到 Surface 上。"],"velox-player"],
   [["Screen and speakers","屏幕和声音"],["The app's video surface shows the picture; libmpv plays the sound.","画面显示在 App 的视频层上，声音由 libmpv 输出。"],"apps · libmpv"],
   [["While playing","播放中"],["A broken connection is retried in the proxy and the session, without treating it as the end of the file. The session decides when to save the position; one writer thread stores it.","断线时由代理和会话层重试，不当作播放结束。什么时候记位置由会话层决定，单独一个写线程存进数据库。"],"velox-protocol · velox-session"],
  ]],

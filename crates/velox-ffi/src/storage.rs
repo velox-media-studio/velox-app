@@ -147,6 +147,11 @@ fn rules(places: &FfiStoragePlaces) -> Vec<Rule> {
         // `velox_sources::cache::DirectoryCache`.
         (core, FfiStorageKind::FolderListings),
     ]);
+    // `velox_session::shader_cache`, cleared along with the images. Android
+    // does not clear it there, so it stays with the rest.
+    if cfg!(not(target_os = "android")) {
+        list.push((player.join("shaders"), FfiStorageKind::Images));
+    }
     if let Some(dir) = &places.documents_dir {
         list.push((PathBuf::from(dir), FfiStorageKind::Documents));
     }
@@ -333,6 +338,7 @@ mod tests {
         dir.file("support/velox.db", 50);
         dir.file("caches/Velox/images/p.jpg", 60);
         dir.file("caches/VeloxPlayer/previews/p.jpg", 70);
+        dir.file("caches/VeloxPlayer/shaders/v/shader_1", 5);
         dir.file("docs/film.mkv", 80);
         let usage = storage_usage(FfiStoragePlaces {
             database_path: dir.path("support/velox.db"),
@@ -343,11 +349,11 @@ mod tests {
             data_dirs: vec![dir.path("support"), dir.path("missing")],
         });
         assert_eq!(bytes(&usage, FfiStorageKind::Database), Some(50));
-        assert_eq!(bytes(&usage, FfiStorageKind::Images), Some(60));
+        assert_eq!(bytes(&usage, FfiStorageKind::Images), Some(65));
         assert_eq!(bytes(&usage, FfiStorageKind::Previews), Some(70));
         assert_eq!(bytes(&usage, FfiStorageKind::Documents), Some(80));
         assert_eq!(bytes(&usage, FfiStorageKind::Other), Some(0));
-        assert_eq!(usage.total_bytes, 260);
+        assert_eq!(usage.total_bytes, 265);
         assert_eq!(usage.items.last().unwrap().kind, FfiStorageKind::Other);
     }
 

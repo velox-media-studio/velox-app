@@ -605,6 +605,9 @@ impl PlayerSession {
 
     /// Forwards an mpv event from the event thread.
     pub fn on_event(&self, event: PlayerEvent) -> Result<(), SessionError> {
+        if matches!(event, PlayerEvent::PlaybackRestart) {
+            self.inner.seal_shaders_soon();
+        }
         self.inner
             .feed_input(crate::core::types::Input::Player(PlayerSignal::Event(
                 event,

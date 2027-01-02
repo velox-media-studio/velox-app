@@ -62,7 +62,7 @@ final class PlayerEngine: @unchecked Sendable {
     private var listener: PlayerListenerProxy?
     private var destroyed = false
     /// The preference for the next file, and the one the session was made with.
-    private var prefersMetal = false
+    private var prefersMetal = true
     private var sessionPrefersMetal = false
     private var trackLanguages = TrackLanguages()
     private var sessionLanguages = TrackLanguages()

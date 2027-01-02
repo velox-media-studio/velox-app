@@ -97,7 +97,8 @@ final class AppModel {
         scrubPictures.onChange = { PlayerModel.shared.setPreviewsEnabled($0) }
         // Sample screens open no core and keep their sample numbers.
         if let core {
-            imageCache = CoreImageCacheClient(host: core)
+            imageCache = CoreImageCacheClient(
+                host: core, playerCacheDirectory: PlayerModel.cacheDirectory())
             previewCache = CorePreviewCacheClient(directory: PlayerModel.cacheDirectory())
             storage = CoreStorageClient(settings: core.settings, playerCacheDirectory: PlayerModel.cacheDirectory())
         } else {

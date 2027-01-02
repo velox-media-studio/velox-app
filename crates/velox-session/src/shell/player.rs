@@ -4,6 +4,7 @@ use crate::core::bridge::{BridgeCall, FENCE_PROPERTY};
 use crate::core::props::Prop;
 use crate::core::types::{CommandId, PlayerCommand, PlayerReply, QueryKind};
 use crate::session::SessionError;
+use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, Weak};
 use velox_player::{MpvBridge, PlayerConfig, PlayerError, PropertyFormat, PropertyValue};
 
@@ -23,6 +24,7 @@ pub(crate) enum PlayerMsg {
 pub(crate) fn set_initial_options(
     bridge: &Arc<dyn MpvBridge>,
     config: &PlayerConfig,
+    cache_dir: &Path,
 ) -> Result<(), SessionError> {
     let fail = |error| SessionError::Player(PlayerError::Bridge(error));
     let mut metal_refused = false;
@@ -45,6 +47,12 @@ pub(crate) fn set_initial_options(
             if let Some(value) = plain.get(name) {
                 bridge.set_option(name, value).map_err(fail)?;
             }
+        }
+    }
+    if let Some(dir) = crate::shader_cache::prepare(cache_dir) {
+        // Only speed is at stake, so playback never fails over it.
+        if let Err(error) = bridge.set_option("gpu-shader-cache-dir", &dir.to_string_lossy()) {
+            tracing::warn!(%error, "compiled shaders are not kept");
         }
     }
     Ok(())
