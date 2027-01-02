@@ -533,10 +533,11 @@ final class LiveServerUITests: XCTestCase {
         return app
     }
 
-    /// A tab on the iPhone, a row of the sidebar on the iPad.
+    /// A tab on the iPhone and an upright iPad, a row of the sidebar on a lying one.
     @MainActor
     private func openTab(_ app: XCUIApplication, _ name: String) {
-        let entry = isPad ? app.cells.staticTexts[name].firstMatch : app.buttons[name].firstMatch
+        let sidebar = isPad && orientation.isLandscape
+        let entry = sidebar ? app.cells.staticTexts[name].firstMatch : app.buttons[name].firstMatch
         if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(entry.waitForExistence(timeout: 20), name)
         entry.tap()
@@ -548,7 +549,9 @@ final class LiveServerUITests: XCTestCase {
         openTab(app, "媒体库")
         let gear = app.buttons["settingsGear"].firstMatch
         let sidebar = app.descendants(matching: .any)["sidebarSettings"].firstMatch
-        if isPad && sidebar.waitForExistence(timeout: 5) {
+        if isPad && orientation.isPortrait {
+            openTab(app, "设置")
+        } else if isPad && sidebar.waitForExistence(timeout: 5) {
             sidebar.tap()
         } else {
             for _ in 0..<16 where !(gear.exists && gear.isHittable) { app.swipeDown(velocity: .fast) }
