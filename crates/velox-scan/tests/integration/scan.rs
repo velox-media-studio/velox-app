@@ -2194,3 +2194,72 @@ async fn unchanged_attachment_only_rescan_updates_last_scan_time_without_revisio
         "unchanged rescan must not bump revision"
     );
 }
+
+/// A stored file that changed and is being downloaded again is hidden, however
+/// the listing splits the file and its `.aria2` sidecar into batches.
+#[tokio::test]
+async fn sidecar_in_a_later_batch_still_hides_a_changed_file() {
+    for (listing_batch, batch_max_files) in [(100, 500), (1, 500), (1, 1)] {
+        let fs = Arc::new(FakeFs::new());
+        let db = memory_db();
+        let source = create_source(&db, "sidecar-late", SourceKind::Local);
+        // A second video keeps the empty-scan guard out of the way.
+        let other = ffile("", "other.mkv", 100, 10);
+        fs.set_folder("", vec![ffile("", "show.mkv", 100, 10), other.clone()]);
+        let options = ScanOptions {
+            batch_max_files,
+            min_video_bytes: 100,
+            ..test_options()
+        };
+        run_scan(&fs, &db, source, "", options.clone()).await;
+
+        let mut folder = FakeFolder::new(vec![
+            ffile("", "show.mkv", 200, 20),
+            ffile("", "show.mkv.aria2", 5, 20),
+            other,
+        ]);
+        folder.batch_size = listing_batch;
+        fs.set_folder_config("", folder);
+        let report = run_scan(&fs, &db, source, "", options).await;
+        assert_eq!(
+            report.files_marked_missing, 1,
+            "listing batch {listing_batch}, write batch {batch_max_files}"
+        );
+    }
+}
+
+/// A missing file that reappears with its `.aria2` sidecar is still downloading:
+/// it stays missing even when the file was stored before the sidecar arrived.
+#[tokio::test]
+async fn sidecar_keeps_a_returning_file_missing() {
+    for (listing_batch, batch_max_files) in [(100, 500), (1, 500), (1, 1)] {
+        let fs = Arc::new(FakeFs::new());
+        let db = memory_db();
+        let source = create_source(&db, "sidecar-return", SourceKind::Local);
+        let other = ffile("", "other.mkv", 100, 10);
+        fs.set_folder("", vec![ffile("", "show.mkv", 100, 10), other.clone()]);
+        let options = ScanOptions {
+            batch_max_files,
+            min_video_bytes: 100,
+            ..test_options()
+        };
+        run_scan(&fs, &db, source, "", options.clone()).await;
+        let id = file_id_for(&db, source, "", "show.mkv");
+        fs.set_folder("", vec![other.clone()]);
+        run_scan(&fs, &db, source, "", options.clone()).await;
+
+        let mut folder = FakeFolder::new(vec![
+            ffile("", "show.mkv", 200, 20),
+            ffile("", "show.mkv.aria2", 5, 20),
+            other,
+        ]);
+        folder.batch_size = listing_batch;
+        fs.set_folder_config("", folder);
+        run_scan(&fs, &db, source, "", options).await;
+        let detail = db.get_file_detail(id).expect("detail").expect("row kept");
+        assert!(
+            detail.file.missing_since_epoch_sec.is_some(),
+            "listing batch {listing_batch}, write batch {batch_max_files}"
+        );
+    }
+}
