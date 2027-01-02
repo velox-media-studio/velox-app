@@ -109,17 +109,7 @@ private struct SourceDetailContent: View {
         .fileImporter(isPresented: $picksFolder, allowedContentTypes: [.folder]) { result in
             if case .success(let url) = result { model.relocate(to: url) }
         }
-        .sheet(item: $model.sheet) { setup in
-            AddSourceSheet(
-                model: setup, session: app.sources, openFile: {},
-                onFinish: { model.finishSheet($0) }
-            )
-            .interactiveDismissDisabled(setup.hasContent || setup.isSaving)
-            .onDisappear { setup.discard() }
-            #if os(iOS)
-            .presentationDragIndicator(.hidden)
-            #endif
-        }
+        .modifier(SourceSetupSheet(model: model, session: app.sources))
         .onChange(of: model.removed) { _, removed in
             guard removed else { return }
             app.sources.leave(source: model.id)
@@ -350,6 +340,26 @@ extension SourcesSession {
             if path.contains(where: { $0.sourceId == source }) { path = [] }
         } else if current.sourceId == source {
             open(.home)
+        }
+    }
+}
+
+/// The sheets of a source's settings: its connection and its folders.
+struct SourceSetupSheet: ViewModifier {
+    @Bindable var model: SourceDetailModel
+    let session: SourcesSession
+
+    func body(content: Content) -> some View {
+        content.sheet(item: $model.sheet) { setup in
+            AddSourceSheet(
+                model: setup, session: session, openFile: {},
+                onFinish: { model.finishSheet($0) }
+            )
+            .interactiveDismissDisabled(setup.hasContent || setup.isSaving)
+            .onDisappear { setup.discard() }
+            #if os(iOS)
+            .presentationDragIndicator(.hidden)
+            #endif
         }
     }
 }

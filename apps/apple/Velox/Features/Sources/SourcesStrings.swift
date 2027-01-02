@@ -94,6 +94,8 @@ struct SourcesStrings {
     }
 
     func hiddenFiles(_ value: UInt64) -> String { count("msg.empty.text", value) }
+    /// The line at the end of a list that leaves some files out.
+    func moreHidden(_ value: UInt64) -> String { count("moreHidden", value) }
 
     /// The words after a video's size; the quality badges are drawn apart.
     func badges(_ entry: FolderEntry, details: FileDetails?) -> [String] {
@@ -104,7 +106,7 @@ struct SourcesStrings {
     /// The line under a file's name.
     func note(_ entry: FolderEntry) -> String? { entry.isDisc ? self("disc.note") : entry.title }
 
-    func size(_ entry: FolderEntry) -> String { entry.sizeBytes.map(SourceFormat.size) ?? "" }
+    func size(_ entry: FolderEntry) -> String { entry.isEmptyFile ? "" : entry.sizeBytes.map(SourceFormat.size) ?? "" }
 
     func duration(_ entry: FolderEntry) -> String {
         entry.durationMs.map { VeloxFormat.clock(milliseconds: $0) } ?? ""
@@ -121,6 +123,7 @@ struct SourcesStrings {
                 entry.name, self("folder"), self.summary(summary), entry.inLibrary == true ? self("inLibrary") : "",
             ])
         }
+        if entry.isEmptyFile { return joined([entry.name, self("emptyFile")]) }
         return joined([
             entry.name, note(entry) ?? "", size(entry), duration(entry), resume(entry),
             entry.isSeen ? self("watched") : "",

@@ -8,6 +8,12 @@ struct SearchText {
         L10n.string("search.\(key)", locale: locale, table: "Search")
     }
 
+    /// How few folders the library holds, under a search without results.
+    func folders(_ count: Int) -> String {
+        let key = count == 1 ? "search.none.folders.one" : "search.none.folders"
+        return String(format: L10n.string(key, locale: locale, table: "Search"), locale: locale, count)
+    }
+
     func format(_ key: String, _ arguments: String...) -> String {
         String(format: self(key), arguments: arguments)
     }

@@ -29,15 +29,20 @@ Compare first, read code second.
 
 ## What guards it
 
-Nothing can stop a server from lacking files. These rule out two causes in the app:
+Nothing can stop a server from lacking files. The app now says so where it can:
+
+- A video of 0 bytes reads "empty file", is dimmed and does not open the player.
+- A list that leaves files out ends with "N other files are not shown", also when it has subfolders.
+
+`apps/apple/VeloxTests/FileNameTests.swift` ("Folder notes") checks when each applies, and `apps/apple/VeloxUITests/SourcesUITests.swift::testEmptyFileAndHiddenFilesOfALongFolder` checks both in a long list.
+
+These rule out two causes in the app:
 
 - `crates/velox-smb/tests/integration/backend.rs::release_folder_with_brackets_and_ampersand_lists_its_videos` (real Samba server, `smb.yml`): a folder whose name has brackets, `&` and non-Latin characters lists its videos and reads them. It records behaviour that already worked, so there is no fix to remove.
 - `crates/velox-sources/src/browse.rs::a_folder_the_server_marks_hidden_shows_only_with_show_all` (`ci.yml`): the gap fixed in #144. Not run with the fix removed.
 
 ## Not covered
 
-- The list does not mark files of 0 bytes.
-- With a subfolder present, nothing says that other files are not shown. Adding that note is planned.
 - From the client, a file the server hides from an account cannot be told apart from a file that does not exist.
 - Whether this account saw fewer files than another was not recorded.
 

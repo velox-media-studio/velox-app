@@ -70,7 +70,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         switch caseName {
         case "folder", "menu", "info", "slow", "slowcached", "slowoffline": return nas("影音/电影")
         case "grid": return nas("影音/动画/山海巡夜人")
-        case "big": return nas("影音/家庭录像")
+        case "big", "notes": return nas("影音/家庭录像")
         case "offline": return .folder(FolderRef(sourceId: Self.webdavID))
         case "denied": return nas("备份")
         case "empty": return nas("待整理")
@@ -336,7 +336,16 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
             if caseName == "server-password" { throw SourceError.wrongPassword }
             if caseName == "server-moved" || caseName == "server-offline" { throw SourceError.offline }
         }
-        guard let all = entries(folder) else { throw SourceError.notFound }
+        guard var all = entries(folder) else { throw SourceError.notFound }
+        // A long folder with an empty file and one that is not shown.
+        if caseName == "notes", folder.path == "影音/家庭录像" {
+            let base = folder.path + "/"
+            all.append(FolderEntry(
+                name: "VID_00000000_000000.mp4", path: base + "VID_00000000_000000.mp4", isFolder: false,
+                category: .video, sizeBytes: 0))
+            all.append(FolderEntry(
+                name: "cover.jpg", path: base + "cover.jpg", isFolder: false, category: .photo, sizeBytes: 2000))
+        }
         let hidden = all.filter { $0.category == .other || $0.category == .photo }
         let shown = showAll ? all : all.filter { $0.isFolder || $0.category == .video }
         var snapshot = FolderSnapshot(
