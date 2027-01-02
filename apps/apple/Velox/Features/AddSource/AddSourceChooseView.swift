@@ -51,7 +51,7 @@ struct AddSourceChooseView: View {
                     model.choose(server)
                 } label: {
                     row(
-                        icon: server.kind == .webdav ? "cloud" : "externaldrive",
+                        icon: server.kind.isMediaServer ? "tv" : server.kind == .webdav ? "cloud" : "externaldrive",
                         tint: style.palette.dimText, title: server.name, text: detail(server), chevron: true,
                         titleLines: 1
                     )
@@ -76,7 +76,7 @@ struct AddSourceChooseView: View {
 
     private var manual: some View {
         // Side by side where there is room, else one above the other.
-        let layout = style.compact
+        let layout = style.compact || chooseLocalFolder != nil
             ? AnyLayout(VStackLayout(spacing: 10)) : AnyLayout(HStackLayout(spacing: 10))
         return layout {
             if let chooseLocalFolder {
@@ -93,6 +93,9 @@ struct AddSourceChooseView: View {
                 identifier: "addShare"
             ) {
                 model.chooseNetworkShare()
+            }
+            tile(icon: "tv", title: strings("server"), text: strings("server.text"), identifier: "addServer") {
+                model.chooseMediaServer()
             }
         }
     }

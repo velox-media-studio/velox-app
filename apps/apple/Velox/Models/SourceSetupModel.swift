@@ -15,6 +15,8 @@ nonisolated struct SetupFolder: Sendable, Hashable, Identifiable {
     var path: String
     var name: String
     var locked: Bool = false
+    /// A library of a media server: `name` is shown, the path is an id.
+    var isLibrary: Bool = false
     /// `nil` until known.
     var counts: SetupFolderCounts? = nil
 
@@ -22,6 +24,7 @@ nonisolated struct SetupFolder: Sendable, Hashable, Identifiable {
 
     /// "videos / movies". The root of a source comes without a name.
     @MainActor func title(_ strings: SourceSetupStrings) -> String {
+        if isLibrary { return name }
         guard path.isEmpty else { return path.split(separator: "/").joined(separator: " / ") }
         return name.isEmpty ? strings("folders.everything") : name
     }
@@ -99,6 +102,8 @@ final class SourceSetupModel {
 
     var confirmingClose = false
     private(set) var outcome: SetupOutcome?
+    /// The libraries of a media server that were listed when it was saved.
+    @ObservationIgnored private(set) var savedLibraries: [FolderEntry] = []
 
     // MARK: Changing a saved source
 
@@ -193,6 +198,33 @@ final class SourceSetupModel {
         page = .form
     }
 
+    func chooseMediaServer() {
+        awaitedNearby = nil
+        pickedNearby = nil
+        focusesUsername = false
+        kind = .jellyfin
+        page = .form
+    }
+
+    /// The libraries of a media server are picked, not folders.
+    var picksLibraries: Bool { (info?.kind ?? editing?.kind ?? kind).isMediaServer }
+
+    /// Nothing the server has can be played.
+    var hasNoUsableLibrary: Bool {
+        guard picksLibraries, case .loaded = suggestions else { return false }
+        return folders.allSatisfy(\.locked)
+    }
+
+    /// There is nothing to add when a server has no library that can be played.
+    var showsAddButton: Bool { !hasNoUsableLibrary }
+
+    /// Signs in at the address the server says it moved to.
+    func useNewAddress() {
+        guard case .addressChanged(let moved) = problem else { return }
+        address = moved
+        connect()
+    }
+
     /// The form for a found server. One without an address yet is looked up
     /// right away, and its form opens when the answer comes.
     func choose(_ server: NearbyServer) {
@@ -255,6 +287,8 @@ final class SourceSetupModel {
             picks.set(rule.path, picked: true)
             folderKinds[rule.path] = rule.kind
             oldPicks[rule.path] = rule.kind
+            // A library has no name until the server has listed it.
+            if source.kind.isMediaServer { continue }
             let parts = rule.path.split(separator: "/")
             folders.append(SetupFolder(path: rule.path, name: parts.last.map(String.init) ?? name))
         }
@@ -292,13 +326,15 @@ final class SourceSetupModel {
                 self.isConnecting = false
                 self.finish(.saved(source, scanning: false))
             } catch {
-                await self?.failedToConnect(error, draft: draft, generation: current)
+                let failure = await self?.client.editFailure(source: source.id)
+                await self?.failedToConnect(error, draft: draft, generation: current, failure: failure)
             }
         }
     }
 
     var canConnect: Bool {
         !isConnecting && !SourceSetupRules.trimmed(address).isEmpty
+            && (!kind.isMediaServer || !SourceSetupRules.trimmed(username).isEmpty)
     }
 
     var warnsUnencrypted: Bool { SourceSetupRules.isUnencrypted(kind: kind, address: address) }
@@ -327,7 +363,8 @@ final class SourceSetupModel {
                 let connection = try await attempt.result()
                 self?.connected(connection, generation: current)
             } catch {
-                await self?.failedToConnect(error, draft: draft, generation: current)
+                let failure = await attempt.serverFailure()
+                await self?.failedToConnect(error, draft: draft, generation: current, failure: failure)
             }
         }
     }
@@ -365,9 +402,11 @@ final class SourceSetupModel {
         loadSuggestions()
     }
 
-    private func failedToConnect(_ error: any Error, draft: SourceDraft, generation: Int) async {
+    private func failedToConnect(
+        _ error: any Error, draft: SourceDraft, generation: Int, failure: ServerFailure?
+    ) async {
         guard generation == self.generation else { return }
-        var found = SetupProblem.connecting(error, draft: draft)
+        var found = SetupProblem.connecting(error, draft: draft, failure: failure)
         // "Cannot connect" would not say what to do when the system is in the way.
         if found == .connectFailed || found == .unreachable(address: draft.address),
            NearbyRules.isLocalAddress(draft.address), await client.localNetworkDenied() {
@@ -435,7 +474,7 @@ final class SourceSetupModel {
         guard generation == self.generation else { return }
         var list = result.items.map { item in
             SetupFolder(
-                path: item.path, name: item.name, locked: item.locked,
+                path: item.path, name: item.name, locked: item.locked, isLibrary: picksLibraries,
                 counts: item.countsKnown
                     ? SetupFolderCounts(
                         folders: item.subfolderCount, videos: item.videoCount, photos: item.photoCount)
@@ -455,7 +494,8 @@ final class SourceSetupModel {
             }
         }
         suggestions = .loaded(complete: result.complete)
-        count(result.items.filter { !$0.countsKnown && !$0.locked }.map(\.path))
+        // Counting a library would walk the whole server.
+        if !picksLibraries { count(result.items.filter { !$0.countsKnown && !$0.locked }.map(\.path)) }
     }
 
     /// Fills in the counts the suggestions did not carry.
@@ -661,6 +701,10 @@ final class SourceSetupModel {
 
     private func finish(_ outcome: SetupOutcome) {
         guard self.outcome == nil else { return }
+        // Before the connection and its listing are let go.
+        savedLibraries = folders.filter(\.isLibrary).map {
+            FolderEntry(name: $0.name, path: $0.path, isFolder: true)
+        }
         discard()
         self.outcome = outcome
     }

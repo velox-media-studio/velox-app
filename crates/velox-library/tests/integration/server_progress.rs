@@ -30,6 +30,8 @@ pub(crate) struct Fake {
     refuse_reports: bool,
     /// Keeps no position, as for a film too short to resume.
     forget_positions: bool,
+    /// Answers the next read of one item this late.
+    slow_item: Option<Duration>,
     /// Every token and the saved password are turned down.
     password_changed: bool,
     /// The watched and resumable lists come back empty, as while a server
@@ -137,9 +139,14 @@ pub(crate) fn answer(
             if state.progress.lose_read_back && state.progress.written {
                 return Some(FakeReply::Disconnect);
             }
-            match find(state, id) {
-                Some(item) => ok(item.clone()),
-                None => empty(404),
+            let delay = state.progress.slow_item.take();
+            match (find(state, id), delay) {
+                (Some(item), Some(delay)) => Some(FakeReply::Delay(
+                    delay,
+                    FakeResponse::json(200, item.clone()),
+                )),
+                (Some(item), None) => ok(item.clone()),
+                (None, _) => empty(404),
             }
         }
         ("POST", ["UserItems", id, "UserData"] | ["Users", _, "Items", id, "UserData"]) => {
@@ -500,7 +507,37 @@ async fn playback_is_reported_and_read_back() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn a_failed_report_leaves_the_change_marked() {
+async fn a_change_made_while_playback_ends_is_sent_when_it_has_ended() {
+    let device = Device::films(vec![film("m1")]).await;
+    let file = device.file("m1", "m1");
+    let mut playing = device.progress.report(
+        &tokio::runtime::Handle::current(),
+        Arc::clone(&device.app.manager),
+        device.app.source,
+        file,
+    );
+    playing.at(MINUTE, false);
+    device.play(file, MINUTE, now());
+    device.fake(|fake| fake.slow_item = Some(Duration::from_secs(1)));
+    drop(playing);
+    // The item is being read back.
+    tokio::time::sleep(Duration::from_millis(700)).await;
+    // Dated after the playback, so reading back does not take its mark.
+    device.play(file, 20 * MINUTE, now() + 60);
+    device.sync(Pull::Never).await;
+    assert_eq!(
+        device.there("m1"),
+        (MINUTE, false),
+        "left alone while it counts as playing"
+    );
+
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(device.there("m1"), (20 * MINUTE, false));
+    assert!(!device.unsent());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn after_a_failed_report_the_change_is_written_when_playback_ends() {
     let device = Device::films(vec![film("m1")]).await;
     let file = device.file("m1", "m1");
     device.fake(|fake| fake.refuse_reports = true);
@@ -514,9 +551,8 @@ async fn a_failed_report_leaves_the_change_marked() {
     device.play(file, MINUTE, now());
     drop(playing);
     tokio::time::sleep(Duration::from_millis(900)).await;
-    assert!(device.unsent());
-    device.sync(Pull::Never).await;
     assert_eq!(device.there("m1"), (MINUTE, false));
+    assert!(!device.unsent());
 }
 
 #[tokio::test(flavor = "multi_thread")]

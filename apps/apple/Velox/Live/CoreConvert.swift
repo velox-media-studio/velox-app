@@ -159,6 +159,25 @@ nonisolated extension FolderEntry {
             movieId: value.movieId, episodeId: value.episodeId,
             progress: value.progress.map(PlayState.init), watched: value.watched,
             durationMs: value.durationMs, badges: [QualityBadge](core: value.badges))
+        isDisc = Self.isServerDisc(name: value.name, path: value.path, isFolder: value.isFolder)
+    }
+
+    /// Only a media server shows a name that is not the end of the path, so a
+    /// local file that happens to be called like a disc stays playable.
+    static func isServerDisc(name: String, path: String, isFolder: Bool) -> Bool {
+        !isFolder && !path.hasSuffix(name) && serverPathIsDisc(path: path)
+    }
+}
+
+nonisolated extension ServerFailure {
+    init(_ value: FfiServerFailure) {
+        switch value {
+        case .addressChanged(let address): self = .addressChanged(address: address)
+        case .tooOld(let version, let minimum): self = .tooOld(version: version, minimum: minimum)
+        case .accountDisabled: self = .accountDisabled
+        case .timedOut: self = .timedOut
+        case .differentServer: self = .differentServer
+        }
     }
 }
 

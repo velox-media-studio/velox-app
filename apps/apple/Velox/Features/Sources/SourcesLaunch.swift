@@ -17,6 +17,8 @@ extension SourcesSession {
             session.setupClient = CoreSourceSetupClient(host: core, willRemove: { [weak session] source in
                 await session?.willRemoveSource(source)
             })
+            let setup = session.setupClient
+            Task { await setup?.setDeviceName(DeviceName.generic) }
             return session
         }
         #if DEBUG
@@ -31,6 +33,7 @@ extension SourcesSession {
             sample.onAdd = { name in Task { await library.sourceAdded(name: name) } }
         }
         if configuration.page == .sources { session.start(at: sample.initialRoute, case: configuration.caseName) }
+        if configuration.caseName.hasPrefix("add-") { session.startAdding(configuration.caseName) }
         return session
         #else
         return SourcesSession(
@@ -53,6 +56,35 @@ extension SourcesSession {
         guard let defaults = UserDefaults(suiteName: name) else { return .standard }
         if !arguments.contains("-uiKeepPrefs") { defaults.removePersistentDomain(forName: name) }
         return defaults
+    }
+
+    /// `-uiCase add-…` opens the add sheet in one of the media server states.
+    private func startAdding(_ name: String) {
+        guard let setupClient else { return }
+        let model = SourceSetupModel(client: setupClient)
+        addingSource = model
+        let hosts = [
+            "add-form": "", "add-http": "", "add-signing": "26", "add-notserver": "32", "add-wrong": "22",
+            "add-old": "34", "add-disabled": "35", "add-moved": "36", "add-timeout": "37", "add-cert": "23",
+            "add-certchanged": "39", "add-offline": "21", "add-libraries": "31", "add-nolibraries": "38",
+        ]
+        if name == "add-different" {
+            let source = SourceItem(
+                id: 11, kind: .jellyfin, name: "书房 Jellyfin", displayAddress: "192.168.1.31:8096",
+                username: "guest", state: .online)
+            model.edit(source)
+            model.address = "192.168.1.40:8096"
+            model.connect()
+            return
+        }
+        guard let host = hosts[name] else { return }
+        model.chooseMediaServer()
+        guard name != "add-form" else { return }
+        let scheme = name == "add-http" ? "http://" : ""
+        model.address = "\(scheme)192.168.1.\(host.isEmpty ? "31" : host):8096"
+        model.username = "guest"
+        if name != "add-libraries", name != "add-nolibraries" { model.password = "secret" }
+        if name != "add-http" { model.connect() }
     }
 
     /// Opens the page a launch argument asks for.

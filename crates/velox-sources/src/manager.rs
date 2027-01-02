@@ -538,19 +538,22 @@ impl SourceManager {
             (!name.is_empty()).then(|| name.to_string());
     }
 
-    /// What more there is to say about a media server source that failed.
+    /// What more there is to say about a saved media server source that
+    /// failed, as its own connection found it.
     pub fn server_problem(&self, source_id: u64) -> Option<ServerProblem> {
-        let changed = self
-            .inner
-            .server_problems
+        let shared = self.inner.runtime_existing(source_id)?.shared()?;
+        shared.server.as_ref()?.problem()
+    }
+
+    /// Why the last change of a source's connection failed, if there is more
+    /// to say. The saved source is not affected by such a failure.
+    pub fn edit_problem(&self, source_id: u64) -> Option<ServerProblem> {
+        self.inner
+            .edit_problems
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner())
             .get(&source_id)
-            .cloned();
-        changed.or_else(|| {
-            let shared = self.inner.runtime_existing(source_id)?.shared()?;
-            shared.server.as_ref()?.problem()
-        })
+            .cloned()
     }
 
     /// The server behind a media server source, for library and progress work.

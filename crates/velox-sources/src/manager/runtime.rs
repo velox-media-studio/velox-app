@@ -284,8 +284,9 @@ pub(crate) struct ManagerInner {
     /// What media servers show this device as.
     pub device_name: Mutex<Option<String>>,
     pub install_id: tokio::sync::OnceCell<String>,
-    /// Why the last change of a server connection failed, by source.
-    pub server_problems: Mutex<HashMap<u64, ServerProblem>>,
+    /// Why the last change of a server connection failed, by source. Says
+    /// nothing about the saved source.
+    pub edit_problems: Mutex<HashMap<u64, ServerProblem>>,
 }
 
 impl ManagerInner {
@@ -331,7 +332,7 @@ impl ManagerInner {
             dedicated_runtime: Mutex::new(dedicated_runtime),
             device_name: Mutex::new(None),
             install_id: tokio::sync::OnceCell::new(),
-            server_problems: Mutex::new(HashMap::new()),
+            edit_problems: Mutex::new(HashMap::new()),
         })
     }
 

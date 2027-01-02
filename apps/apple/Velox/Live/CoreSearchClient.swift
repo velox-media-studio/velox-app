@@ -101,6 +101,12 @@ nonisolated extension SearchFile {
             sourceId: value.sourceId, sourceName: value.sourceName, path: value.path,
             fileId: value.fileId, isDirectory: value.isDir, sizeBytes: value.sizeBytes,
             owner: value.owner.map(Owner.init), available: value.available)
+        // A media server file comes with its name as the path, and says
+        // separately where it is.
+        if let open = value.openPath {
+            openPath = open
+            shownNames = [value.path]
+        }
     }
 }
 

@@ -570,7 +570,7 @@ struct SourceSetupTests {
         let client = FakeClient()
         client.servers = [
             NearbyServer(id: "a", name: "NAS", address: "192.168.1.20", kind: .smb),
-            NearbyServer(id: "b", name: "server", address: "192.168.1.31", kind: .jellyfin),
+            NearbyServer(id: "b", name: "server", address: "192.168.1.31", kind: .plex),
         ]
         let model = SourceSetupModel(client: client)
         model.start()

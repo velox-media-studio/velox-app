@@ -2,7 +2,7 @@ import SwiftUI
 import VeloxPlayer
 
 extension PlayerTrackNames.Track {
-    init(_ track: PlayerTrackInfo) {
+    init(_ track: PlayerTrackInfo, hidesFileName: Bool = false) {
         self.init(
             media: MediaTrack(
                 kind: track.type == .audio ? .audio : track.type == .subtitle ? .subtitle : .video,
@@ -10,6 +10,7 @@ extension PlayerTrackNames.Track {
                 channels: track.channels, isDefault: track.isDefault, isForced: track.isForced,
                 isExternal: track.isExternal),
             fileName: track.externalFilename, hearingImpaired: track.hearingImpaired)
+        self.hidesFileName = hidesFileName
     }
 }
 

@@ -268,7 +268,7 @@ struct PhoneRow: View {
                 if entry.isFolder {
                     line(info.folderDetail)
                 } else {
-                    if let title = entry.title { line(title) }
+                    if let title = info.strings.note(entry) { line(title) }
                     detailLine
                 }
             }
@@ -407,10 +407,10 @@ struct TableRow: View {
             } else if entry.inLibrary == true {
                 small(info.strings("inLibrary"))
             }
-        } else if entry.title != nil || entry.resumeMs != nil || !info.badges.isEmpty || !info.quality.isEmpty {
+        } else if info.strings.note(entry) != nil || entry.resumeMs != nil || !info.badges.isEmpty || !info.quality.isEmpty {
             HStack(spacing: 5) {
                 QualityBadges(badges: info.quality, size: .small, palette: palette).fixedSize()
-                if let title = entry.title { small(title).padding(.trailing, 3) }
+                if let title = info.strings.note(entry) { small(title).padding(.trailing, 3) }
                 if entry.resumeMs != nil {
                     Text(verbatim: info.strings.resume(entry))
                         .sourceFont(layout.detailSize, style: .caption)
@@ -482,6 +482,7 @@ struct FolderCard: View {
 
     private var detail: String {
         if info.entry.isFolder { return info.strings.summary(info.summary) }
+        if info.entry.isDisc { return info.strings("disc.note") }
         if info.entry.resumeMs != nil { return info.strings.resume(info.entry) }
         return info.strings.joined([info.strings.size(info.entry), info.strings.duration(info.entry)])
     }

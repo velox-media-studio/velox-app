@@ -87,7 +87,7 @@ struct AddSourceSheet: View {
         .onAppear { app.openSourceSheets += 1 }
         .onDisappear { app.openSourceSheets -= 1 }
         #if os(macOS)
-        .frame(width: 560, height: min(max(contentHeight + 76, 320), 680))
+        .frame(width: 560, height: min(max(contentHeight + 76, 320), model.page == .folders ? 760 : 680))
         #else
         // A centered window keeps the height it opened with, so it cannot
         // follow the pages. This is tall enough for the folder list.
@@ -113,6 +113,7 @@ struct AddSourceSheet: View {
         }
         .onChange(of: model.outcome) { _, outcome in
             guard let outcome else { return }
+            session.learnLibraries(of: model, outcome)
             if let onFinish { onFinish(outcome) } else { session.finishAdding(outcome) }
         }
         .onChange(of: model.page) { focus = nil }
@@ -189,8 +190,8 @@ struct AddSourceSheet: View {
     private var title: String {
         switch model.page {
         case .choose: strings("title")
-        case .form: model.editing == nil ? strings("share") : settings("connection.title")
-        case .folders: strings("folders.title")
+        case .form: model.editing != nil ? settings("connection.title") : strings(model.kind.isMediaServer ? "server" : "share")
+        case .folders: strings(model.picksLibraries ? "libraries.title" : "folders.title")
         case .browse: strings("folders.other")
         }
     }

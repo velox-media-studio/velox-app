@@ -654,12 +654,23 @@ impl ServerProgress {
                 }
             }
         }
-        let mut state = self.state();
-        if let Some(count) = state.playing.get_mut(&key) {
-            *count -= 1;
-            if *count == 0 {
-                state.playing.remove(&key);
+        {
+            let mut state = self.state();
+            if let Some(count) = state.playing.get_mut(&key) {
+                *count -= 1;
+                if *count == 0 {
+                    state.playing.remove(&key);
+                }
             }
+        }
+        // A change made while the item still counted as playing was passed
+        // over, and nothing else would send it before the next return.
+        if self
+            .sync_source(&manager, source_id, Pull::Never)
+            .await
+            .is_err()
+        {
+            tracing::debug!(source_id, "progress was not sent after playing");
         }
     }
 

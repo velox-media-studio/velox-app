@@ -21,7 +21,8 @@ nonisolated struct SavedSourceConnection: DraftConnection {
         self.setup = setup
         oldRules = rules
         info = DraftInfo(
-            canonicalAddress: source.displayAddress, suggestedName: name, username: source.username)
+            canonicalAddress: source.displayAddress, suggestedName: name, username: source.username,
+            kind: source.kind)
     }
 
     func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {
@@ -49,10 +50,16 @@ final class SourceDetailModel {
     let store: SourcesStore
     let setup: any SourceSetupClient
     let strings: SettingsStrings
+    /// Library names kept from before, shown until the server answers.
+    @ObservationIgnored private let names: SourceNameBook?
 
     /// `nil` until read.
     private(set) var rules: [LibraryFolderRule]?
     var toast: ToastMessage?
+    /// Why a media server cannot be used, when the core knows.
+    private(set) var serverFailure: ServerFailure?
+    /// A media server's libraries by path: the paths are ids.
+    private(set) var libraryNames: [String: String] = [:]
     private(set) var isReconnecting = false
     /// Set once the source is gone; the page then closes.
     private(set) var removed = false
@@ -65,7 +72,8 @@ final class SourceDetailModel {
 
     @ObservationIgnored private(set) var task: Task<Void, Never>?
 
-    init(id: UInt64, store: SourcesStore, setup: any SourceSetupClient, locale: Locale) {
+    init(id: UInt64, store: SourcesStore, setup: any SourceSetupClient, locale: Locale, names: SourceNameBook? = nil) {
+        self.names = names
         self.id = id
         self.store = store
         self.setup = setup
@@ -79,8 +87,25 @@ final class SourceDetailModel {
     var problem: SourceProblem? { source.flatMap(SourceProblem.init) }
     var checkOnOpen: Bool { pendingCheckOnOpen ?? source?.checkOnOpen ?? false }
 
+    var isServer: Bool { source?.kind.isMediaServer == true }
+
     func load() async {
+        // What the source is decides what to read; the list may not be here yet.
+        if source == nil { await store.reload() }
         rules = try? await setup.libraryFolders(source: id)
+        guard isServer else { return }
+        serverFailure = await setup.serverFailure(source: id)
+        if let found = try? await setup.suggestFolders(source: id).result() {
+            libraryNames = Dictionary(found.items.map { ($0.path, $0.name) }, uniquingKeysWith: { first, _ in first })
+            names?.learn(found.items.map { FolderEntry(name: $0.name, path: $0.path, isFolder: true) }, source: id)
+        }
+    }
+
+    /// What a folder or library in the media library is called.
+    func folderName(_ path: String) -> String {
+        guard isServer, !path.isEmpty else { return strings.folderName(path) }
+        return libraryNames[path] ?? names?.name(of: FolderRef(sourceId: id, path: path))
+            ?? SourceNameBook.unknown
     }
 
     private func perform(_ work: @escaping @MainActor () async -> Void) {
@@ -113,7 +138,8 @@ final class SourceDetailModel {
     func editConnection() {
         guard let source else { return }
         let model = SourceSetupModel(client: setup)
-        model.edit(source)
+        model.edit(source, focusingUsername: source.kind.isMediaServer && problem != nil)
+        if case .addressChanged(let address) = serverFailure { model.address = address }
         sheet = model
     }
 
@@ -134,8 +160,10 @@ final class SourceDetailModel {
             do {
                 try await client.reconnect(source: id)
                 await store.refresh()
+                serverFailure = nil
             } catch {
                 await store.refresh()
+                if isServer { serverFailure = await setup.serverFailure(source: id) }
                 fail("toast.offline")
             }
         }

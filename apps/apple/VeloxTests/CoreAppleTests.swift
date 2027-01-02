@@ -7,6 +7,31 @@ import Testing
 /// The parts of the core layer that only exist on Apple systems.
 @Suite("Core on Apple systems", .serialized)
 struct CoreAppleTests {
+    @Test func everyServerFailureOfTheCoreIsKept() {
+        let cases: [(FfiServerFailure, ServerFailure)] = [
+            (.addressChanged(address: "https://a.test"), .addressChanged(address: "https://a.test")),
+            (.tooOld(version: "10.8", minimum: "10.9"), .tooOld(version: "10.8", minimum: "10.9")),
+            (.accountDisabled, .accountDisabled), (.timedOut, .timedOut),
+            (.differentServer, .differentServer),
+        ]
+        for (core, shown) in cases { #expect(ServerFailure(core) == shown) }
+    }
+
+    @Test func onlyAServerDiscIsMarkedAsOne() {
+        #expect(FolderEntry.isServerDisc(name: "Film.mkv", path: "lib/item.v.disc.m2ts", isFolder: false))
+        #expect(!FolderEntry.isServerDisc(name: "a.b.disc.m2ts", path: "films/a.b.disc.m2ts", isFolder: false))
+        #expect(!FolderEntry.isServerDisc(name: "Film.mkv", path: "lib/item.v.mkv", isFolder: false))
+    }
+
+    @Test func aFoundServerFileKeepsWhereItIs() {
+        let found = SearchFile(FfiSearchFile(
+            sourceId: 1, sourceName: "Study", path: "Face / Off.mkv", fileId: 2, isDir: false,
+            sizeBytes: 3, owner: nil, available: true, openPath: "lib/item.v.mkv"))
+        #expect(found.location == "lib/item.v.mkv")
+        #expect(found.shownNames == ["Face / Off.mkv"])
+        #expect(SourcesSession.parent(of: found) == FolderRef(sourceId: 1, path: "lib"))
+    }
+
     @Test func keychainKeepsASecretOnThisDeviceOnly() throws {
         let service = "velox-test." + UUID().uuidString
         // The login keychain is left to the test below, which forbids dialogs.

@@ -69,6 +69,10 @@ impl ManagerInner {
         source_id: u64,
         update: ConnectionUpdate,
     ) -> Result<Source, SourceError> {
+        self.edit_problems
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
+            .remove(&source_id);
         let runtime = self.runtime_entry(source_id);
         if runtime.removed.load(std::sync::atomic::Ordering::SeqCst) {
             return Err(SourceError::SourceRemoved);
@@ -146,7 +150,7 @@ impl ManagerInner {
                 Ok(connection) => connection,
                 Err(error) => {
                     if let SourceError::Server(problem) = &error {
-                        self.server_problems
+                        self.edit_problems
                             .lock()
                             .unwrap_or_else(|poisoned| poisoned.into_inner())
                             .insert(source_id, problem.clone());
@@ -270,7 +274,7 @@ impl ManagerInner {
                     inner.session_store(source_id).forget_rejection().await;
                 }
                 inner
-                    .server_problems
+                    .edit_problems
                     .lock()
                     .unwrap_or_else(|poisoned| poisoned.into_inner())
                     .remove(&source_id);

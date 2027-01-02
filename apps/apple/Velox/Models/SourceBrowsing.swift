@@ -366,6 +366,8 @@ final class SourcesStore {
     private(set) var revision = 0
 
     @ObservationIgnored let client: any SourcesClient
+    /// Told of every new source list.
+    @ObservationIgnored var onSources: (([SourceItem]) -> Void)?
     @ObservationIgnored private let clock: any SourceClock
     @ObservationIgnored private var updates: Task<Void, Never>?
     @ObservationIgnored private var fetcher: Task<Void, Never>?
@@ -437,6 +439,7 @@ final class SourcesStore {
                 state.sources = sources
                 // The answer may be older than what has been heard since.
                 newerStates.values.forEach { state.apply($0) }
+                onSources?(state.sources)
             }
             if let pins { self.pins = pins }
             loaded = true
@@ -515,7 +518,7 @@ nonisolated enum FolderViewMode: String, Sendable {
 @MainActor
 @Observable
 final class SourcePreferences {
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let defaults: UserDefaults
     private(set) var order: FolderOrder
     private var modes: [String: String]
     /// Whether the first-run page was left without adding a source.

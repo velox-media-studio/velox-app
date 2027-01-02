@@ -65,6 +65,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
 
     /// The folder a `-uiCase` state starts in.
     var initialRoute: SourceRoute {
+        func server(_ path: String) -> SourceRoute { .folder(FolderRef(sourceId: Self.jellyfinID, path: path)) }
         func nas(_ path: String) -> SourceRoute { .folder(FolderRef(sourceId: Self.nasID, path: path)) }
         switch caseName {
         case "folder", "menu", "info", "slow", "slowcached", "slowoffline": return nas("影音/电影")
@@ -76,6 +77,12 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         case "loading": return nas("影音/剧集")
         case "login": return .folder(FolderRef(sourceId: Self.nasID))
         case "local": return .local
+        case "server", "server-password", "server-moved", "server-offline":
+            return .folder(FolderRef(sourceId: Self.jellyfinID))
+        case "server-movies": return server(SampleServer.movies)
+        case "server-shows": return server(SampleServer.shows)
+        case "server-series": return server(SampleServer.series)
+        case "server-season": return server(SampleServer.season)
         default: return .home
         }
     }
@@ -116,10 +123,18 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
             return [
                 item(Self.videosID, .local, DeviceName.name(locale), "local-1", 12, state: device, at: scanned),
                 item(Self.nasID, .smb, "客厅 NAS", "192.168.1.20", 105, state: nas, at: scanned),
-                item(Self.jellyfinID, .jellyfin, "书房 Jellyfin", "192.168.1.31:8096", 59, at: scanned),
+                item(Self.jellyfinID, .jellyfin, "书房 Jellyfin", "192.168.1.31:8096", 59,
+                     state: caseName == "settings-server-password" ? .wrongPassword
+                         : caseName == "settings-server-moved" ? .offline : .online,
+                     at: scanned),
                 item(Self.webdavID, .webdav, "老家 WebDAV", "home.example/dav", 38, state: .offline,
                      at: lastSeen),
             ] + locked { addedFolders }
+        }
+        let server: SourceState = switch caseName {
+        case "server-password": .wrongPassword
+        case "server-moved", "server-offline": .offline
+        default: .online
         }
         var result = [
             local(Self.videosID, "影片", address: "local-1"),
@@ -135,7 +150,7 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
             ),
             SourceItem(
                 id: Self.jellyfinID, kind: .jellyfin, name: "书房 Jellyfin", displayAddress: "192.168.1.31:8096",
-                username: "guest", state: .online, libraryItemCount: 59
+                username: "guest", state: server, libraryItemCount: 59
             ),
             SourceItem(
                 id: Self.webdavID, kind: .webdav, name: "老家 WebDAV", displayAddress: "home.example/dav",
@@ -284,6 +299,9 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         switch id {
         case Self.nasID: return [rule("影音/电影", .movie), rule("影音/剧集", .show), rule("影音/动画", .auto)]
         case Self.videosID: return [rule("", .auto)]
+        case Self.jellyfinID:
+            return [rule(SampleServer.movies, .movie), rule(SampleServer.shows, .show),
+                    rule(SampleServer.animation, .show)]
         case Self.webdavID: return [rule("旧片", .movie)]
         default: return []
         }
@@ -314,12 +332,18 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
         if treeSource(folder.sourceId) == Self.nasID, folder.path == "备份" {
             throw SourceError.permissionDenied(account: "guest")
         }
+        if folder.sourceId == Self.jellyfinID {
+            if caseName == "server-password" { throw SourceError.wrongPassword }
+            if caseName == "server-moved" || caseName == "server-offline" { throw SourceError.offline }
+        }
         guard let all = entries(folder) else { throw SourceError.notFound }
         let hidden = all.filter { $0.category == .other || $0.category == .photo }
         let shown = showAll ? all : all.filter { $0.isFolder || $0.category == .video }
         var snapshot = FolderSnapshot(
             path: folder.path,
-            entries: SourceRules.sorted(shown, order: order, locale: locale),
+            // A server's libraries keep the server's order.
+            entries: folder.sourceId == Self.jellyfinID && folder.isRoot
+                ? shown : SourceRules.sorted(shown, order: order, locale: locale),
             complete: true,
             hiddenOtherCount: showAll ? 0 : UInt64(hidden.count),
             readAtEpochSec: Self.epoch("2026-12-30")
@@ -374,7 +398,8 @@ nonisolated final class SampleSourcesClient: SourcesClient, LocalFolderAdding, L
 
     private func entries(_ folder: FolderRef) -> [FolderEntry]? {
         let tree = FolderRef(sourceId: treeSource(folder.sourceId), path: folder.path)
-        guard var list = SampleTree.entries(tree) else { return nil }
+        let found = tree.sourceId == Self.jellyfinID ? SampleServer.entries(tree) : SampleTree.entries(tree)
+        guard var list = found else { return nil }
         let (marks, included, pinned) = locked { (watched, library, pins) }
         for index in list.indices {
             let ref = FolderRef(sourceId: folder.sourceId, path: list[index].path)

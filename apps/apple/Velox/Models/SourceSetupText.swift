@@ -25,12 +25,16 @@ struct SourceSetupStrings: Sendable {
         case .local: "Local"
         case .jellyfin: "Jellyfin"
         case .emby: "Emby"
-        case .plex: "Plex"
+        case .plex: ""
         }
     }
 
     func addressExample(_ kind: SourceKind) -> String {
-        kind == .webdav ? "https://nas.example/dav" : "192.168.1.20"
+        switch kind {
+        case .webdav: "https://nas.example/dav"
+        case .jellyfin, .emby, .plex: "192.168.1.31:8096"
+        case .smb, .local: "192.168.1.20"
+        }
     }
 
     func message(_ problem: SetupProblem) -> String {
@@ -44,7 +48,9 @@ struct SourceSetupStrings: Sendable {
             #endif
         case .noLocalNetwork: return self("localNetwork.title") + "\n" + self("localNetwork.text")
         case .wrongPassword: return self("error.wrongPassword")
-        case .notAServer(let kind): return self("error.notAServer", Self.kindName(kind))
+        case .notAServer(let kind):
+            if kind.isMediaServer { return self("error.notAMediaServer") }
+            return self("error.notAServer", Self.kindName(kind))
         case .invalidAddress(let kind): return self("error.invalidAddress", addressExample(kind))
         case .permissionDenied: return self("error.permissionDenied")
         case .folderNotFound: return self("error.notFound")
@@ -54,6 +60,11 @@ struct SourceSetupStrings: Sendable {
         case .storage: return self("error.storage")
         case .connectFailed: return self("error.connect")
         case .saveFailed: return self("error.save")
+        case .tooOld(let version, let minimum): return self("error.tooOld", version, minimum)
+        case .accountDisabled: return self("error.accountDisabled")
+        case .addressChanged(let address): return self("error.addressChanged", address)
+        case .timedOut: return self("error.timedOut")
+        case .differentServer: return self("error.differentServer")
         }
     }
 
@@ -72,6 +83,19 @@ struct SourceSetupStrings: Sendable {
         if counts.videos > 0 { return count("count.videos", counts.videos) }
         if counts.photos > 0 { return count("count.photos", counts.photos) }
         return self("count.none")
+    }
+
+    /// "126 movies" or "38 shows" under a library of a media server.
+    func libraryCounts(_ counts: SetupFolderCounts, kind: FolderKind) -> String {
+        switch kind {
+        case .movie: count("count.movies", counts.videos)
+        case .show: count("count.shows", counts.folders)
+        case .auto: ""
+        }
+    }
+
+    func addLibraries(_ libraries: Int) -> String {
+        libraries == 0 ? self("folders.none") : count("libraries.start", UInt64(libraries))
     }
 
     func startScan(_ folders: Int) -> String {

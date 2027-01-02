@@ -54,6 +54,8 @@ struct SettingsRow<Trailing: View>: View {
     var tint: Color? = nil
     /// The value takes the width it needs before the title does.
     var valueFirst = false
+    /// The title takes only its own width and the value all the rest.
+    var shortTitle = false
     @ViewBuilder var trailing: Trailing
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -63,6 +65,7 @@ struct SettingsRow<Trailing: View>: View {
         // With large text the value goes under the title.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4)) : AnyLayout(HStackLayout(spacing: 13))
+        let fitsTitle = shortTitle && !typeSize.isAccessibilitySize
         HStack(spacing: 13) {
             if let icon {
                 Image(systemName: icon)
@@ -82,9 +85,11 @@ struct SettingsRow<Trailing: View>: View {
                             .foregroundStyle(palette.dimText)
                     }
                 }
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                trailing.layoutPriority(valueFirst ? 1 : 0)
+                .fixedSize(horizontal: fitsTitle, vertical: true)
+                .frame(maxWidth: fitsTitle ? nil : .infinity, alignment: .leading)
+                trailing
+                    .frame(maxWidth: fitsTitle ? .infinity : nil, alignment: .trailing)
+                    .layoutPriority(valueFirst ? 1 : 0)
             }
         }
         .padding(.horizontal, 16)
@@ -104,7 +109,10 @@ extension SettingsRow where Trailing == EmptyView {
 struct SettingsValue: View {
     let text: String
     var arrow = true
+    /// Kept on one line, cut in the middle; large text may still wrap.
+    var singleLine = false
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         let palette = VeloxPalette.palette(for: colorScheme)
@@ -114,6 +122,8 @@ struct SettingsValue: View {
                     .sourceFont(14)
                     .foregroundStyle(palette.dimText)
                     .multilineTextAlignment(.trailing)
+                    .lineLimit(singleLine && !typeSize.isAccessibilitySize ? 1 : nil)
+                    .truncationMode(.middle)
                     .fixedSize(horizontal: false, vertical: true)
             }
             if arrow { SettingsArrow() }
