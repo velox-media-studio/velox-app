@@ -82,6 +82,18 @@ for name in unicode_names:
     display = name.replace("\uf022", ":").replace("\uf025", "?")
     write(os.path.join(unicode_dir, name), ("content:" + display).encode("utf-8"))
 
+# A release folder as groups name them: brackets, "&", CJK and dots in the
+# folder, spaces and brackets in the files, archives beside the videos.
+release = "[Group A&Group B]中文标题 abc op.Example [01-12][WebRip 1080p HEVC-10bit AAC]"
+release_dir = os.path.join(media, "release", release)
+os.makedirs(release_dir, exist_ok=True)
+for name in [
+    "[Group A&Group B] abc op.Example - 01 [WebRip 1080p HEVC-10bit AAC].mkv",
+    "[Group A&Group B] abc op.Example - 02 [WebRip 1080p HEVC-10bit AAC].mkv",
+    "[Group A&Group B] abc op.Example - Fonts.7z",
+]:
+    write(os.path.join(release_dir, name), name.encode("utf-8"))
+
 # DOS hidden attribute (works where user xattrs are available; dot-hidden always works).
 hidden_file = os.path.join(media, "dos-hidden.txt")
 write(hidden_file, b"dos-hidden")
