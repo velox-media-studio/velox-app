@@ -32,7 +32,7 @@ final class PlayerAdjustUITests: XCTestCase {
             return now < last
         }, "the time goes back to A")
         tap(app, "playerSleep-15")
-        XCTAssertTrue(element(app, "playerSleepLeft").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerSleepLeft").waitToAppear(timeout: 5))
         let left = element(app, "playerSleepLeft").label
         XCTAssertTrue(left.hasPrefix("还有 1"), left)
         XCTAssertTrue(wait(5) { self.element(app, "playerSleepLeft").label != left }, "it counts down")
@@ -67,10 +67,10 @@ final class PlayerAdjustUITests: XCTestCase {
         XCTAssertTrue(wait(5) { self.element(app, "playerAfter-close").isSelected })
         tap(app, "playerPanelClose")
         let bar = element(app, "playerProgress")
-        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(bar.waitToAppear(timeout: 5))
         tap(app, "playerPlayPause")
         dragToEnd(bar)
-        XCTAssertTrue(bar.waitForNonExistence(timeout: 20), "the page closes by itself")
+        XCTAssertTrue(bar.waitToDisappear(timeout: 20), "the page closes by itself")
     }
 
     @MainActor
@@ -91,14 +91,14 @@ final class PlayerAdjustUITests: XCTestCase {
         tap(app, "playerAfter-pause")
         tap(app, "playerPanelClose")
         let line = element(app, "playerProgress")
-        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertTrue(line.waitToAppear(timeout: 5))
         dragToEnd(line)
         sleep(2)
         element(app, "playerSpeed").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
         tap(app, "playerLoopA")
         tap(app, "playerLoopB")
-        XCTAssertTrue(app.staticTexts["Too close to point A"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Too close to point A"].waitToAppear(timeout: 5))
         shot("en-loop-too-close")
         if !isPad {
             XCUIDevice.shared.orientation = .portrait
@@ -131,21 +131,21 @@ final class PlayerAdjustUITests: XCTestCase {
         app.launch()
         // A tab on the phone, a row of the sidebar on the pad.
         let tab = (isPad ? app.cells : app.buttons).matching(NSPredicate(format: "label IN {'文件源','Sources'}")).firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        XCTAssertTrue(tab.waitToAppear(timeout: 30))
         tab.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 20))
+        XCTAssertTrue(source.waitToAppear(timeout: 20))
         source.tap()
         let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox'")).firstMatch
-        if folder.waitForExistence(timeout: 5) { folder.tap() }
+        if folder.waitToAppear(timeout: 5) { folder.tap() }
         let row = element(app, "sourceRow-chaptered.mkv")
-        XCTAssertTrue(row.waitForExistence(timeout: 60))
+        XCTAssertTrue(row.waitToAppear(timeout: 60))
         row.tap()
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(element(app, "playerSpeed").waitForExistence(timeout: 30))
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSpeed").waitToAppear(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         element(app, "playerSpeed").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
         return app
     }
 
@@ -173,7 +173,7 @@ final class PlayerAdjustUITests: XCTestCase {
     @MainActor
     private func tap(_ app: XCUIApplication, _ identifier: String) {
         let target = element(app, identifier)
-        XCTAssertTrue(target.waitForExistence(timeout: 5), identifier)
+        XCTAssertTrue(target.waitToAppear(timeout: 5), identifier)
         for up in [true, true, true, false, false, false] where !target.isHittable {
             swipePanel(app, up: up)
         }

@@ -43,27 +43,27 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     func test01FirstRunFindsAndAddsTheNAS() throws {
         let app = launch()
-        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitToAppear(timeout: 30))
         shot("01-first-run")
         openChoosePage(app)
         let nas = nearby(app, nasName)
         let dav = nearby(app, davName)
-        XCTAssertTrue(nas.waitForExistence(timeout: 30), "the NAS is listed")
-        XCTAssertTrue(dav.waitForExistence(timeout: 30), "the WebDAV server is listed")
+        XCTAssertTrue(nas.waitToAppear(timeout: 30), "the NAS is listed")
+        XCTAssertTrue(dav.waitToAppear(timeout: 30), "the WebDAV server is listed")
         print("velox-walk nearby: \(nas.label) / \(dav.label)")
         XCTAssertTrue(wait(60) { dav.label.contains("old-home.local") }, "WebDAV has an address: \(dav.label)")
         sleep(1)
         shot("02-nearby")
         if isPad {
             dav.tap()
-            XCTAssertTrue(app.textFields["addAddress"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.textFields["addAddress"].waitToAppear(timeout: 8))
             sleep(1)
             shot("03-login")
             return
         }
         nas.tap()
         let address = app.textFields["addAddress"]
-        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        XCTAssertTrue(address.waitToAppear(timeout: 8))
         XCTAssertEqual(address.value as? String, "living-room-nas.local:14455")
         signIn(app)
         shot("03-smb-folders")
@@ -73,7 +73,7 @@ final class LiveLibraryUITests: XCTestCase {
 
         openFiles(app)
         openChoosePage(app)
-        XCTAssertTrue(nas.waitForExistence(timeout: 30))
+        XCTAssertTrue(nas.waitToAppear(timeout: 30))
         XCTAssertTrue(wait(20) { nas.label.contains("已经加过了") }, nas.label)
         sleep(1)
         shot("05-nearby-added")
@@ -87,7 +87,7 @@ final class LiveLibraryUITests: XCTestCase {
         let video = "Harbor Morning 1080p.mp4"
         var app = launch()
         openMovies(app)
-        XCTAssertTrue(row(app, video).waitForExistence(timeout: 30))
+        XCTAssertTrue(row(app, video).waitToAppear(timeout: 30))
         shot("06-smb-folder")
         row(app, video).tap()
         waitForPicture(app)
@@ -101,7 +101,7 @@ final class LiveLibraryUITests: XCTestCase {
         app.terminate()
         app = launch()
         openMovies(app)
-        XCTAssertTrue(row(app, video).waitForExistence(timeout: 30))
+        XCTAssertTrue(row(app, video).waitToAppear(timeout: 30))
         row(app, video).tap()
         waitForPicture(app)
         XCTAssertGreaterThanOrEqual(seconds(app, "playerCurrentTime"), 75, "carries on after a relaunch")
@@ -110,7 +110,7 @@ final class LiveLibraryUITests: XCTestCase {
 
         // Only videos without a match are in the library now.
         openLibrary(app)
-        XCTAssertTrue(app.staticTexts["libraryUnrecognized"].waitForExistence(timeout: 60))
+        XCTAssertTrue(app.staticTexts["libraryUnrecognized"].waitToAppear(timeout: 60))
         sleep(2)
         shot("10-state-nothing-recognized")
     }
@@ -128,11 +128,11 @@ final class LiveLibraryUITests: XCTestCase {
         openFiles(app, allowFirstRun: true)
         openChoosePage(app)
         let dav = nearby(app, davName)
-        XCTAssertTrue(dav.waitForExistence(timeout: 30))
+        XCTAssertTrue(dav.waitToAppear(timeout: 30))
         XCTAssertTrue(wait(60) { dav.label.contains("old-home.local") }, dav.label)
         dav.tap()
         let address = app.textFields["addAddress"]
-        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        XCTAssertTrue(address.waitToAppear(timeout: 8))
         XCTAssertEqual(address.value as? String, "http://old-home.local:18492")
         signIn(app)
         // Every folder, so that the loose files are in too.
@@ -147,8 +147,8 @@ final class LiveLibraryUITests: XCTestCase {
         finishAdding(app)
         openLibrary(app)
         let scanning = app.descendants(matching: .any)["libraryScan"].firstMatch
-        let seen = scanning.waitForExistence(timeout: 20)
-        _ = app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30)
+        let seen = scanning.waitToAppear(timeout: 20)
+        _ = app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30)
         sleep(1)
         shot("13-scanning")
         if seen {
@@ -165,7 +165,7 @@ final class LiveLibraryUITests: XCTestCase {
         app.launch()
         openLibrary(app)
         let all = app.buttons["libraryCategory-all"]
-        XCTAssertTrue(all.waitForExistence(timeout: 60) || scrollTo(app, all))
+        XCTAssertTrue(all.waitToAppear(timeout: 60) || scrollTo(app, all))
         print("velox-walk all: \(all.label)")
         XCTAssertTrue(all.label.contains("60"), "sixty titles: \(all.label)")
         sleep(8)
@@ -186,10 +186,10 @@ final class LiveLibraryUITests: XCTestCase {
         let app = launch()
         openLibrary(app)
         let sort = app.buttons["librarySort"].firstMatch
-        XCTAssertTrue(sort.waitForExistence(timeout: 30) || scrollTo(app, sort))
+        XCTAssertTrue(sort.waitToAppear(timeout: 30) || scrollTo(app, sort))
         sort.tap()
         let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'libraryMenu-'"))
-        XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(rows.firstMatch.waitToAppear(timeout: 8))
         sleep(1)
         shot("18-sort-menu")
         rows.element(boundBy: 1).tap()
@@ -202,13 +202,13 @@ final class LiveLibraryUITests: XCTestCase {
         sleep(2)
         shot("20-only-shows")
         let uhd = app.buttons["libraryFilter-4k"]
-        XCTAssertTrue(uhd.waitForExistence(timeout: 8))
+        XCTAssertTrue(uhd.waitToAppear(timeout: 8))
         uhd.tap()
-        XCTAssertTrue(app.staticTexts["libraryNoResults"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["libraryNoResults"].waitToAppear(timeout: 15))
         sleep(1)
         shot("21-state-no-results")
         app.buttons["libraryNoResults-action"].tap()
-        XCTAssertTrue(app.staticTexts["libraryNoResults"].waitForNonExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["libraryNoResults"].waitToDisappear(timeout: 15))
     }
 
     // MARK: - 4. A film
@@ -238,7 +238,7 @@ final class LiveLibraryUITests: XCTestCase {
         waitForPicture(app)
         shot("25-playing-at-25-minutes")
         closePlayer(app)
-        XCTAssertTrue(play.waitForExistence(timeout: 10))
+        XCTAssertTrue(play.waitToAppear(timeout: 10))
         XCTAssertTrue(wait(15) { (play.value as? String)?.contains("接着") == true }, "\(play.value ?? "")")
         sleep(1)
         shot("26-movie-carry-on")
@@ -251,12 +251,12 @@ final class LiveLibraryUITests: XCTestCase {
         openLibrary(app)
         for _ in 0..<16 { app.swipeDown(velocity: .fast) }
         let resume = app.buttons["libraryResume"]
-        XCTAssertTrue(resume.waitForExistence(timeout: 20))
+        XCTAssertTrue(resume.waitToAppear(timeout: 20))
         sleep(3)
         shot("27-wall-with-resume")
         let bar = app.descendants(matching: .any)["continueAccessory"].firstMatch
         for _ in 0..<4 where !(bar.exists && bar.isHittable) { app.swipeUp() }
-        XCTAssertTrue(bar.waitForExistence(timeout: 10), "the carry-on bar shows at the bottom of the list")
+        XCTAssertTrue(bar.waitToAppear(timeout: 10), "the carry-on bar shows at the bottom of the list")
         sleep(1)
         shot("28-carry-on-bar")
         if bar.exists {
@@ -273,7 +273,7 @@ final class LiveLibraryUITests: XCTestCase {
         let app = launch()
         openTitle(app, show)
         let main = app.buttons["seriesPlayButton"]
-        XCTAssertTrue(main.waitForExistence(timeout: 20))
+        XCTAssertTrue(main.waitToAppear(timeout: 20))
         sleep(4)
         shot("29-series")
         let episodes = app.descendants(matching: .any).matching(
@@ -332,7 +332,7 @@ final class LiveLibraryUITests: XCTestCase {
         goBack(app)
         openFiles(app)
         openChoosePage(app)
-        XCTAssertTrue(nearby(app, davName).waitForExistence(timeout: 30))
+        XCTAssertTrue(nearby(app, davName).waitToAppear(timeout: 30))
         XCTAssertTrue(wait(60) { self.nearby(app, self.davName).label.contains("old-home.local") })
         sleep(1)
         shot("02-nearby")
@@ -381,7 +381,7 @@ final class LiveLibraryUITests: XCTestCase {
         var app = launch()
         openLibrary(app)
         let banner = app.staticTexts["libraryOffline"]
-        XCTAssertTrue(banner.waitForExistence(timeout: 90) || scrollTo(app, banner), "the wall says it is offline")
+        XCTAssertTrue(banner.waitToAppear(timeout: 90) || scrollTo(app, banner), "the wall says it is offline")
         sleep(6)
         shot("37b-offline-wall-pictures-kept")
         app.terminate()
@@ -394,7 +394,7 @@ final class LiveLibraryUITests: XCTestCase {
         let cache = app.buttons["settingsCache"]
         XCTAssertTrue(scrollTo(app, cache))
         cache.tap()
-        XCTAssertTrue(app.alerts.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.alerts.firstMatch.waitToAppear(timeout: 5))
         app.alerts.firstMatch.buttons.element(boundBy: app.alerts.firstMatch.buttons.count - 1).tap()
         app.terminate()
 
@@ -402,7 +402,7 @@ final class LiveLibraryUITests: XCTestCase {
         app = launch()
         openLibrary(app)
         let offline = app.staticTexts["libraryOffline"]
-        XCTAssertTrue(offline.waitForExistence(timeout: 90) || scrollTo(app, offline), "the wall says it is offline")
+        XCTAssertTrue(offline.waitToAppear(timeout: 90) || scrollTo(app, offline), "the wall says it is offline")
         sleep(4)
         shot("38-offline-wall")
         openTitle(app, film)
@@ -438,10 +438,10 @@ final class LiveLibraryUITests: XCTestCase {
         app = launch()
         openLibrary(app)
         let retry = app.buttons["libraryOfflineRetry"]
-        XCTAssertTrue(retry.waitForExistence(timeout: 90) || scrollTo(app, retry))
+        XCTAssertTrue(retry.waitToAppear(timeout: 90) || scrollTo(app, retry))
         server("start")
         retry.tap()
-        XCTAssertTrue(app.staticTexts["libraryOffline"].waitForNonExistence(timeout: 90), "online again")
+        XCTAssertTrue(app.staticTexts["libraryOffline"].waitToDisappear(timeout: 90), "online again")
         sleep(10)
         shot("44-back-online")
     }
@@ -480,22 +480,22 @@ final class LiveLibraryUITests: XCTestCase {
     private func openLibrary(_ app: XCUIApplication) {
         let entry = tab(app, "媒体库")
         // A title's page has neither the sidebar nor the tabs.
-        if !entry.waitForExistence(timeout: 3), app.buttons["backButton"].exists { goBack(app) }
+        if !entry.waitToAppear(timeout: 3), app.buttons["backButton"].exists { goBack(app) }
         // Upright, the sidebar is away and the wall is what is open.
-        if isPad, !entry.waitForExistence(timeout: 3), app.buttons["wallPoster"].firstMatch.exists { return }
+        if isPad, !entry.waitToAppear(timeout: 3), app.buttons["wallPoster"].firstMatch.exists { return }
         // The tab bar shrinks on a scrolled page.
-        if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        if !entry.waitToAppear(timeout: 5) { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(entry.waitToAppear(timeout: 30))
         entry.tap()
     }
 
     @MainActor
     private func openFiles(_ app: XCUIApplication, allowFirstRun: Bool = false) {
-        if allowFirstRun, app.staticTexts["firstRunTitle"].waitForExistence(timeout: 8) { return }
+        if allowFirstRun, app.staticTexts["firstRunTitle"].waitToAppear(timeout: 8) { return }
         let entry = tab(app, "文件源")
         // The tab bar shrinks on a scrolled page.
-        if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        if !entry.waitToAppear(timeout: 5) { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(entry.waitToAppear(timeout: 30))
         entry.tap()
     }
 
@@ -503,11 +503,11 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     private func openChoosePage(_ app: XCUIApplication) {
         let share = app.buttons["first.share"]
-        if share.waitForExistence(timeout: 5) {
+        if share.waitToAppear(timeout: 5) {
             // From the first page it opens on the form; the list is one step back.
             share.tap()
             let back = app.buttons["addBack"]
-            XCTAssertTrue(back.waitForExistence(timeout: 8))
+            XCTAssertTrue(back.waitToAppear(timeout: 8))
             back.tap()
             return
         }
@@ -525,7 +525,7 @@ final class LiveLibraryUITests: XCTestCase {
         let source = app.buttons.matching(
             NSPredicate(format: "identifier BEGINSWITH 'source-' AND label CONTAINS %@", nasName)
         ).firstMatch
-        for _ in 0..<4 where !source.waitForExistence(timeout: 3) {
+        for _ in 0..<4 where !source.waitToAppear(timeout: 3) {
             let back = app.buttons["sourceBack"].firstMatch
             if back.exists { back.tap() }
         }
@@ -535,11 +535,11 @@ final class LiveLibraryUITests: XCTestCase {
         }
         source.tap()
         // The share may stand between the server and its folders.
-        if !row(app, "Movies").waitForExistence(timeout: 10) {
+        if !row(app, "Movies").waitToAppear(timeout: 10) {
             app.descendants(matching: .any).matching(
                 NSPredicate(format: "identifier ==[c] 'sourceRow-demo'")).firstMatch.tap()
         }
-        XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 20))
+        XCTAssertTrue(row(app, "Movies").waitToAppear(timeout: 20))
         row(app, "Movies").tap()
     }
 
@@ -547,7 +547,7 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     private func openTitle(_ app: XCUIApplication, _ title: String) {
         openLibrary(app)
-        _ = app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30)
+        _ = app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30)
         let poster = app.buttons.matching(
             NSPredicate(format: "identifier == 'wallPoster' AND label CONTAINS %@", title)
         ).firstMatch
@@ -556,7 +556,7 @@ final class LiveLibraryUITests: XCTestCase {
         }
         XCTAssertTrue(scrollTo(app, poster, tries: 40), "\(title) is on the wall")
         poster.tap()
-        XCTAssertTrue(app.buttons["backButton"].waitForExistence(timeout: 20), title)
+        XCTAssertTrue(app.buttons["backButton"].waitToAppear(timeout: 20), title)
     }
 
     @MainActor
@@ -579,7 +579,7 @@ final class LiveLibraryUITests: XCTestCase {
         let sidebar = app.descendants(matching: .any)["sidebarSettings"].firstMatch
         if isPad && sidebar.exists { return sidebar.tap() }
         for _ in 0..<16 where !(gear.exists && gear.isHittable) { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(gear.waitForExistence(timeout: 20))
+        XCTAssertTrue(gear.waitToAppear(timeout: 20))
         gear.tap()
     }
 
@@ -591,7 +591,7 @@ final class LiveLibraryUITests: XCTestCase {
         // One column has a row that leads to the list; two have a category.
         for identifier in ["settingsSources", "settingsCategory-sources"] {
             let entry = app.buttons[identifier]
-            if entry.waitForExistence(timeout: 3) { entry.tap(); break }
+            if entry.waitToAppear(timeout: 3) { entry.tap(); break }
         }
         XCTAssertTrue(scrollTo(app, source))
     }
@@ -600,15 +600,15 @@ final class LiveLibraryUITests: XCTestCase {
     private func removeSources(_ app: XCUIApplication) {
         openSources(app)
         let sources = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'settingsSource-'"))
-        for _ in 0..<4 where sources.firstMatch.waitForExistence(timeout: 5) {
+        for _ in 0..<4 where sources.firstMatch.waitToAppear(timeout: 5) {
             sources.firstMatch.tap()
             let remove = app.buttons["sourceRemove"]
             XCTAssertTrue(scrollTo(app, remove))
             remove.tap()
             let alert = app.alerts.firstMatch
-            XCTAssertTrue(alert.waitForExistence(timeout: 5))
+            XCTAssertTrue(alert.waitToAppear(timeout: 5))
             alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
-            XCTAssertTrue(remove.waitForNonExistence(timeout: 20))
+            XCTAssertTrue(remove.waitToDisappear(timeout: 20))
             sleep(2)
         }
         // Back out of the list, then out of the settings.
@@ -630,7 +630,7 @@ final class LiveLibraryUITests: XCTestCase {
         shot("login-\(app.textFields["addAddress"].value.map { "\($0)".contains("http") ? "dav" : "smb" } ?? "")")
         app.buttons["addConnect"].tap()
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30), "signed in")
+        XCTAssertTrue(start.waitToAppear(timeout: 30), "signed in")
         declineSavePassword(app, then: app.buttons["addClose"])
     }
 
@@ -643,14 +643,14 @@ final class LiveLibraryUITests: XCTestCase {
             for index in 0..<folders.count { folders.element(boundBy: index).tap() }
         }
         start.tap()
-        XCTAssertTrue(start.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(start.waitToDisappear(timeout: 30))
     }
 
     @discardableResult
     @MainActor
     private func scrollTo(_ app: XCUIApplication, _ element: XCUIElement, tries: Int = 12) -> Bool {
         for _ in 0..<tries {
-            if element.waitForExistence(timeout: 1), element.isHittable { return true }
+            if element.waitToAppear(timeout: 1), element.isHittable { return true }
             app.swipeUp()
         }
         return element.exists && element.isHittable
@@ -680,7 +680,7 @@ final class LiveLibraryUITests: XCTestCase {
     /// Waits for the video to move. The controls stay up for the whole test.
     @MainActor
     private func waitForPicture(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["playerClose"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["playerClose"].waitToAppear(timeout: 20))
         let loading = app.descendants(matching: .any)["playerLoading"].firstMatch
         XCTAssertTrue(wait(60) { !loading.exists && self.seconds(app, "playerCurrentTime") >= 0 })
         let start = seconds(app, "playerCurrentTime")
@@ -690,7 +690,7 @@ final class LiveLibraryUITests: XCTestCase {
     @MainActor
     private func seek(_ app: XCUIApplication, toSeconds target: Int) {
         let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertTrue(bar.waitToAppear(timeout: 8))
         XCTAssertTrue(wait(20) { self.seconds(app, "playerDuration") > 0 })
         let total = seconds(app, "playerDuration")
         guard total > 0 else { return }

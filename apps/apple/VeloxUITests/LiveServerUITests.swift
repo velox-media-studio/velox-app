@@ -56,7 +56,7 @@ final class LiveServerUITests: XCTestCase {
         shot("01-form")
         fill(app, user: "tester", password: "not-the-password")
         let error = app.staticTexts["addError"]
-        XCTAssertTrue(error.waitForExistence(timeout: 30))
+        XCTAssertTrue(error.waitToAppear(timeout: 30))
         let wrong = error.label
         print("velox-server wrong password: \(wrong)")
         shot("02-wrong-password")
@@ -66,7 +66,7 @@ final class LiveServerUITests: XCTestCase {
         openServerForm(again)
         fill(again, user: "disabled", password: environment["VELOX_SERVER_OFF_PASSWORD"] ?? "")
         let disabled = again.staticTexts["addError"]
-        XCTAssertTrue(disabled.waitForExistence(timeout: 30))
+        XCTAssertTrue(disabled.waitToAppear(timeout: 30))
         print("velox-server disabled account: \(disabled.label)")
         XCTAssertNotEqual(disabled.label, wrong)
         shot("03-account-disabled")
@@ -77,7 +77,7 @@ final class LiveServerUITests: XCTestCase {
         let app = launch()
         openServerForm(app)
         fill(app, user: "empty", password: "")
-        XCTAssertTrue(app.buttons["addStartScan"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["addStartScan"].waitToAppear(timeout: 30))
     }
 
     // MARK: - Libraries and the media library
@@ -88,11 +88,11 @@ final class LiveServerUITests: XCTestCase {
         openServerForm(app)
         fill(app, user: "tester", password: environment["VELOX_SERVER_PASSWORD"] ?? "")
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertTrue(start.waitToAppear(timeout: 30))
         declineSavingThePassword(app, then: start)
         for name in ["Movies", "TV Shows", "Home Videos", "Music"] {
             let row = library(app, name)
-            XCTAssertTrue(row.waitForExistence(timeout: 20), name)
+            XCTAssertTrue(row.waitToAppear(timeout: 20), name)
             print("velox-server library \(row.label) selected \(row.isSelected) enabled \(row.isEnabled)")
         }
         XCTAssertTrue(library(app, "Movies").isSelected)
@@ -101,10 +101,10 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertFalse(library(app, "Music").isSelected)
         shot("04-libraries")
         start.tap()
-        XCTAssertTrue(start.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(start.waitToDisappear(timeout: 30))
 
         openTab(app, "媒体库")
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 90))
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 90))
         sleep(20)
         shot("05-library")
 
@@ -121,7 +121,7 @@ final class LiveServerUITests: XCTestCase {
         if scrollBack(app, quality) {
             quality.tap()
             let options = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'qualityOption-'"))
-            XCTAssertTrue(options.firstMatch.waitForExistence(timeout: 5))
+            XCTAssertTrue(options.firstMatch.waitToAppear(timeout: 5))
             XCTAssertEqual(options.count, 1, "only the original is offered")
             shot("08-quality")
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.08)).tap()
@@ -169,16 +169,16 @@ final class LiveServerUITests: XCTestCase {
         let app = launch()
         openTab(app, "文件源")
         let source = serverSource(app)
-        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        XCTAssertTrue(source.waitToAppear(timeout: 30))
         shot("12-sources")
         source.tap()
-        XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 20))
+        XCTAssertTrue(row(app, "Movies").waitToAppear(timeout: 20))
         XCTAssertFalse(row(app, "Music").exists)
         shot("13-server-root")
         row(app, "Movies").tap()
         XCTAssertTrue(app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'sourceRow-Car Nine'")).firstMatch
-            .waitForExistence(timeout: 20))
+            .waitToAppear(timeout: 20))
         sleep(3)
         shot("14-server-movies")
 
@@ -186,11 +186,11 @@ final class LiveServerUITests: XCTestCase {
             openTab(app, "搜索")
         } else {
             let tab = app.tabBars.buttons["搜索"].firstMatch
-            XCTAssertTrue(tab.waitForExistence(timeout: 20))
+            XCTAssertTrue(tab.waitToAppear(timeout: 20))
             tab.tap()
         }
         let field = isPad ? app.textFields["searchField"] : app.searchFields.firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitToAppear(timeout: 10))
         field.tap()
         field.typeText(shared)
         sleep(4)
@@ -258,7 +258,7 @@ final class LiveServerUITests: XCTestCase {
         app = launch()
         openTab(app, "文件源")
         let source = serverSource(app)
-        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        XCTAssertTrue(source.waitToAppear(timeout: 30))
         source.tap()
         for name in ["TV Shows", "Harbor Clock", "Season 1"] {
             XCTAssertTrue(scrollTo(app, row(app, name)), name)
@@ -266,13 +266,13 @@ final class LiveServerUITests: XCTestCase {
         }
         let episode = app.descendants(matching: .any).matching(
             NSPredicate(format: "identifier BEGINSWITH 'sourceRow-S01E'")).firstMatch
-        XCTAssertTrue(episode.waitForExistence(timeout: 20))
+        XCTAssertTrue(episode.waitToAppear(timeout: 20))
         let file = String(episode.identifier.dropFirst("sourceRow-".count))
         let number = try XCTUnwrap(Int(file.dropFirst(4).prefix(2)), file)
         for (watched, item) in [(true, "标为看过"), (false, "标为没看过")] {
             episode.press(forDuration: 1.2)
             let button = app.buttons[item].firstMatch
-            XCTAssertTrue(button.waitForExistence(timeout: 8), item)
+            XCTAssertTrue(button.waitToAppear(timeout: 8), item)
             button.tap()
             let tapped = Date()
             XCTAssertTrue(
@@ -363,15 +363,15 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(wait(30) { (try? server.refusedLogins()) == before + 1 }, "one sign-in was refused")
         openSourceSettings(app)
         let fix = app.buttons["sourceFix"]
-        XCTAssertTrue(fix.waitForExistence(timeout: 30))
-        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitForExistence(timeout: 10), "libraries keep their names")
+        XCTAssertTrue(fix.waitToAppear(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitToAppear(timeout: 10), "libraries keep their names")
         shot("31-sign-in-again")
         XCTAssertEqual(try server.refusedLogins(), before + 1)
 
         app.terminate()
         app = launch()
         openTab(app, "文件源")
-        XCTAssertTrue(serverSource(app).waitForExistence(timeout: 30))
+        XCTAssertTrue(serverSource(app).waitToAppear(timeout: 30))
         serverSource(app).tap()
         sleep(3)
         shot("32-source-after-relaunch")
@@ -387,16 +387,16 @@ final class LiveServerUITests: XCTestCase {
         openSourceSettings(app)
         app.buttons["sourceFix"].tap()
         let field = app.secureTextFields["addPassword"]
-        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(field.waitToAppear(timeout: 10))
         // The form moves to the user name once it has opened.
         sleep(2)
         field.tap()
         field.typeText("velox-test-changed")
         let connect = app.buttons["addConnect"]
         if connect.exists && connect.isHittable { connect.tap() } else { field.typeText("\n") }
-        XCTAssertTrue(connect.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(connect.waitToDisappear(timeout: 30))
         declineSavingThePassword(app, then: app.buttons["sourceName"])
-        XCTAssertTrue(app.buttons["sourceFix"].waitForNonExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["sourceFix"].waitToDisappear(timeout: 30))
         shot("33-signed-in-again")
 
         app.terminate()
@@ -430,17 +430,17 @@ final class LiveServerUITests: XCTestCase {
             XCTAssertTrue(scrollTo(app, change))
             change.tap()
             let shows = library(app, "TV Shows")
-            XCTAssertTrue(shows.waitForExistence(timeout: 20))
+            XCTAssertTrue(shows.waitToAppear(timeout: 20))
             shows.tap()
             XCTAssertEqual(shows.isSelected, expected)
             shot(expected ? "36-pick-libraries" : "35-pick-libraries")
             app.buttons["addStartScan"].tap()
             let confirm = app.alerts.firstMatch
-            if confirm.waitForExistence(timeout: 3) {
+            if confirm.waitToAppear(timeout: 3) {
                 confirm.buttons.element(boundBy: confirm.buttons.count - 1).tap()
             }
-            XCTAssertTrue(app.buttons["addStartScan"].waitForNonExistence(timeout: 30))
-            XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitForExistence(timeout: 20))
+            XCTAssertTrue(app.buttons["addStartScan"].waitToDisappear(timeout: 30))
+            XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitToAppear(timeout: 20))
             XCTAssertTrue(wait(20) { app.staticTexts["TV Shows"].exists == expected })
             shot(step)
         }
@@ -453,10 +453,10 @@ final class LiveServerUITests: XCTestCase {
         let server = try TestServerAPI(environment)
         let app = launch()
         openTab(app, "媒体库")
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30))
         XCTAssertEqual(count(app, shared), 1, "the file in both sources is listed once")
         openSourceSettings(app)
-        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitForExistence(timeout: 30), "libraries are named")
+        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitToAppear(timeout: 30), "libraries are named")
         shot("17-source-settings")
         let states = { try ["Long Still", "Fog Harbor", "Two Tides"].map { try server.state($0).description } }
         try server.setPlayed("Two Tides", true)
@@ -467,10 +467,10 @@ final class LiveServerUITests: XCTestCase {
         XCTAssertTrue(scrollTo(app, remove))
         remove.tap()
         let alert = app.alerts.firstMatch
-        XCTAssertTrue(alert.waitForExistence(timeout: 5))
+        XCTAssertTrue(alert.waitToAppear(timeout: 5))
         shot("19-remove")
         alert.buttons.element(boundBy: alert.buttons.count - 1).tap()
-        XCTAssertTrue(remove.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(remove.waitToDisappear(timeout: 30))
         XCTAssertTrue(wait(15) { (try? server.appDevices().count) == 0 }, "the sign-in is ended")
         XCTAssertEqual(try states(), kept, "removing changes nothing that was watched")
         print("velox-server devices \(devices) then none; states kept \(kept)")
@@ -478,7 +478,7 @@ final class LiveServerUITests: XCTestCase {
 
         let after = launch()
         openTab(after, "媒体库")
-        XCTAssertTrue(after.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(after.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30))
         sleep(3)
         XCTAssertEqual(count(after, shared), 1, "the local file stays")
         XCTAssertEqual(count(after, "Two Tides"), 0, "what only the server had is gone")
@@ -498,23 +498,23 @@ final class LiveServerUITests: XCTestCase {
         shot("t1-form")
         fill(app, user: "tester", password: environment["VELOX_SERVER_PASSWORD"] ?? "")
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertTrue(start.waitToAppear(timeout: 30))
         declineSavingThePassword(app, then: start)
-        XCTAssertTrue(library(app, "Movies").waitForExistence(timeout: 20))
+        XCTAssertTrue(library(app, "Movies").waitToAppear(timeout: 20))
         sleep(2)
         shot("t2-libraries")
         start.tap()
-        XCTAssertTrue(start.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(start.waitToDisappear(timeout: 30))
         openTab(app, "文件源")
         let source = serverSource(app)
-        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        XCTAssertTrue(source.waitToAppear(timeout: 30))
         source.tap()
-        XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 20))
+        XCTAssertTrue(row(app, "Movies").waitToAppear(timeout: 20))
         row(app, "Movies").tap()
         sleep(4)
         shot("t3-browse")
         openSourceSettings(app)
-        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["Movies"].firstMatch.waitToAppear(timeout: 30))
         sleep(1)
         shot("t4-source-settings")
     }
@@ -538,8 +538,8 @@ final class LiveServerUITests: XCTestCase {
     private func openTab(_ app: XCUIApplication, _ name: String) {
         let sidebar = isPad && orientation.isLandscape
         let entry = sidebar ? app.cells.staticTexts[name].firstMatch : app.buttons[name].firstMatch
-        if !entry.waitForExistence(timeout: 5) { app.swipeDown(velocity: .fast) }
-        XCTAssertTrue(entry.waitForExistence(timeout: 20), name)
+        if !entry.waitToAppear(timeout: 5) { app.swipeDown(velocity: .fast) }
+        XCTAssertTrue(entry.waitToAppear(timeout: 20), name)
         entry.tap()
     }
 
@@ -551,7 +551,7 @@ final class LiveServerUITests: XCTestCase {
         let sidebar = app.descendants(matching: .any)["sidebarSettings"].firstMatch
         if isPad && orientation.isPortrait {
             openTab(app, "设置")
-        } else if isPad && sidebar.waitForExistence(timeout: 5) {
+        } else if isPad && sidebar.waitToAppear(timeout: 5) {
             sidebar.tap()
         } else {
             for _ in 0..<16 where !(gear.exists && gear.isHittable) { app.swipeDown(velocity: .fast) }
@@ -563,7 +563,7 @@ final class LiveServerUITests: XCTestCase {
         ).firstMatch
         for identifier in ["settingsSources", "settingsCategory-sources"] {
             let entry = app.buttons[identifier]
-            if entry.waitForExistence(timeout: 3) { entry.tap(); break }
+            if entry.waitToAppear(timeout: 3) { entry.tap(); break }
         }
         XCTAssertTrue(scrollTo(app, source))
         source.tap()
@@ -573,17 +573,17 @@ final class LiveServerUITests: XCTestCase {
     @MainActor
     private func openServerForm(_ app: XCUIApplication) {
         let first = app.buttons["first.server"]
-        if first.waitForExistence(timeout: 10) {
+        if first.waitToAppear(timeout: 10) {
             first.tap()
         } else {
             openTab(app, "文件源")
             let add = app.buttons["sourcesAdd"]
-            XCTAssertTrue(add.waitForExistence(timeout: 20))
+            XCTAssertTrue(add.waitToAppear(timeout: 20))
             add.tap()
-            XCTAssertTrue(app.buttons["addServer"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["addServer"].waitToAppear(timeout: 8))
             app.buttons["addServer"].tap()
         }
-        XCTAssertTrue(app.textFields["addAddress"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.textFields["addAddress"].waitToAppear(timeout: 10))
     }
 
     @MainActor
@@ -661,14 +661,14 @@ final class LiveServerUITests: XCTestCase {
 
     @MainActor
     private func openTitle(_ app: XCUIApplication, _ title: String) {
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30))
         let target = poster(app, title)
         if !(target.exists && target.isHittable) {
             for _ in 0..<12 { app.swipeDown(velocity: .fast) }
         }
         XCTAssertTrue(scrollTo(app, target, tries: 30), "\(title) is on the wall")
         target.tap()
-        XCTAssertTrue(app.buttons["playButton"].waitForExistence(timeout: 20), title)
+        XCTAssertTrue(app.buttons["playButton"].waitToAppear(timeout: 20), title)
     }
 
     @MainActor
@@ -682,7 +682,7 @@ final class LiveServerUITests: XCTestCase {
     @MainActor
     private func scrollTo(_ app: XCUIApplication, _ element: XCUIElement, tries: Int = 12) -> Bool {
         for _ in 0..<tries {
-            if element.waitForExistence(timeout: 1), element.isHittable { return true }
+            if element.waitToAppear(timeout: 1), element.isHittable { return true }
             app.swipeUp()
         }
         return element.exists && element.isHittable
@@ -699,7 +699,7 @@ final class LiveServerUITests: XCTestCase {
 
     @MainActor
     private func waitForPicture(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["playerClose"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["playerClose"].waitToAppear(timeout: 20))
         let loading = app.descendants(matching: .any)["playerLoading"].firstMatch
         XCTAssertTrue(wait(60) { !loading.exists && self.seconds(app, "playerCurrentTime") >= 0 })
         let start = seconds(app, "playerCurrentTime")
@@ -709,7 +709,7 @@ final class LiveServerUITests: XCTestCase {
     @MainActor
     private func seek(_ app: XCUIApplication, toSeconds target: Int) {
         let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertTrue(bar.waitToAppear(timeout: 8))
         XCTAssertTrue(wait(20) { self.seconds(app, "playerDuration") > 0 })
         let total = seconds(app, "playerDuration")
         guard total > 0 else { return }

@@ -20,7 +20,7 @@ final class SettingsUITests: XCTestCase {
 
     @MainActor
     private func tap(_ element: XCUIElement) {
-        XCTAssertTrue(element.waitForExistence(timeout: 20), element.description)
+        XCTAssertTrue(element.waitToAppear(timeout: 20), element.description)
         element.tap()
     }
 
@@ -30,27 +30,27 @@ final class SettingsUITests: XCTestCase {
         let app = launch(["-uiCase", "settings", "-uiAppearance", "light", "-uiPrefs", "velox.uitest.settings"])
         tap(app.buttons["settingsGear"].firstMatch)
         let licenses = app.buttons["settingsLicenses"]
-        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["settingsSources"].waitToAppear(timeout: 20))
         for _ in 0..<4 where !licenses.isHittable { app.swipeUp() }
         tap(licenses)
         // The pages further into settings keep the tab bar away.
         let tab = app.tabBars.buttons["媒体库"]
-        XCTAssertTrue(app.buttons["license-mpv"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["license-mpv"].waitToAppear(timeout: 8))
         XCTAssertFalse(tab.exists && tab.isHittable, "tab bar over the list")
         add(attachment("licenses"))
         tap(app.buttons["license-mpv"])
-        XCTAssertTrue(app.buttons["licenseLGPL"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["licenseLGPL"].waitToAppear(timeout: 8))
         XCTAssertFalse(tab.exists && tab.isHittable, "tab bar over the text")
         add(attachment("license-text"))
         XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS 'Copyright'"))
-            .firstMatch.waitForExistence(timeout: 8))
+            .firstMatch.waitToAppear(timeout: 8))
     }
 
     @MainActor
     func testTheMovieMenuLeavesOutWhatIsNotMadeYet() {
         let app = launch(["-uiPage", "detail", "-uiCase", "default"])
         tap(app.buttons["moreButton"])
-        XCTAssertTrue(app.buttons["文件信息"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["文件信息"].firstMatch.waitToAppear(timeout: 5))
         XCTAssertFalse(app.buttons["改匹配"].exists)
         XCTAssertFalse(app.buttons["在文件源里显示"].exists)
     }
@@ -70,7 +70,7 @@ final class SettingsUITests: XCTestCase {
         tap(app.buttons["settingsGear"].firstMatch)
         tap(app.buttons["settingsSources"])
         tap(app.buttons["settingsSource-10"])
-        XCTAssertTrue(app.buttons["sourceName"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["sourceName"].waitToAppear(timeout: 8))
         return app
     }
 
@@ -87,21 +87,21 @@ final class SettingsUITests: XCTestCase {
             for visit in 1...2 {
                 tap(gear)
                 XCTAssertTrue(
-                    app.buttons["settingsSources"].waitForExistence(timeout: 8), "\(name), visit \(visit)")
+                    app.buttons["settingsSources"].waitToAppear(timeout: 8), "\(name), visit \(visit)")
                 wait(for: [expectation(for: NSPredicate(format: "hittable == false"), evaluatedWith: tabs[name])],
                      timeout: 8)
                 // A page further into settings keeps the bar away.
                 tap(app.buttons["settingsSources"])
-                XCTAssertTrue(app.buttons["settingsSource-10"].waitForExistence(timeout: 8))
+                XCTAssertTrue(app.buttons["settingsSource-10"].waitToAppear(timeout: 8))
                 XCTAssertFalse(tabs[name].isHittable)
                 app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
                     .last { $0.isHittable }?.tap()
-                XCTAssertTrue(app.buttons["settingsSource-10"].waitForNonExistence(timeout: 8))
+                XCTAssertTrue(app.buttons["settingsSource-10"].waitToDisappear(timeout: 8))
                 XCTAssertFalse(tabs[name].isHittable)
                 app.buttons.matching(identifier: "settingsBack").allElementsBoundByIndex
                     .last { $0.isHittable }?.tap()
-                XCTAssertTrue(app.buttons["settingsSources"].waitForNonExistence(timeout: 8))
-                XCTAssertTrue(tabs[name].waitForExistence(timeout: 8))
+                XCTAssertTrue(app.buttons["settingsSources"].waitToDisappear(timeout: 8))
+                XCTAssertTrue(tabs[name].waitToAppear(timeout: 8))
                 XCTAssertTrue(tabs[name].isSelected, "Back on the tab it came from")
                 XCTAssertTrue(gear.isHittable)
             }
@@ -128,7 +128,7 @@ final class SettingsUITests: XCTestCase {
         let app = openSource()
         tap(app.buttons["sourceRemove"])
         tap(app.alerts.buttons["移除"])
-        XCTAssertTrue(app.buttons["settingsAddSource"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["settingsAddSource"].waitToAppear(timeout: 8))
         XCTAssertFalse(app.buttons["settingsSource-10"].exists)
     }
 
@@ -160,19 +160,19 @@ final class SettingsUITests: XCTestCase {
     @MainActor
     func testTheLaunchCoverGivesWayToTheFirstPage() {
         var app = launch(["-uiCase", "nosources", "-launchCover"])
-        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["first.share"].waitToAppear(timeout: 20))
         tap(app.buttons["settingsGear"].firstMatch)
-        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settingsSources"].waitToAppear(timeout: 5))
         app.terminate()
         app = launch(["-uiCase", "default", "-launchCover"])
         tap(app.buttons["settingsGear"].firstMatch)
-        XCTAssertTrue(app.buttons["settingsSources"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["settingsSources"].waitToAppear(timeout: 5))
     }
 
     @MainActor
     func testFirstRunAddsAShareAndStartsScanning() {
         let app = launch(["-uiCase", "nosources", "-uiAppearance", "dark"])
-        XCTAssertTrue(app.buttons["first.share"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["first.share"].waitToAppear(timeout: 20))
         XCTAssertFalse(app.tabBars.firstMatch.exists, "The first-run page stands alone")
         tap(app.buttons["first.share"])
         let field = app.textFields["addAddress"]
@@ -183,7 +183,7 @@ final class SettingsUITests: XCTestCase {
         tap(app.buttons["addStartScan"])
         XCTAssertTrue(
             app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", "正在扫描"))
-                .firstMatch.waitForExistence(timeout: 10))
+                .firstMatch.waitToAppear(timeout: 10))
         XCTAssertFalse(app.buttons["first.share"].exists)
     }
 
@@ -201,11 +201,11 @@ final class SettingsUITests: XCTestCase {
         declineSavePassword(app, then: app.buttons["addStartScan"])
         tap(app.buttons["addStartScan"])
         let added = app.buttons["settingsSource-201"]
-        XCTAssertTrue(added.waitForExistence(timeout: 10), "Still in settings")
+        XCTAssertTrue(added.waitToAppear(timeout: 10), "Still in settings")
         declineSavePassword(app, then: added)
         tap(app.buttons["settingsBack"].firstMatch)
         tap(app.buttons["settingsBack"].firstMatch)
-        XCTAssertTrue(app.tabBars.firstMatch.waitForExistence(timeout: 8))
+        XCTAssertTrue(app.tabBars.firstMatch.waitToAppear(timeout: 8))
         XCTAssertFalse(app.buttons["first.share"].exists)
     }
 
@@ -224,7 +224,7 @@ final class SettingsUITests: XCTestCase {
         app.terminate()
         app = launch(prefs + ["-uiKeepPrefs"])
         let row = app.buttons["settingsAppearance"]
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.waitToAppear(timeout: 20))
         XCTAssertEqual(row.value as? String, "浅色")
     }
 
@@ -238,12 +238,12 @@ final class SettingsUITests: XCTestCase {
         var app = launch(prefs + ["-uiAppearance", "light"])
         var audio = app.buttons["settingsAudioLanguage"]
         var subtitle = app.buttons["settingsSubtitleLanguage"]
-        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertTrue(audio.waitToAppear(timeout: 20))
         XCTAssertEqual(audio.value as? String, "原声")
         XCTAssertEqual(subtitle.value as? String, "跟随系统")
         keep("tracks-light")
         tap(subtitle)
-        XCTAssertTrue(app.buttons["日本語"].firstMatch.waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["日本語"].firstMatch.waitToAppear(timeout: 10))
         keep("tracks-menu")
         tap(app.buttons["日本語"].firstMatch)
         tap(audio)
@@ -252,7 +252,7 @@ final class SettingsUITests: XCTestCase {
         app = launch(prefs + ["-uiAppearance", "dark", "-uiKeepPrefs"])
         audio = app.buttons["settingsAudioLanguage"]
         subtitle = app.buttons["settingsSubtitleLanguage"]
-        XCTAssertTrue(audio.waitForExistence(timeout: 20))
+        XCTAssertTrue(audio.waitToAppear(timeout: 20))
         XCTAssertEqual(audio.value as? String, "English")
         XCTAssertEqual(subtitle.value as? String, "日本語")
         keep("tracks-dark")

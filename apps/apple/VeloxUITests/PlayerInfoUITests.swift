@@ -19,42 +19,42 @@ final class PlayerInfoUITests: XCTestCase {
     func test01BadgesOpenTheCard() throws {
         let app = open("hdr10.mkv", sideways: true, "-veloxKeepControls")
         let tags = element(app, "playerTags")
-        XCTAssertTrue(tags.waitForExistence(timeout: 8))
+        XCTAssertTrue(tags.waitToAppear(timeout: 8))
         XCTAssertGreaterThanOrEqual(tags.frame.height, 43.5, "\(tags.frame)")
         XCTAssertTrue(tags.label.contains("打开文件信息"), tags.label)
         tags.tap()
-        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerInfo").waitToAppear(timeout: 5))
         for (row, part) in [("video", "HEVC"), ("resolution", "1920 × 1080"), ("fps", "24 帧/秒"),
                             ("hdr", "HDR10"), ("audio", "5.1"), ("decoder", "硬件|软件"),
                             ("file", "Matroska")] {
             let value = element(app, "playerInfo.\(row)")
-            XCTAssertTrue(value.waitForExistence(timeout: 5), row)
+            XCTAssertTrue(value.waitToAppear(timeout: 5), row)
             XCTAssertNotNil(value.label.range(of: part, options: .regularExpression), "\(row): \(value.label)")
         }
         // On a phone held sideways the middle keys make way for the card.
         let rewind = element(app, "playerRewind10")
-        XCTAssertTrue(isPad ? rewind.exists : rewind.waitForNonExistence(timeout: 3))
+        XCTAssertTrue(isPad ? rewind.exists : rewind.waitToDisappear(timeout: 3))
         element(app, "playerInfoClose").tap()
-        XCTAssertTrue(rewind.waitForExistence(timeout: 5))
+        XCTAssertTrue(rewind.waitToAppear(timeout: 5))
         tags.tap()
-        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerInfo").waitToAppear(timeout: 5))
         // A panel and the card are never both open.
         element(app, "playerSubtitlesAudio").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
-        XCTAssertTrue(element(app, "playerInfo").waitForNonExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
+        XCTAssertTrue(element(app, "playerInfo").waitToDisappear(timeout: 3))
         element(app, "playerPanelClose").tap()
-        XCTAssertTrue(tags.waitForExistence(timeout: 5))
+        XCTAssertTrue(tags.waitToAppear(timeout: 5))
         tags.tap()
-        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerInfo").waitToAppear(timeout: 5))
         element(app, "playerInfoClose").tap()
-        XCTAssertTrue(element(app, "playerInfo").waitForNonExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerInfo").waitToDisappear(timeout: 3))
     }
 
     @MainActor
     func test02TheCardStaysWhenTheControlsHide() throws {
         let app = open("sdr.mkv", sideways: true, "-veloxInfo")
-        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 8))
-        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 12), "the controls hide")
+        XCTAssertTrue(element(app, "playerInfo").waitToAppear(timeout: 8))
+        XCTAssertTrue(element(app, "playerClose").waitToDisappear(timeout: 12), "the controls hide")
         XCTAssertTrue(element(app, "playerInfo").exists)
         let range = element(app, "playerInfo.hdr")
         XCTAssertTrue(range.label.contains("SDR"), range.label)
@@ -65,7 +65,7 @@ final class PlayerInfoUITests: XCTestCase {
         let app = open(
             "sdr.mkv", sideways: true, "-veloxKeepControls", "-veloxFakeBuffering", "-veloxFakeNet", "320000")
         let line = element(app, "playerNetwork")
-        XCTAssertTrue(line.waitForExistence(timeout: 10))
+        XCTAssertTrue(line.waitToAppear(timeout: 10))
         XCTAssertEqual(line.label, "正在缓冲，网速 320 KB/s")
         let play = element(app, "playerPlayPause")
         XCTAssertLessThan(line.frame.maxY, play.frame.midY, "over the spinner")
@@ -122,7 +122,7 @@ final class PlayerInfoUITests: XCTestCase {
         ] + arguments
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 30))
         sleep(2)
         if sideways {
             XCUIDevice.shared.orientation = .landscapeLeft

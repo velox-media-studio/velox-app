@@ -30,45 +30,45 @@ final class LiveNearbyUITests: XCTestCase {
     func testFolderVideoShowsPlaysAndLeaves() throws {
         let video = try URL(fileURLWithPath: value("VELOX_DEMO_VIDEO"))
         let app = launch()
-        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitToAppear(timeout: 30))
         shoot("live-first-run")
 
         try put(video)
-        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitForNonExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["firstRunTitle"].waitToDisappear(timeout: 30))
 
         openFiles(app)
         // The device's folders are one row, with Velox's among them.
         let device = app.buttons["source-local"]
-        XCTAssertTrue(device.waitForExistence(timeout: 20))
+        XCTAssertTrue(device.waitToAppear(timeout: 20))
         sleep(2)
         shoot("live-files-home")
         device.tap()
         let folder = app.buttons
             .matching(NSPredicate(format: "identifier BEGINSWITH 'source-' AND label CONTAINS 'Velox'"))
             .firstMatch
-        XCTAssertTrue(folder.waitForExistence(timeout: 20))
+        XCTAssertTrue(folder.waitToAppear(timeout: 20))
         sleep(1)
         shoot("live-velox-folder")
         folder.tap()
         let row = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-Demo'"))
             .firstMatch
-        XCTAssertTrue(row.waitForExistence(timeout: 20))
+        XCTAssertTrue(row.waitToAppear(timeout: 20))
         sleep(2)
         shoot("live-folder")
 
         row.tap()
         let close = app.buttons["playerClose"]
-        XCTAssertTrue(close.waitForExistence(timeout: 20))
+        XCTAssertTrue(close.waitToAppear(timeout: 20))
         let time = app.staticTexts["playerCurrentTime"].firstMatch
         XCTAssertTrue(wait(30) { time.exists && time.label.contains { "123456789".contains($0) } })
         shoot("live-playing")
         XCTAssertFalse(app.staticTexts["playerErrorTitle"].exists)
         close.tap()
 
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitToAppear(timeout: 10))
         try FileManager.default.removeItem(at: XCTUnwrap(copied))
-        XCTAssertTrue(row.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(row.waitToDisappear(timeout: 30))
         sleep(2)
         shoot("live-after-delete")
     }
@@ -86,8 +86,8 @@ final class LiveNearbyUITests: XCTestCase {
         openAddPage(app)
         let nas = nearby(app, "客厅 NAS")
         let webdav = nearby(app, "老家 WebDAV")
-        XCTAssertTrue(nas.waitForExistence(timeout: 20))
-        XCTAssertTrue(webdav.waitForExistence(timeout: 20))
+        XCTAssertTrue(nas.waitToAppear(timeout: 20))
+        XCTAssertTrue(webdav.waitToAppear(timeout: 20))
         XCTAssertFalse(webdav.label.contains("已经加过了"))
         sleep(2)
         shoot("live-nearby-dark")
@@ -96,19 +96,19 @@ final class LiveNearbyUITests: XCTestCase {
         let light = launch("light")
         openFiles(light)
         openAddPage(light)
-        XCTAssertTrue(nearby(light, "客厅 NAS").waitForExistence(timeout: 20))
-        XCTAssertTrue(nearby(light, "老家 WebDAV").waitForExistence(timeout: 20))
+        XCTAssertTrue(nearby(light, "客厅 NAS").waitToAppear(timeout: 20))
+        XCTAssertTrue(nearby(light, "老家 WebDAV").waitToAppear(timeout: 20))
         sleep(2)
         shoot("live-nearby-light")
         light.terminate()
         app.launch()
         openFiles(app)
         openAddPage(app)
-        XCTAssertTrue(webdav.waitForExistence(timeout: 20))
+        XCTAssertTrue(webdav.waitToAppear(timeout: 20))
 
         webdav.tap()
         let address = app.textFields["addAddress"]
-        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        XCTAssertTrue(address.waitToAppear(timeout: 8))
         XCTAssertEqual(address.value as? String, "http://old-home.local:18491")
         app.textFields["addUsername"].tap()
         app.textFields["addUsername"].typeText(user + "\n")
@@ -116,7 +116,7 @@ final class LiveNearbyUITests: XCTestCase {
         shoot("live-form")
         app.buttons["addConnect"].tap()
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertTrue(start.waitToAppear(timeout: 30))
         declineSavingThePassword(app)
         if !start.isEnabled {
             app.descendants(matching: .any)
@@ -125,21 +125,21 @@ final class LiveNearbyUITests: XCTestCase {
         }
         shoot("live-folders")
         start.tap()
-        XCTAssertTrue(start.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(start.waitToDisappear(timeout: 30))
         sleep(3)
         shoot("live-added")
 
         backToSources(app)
         openAddPage(app)
-        XCTAssertTrue(webdav.waitForExistence(timeout: 20))
+        XCTAssertTrue(webdav.waitToAppear(timeout: 20))
         XCTAssertTrue(wait(10) { webdav.label.contains("已经加过了") }, webdav.label)
-        XCTAssertTrue(nas.waitForExistence(timeout: 20))
+        XCTAssertTrue(nas.waitToAppear(timeout: 20))
         XCTAssertFalse(nas.label.contains("已经加过了"))
         sleep(1)
         shoot("live-nearby-added")
 
         try Data().write(to: signals.appending(path: "stop-nas"))
-        XCTAssertTrue(nas.waitForNonExistence(timeout: 30))
+        XCTAssertTrue(nas.waitToDisappear(timeout: 30))
         XCTAssertTrue(webdav.exists)
         shoot("live-nearby-gone")
     }
@@ -153,8 +153,8 @@ final class LiveNearbyUITests: XCTestCase {
         try put(video)
         openFiles(app)
         openAddPage(app)
-        XCTAssertTrue(nearby(app, "客厅 NAS").waitForExistence(timeout: 20))
-        XCTAssertTrue(nearby(app, "老家 WebDAV").waitForExistence(timeout: 20))
+        XCTAssertTrue(nearby(app, "客厅 NAS").waitToAppear(timeout: 20))
+        XCTAssertTrue(nearby(app, "老家 WebDAV").waitToAppear(timeout: 20))
         sleep(2)
         shoot("live-nearby-landscape")
     }
@@ -175,14 +175,14 @@ final class LiveNearbyUITests: XCTestCase {
         // A tab on the iPhone, a row of the sidebar on the iPad.
         let entry = UIDevice.current.userInterfaceIdiom == .pad
             ? app.cells.staticTexts["文件源"].firstMatch : app.buttons["文件源"].firstMatch
-        XCTAssertTrue(entry.waitForExistence(timeout: 30))
+        XCTAssertTrue(entry.waitToAppear(timeout: 30))
         entry.tap()
     }
 
     @MainActor
     private func openAddPage(_ app: XCUIApplication) {
         let add = app.buttons["sourcesAdd"]
-        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        XCTAssertTrue(add.waitToAppear(timeout: 20))
         add.tap()
     }
 

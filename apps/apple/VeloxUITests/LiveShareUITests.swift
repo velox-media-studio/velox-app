@@ -30,7 +30,7 @@ final class LiveShareUITests: XCTestCase {
         let app = launch("-veloxKeepControls")
         add(app, address: address, user: user, password: password)
         open(app, "Movies")
-        XCTAssertTrue(row(app, first).waitForExistence(timeout: 15))
+        XCTAssertTrue(row(app, first).waitToAppear(timeout: 15))
         shot("05-folder")
 
         // Play, then jump to the middle.
@@ -45,7 +45,7 @@ final class LiveShareUITests: XCTestCase {
         shot("07-after-seek")
 
         close(app)
-        XCTAssertTrue(row(app, first).waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, first).waitToAppear(timeout: 10))
         sleep(2)
         shot("08-progress-in-folder")
 
@@ -61,7 +61,7 @@ final class LiveShareUITests: XCTestCase {
         open(app, "Movies")
         server("stop")
         row(app, first).tap()
-        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitToAppear(timeout: 90))
         shot("11-server-stopped")
         server("start")
         app.buttons["playerRetry"].tap()
@@ -77,7 +77,7 @@ final class LiveShareUITests: XCTestCase {
         waitForPicture(app)
         server("stop")
         seek(app, to: 0.85)
-        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitForExistence(timeout: 120))
+        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitToAppear(timeout: 120))
         shot("13-lost-while-playing")
         server("start")
         if app.buttons["playerRetry"].exists {
@@ -90,11 +90,11 @@ final class LiveShareUITests: XCTestCase {
 
         // The password changed since the source was added. The folder reads its
         // listing again after the player closes: let that finish first.
-        XCTAssertTrue(row(app, first).waitForExistence(timeout: 15))
+        XCTAssertTrue(row(app, first).waitToAppear(timeout: 15))
         sleep(5)
         server("password changed-\(password)")
         row(app, first).tap()
-        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitForExistence(timeout: 90))
+        XCTAssertTrue(app.staticTexts["playerErrorTitle"].waitToAppear(timeout: 90))
         shot("15-password-changed")
         close(app)
         server("password \(password)")
@@ -197,7 +197,7 @@ final class LiveShareUITests: XCTestCase {
     @MainActor
     private func progressFrame(_ app: XCUIApplication) -> CGRect {
         let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 5))
+        XCTAssertTrue(bar.waitToAppear(timeout: 5))
         return bar.frame
     }
 
@@ -229,20 +229,20 @@ final class LiveShareUITests: XCTestCase {
         // tabs show for a moment before the list of sources has loaded.
         let tab = app.buttons["文件源"].firstMatch
         let share = app.buttons["first.share"]
-        if share.waitForExistence(timeout: 15) {
+        if share.waitToAppear(timeout: 15) {
             share.tap()
         } else {
             tab.tap()
             let add = app.buttons["sourcesAdd"]
-            XCTAssertTrue(add.waitForExistence(timeout: 20))
+            XCTAssertTrue(add.waitToAppear(timeout: 20))
             add.tap()
-            XCTAssertTrue(app.buttons["addShare"].waitForExistence(timeout: 8))
+            XCTAssertTrue(app.buttons["addShare"].waitToAppear(timeout: 8))
             app.buttons["addShare"].tap()
         }
-        XCTAssertTrue(app.buttons["addKind-webdav"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.buttons["addKind-webdav"].waitToAppear(timeout: 8))
         app.buttons["addKind-webdav"].tap()
         let field = app.textFields["addAddress"]
-        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertTrue(field.waitToAppear(timeout: 8))
         field.tap()
         field.typeText(address + "\n")
         app.textFields["addUsername"].typeText(user + "\n")
@@ -250,7 +250,7 @@ final class LiveShareUITests: XCTestCase {
         shot("01-address")
         app.buttons["addConnect"].tap()
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 30))
+        XCTAssertTrue(start.waitToAppear(timeout: 30))
         declineSavingThePassword(app)
         shot("02-folders")
         let rows = app.descendants(matching: .any).matching(
@@ -261,14 +261,14 @@ final class LiveShareUITests: XCTestCase {
         }
         start.tap()
         // Adding from the first-run page ends on the library.
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        XCTAssertTrue(tab.waitToAppear(timeout: 30))
         tab.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 30))
+        XCTAssertTrue(source.waitToAppear(timeout: 30))
         sleep(3)
         shot("03-source-added")
         source.tap()
-        XCTAssertTrue(row(app, "Movies").waitForExistence(timeout: 15))
+        XCTAssertTrue(row(app, "Movies").waitToAppear(timeout: 15))
         shot("04-share-root")
     }
 
@@ -312,7 +312,7 @@ final class LiveShareUITests: XCTestCase {
         target.tap()
         waitForPicture(app)
         close(app)
-        XCTAssertTrue(target.waitForExistence(timeout: 10))
+        XCTAssertTrue(target.waitToAppear(timeout: 10))
         sleep(2)
         XCTAssertEqual(target.frame.minY, before.minY, accuracy: 1)
         shot("10-same-place")
@@ -327,14 +327,14 @@ final class LiveShareUITests: XCTestCase {
     @MainActor
     private func open(_ app: XCUIApplication, _ folder: String) {
         let element = row(app, folder)
-        XCTAssertTrue(element.waitForExistence(timeout: 15), folder)
+        XCTAssertTrue(element.waitToAppear(timeout: 15), folder)
         element.tap()
     }
 
     /// Waits for the video to move. The controls stay up for the whole test.
     @MainActor
     private func waitForPicture(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["playerClose"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["playerClose"].waitToAppear(timeout: 10))
         let loading = app.descendants(matching: .any)["playerLoading"].firstMatch
         XCTAssertTrue(wait(60) { !loading.exists && self.seconds(app, "playerCurrentTime") >= 0 })
         let start = seconds(app, "playerCurrentTime")

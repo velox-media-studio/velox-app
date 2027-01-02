@@ -24,7 +24,7 @@ final class PlayerUprightUITests: XCTestCase {
         for identifier in ["playerClose", "playerLock", "playerTurn", "playerTitle", "playerRewind10",
                            "playerPlayPause", "playerForward30", "playerSubtitlesAudio", "playerSpeed",
                            "playerFit", "playerMore"] {
-            XCTAssertTrue(element(app, identifier).waitForExistence(timeout: 5), identifier)
+            XCTAssertTrue(element(app, identifier).waitToAppear(timeout: 5), identifier)
         }
         let play = element(app, "playerPlayPause")
         let playing = play.label
@@ -50,17 +50,17 @@ final class PlayerUprightUITests: XCTestCase {
         for identifier in ["playerSubtitlesAudio", "playerSpeed", "playerMore"] {
             element(app, identifier).tap()
             let panel = element(app, "playerPanel")
-            XCTAssertTrue(panel.waitForExistence(timeout: 5), identifier)
+            XCTAssertTrue(panel.waitToAppear(timeout: 5), identifier)
             XCTAssertFalse(element(app, "playerFit").exists, "the panel takes the controls' place")
-            sleep(1)
+            element(app, "playerPanel").waitUntilStill()
             assertPanelBelowPicture(app)
             shot("panel-\(identifier)")
             element(app, "playerPanelClose").tap()
-            XCTAssertTrue(element(app, "playerFit").waitForExistence(timeout: 5))
+            XCTAssertTrue(element(app, "playerFit").waitToAppear(timeout: 5))
         }
 
         element(app, "playerLock").tap()
-        XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerUnlock").waitToAppear(timeout: 5))
         XCTAssertFalse(element(app, "playerTurn").exists)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(3)
@@ -68,15 +68,15 @@ final class PlayerUprightUITests: XCTestCase {
         shot("locked")
         // The button goes away by itself; a tap on the page brings it back.
         let unlock = element(app, "playerUnlock")
-        if unlock.waitForNonExistence(timeout: 6) {
+        if unlock.waitToDisappear(timeout: 6) {
             app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
         }
-        XCTAssertTrue(unlock.waitForExistence(timeout: 5))
+        XCTAssertTrue(unlock.waitToAppear(timeout: 5))
         unlock.tap()
         XCUIDevice.shared.orientation = .portrait
 
         element(app, "playerClose").tap()
-        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 10))
+        XCTAssertTrue(element(app, "playerClose").waitToDisappear(timeout: 10))
     }
 
     @MainActor
@@ -120,7 +120,7 @@ final class PlayerUprightUITests: XCTestCase {
         // Compared by eye: the picture is where it is with the controls up.
         shot("hidden")
         element(app, "playerSurface").coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap()
-        XCTAssertTrue(element(app, "playerClose").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerClose").waitToAppear(timeout: 5))
         sleep(1)
         shot("shown")
     }
@@ -157,8 +157,8 @@ final class PlayerUprightUITests: XCTestCase {
         app = open("one.mkv", extra: ["-veloxFakeLink", "stalled", "-veloxPanel", "picture"], turned: true)
         XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
         turnUpright(app)
-        XCTAssertTrue(app.buttons["填满"].waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(app.buttons["填满"].waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         assertLostWordsInSight(app, above: element(app, "playerPanel").frame.minY)
         shot("lost-panel")
         app.buttons["填满"].tap()
@@ -172,7 +172,7 @@ final class PlayerUprightUITests: XCTestCase {
     private func assertLostWordsInSight(_ app: XCUIApplication, above bottom: CGFloat) {
         let title = element(app, "playerLostTitle")
         let message = element(app, "playerLostText")
-        XCTAssertTrue(title.waitForExistence(timeout: 10))
+        XCTAssertTrue(title.waitToAppear(timeout: 10))
         XCTAssertTrue(wait(5) { message.frame.maxY <= bottom && title.frame.minY >= 0 },
                       "\(title.frame) \(message.frame) above \(bottom)")
     }
@@ -186,12 +186,12 @@ final class PlayerUprightUITests: XCTestCase {
         XCTAssertFalse(element(app, "playerTurn").exists, "an iPad has no turn button")
         shot("controls")
         element(app, "playerMore").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         assertPanelBelowPicture(app)
         shot("panel")
         element(app, "playerPanelClose").tap()
-        XCTAssertTrue(element(app, "playerFit").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerFit").waitToAppear(timeout: 5))
         XCUIDevice.shared.orientation = .landscapeLeft
         XCTAssertTrue(wait(10) { app.frame.width > app.frame.height })
         shot("sideways")
@@ -233,8 +233,8 @@ final class PlayerUprightUITests: XCTestCase {
         ] + (keepControls ? ["-veloxKeepControls"] : []) + extra
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         sleep(2)
         if turned && !isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         return app

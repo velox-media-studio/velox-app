@@ -23,46 +23,46 @@ final class PlayerUITests: XCTestCase {
         let app = try play("-veloxKeepControls")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height }, "the player lies on its side")
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         sleep(2)
         shot("controls")
         var buttons = [
             "playerClose", "playerLock", "playerRewind10", "playerPlayPause", "playerForward30",
             "playerSubtitlesAudio", "playerSpeed", "playerMore", "playerProgress",
         ]
-        buttons.removeAll { element(app, $0).waitForExistence(timeout: 3) && atLeast44(element(app, $0)) }
+        buttons.removeAll { element(app, $0).waitToAppear(timeout: 3) && atLeast44(element(app, $0)) }
         XCTAssertEqual(buttons, [], "missing or smaller than 44 points")
 
         element(app, "playerSubtitlesAudio").tap()
-        XCTAssertTrue(element(app, "playerSubtitleOff").waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(element(app, "playerSubtitleOff").waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         shot("panel-subtitles")
         element(app, "playerSubtitleDelayMore").tap()
         XCTAssertTrue(wait(5) { self.element(app, "playerSubtitleDelay").label.contains("+0.1") })
         element(app, "playerTab-audio").tap()
-        XCTAssertTrue(element(app, "playerAudioTrack").waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(element(app, "playerAudioTrack").waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         shot("panel-audio")
         element(app, "playerTab-list").tap()
         let chapters = app.descendants(matching: .any).matching(identifier: "playerChapter")
-        XCTAssertTrue(chapters.firstMatch.waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(chapters.firstMatch.waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         chapters.element(boundBy: 2).tap()
         XCTAssertTrue(wait(10) { self.seconds(app, "playerCurrentTime") >= 1700 })
         sleep(1)
         shot("panel-chapters")
         element(app, "playerPanelClose").tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToDisappear(timeout: 5))
 
         element(app, "playerSpeed").tap()
-        XCTAssertTrue(element(app, "playerSpeed-1.5").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerSpeed-1.5").waitToAppear(timeout: 5))
         element(app, "playerSpeed-1.5").tap()
         XCTAssertTrue(wait(5) { self.element(app, "playerSpeed").label.contains("1.5") })
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         shot("panel-speed")
         // A tap beside the panel closes it.
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.35)).tap()
-        XCTAssertTrue(element(app, "playerPanel").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToDisappear(timeout: 5))
     }
 
     @MainActor
@@ -70,15 +70,15 @@ final class PlayerUITests: XCTestCase {
         try XCTSkipIf(isPad)
         let app = try play("-veloxKeepControls")
         element(app, "playerLock").tap()
-        XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 3))
-        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 2))
+        XCTAssertTrue(element(app, "playerUnlock").waitToAppear(timeout: 3))
+        XCTAssertTrue(element(app, "playerClose").waitToDisappear(timeout: 2))
         shot("locked")
-        XCTAssertTrue(element(app, "playerUnlock").waitForNonExistence(timeout: 6))
+        XCTAssertTrue(element(app, "playerUnlock").waitToDisappear(timeout: 6))
         drag(app, from: CGVector(dx: 0.3, dy: 0.5), to: CGVector(dx: 0.6, dy: 0.5))
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap()
-        XCTAssertTrue(element(app, "playerUnlock").waitForExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerUnlock").waitToAppear(timeout: 3))
         element(app, "playerUnlock").tap()
-        XCTAssertTrue(element(app, "playerClose").waitForExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerClose").waitToAppear(timeout: 3))
         XCTAssertLessThan(seconds(app, "playerCurrentTime"), 60, "the swipe did not seek while locked")
     }
 
@@ -87,9 +87,9 @@ final class PlayerUITests: XCTestCase {
         try XCTSkipIf(isPad)
         let app = try play()
         let close = element(app, "playerClose")
-        XCTAssertTrue(close.waitForNonExistence(timeout: 8), "the controls hide while playing")
+        XCTAssertTrue(close.waitToDisappear(timeout: 8), "the controls hide while playing")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 2), "a tap brings them at once")
+        XCTAssertTrue(close.waitToAppear(timeout: 2), "a tap brings them at once")
         element(app, "playerPlayPause").tap()
         sleep(5)
         XCTAssertTrue(close.exists, "paused, they stay")
@@ -110,7 +110,7 @@ final class PlayerUITests: XCTestCase {
         XCTAssertEqual(element(app, "playerSpeed").label, speed, "the rate is back after the hold")
 
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 3), "a tap hides them")
+        XCTAssertTrue(close.waitToDisappear(timeout: 3), "a tap hides them")
     }
 
     @MainActor
@@ -126,12 +126,12 @@ final class PlayerUITests: XCTestCase {
         sleep(2)
         shot("upright-controls")
         element(app, "playerSubtitlesAudio").tap()
-        XCTAssertTrue(element(app, "playerSubtitleOff").waitForExistence(timeout: 5))
-        sleep(1)
+        XCTAssertTrue(element(app, "playerSubtitleOff").waitToAppear(timeout: 5))
+        element(app, "playerPanel").waitUntilStill()
         shot("upright-panel")
         element(app, "playerPanelClose").tap()
         element(app, "playerSpeed").tap()
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         shot("upright-speed")
         element(app, "playerPanelClose").tap()
         element(app, "playerClose").tap()
@@ -143,7 +143,7 @@ final class PlayerUITests: XCTestCase {
         var app = try play("-veloxKeepControls")
         func open(_ button: String, _ tab: String) {
             element(app, button).tap()
-            XCTAssertTrue(element(app, "playerTab-" + tab).waitForExistence(timeout: 5))
+            XCTAssertTrue(element(app, "playerTab-" + tab).waitToAppear(timeout: 5))
         }
         func close() { element(app, "playerPanelClose").tap() }
         open("playerMore", "list")
@@ -166,23 +166,23 @@ final class PlayerUITests: XCTestCase {
     func test05States() throws {
         try XCTSkipIf(isPad)
         var app = try play("-veloxKeepControls", "-veloxScrub", "0.42")
-        XCTAssertTrue(element(app, "playerBubble").waitForExistence(timeout: 8))
+        XCTAssertTrue(element(app, "playerBubble").waitToAppear(timeout: 8))
         sleep(1)
         shot("scrubbing")
         app = try play("-veloxFakeLink", "banner", "-veloxKeepControls")
-        XCTAssertTrue(element(app, "playerLostBanner").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerLostBanner").waitToAppear(timeout: 5))
         shot("lost-banner")
         app = try play("-veloxFakeLink", "stalled")
-        XCTAssertTrue(element(app, "playerLost").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerLost").waitToAppear(timeout: 5))
         sleep(1)
         shot("lost-stalled")
         app = launch(["-playFile", try media("broken.mkv"), "-veloxKeepControls"])
-        XCTAssertTrue(element(app, "playerRetry").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "playerRetry").waitToAppear(timeout: 20))
         sleep(1)
         shot("error")
         if element(app, "playerErrorDetails").exists {
             element(app, "playerErrorDetails").tap()
-            sleep(1)
+            element(app, "playerPanel").waitUntilStill()
             shot("error-details")
         }
         app = try play("-veloxKeepControls", "-uiAppearance", "light", "-appearance", "light")
@@ -196,7 +196,7 @@ final class PlayerUITests: XCTestCase {
             XCTAssertTrue(app.frame.contains(element(app, name).frame), "\(name) is on screen")
         }
         element(app, "playerSubtitlesAudio").tap()
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         shot("largest-text-panel")
     }
 
@@ -207,22 +207,22 @@ final class PlayerUITests: XCTestCase {
         try XCTSkipIf(isPad)
         let app = launch(["-uiPage", "detail", "-veloxPlayLater", try media("chaptered.mkv")])
         let button = element(app, "playButton")
-        XCTAssertTrue(button.waitForExistence(timeout: 10))
+        XCTAssertTrue(button.waitToAppear(timeout: 10))
         drag(app, from: CGVector(dx: 0.5, dy: 0.7), to: CGVector(dx: 0.5, dy: 0.58))
-        sleep(2)
+        button.waitUntilStill()
         let frame = button.frame
         shot("page-before")
         // The player comes up by itself a few seconds after the launch.
         let surface = element(app, "playerSurface")
-        XCTAssertTrue(surface.waitForExistence(timeout: 20))
+        XCTAssertTrue(surface.waitToAppear(timeout: 20))
         XCTAssertTrue(wait(8) { app.frame.width > app.frame.height })
         sleep(1)
         let close = element(app, "playerClose")
         if !close.exists { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.35)).tap() }
-        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        XCTAssertTrue(close.waitToAppear(timeout: 3))
         close.tap()
         XCTAssertTrue(wait(8) { app.frame.height > app.frame.width }, "upright again")
-        sleep(2)
+        button.waitUntilStill()
         shot("page-after")
         XCTAssertEqual(button.frame.minY, frame.minY, accuracy: 1, "scrolled where it was")
     }
@@ -265,7 +265,7 @@ final class PlayerUITests: XCTestCase {
         XCTAssertTrue(element(app, "playerClose").exists, "the controls stay")
 
         dragProgress(app, to: 0.4)
-        XCTAssertTrue(element(app, "playerPlayPause").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPlayPause").waitToAppear(timeout: 5))
         sleep(1)
         roundTrips(app, "after a drag")
 
@@ -281,9 +281,9 @@ final class PlayerUITests: XCTestCase {
     func test10KeysAfterControlsComeBack() throws {
         let app = try playSlowly()
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
-        XCTAssertTrue(element(app, "playerClose").waitForNonExistence(timeout: 12), "the controls hide")
+        XCTAssertTrue(element(app, "playerClose").waitToDisappear(timeout: 12), "the controls hide")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(element(app, "playerClose").waitForExistence(timeout: 3))
+        XCTAssertTrue(element(app, "playerClose").waitToAppear(timeout: 3))
         roundTrips(app, "shown again")
     }
 
@@ -333,10 +333,10 @@ final class PlayerUITests: XCTestCase {
         let close = element(app, "playerClose")
         XCTAssertTrue(close.exists, "they stay while it buffers")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(close.waitForNonExistence(timeout: 3))
-        XCTAssertTrue(element(app, "playerLoading").waitForExistence(timeout: 3), "the spinner alone")
+        XCTAssertTrue(close.waitToDisappear(timeout: 3))
+        XCTAssertTrue(element(app, "playerLoading").waitToAppear(timeout: 3), "the spinner alone")
         app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3)).tap()
-        XCTAssertTrue(close.waitForExistence(timeout: 3))
+        XCTAssertTrue(close.waitToAppear(timeout: 3))
         roundTrips(app, "shown while buffering")
     }
 
@@ -360,15 +360,15 @@ final class PlayerUITests: XCTestCase {
         // Held there as a finger would, to see the page sideways and upright.
         let prefs = ["-veloxKeepControls", "-uiPrefs", "velox.uitest.drag"]
         var held = launch(["-playFile", try media("chaptered.mkv"), "-veloxScrub", "0.62"] + prefs)
-        XCTAssertTrue(element(held, "playerBubble").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(held, "playerBubble").waitToAppear(timeout: 20))
         sleep(3)
         shot("drag-sideways")
         held = launch(["-playFile", try media("chaptered.mkv")] + prefs)
-        XCTAssertTrue(element(held, "playerTurn").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(held, "playerTurn").waitToAppear(timeout: 20))
         element(held, "playerTurn").tap()
         sleep(2)
         held = launch(["-playFile", try media("chaptered.mkv"), "-veloxScrub", "0.62", "-uiKeepPrefs"] + prefs)
-        XCTAssertTrue(element(held, "playerBubble").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(held, "playerBubble").waitToAppear(timeout: 20))
         sleep(3)
         shot("drag-upright")
     }
@@ -379,19 +379,19 @@ final class PlayerUITests: XCTestCase {
         let app = openClip("clip-01.mp4")
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         let next = element(app, "playerNext")
-        XCTAssertTrue(next.waitForExistence(timeout: 20), "the folder has been read")
+        XCTAssertTrue(next.waitToAppear(timeout: 20), "the folder has been read")
         XCTAssertEqual(next.label, "下一个")
-        sleep(1)
+        next.waitUntilStill()
         shot("list-row")
         next.tap()
         XCTAssertTrue(wait(15) { self.element(app, "playerTitle").label == "clip-02.mp4" })
 
         element(app, "playerMore").tap()
         // A tap on a panel that is still sliding in misses it.
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         element(app, "playerTab-list").tap()
         expectList(app, ["clip-01.mp4", "clip-02.mp4", "clip-03.mp4", "clip-04.mp4"], playing: "clip-02.mp4")
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         shot("list-panel")
 
         listItem(app, "clip-03.mp4").tap()
@@ -407,14 +407,14 @@ final class PlayerUITests: XCTestCase {
         let repeatAll = element(app, "playerQueueMode-repeatAll")
         repeatAll.tap()
         XCTAssertTrue(wait(5) { repeatAll.isSelected }, "repeating the list")
-        sleep(1)
+        element(app, "playerPanel").waitUntilStill()
         shot("list-repeat")
         repeatAll.tap()
         XCTAssertTrue(wait(5) { !repeatAll.isSelected }, "in order again")
 
         listItem(app, "clip-02.mp4").press(forDuration: 1.2)
         let remove = app.buttons["从列表里拿掉"]
-        XCTAssertTrue(remove.waitForExistence(timeout: 5))
+        XCTAssertTrue(remove.waitToAppear(timeout: 5))
         sleep(2)
         XCTAssertEqual(app.keyboards.count, 0, "no keyboard on the player page")
         shot("list-menu")
@@ -429,23 +429,23 @@ final class PlayerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
-            "-veloxKeepControls", "-appearance", "dark",
+            "-veloxKeepControls", "-appearance", "dark", "-stillAnimations",
         ]
         app.launch()
         // A tab on the iPhone, a row of the sidebar on the iPad, which lies down.
         if isPad { XCUIDevice.shared.orientation = .landscapeLeft }
         let tab = isPad ? app.cells.staticTexts["文件源"].firstMatch : app.buttons["文件源"].firstMatch
-        XCTAssertTrue(tab.waitForExistence(timeout: 30))
+        XCTAssertTrue(tab.waitToAppear(timeout: 30))
         tab.tap()
         let source = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'source-'")).firstMatch
-        XCTAssertTrue(source.waitForExistence(timeout: 20))
+        XCTAssertTrue(source.waitToAppear(timeout: 20))
         source.tap()
         // The device's page lists the app's own folder first among its sources.
         let folder = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Velox 文件夹'")).firstMatch
-        XCTAssertTrue(folder.waitForExistence(timeout: 20))
+        XCTAssertTrue(folder.waitToAppear(timeout: 20))
         folder.tap()
         let file = element(app, "sourceRow-" + name)
-        XCTAssertTrue(file.waitForExistence(timeout: 20))
+        XCTAssertTrue(file.waitToAppear(timeout: 20))
         file.tap()
         return app
     }
@@ -482,10 +482,10 @@ final class PlayerUITests: XCTestCase {
     @MainActor
     private func playSlowly(_ arguments: String...) throws -> XCUIApplication {
         let app = launch(["-playFile", try media("chaptered.mkv"), "-veloxSlowOpen", "4"] + arguments)
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 20))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 20))
         if arguments.contains("-veloxKeepControls") {
             XCTAssertTrue(wait(30) { self.seconds(app, "playerCurrentTime") >= 2 }, "the film plays")
-            XCTAssertTrue(element(app, "playerPlayPause").waitForExistence(timeout: 5))
+            XCTAssertTrue(element(app, "playerPlayPause").waitToAppear(timeout: 5))
         } else {
             sleep(6)
         }
@@ -536,7 +536,7 @@ final class PlayerUITests: XCTestCase {
         if arguments.contains("-veloxKeepControls") {
             XCTAssertTrue(wait(20) { self.seconds(app, "playerDuration") > 3000 }, "the film opens")
         } else {
-            XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 20))
+            XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 20))
             sleep(2)
         }
         return app

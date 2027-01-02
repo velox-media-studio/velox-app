@@ -266,6 +266,16 @@ struct PlayerPlaylist<Top: View>: View {
                     model.removeQueueItem(item.key)
                 }
             }
+            #if DEBUG && os(iOS)
+            // With animations on, XCTest waits a minute for the row's long-press
+            // menu to settle, once when it opens and again when it closes. A
+            // test that only needs the menu turns them off.
+            .onAppear {
+                if ProcessInfo.processInfo.arguments.contains("-stillAnimations") {
+                    UIView.setAnimationsEnabled(false)
+                }
+            }
+            #endif
             .accessibilityLabel(Text(verbatim: spoken))
             .accessibilityAddTraits(playing ? .isSelected : [])
             .accessibilityIdentifier("playerListItem")

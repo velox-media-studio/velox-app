@@ -26,7 +26,7 @@ final class StoreShotUITests: XCTestCase {
         let app = launch()
         openChoosePage(app)
         let server = app.buttons["addNearby-" + nas]
-        XCTAssertTrue(server.waitForExistence(timeout: 40), "the share is listed")
+        XCTAssertTrue(server.waitToAppear(timeout: 40), "the share is listed")
         XCTAssertTrue(wait(60) { server.label.contains("home-nas.local") }, server.label)
         sleep(3)
         shot("4-sources")
@@ -40,7 +40,7 @@ final class StoreShotUITests: XCTestCase {
         // password is in the keychain.
         app.terminate()
         app.launch()
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 60))
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 60))
         sleep(5)
         XCTAssertFalse(app.staticTexts["libraryOffline"].exists, "the share is reachable")
         hideSidebar(app)
@@ -58,12 +58,12 @@ final class StoreShotUITests: XCTestCase {
         }
         app.buttons["playerSubtitlesAudio"].tap()
         let second = app.buttons["playerSecondSubtitle"]
-        XCTAssertTrue(second.waitForExistence(timeout: 8))
+        XCTAssertTrue(second.waitToAppear(timeout: 8))
         second.tap()
         let track = app.buttons.matching(
             NSPredicate(format: "identifier == 'playerSubtitleTrack' AND label CONTAINS %@", secondLanguage)
         ).firstMatch
-        XCTAssertTrue(track.waitForExistence(timeout: 8))
+        XCTAssertTrue(track.waitToAppear(timeout: 8))
         track.tap()
         sleep(4)
         shot("5-panel")
@@ -74,7 +74,7 @@ final class StoreShotUITests: XCTestCase {
         goBack(app)
 
         open(app, series)
-        XCTAssertTrue(app.buttons["seriesPlayButton"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["seriesPlayButton"].waitToAppear(timeout: 20))
         sleep(6)
         shot("2-detail")
         goBack(app)
@@ -90,13 +90,13 @@ final class StoreShotUITests: XCTestCase {
     func testReviewRecording() throws {
         let app = launch()
         let share = app.buttons["first.share"]
-        XCTAssertTrue(share.waitForExistence(timeout: 30))
+        XCTAssertTrue(share.waitToAppear(timeout: 30))
         signal("start")
         sleep(3)
         share.tap()
         let kind = app.buttons["addKind-smb"]
-        if !kind.waitForExistence(timeout: 3) { app.buttons["addBack"].tap() }
-        XCTAssertTrue(kind.waitForExistence(timeout: 8))
+        if !kind.waitToAppear(timeout: 3) { app.buttons["addBack"].tap() }
+        XCTAssertTrue(kind.waitToAppear(timeout: 8))
         sleep(2)
         typeShare(app)
         signIn(app)
@@ -146,11 +146,11 @@ final class StoreShotUITests: XCTestCase {
     @MainActor
     private func openChoosePage(_ app: XCUIApplication) {
         let share = app.buttons["first.share"]
-        XCTAssertTrue(share.waitForExistence(timeout: 30))
+        XCTAssertTrue(share.waitToAppear(timeout: 30))
         share.tap()
         // It opens on the form; the list of servers is one step back.
         let back = app.buttons["addBack"]
-        XCTAssertTrue(back.waitForExistence(timeout: 8))
+        XCTAssertTrue(back.waitToAppear(timeout: 8))
         back.tap()
     }
 
@@ -158,11 +158,11 @@ final class StoreShotUITests: XCTestCase {
     private func typeShare(_ app: XCUIApplication) {
         // The list of servers reaches the form through "Network Share".
         let kind = app.buttons["addKind-smb"]
-        if !kind.waitForExistence(timeout: 2) { app.buttons["addShare"].tap() }
-        XCTAssertTrue(kind.waitForExistence(timeout: 8))
+        if !kind.waitToAppear(timeout: 2) { app.buttons["addShare"].tap() }
+        XCTAssertTrue(kind.waitToAppear(timeout: 8))
         kind.tap()
         let address = app.textFields["addAddress"]
-        XCTAssertTrue(address.waitForExistence(timeout: 8))
+        XCTAssertTrue(address.waitToAppear(timeout: 8))
         address.tap()
         address.typeText("127.0.0.1:14455\n")
     }
@@ -179,7 +179,7 @@ final class StoreShotUITests: XCTestCase {
     private func showPostersOnly(_ app: XCUIApplication) {
         toTop(app)
         let first = app.buttons["wallPoster"].firstMatch
-        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.waitToAppear(timeout: 10))
         // An iPad's floating tab bar takes the top, so the wall goes under it.
         let distance = first.frame.minY - (UIDevice.current.userInterfaceIdiom == .pad ? 20 : 70)
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8))
@@ -196,7 +196,7 @@ final class StoreShotUITests: XCTestCase {
         user.typeText("demo\n")
         app.secureTextFields["addPassword"].typeText("lantern-42")
         app.buttons["addConnect"].tap()
-        XCTAssertTrue(app.buttons["addStartScan"].waitForExistence(timeout: 40), "signed in")
+        XCTAssertTrue(app.buttons["addStartScan"].waitToAppear(timeout: 40), "signed in")
         declineSavingThePassword(app)
     }
 
@@ -215,7 +215,7 @@ final class StoreShotUITests: XCTestCase {
     /// there would only put the sidebar away.
     @MainActor
     private func hideSidebar(_ app: XCUIApplication) {
-        guard app.buttons["sidebarSettings"].waitForExistence(timeout: 3) else { return }
+        guard app.buttons["sidebarSettings"].waitToAppear(timeout: 3) else { return }
         app.buttons["ToggleSidebar"].firstMatch.tap()
         sleep(2)
     }
@@ -254,7 +254,7 @@ final class StoreShotUITests: XCTestCase {
         let poster = app.buttons.matching(
             NSPredicate(format: "identifier == 'wallPoster' AND label CONTAINS %@", title)
         ).firstMatch
-        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitForExistence(timeout: 30))
+        XCTAssertTrue(app.buttons["wallPoster"].firstMatch.waitToAppear(timeout: 30))
         // An iPad calls posters that are plainly on screen not hittable, so the
         // frame decides and the tap goes to its middle.
         let screen = app.windows.firstMatch.frame.insetBy(dx: 0, dy: 60)
@@ -264,7 +264,7 @@ final class StoreShotUITests: XCTestCase {
         for _ in 0..<20 where !onScreen { app.swipeUp() }
         XCTAssertTrue(onScreen, "\(title) is on the wall")
         poster.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        XCTAssertTrue(app.buttons["backButton"].waitForExistence(timeout: 20), title)
+        XCTAssertTrue(app.buttons["backButton"].waitToAppear(timeout: 20), title)
     }
 
     @MainActor
@@ -275,7 +275,7 @@ final class StoreShotUITests: XCTestCase {
 
     @MainActor
     private func waitForPicture(_ app: XCUIApplication) {
-        XCTAssertTrue(app.buttons["playerClose"].waitForExistence(timeout: 20))
+        XCTAssertTrue(app.buttons["playerClose"].waitToAppear(timeout: 20))
         let loading = app.descendants(matching: .any)["playerLoading"].firstMatch
         XCTAssertTrue(wait(60) { !loading.exists && self.seconds(app, "playerCurrentTime") >= 0 })
         let start = seconds(app, "playerCurrentTime")
@@ -285,7 +285,7 @@ final class StoreShotUITests: XCTestCase {
     @MainActor
     private func seek(_ app: XCUIApplication, toSeconds target: Int) {
         let bar = app.descendants(matching: .any)["playerProgress"].firstMatch
-        XCTAssertTrue(bar.waitForExistence(timeout: 8))
+        XCTAssertTrue(bar.waitToAppear(timeout: 8))
         XCTAssertTrue(wait(20) { self.seconds(app, "playerDuration") > 0 })
         let total = seconds(app, "playerDuration")
         // The track is inset from its frame, so a tap lands a little off: aim again.

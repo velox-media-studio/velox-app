@@ -39,7 +39,7 @@ final class SourcesUITests: XCTestCase {
     @MainActor
     private func expectPage(_ app: XCUIApplication, _ name: String, _ what: String) {
         let title = app.buttons["sourceTitle"].firstMatch
-        XCTAssertTrue(title.waitForExistence(timeout: 8), what)
+        XCTAssertTrue(title.waitToAppear(timeout: 8), what)
         wait(title, "label BEGINSWITH %@", name, what + " (title is " + title.label + ")")
     }
 
@@ -67,7 +67,7 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "default"])
         let nas = element(app, "source-10")
-        XCTAssertTrue(nas.waitForExistence(timeout: 10))
+        XCTAssertTrue(nas.waitToAppear(timeout: 10))
         nas.tap()
         row(app, "影音").tap()
         row(app, "电影").tap()
@@ -80,7 +80,7 @@ final class SourcesUITests: XCTestCase {
 
         // Scroll a little, open a folder, come back: the row has not moved.
         let folder = row(app, "导演讲解")
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        XCTAssertTrue(folder.waitToAppear(timeout: 8))
         drag(app, from: CGVector(dx: 0.5, dy: 0.7), to: CGVector(dx: 0.5, dy: 0.62), velocity: .slow)
         let before = folder.frame
         folder.tap()
@@ -108,7 +108,7 @@ final class SourcesUITests: XCTestCase {
         expectPage(app, "影音", "the title menu jumps up")
         app.buttons["sourceTitle"].tap()
         app.buttons["全部文件源"].firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["sourcesTitle"].waitForExistence(timeout: 8))
+        XCTAssertTrue(app.staticTexts["sourcesTitle"].waitToAppear(timeout: 8))
     }
 
     /// A finger that moves slowly and lifts without stopping.
@@ -123,7 +123,7 @@ final class SourcesUITests: XCTestCase {
     @MainActor
     private func openMovies(_ app: XCUIApplication) {
         let nas = element(app, "source-10")
-        XCTAssertTrue(nas.waitForExistence(timeout: 10))
+        XCTAssertTrue(nas.waitToAppear(timeout: 10))
         nas.tap()
         row(app, "影音").tap()
         row(app, "电影").tap()
@@ -215,7 +215,7 @@ final class SourcesUITests: XCTestCase {
         var app = launch(preferences)
         let fog = "Fog.Harbor.2025.2160p.BluRay.REMUX.DV.TrueHD.7.1.mkv"
         let sea = "A.Third.Of.The.Sea.2023.1080p.BluRay.x264.DTS.mkv"
-        XCTAssertTrue(row(app, fog).waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, fog).waitToAppear(timeout: 10))
         app.buttons["sourceOptions"].tap()
         app.buttons["按大小"].firstMatch.tap()
         app.buttons["sourceOptions"].tap()
@@ -224,7 +224,7 @@ final class SourcesUITests: XCTestCase {
 
         app = launch(preferences + ["-uiKeepPrefs"])
         let half = app.windows.firstMatch.frame.width / 2
-        XCTAssertTrue(row(app, fog).waitForExistence(timeout: 10))
+        XCTAssertTrue(row(app, fog).waitToAppear(timeout: 10))
         XCTAssertLessThan(row(app, fog).frame.width, half, "still a grid")
         // By size the largest file comes first, right after the two folders.
         XCTAssertLessThan(row(app, fog).frame.minY, row(app, "导演讲解").frame.maxY + 40, "still by size")
@@ -234,7 +234,7 @@ final class SourcesUITests: XCTestCase {
         app.buttons["全部文件源"].firstMatch.tap()
         element(app, "source-11").tap()
         let list = row(app, "电影")
-        XCTAssertTrue(list.waitForExistence(timeout: 8))
+        XCTAssertTrue(list.waitToAppear(timeout: 8))
         XCTAssertGreaterThan(list.frame.width, half, "the other source is still a list")
     }
 
@@ -246,19 +246,19 @@ final class SourcesUITests: XCTestCase {
 
         // The first page is one step back, well within the time undo is offered.
         let folder = row(app, "影音")
-        XCTAssertTrue(folder.waitForExistence(timeout: 10))
+        XCTAssertTrue(folder.waitToAppear(timeout: 10))
         folder.press(forDuration: 1)
         app.buttons["固定到最前"].firstMatch.tap()
         app.buttons["sourceBack"].tap()
         let pin = element(app, "sourcePin-影音")
-        XCTAssertTrue(pin.waitForExistence(timeout: 8), "pinned folders are on the first page")
+        XCTAssertTrue(pin.waitToAppear(timeout: 8), "pinned folders are on the first page")
         app.buttons["toastUndo"].tap()
         XCTAssertTrue(disappears(pin), "undo takes it off again")
 
         element(app, "source-10").tap()
         row(app, "影音").tap()
         let shows = row(app, "剧集")
-        XCTAssertTrue(shows.waitForExistence(timeout: 8))
+        XCTAssertTrue(shows.waitToAppear(timeout: 8))
         wait(shows, "label CONTAINS %@", "在媒体库里", "in the library to begin with")
         shows.press(forDuration: 1)
         app.buttons["移出媒体库"].firstMatch.tap()
@@ -268,7 +268,7 @@ final class SourcesUITests: XCTestCase {
 
         row(app, "电影").tap()
         let video = row(app, "Last.Ferry.2023.1080p.BluRay.x264.DTS-HD.MA.5.1.mkv")
-        XCTAssertTrue(video.waitForExistence(timeout: 8))
+        XCTAssertTrue(video.waitToAppear(timeout: 8))
         XCTAssertFalse(video.label.contains("看过"))
         video.press(forDuration: 1)
         XCTAssertFalse(app.buttons["从头放"].exists, "nothing to resume, so only play")
@@ -278,7 +278,7 @@ final class SourcesUITests: XCTestCase {
         video.press(forDuration: 1)
         app.buttons["文件信息"].firstMatch.tap()
         let info = element(app, "sourceFileInfo")
-        XCTAssertTrue(info.waitForExistence(timeout: 8))
+        XCTAssertTrue(info.waitToAppear(timeout: 8))
         drag(app, from: CGVector(dx: 0.5, dy: 0.55), to: CGVector(dx: 0.5, dy: 0.99), velocity: .fast)
         XCTAssertTrue(disappears(info), "the panel closes")
     }
@@ -288,18 +288,18 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         var app = launch(["-uiCase", "offline"])
         let banner = element(app, "sourceOfflineBanner")
-        XCTAssertTrue(banner.waitForExistence(timeout: 10))
+        XCTAssertTrue(banner.waitToAppear(timeout: 10))
         app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-' AND identifier ENDSWITH '.mkv'"))
             .firstMatch.tap()
-        XCTAssertTrue(app.staticTexts["离线，暂时放不了"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["离线，暂时放不了"].waitToAppear(timeout: 5))
         app.buttons["sourceRetry"].tap()
-        XCTAssertTrue(app.staticTexts["还是连不上"].waitForExistence(timeout: 8), "retry answers")
+        XCTAssertTrue(app.staticTexts["还是连不上"].waitToAppear(timeout: 8), "retry answers")
         app.terminate()
 
         app = launch(["-uiCase", "slowcached"])
         let first = row(app, "导演讲解")
-        XCTAssertTrue(first.waitForExistence(timeout: 10))
+        XCTAssertTrue(first.waitToAppear(timeout: 10))
         let end = Date().addingTimeInterval(2.5)
         repeat {
             XCTAssertFalse(element(app, "sourceOfflineBanner").exists, "cached content is not offline")
@@ -311,12 +311,12 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "big"])
         let rail = element(app, "sourceRail")
-        XCTAssertTrue(rail.waitForExistence(timeout: 15))
+        XCTAssertTrue(rail.waitToAppear(timeout: 15))
         rail.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 0.05)).press(
             forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 1.05))
         )
         XCTAssertTrue(element(app, "sourceRailBubble").exists, "the bubble says where the list is")
-        XCTAssertTrue(row(app, lastRecording()).waitForExistence(timeout: 8), "the last file is reachable")
+        XCTAssertTrue(row(app, lastRecording()).waitToAppear(timeout: 8), "the last file is reachable")
         let rows = app.descendants(matching: .any)
             .matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-'"))
         XCTAssertLessThanOrEqual(rows.count, 80)
@@ -327,7 +327,7 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "folder"])
         let anchor = row(app, "Echo.Well.2022.1080p.WEB-DL.H.264.AAC.mkv")
-        XCTAssertTrue(anchor.waitForExistence(timeout: 15))
+        XCTAssertTrue(anchor.waitToAppear(timeout: 15))
         app.swipeUp(velocity: .slow)
         sleep(2)
         let rows = app.descendants(matching: .any)
@@ -338,10 +338,10 @@ final class SourcesUITests: XCTestCase {
         // Scrolling down folds the tab bar into the one button on screen.
         app.tabBars.buttons["文件源"].tap()
         app.tabBars.buttons["媒体库"].tap()
-        XCTAssertTrue(anchor.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(anchor.waitToDisappear(timeout: 5))
         app.tabBars.buttons["文件源"].tap()
         let back = element(app, name)
-        XCTAssertTrue(back.waitForExistence(timeout: 8), "the same folder")
+        XCTAssertTrue(back.waitToAppear(timeout: 8), "the same folder")
         XCTAssertEqual(back.frame.minY, place, accuracy: 4, "at the same place")
     }
 
@@ -352,18 +352,18 @@ final class SourcesUITests: XCTestCase {
         let app = launch(["-uiCase", "folder"])
         func sidebar(_ name: String) -> XCUIElement { app.cells.containing(.staticText, identifier: name).firstMatch }
         let film = row(app, "Echo.Well.2022.1080p.WEB-DL.H.264.AAC.mkv")
-        XCTAssertTrue(film.waitForExistence(timeout: 15))
+        XCTAssertTrue(film.waitToAppear(timeout: 15))
         sidebar("媒体库").tap()
-        XCTAssertTrue(film.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(film.waitToDisappear(timeout: 5))
         sidebar("客厅 NAS").tap()
-        XCTAssertTrue(film.waitForExistence(timeout: 8), "still in the folder it was in")
+        XCTAssertTrue(film.waitToAppear(timeout: 8), "still in the folder it was in")
         // Away and offline, the sample's other source says so.
         let offline = app.staticTexts["sourceOfflineBanner"]
         sidebar("老家 WebDAV").tap()
-        XCTAssertTrue(offline.waitForExistence(timeout: 5))
+        XCTAssertTrue(offline.waitToAppear(timeout: 5))
         sidebar("客厅 NAS").tap()
-        XCTAssertTrue(offline.waitForNonExistence(timeout: 8))
-        XCTAssertTrue(film.waitForExistence(timeout: 8), "back in the folder after another source")
+        XCTAssertTrue(offline.waitToDisappear(timeout: 8))
+        XCTAssertTrue(film.waitToAppear(timeout: 8), "back in the folder after another source")
         sidebar("客厅 NAS").tap()
         sleep(2)
         XCTAssertTrue(film.exists, "picking the one shown changes nothing")
@@ -377,11 +377,11 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "notes"])
         let empty = row(app, "VID_00000000_000000.mp4")
-        XCTAssertTrue(empty.waitForExistence(timeout: 15))
+        XCTAssertTrue(empty.waitToAppear(timeout: 15))
         empty.tap()
         XCTAssertTrue(
             app.staticTexts.matching(NSPredicate(format: "label CONTAINS '空文件，放不了'")).firstMatch
-                .waitForExistence(timeout: 5))
+                .waitToAppear(timeout: 5))
         XCTAssertFalse(element(app, "playerClose").exists, "an empty file does not open the player")
 
         let rail = element(app, "sourceRail")
@@ -389,12 +389,12 @@ final class SourcesUITests: XCTestCase {
             forDuration: 0.1, thenDragTo: rail.coordinate(withNormalizedOffset: CGVector(dx: 0.6, dy: 1.05))
         )
         let last = row(app, lastRecording())
-        XCTAssertTrue(last.waitForExistence(timeout: 8))
+        XCTAssertTrue(last.waitToAppear(timeout: 8))
         let hint = app.buttons["sourceHiddenHint"]
-        XCTAssertTrue(hint.waitForExistence(timeout: 5), "the end of the list says what is left out")
+        XCTAssertTrue(hint.waitToAppear(timeout: 5), "the end of the list says what is left out")
 
         hint.tap()
-        XCTAssertTrue(hint.waitForNonExistence(timeout: 8), "all files are shown")
+        XCTAssertTrue(hint.waitToDisappear(timeout: 8), "all files are shown")
     }
 
     /// The 2000th file of the sample recordings, named as the sample makes it.
@@ -414,10 +414,10 @@ final class SourcesUITests: XCTestCase {
         try skipUnlessPhone()
         let app = launch(["-uiCase", "default"])
         let add = app.buttons["sourcesAdd"]
-        XCTAssertTrue(add.waitForExistence(timeout: 10))
+        XCTAssertTrue(add.waitToAppear(timeout: 10))
         add.tap()
         let cancel = app.buttons.matching(NSPredicate(format: "label IN {'取消', '关闭', 'Cancel', 'Close'}")).firstMatch
-        XCTAssertTrue(cancel.waitForExistence(timeout: 10), "the system's file panel")
+        XCTAssertTrue(cancel.waitToAppear(timeout: 10), "the system's file panel")
         cancel.tap()
         XCTAssertTrue(disappears(cancel))
         XCTAssertTrue(add.isHittable)
@@ -429,19 +429,19 @@ final class SourcesUITests: XCTestCase {
         XCUIDevice.shared.orientation = .landscapeLeft
         let app = launch(["-uiCase", "default"])
         let nas = element(app, "source-10")
-        XCTAssertTrue(nas.waitForExistence(timeout: 10))
+        XCTAssertTrue(nas.waitToAppear(timeout: 10))
         nas.tap()
         row(app, "影音").tap()
         row(app, "电影").tap()
         let folder = row(app, "导演讲解")
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        XCTAssertTrue(folder.waitToAppear(timeout: 8))
         let top = folder.frame.minY
         drag(app, from: CGVector(dx: 0.6, dy: 0.7), to: CGVector(dx: 0.6, dy: 0.62), velocity: .slow)
         let before = folder.frame
         XCTAssertLessThan(before.minY, top - 20, "the list scrolled")
         folder.tap()
         app.buttons["source-historyBack"].tap()
-        XCTAssertTrue(folder.waitForExistence(timeout: 8))
+        XCTAssertTrue(folder.waitToAppear(timeout: 8))
         XCTAssertEqual(folder.frame.minY, before.minY, accuracy: 2, "scroll position is kept")
         XCTAssertTrue(folder.isSelected, "the folder just visited is selected")
     }
