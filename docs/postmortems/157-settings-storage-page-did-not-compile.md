@@ -1,7 +1,7 @@
-# The Xcode builds failed on main again, on the Storage page
+# The Xcode builds failed on main again
 
-- Pull requests: #153 (introduced it), #157 (fixed it)
-- Files: `apps/apple/Velox/Features/Settings/StorageSection.swift`
+- Pull requests: #153 and #152 (introduced it), #157 (fixed it)
+- Files: `apps/apple/Velox/Features/Settings/StorageSection.swift`, `apps/apple/Velox/Features/Library/LibraryView.swift`
 
 ## Symptom
 
@@ -9,7 +9,13 @@ With #153 merged in, all five Xcode builds (Debug and Release) failed:
 `value of type '[StorageItem]??' has no member 'count'`. The same symptom as
 [110](110-xcode-tests-did-not-compile.md).
 
+With #152 merged in as well, the same five failed again:
+`cannot find 'range' in scope` in `LibraryView.swift`.
+
 ## Root cause
+
+#152 moved the visible range into the scroll state and left two uses of the
+old name behind.
 
 `usage.map { usage in usage.items.filter { ... } } ?? []` reuses the name of
 the optional inside the closure, and the compiler took the result for a double
