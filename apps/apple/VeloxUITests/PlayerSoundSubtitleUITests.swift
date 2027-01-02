@@ -12,7 +12,6 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_SOUND"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -181,7 +180,7 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-uiPrefs", "velox.sound.ui",
+            "-memorySecrets", "-muteForTesting", "-appearance", "dark", "-uiPrefs", "velox.sound.ui",
             "-playFile", "\(environment["VELOX_SOUND"] ?? "")/\(film)",
         ] + (keepControls ? ["-veloxKeepControls"] : []) + (keep ? ["-uiKeepPrefs"] : [])
         XCUIDevice.shared.orientation = .portrait

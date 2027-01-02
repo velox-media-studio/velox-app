@@ -14,7 +14,6 @@ final class PlayerFinishUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_FINISH"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -146,7 +145,7 @@ final class PlayerFinishUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-veloxKeepControls", "-veloxLongToasts", "-uiPrefs", "velox.finish.ui",
+            "-memorySecrets", "-muteForTesting", "-appearance", "dark", "-veloxKeepControls", "-veloxLongToasts", "-uiPrefs", "velox.finish.ui",
             "-playFile", "\(folder)/\(film)",
         ] + arguments
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait

@@ -12,7 +12,6 @@ final class PlayerPictureUITests: XCTestCase {
         try XCTSkipIf(environment["VELOX_PICTURE"] == nil)
         continueAfterFailure = false
         XCUIDevice.shared.orientation = .portrait
-        XCUIDevice.shared.appearance = .dark
     }
 
     @MainActor
@@ -87,7 +86,7 @@ final class PlayerPictureUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(\(language))", "-AppleLocale", language == "en" ? "en_US" : "zh_CN",
-            "-memorySecrets", "-muteForTesting", "-veloxKeepControls", "-uiPrefs", "velox.picture.ui",
+            "-memorySecrets", "-muteForTesting", "-appearance", "dark", "-veloxKeepControls", "-uiPrefs", "velox.picture.ui",
             "-playFile", "\(environment["VELOX_PICTURE"] ?? "")/chaptered.mkv",
         ] + (keep ? ["-uiKeepPrefs"] : [])
         XCUIDevice.shared.orientation = .portrait
