@@ -7,6 +7,8 @@ import Observation
 @Observable
 final class LibraryBrowseStore {
     static let pageSize = 60
+    /// How far the wall is scrolled, for the page that shows it next.
+    @ObservationIgnored var wallOffset: CGFloat = 0
     static let continueLimit = 12
     /// Loaded pages kept on each side of the ones on screen.
     static let pagesKept = 2

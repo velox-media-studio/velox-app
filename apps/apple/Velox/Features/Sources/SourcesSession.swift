@@ -49,7 +49,12 @@ final class SourcesSession {
     /// Phone layout: the pages pushed above the root.
     var path: [SourceRoute] = []
     /// Single-page layout: where back and forward go.
-    var history = SourceHistory()
+    var history = SourceHistory() {
+        didSet { leave(oldValue.step) }
+    }
+    /// Where each source of the sidebar was left, and the one being gone back to.
+    @ObservationIgnored private var places = SourcePlaces()
+    @ObservationIgnored private var returning: SourcePlaces.Place?
     /// The folder pages of the steps in `history`.
     @ObservationIgnored private var pages: [Int: FolderPageState] = [:]
     var showAll = false
@@ -133,10 +138,31 @@ final class SourcesSession {
     }
 
     func page(for step: SourceStep, folder: FolderRef) -> FolderPageState {
+        let back = returning.flatMap { $0.route == .folder(folder) ? $0 : nil }
+        if back != nil { returning = nil }
         if let page = pages[step.id] { return page }
         let page = FolderPageState(client: client, folder: folder)
+        page.offset = back?.offset ?? 0
         pages[step.id] = page
         return page
+    }
+
+    private func leave(_ step: SourceStep) {
+        guard step.route != current, let id = sidebarID(of: step.route) else { return }
+        places.leave(step.route, sidebar: id, offset: pages[step.id]?.offset ?? 0)
+    }
+
+    /// Opens a source of the sidebar where it was left. Picking the one on
+    /// screen changes nothing: the sidebar also reports that when it is only
+    /// laid out anew, and the two cannot be told apart.
+    func returnToSidebar(_ id: UInt64) {
+        guard sidebarID(of: current) != id else { return }
+        let root: SourceRoute = id == 0 ? .local : .folder(FolderRef(sourceId: id))
+        let place = places.destination(sidebar: id, root: root) {
+            store.state.source($0) != nil
+        }
+        returning = place
+        open(place.route)
     }
 
     private func forgetPages() {

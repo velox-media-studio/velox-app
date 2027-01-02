@@ -500,9 +500,12 @@ struct RootView: View {
     // MARK: Search and categories
 
     private func showCategory(_ category: WallCategory) {
-        selectedTab = .library
-        libraryPath = []
         var query = app.library.query
+        selectedTab = .library
+        // The one already shown keeps its pages and place.
+        guard category != query.category else { return }
+        libraryPath = []
+        app.library.wallOffset = 0
         query.category = category
         Task { await app.library.setQuery(query) }
     }

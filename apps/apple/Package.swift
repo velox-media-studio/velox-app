@@ -123,6 +123,7 @@ var package = Package(
                 "ScrubTests.swift",
                 "SearchTests.swift",
                 "ServerSourceTests.swift",
+                "KeptPlacesTests.swift",
                 "SettingsTests.swift",
                 "SoundRuleTests.swift",
                 "SourcePlaybackTests.swift",

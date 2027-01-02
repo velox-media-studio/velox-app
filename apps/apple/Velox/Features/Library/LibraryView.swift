@@ -24,6 +24,8 @@ struct LibraryView: View {
     @State private var menu: LibraryMenu?
     @State private var layout: WallLayout?
     @State private var leftAt: CGFloat?
+    @State private var returnTo: CGFloat?
+    @State private var restoring = false
 
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.locale) private var locale
@@ -53,6 +55,7 @@ struct LibraryView: View {
         onContinue: @escaping (ContinueItem) -> Void = { _ in }
     ) {
         _store = State(initialValue: store)
+        _returnTo = State(initialValue: store.wallOffset > 0 ? store.wallOffset : nil)
         self.namespace = namespace
         self.showSources = showSources
         self.pastHero = pastHero
@@ -100,6 +103,13 @@ struct LibraryView: View {
         .hiddenNavigationBar()
         // The sidebar can change the category from outside the page.
         .onChange(of: store.query.category) { position.scrollTo(edge: .top) }
+        .onAppear {
+            // This page is new each time its sidebar row is picked again.
+            if let offset = returnTo {
+                returnTo = nil
+                restore(offset)
+            }
+        }
         .task {
             await store.start()
             #if DEBUG
@@ -126,7 +136,9 @@ struct LibraryView: View {
     /// makes this page's bottom margin smaller and pulls a list that was at
     /// its end back by that much. Once the bar is back, so is the place.
     private func restore(_ offset: CGFloat) {
+        restoring = true
         Task {
+            defer { restoring = false }
             // The bar comes back some way into the return, so keep looking
             // until the list is long enough to hold the place again.
             for _ in 0..<25 {
@@ -312,6 +324,7 @@ struct LibraryView: View {
         }
         .onScrollGeometryChange(for: LibraryScrollSample.self, of: LibraryScrollSample.init) { _, sample in
             scroll.offset = sample.offset
+            if returnTo == nil, !restoring { store.wallOffset = sample.offset }
             scroll.viewport = sample.viewport
             scroll.content = sample.content
             scroll.insetTop = sample.insetTop
