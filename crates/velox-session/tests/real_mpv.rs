@@ -21,6 +21,8 @@ mod memory;
 mod open_edges;
 #[path = "real_mpv/placement.rs"]
 mod placement;
+#[path = "real_mpv/scrub.rs"]
+mod scrub;
 #[path = "support/real_mpv.rs"]
 mod support;
 

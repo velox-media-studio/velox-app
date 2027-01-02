@@ -10,18 +10,19 @@ import Observation
 @Observable
 public final class PlayerPreview {
     /// Nil while there is only the time to show.
-    public private(set) var picture: CGImage?
+    public private(set) var frame: PreviewFrame<CGImage>?
+    public var picture: CGImage? { frame?.image }
     /// The core said this film gives no pictures.
     public private(set) var unavailable = false
-    @ObservationIgnored private var shelf = PreviewShelf<CGImage>()
+    @ObservationIgnored private var shelf = PreviewShelf<PreviewFrame<CGImage>>()
     /// The user's setting.
     @ObservationIgnored fileprivate(set) var enabled = true
     @ObservationIgnored fileprivate var networkMetered = false
     @ObservationIgnored fileprivate var sentPolicy: FfiPreviewPolicy?
 
-    var mailbox: PreviewMailbox<CGImage> { shelf.mailbox }
+    var mailbox: PreviewMailbox<PreviewFrame<CGImage>> { shelf.mailbox }
 
-    func follow(_ film: PreviewShelf<CGImage>.Film?) {
+    func follow(_ film: PreviewShelf<PreviewFrame<CGImage>>.Film?) {
         shelf.follow(film)
         show()
     }
@@ -43,18 +44,20 @@ public final class PlayerPreview {
     }
 
     private func show() {
-        if picture !== shelf.picture { picture = shelf.picture }
+        if frame?.image !== shelf.picture?.image || frame?.timeMs != shelf.picture?.timeMs {
+            frame = shelf.picture
+        }
     }
 }
 
 /// Receives pictures on a thread of the core and decodes them there.
 nonisolated final class PreviewListenerProxy: FfiPreviewListener, Sendable {
-    private let mailbox: PreviewMailbox<CGImage>
+    private let mailbox: PreviewMailbox<PreviewFrame<CGImage>>
     private let arrived: @Sendable () -> Void
     private let none: @Sendable (UInt64) -> Void
 
     init(
-        mailbox: PreviewMailbox<CGImage>,
+        mailbox: PreviewMailbox<PreviewFrame<CGImage>>,
         arrived: @escaping @Sendable () -> Void,
         none: @escaping @Sendable (UInt64) -> Void
     ) {
@@ -67,7 +70,8 @@ nonisolated final class PreviewListenerProxy: FfiPreviewListener, Sendable {
         // Before decoding: a film or drag that starts meanwhile refuses it.
         let generation = mailbox.generation
         guard let image = Self.decode(picture.jpeg) else { return }
-        if mailbox.put(image, openId: picture.openId, generation: generation) { arrived() }
+        let frame = PreviewFrame(image: image, timeMs: picture.timeMs)
+        if mailbox.put(frame, openId: picture.openId, generation: generation) { arrived() }
     }
 
     func onUnavailable(openId: UInt64, reason: FfiPreviewUnavailable) {

@@ -29,7 +29,8 @@ public struct ScrubDrag: Equatable, Sendable {
 
     /// The place shown, from 0 to 1.
     public var fraction: Double { snapped ? origin : raw ?? origin }
-    public var speed: Double { Self.speeds[level] }
+    public var speed: Double { Self.speed(level: level) }
+    public static func speed(level: Int) -> Double { speeds[min(max(level, 0), speeds.count - 1)] }
 
     /// The finger is `x` points along a track `length` long, `lift` points
     /// above its middle line.
@@ -48,6 +49,12 @@ public struct ScrubDrag: Equatable, Sendable {
 
 /// A sideways swipe on the picture, or on a trackpad.
 public enum SwipeSeek {
+    /// How much film a point of the swipe covers: the whole width is 40% of the
+    /// film, ten minutes at most.
+    public static func msPerPoint(width: Double, durationMs: UInt64) -> Double {
+        width > 0 ? min(Double(durationMs) * 0.4, 600_000) / width : 0
+    }
+
     /// `dx` from where the swipe started, over a screen `width` wide.
     public static func target(
         dx: Double, width: Double, positionMs: UInt64, durationMs: UInt64

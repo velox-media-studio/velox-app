@@ -289,9 +289,13 @@ struct PlayerScreenView: View {
                 .position(x: frame.midX, y: frame.midY)
             // The one video layer still holds the previous film's last frame.
             if showsNothingYet { Color.black }
-            if let landing = page.scrub.landing {
-                PlayerLandingPicture(model: model, scrub: page.scrub, landing: landing, rect: pictureRect)
-                    .id(landing.id)
+            // Its own stack, which keeps its place while the picture fades.
+            ZStack {
+                if let landing = page.scrub.landing {
+                    PlayerLandingPicture(model: model, scrub: page.scrub, landing: landing, rect: pictureRect)
+                        .id(landing.id)
+                        .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                }
             }
             Color.black.opacity(dragging ? 0.4 : 0)
                 .allowsHitTesting(false)
@@ -366,7 +370,8 @@ struct PlayerScreenView: View {
             if new.hide || old.hide { model.setSubtitlesHidden(new.hide) }
         }
         .onChange(of: model.awaitingSeekPicture) { _, waiting in
-            if !waiting { page.scrub.landing = nil }
+            // A picture that only fades is not what the film is waiting for.
+            if !waiting, page.scrub.landing?.fills == true { page.scrub.fadeLanding() }
         }
         .onChange(of: model.queue?.currentKey) { page.scrub.landing = nil }
         .animation(panelAnimation, value: page.panel != nil)

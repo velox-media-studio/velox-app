@@ -156,6 +156,92 @@ fn a_resting_finger_on_a_local_file_ends_on_the_exact_frame() {
     );
 }
 
+fn exact_grabs(rig: &Rig) -> usize {
+    rig.grabs()
+        .iter()
+        .filter(|grab| matches!(grab, GrabRequest::Exact { .. }))
+        .count()
+}
+
+#[test]
+fn a_resting_finger_on_a_network_file_ends_on_the_exact_frame() {
+    let rig = Rig::new(Plan::default());
+    let engine = rig.start(false, false, None);
+    engine.preview_at(44_000);
+    assert!(rig.shows(44_000, 44_000));
+}
+
+#[test]
+fn lifting_gives_the_exact_frame_up_and_that_is_no_failure() {
+    let rig = Rig::new(Plan {
+        exact_decode: Duration::from_millis(1_500),
+        ..Plan::default()
+    });
+    let engine = rig.start(false, false, None);
+    // More often than the failures that give a file up.
+    for round in 1..=12u64 {
+        let target = round * 100_000 + 4_000;
+        let away = target + 1_800_000;
+        let before = exact_grabs(&rig);
+        engine.preview_at(target);
+        assert!(wait_until(LONG, || exact_grabs(&rig) > before));
+        let lifted = Instant::now();
+        engine.preview_end();
+        engine.preview_at(away);
+        assert!(rig.shows(away, away / 10_000 * 10_000));
+        assert!(
+            lifted.elapsed() < Duration::from_millis(500),
+            "{:?}",
+            lifted.elapsed()
+        );
+        engine.preview_end();
+    }
+    assert!(!rig
+        .events
+        .all()
+        .iter()
+        .any(|event| matches!(event, PreviewEvent::Unavailable { .. })));
+}
+
+#[test]
+fn an_exact_frame_is_given_two_seconds_and_then_not_tried_again() {
+    let rig = Rig::new(Plan {
+        exact_decode: Duration::from_secs(60),
+        ..Plan::default()
+    });
+    let engine = rig.start(false, false, None);
+    engine.preview_at(44_000);
+    assert!(wait_until(LONG, || exact_grabs(&rig) == 1));
+    std::thread::sleep(Duration::from_millis(2_300));
+    engine.preview_at(54_500);
+    assert!(rig.shows(54_500, 50_000));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(exact_grabs(&rig), 1);
+}
+
+#[test]
+fn a_read_that_hangs_is_given_up_with_the_exact_frame() {
+    let rig = Rig::new(Plan::default());
+    let engine = rig.start(false, false, None);
+    engine.preview_at(40_000);
+    assert!(rig.shows(40_000, 40_000));
+    rig.source.delay_ms.store(5_000, Ordering::SeqCst);
+    engine.preview_at(1_804_000);
+    assert!(wait_until(LONG, || !rig.grabs().is_empty()));
+    std::thread::sleep(Duration::from_millis(100));
+    rig.source.delay_ms.store(0, Ordering::SeqCst);
+    engine.preview_end();
+    let lifted = Instant::now();
+    engine.preview_at(40_000);
+    engine.preview_at(900_000);
+    assert!(rig.shows(900_000, 900_000));
+    assert!(
+        lifted.elapsed() < Duration::from_secs(6),
+        "{:?}",
+        lifted.elapsed()
+    );
+}
+
 #[test]
 fn stopping_ends_every_thread_within_a_second_even_mid_read() {
     let rig = Rig::new(Plan::default());

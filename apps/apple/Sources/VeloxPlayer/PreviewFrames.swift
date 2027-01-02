@@ -50,6 +50,17 @@ public nonisolated final class PreviewMailbox<Picture: Sendable>: Sendable {
     }
 }
 
+/// A picture and the time of its frame, which never part.
+public struct PreviewFrame<Image: Sendable>: Sendable {
+    public let image: Image
+    public let timeMs: UInt64
+
+    public init(image: Image, timeMs: UInt64) {
+        self.image = image
+        self.timeMs = timeMs
+    }
+}
+
 /// The picture the seek bar shows. The last one stays until the next arrives.
 public struct PreviewShelf<Picture: Sendable> {
     /// What is being played.

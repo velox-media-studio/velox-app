@@ -769,6 +769,22 @@ Pictures are fetched ahead only while the player has 20 seconds buffered (or
 the rest of the file), and stop below 15; local files ignore the buffer. They
 are kept as JPEG under `<cache>/previews/<source>/<key>/`, 200 MB at most.
 
+Under the finger the keyframe nearest to it is fetched first. The exact frame
+follows, for network files too, once the finger has rested 130 ms or has moved
+no more than 2 s of film in the last 150 ms, when the picture shown is more than
+50 ms off. One place is tried once. A frame on its way is given up when the
+finger needs another keyframe, already sees a picture as close, or lifts, and
+after 2 s; that is no failure. The planner remembers how much film per second
+the file decoded last and does not ask for a frame expected to take over 1.5 s.
+
+When the finger lifts, the app starts playback at the picture's frame (seeking
+to its time plus 1 ms) if that is within the least of 3 points of finger
+movement, 5 s and a quarter of the distance dragged; otherwise it seeks to the
+finger. A slip of 4 points in the last 120 ms after a rest of 250 ms is taken
+back. The first and last places go by the finger, and so do transport streams,
+where the player's exact seek ends on a later keyframe. Only a picture that
+playback starts at grows to fill the screen; any other fades where it is.
+
 Events carry the `open_id`. The items of one list share it, so the guarantee
 is one of order: nothing of an item is delivered after the switch away from it.
 Audio only, not seekable, unknown duration and server transcoding answer

@@ -25,6 +25,8 @@ const HOPELESS: u32 = 5;
 const OPEN_TRIES: u32 = 3;
 /// How long a search for black bars waits to try a failed open again.
 const REOPEN_MS: u64 = 2_000;
+/// The longest an exact frame is decoded for.
+const EXACT_LIMIT: Duration = Duration::from_secs(2);
 
 /// Looking for the black bars in the file's picture. Every frame fetched for
 /// whatever reason is looked at, and the survey asks for its own.
@@ -83,6 +85,8 @@ struct State {
     /// Counts the drags, so a failed open is tried again on the next one.
     drags: u64,
     bars: Option<BarsJob>,
+    /// Gives up the exact frame being fetched.
+    exact: Option<CancellationToken>,
 }
 
 /// A survey's result and who to tell, once no lock is held.
@@ -95,6 +99,15 @@ fn tell(news: Option<News>) {
 }
 
 impl State {
+    /// Stops the exact frame on its way once the planner has no use for it.
+    fn give_up_unwanted(&mut self) {
+        if self.planner.abandons() {
+            if let Some(exact) = &self.exact {
+                exact.cancel();
+            }
+        }
+    }
+
     /// Passes what the survey wants next to the planner.
     fn plan_survey(&mut self) -> Option<News> {
         let Some(bars) = &self.bars else {
@@ -197,6 +210,7 @@ impl PreviewEngine {
                 dead: None,
                 drags: 0,
                 bars: config.bars,
+                exact: None,
             }),
             changed: Condvar::new(),
             cancel: CancellationToken::new(),
@@ -233,6 +247,7 @@ impl PreviewEngine {
         }
         let show = state.planner.drag(self.shared.now(), ms);
         self.shared.show(&state, show);
+        state.give_up_unwanted();
         if began {
             if let Some(reason) = state.dead {
                 self.shared.unavailable(reason);
@@ -242,7 +257,10 @@ impl PreviewEngine {
     }
 
     pub fn preview_end(&self) {
-        lock(&self.shared.state).planner.end_drag();
+        let mut state = lock(&self.shared.state);
+        state.planner.end_drag();
+        state.give_up_unwanted();
+        drop(state);
         self.shared.changed.notify_all();
     }
 
@@ -458,7 +476,7 @@ impl Worker {
         let mut got_any = false;
         let mut failures = 0;
         loop {
-            let (job, news) = {
+            let (job, news, token) = {
                 let mut state = lock(&self.shared.state);
                 loop {
                     if state.stop {
@@ -466,11 +484,13 @@ impl Worker {
                     }
                     let news = state.plan_survey();
                     if news.is_some() {
-                        break (None, news);
+                        break (None, news, CancellationToken::new());
                     }
                     let now = self.shared.now();
                     if let Some(job) = state.planner.next_job(now) {
-                        break (Some(job), None);
+                        let token = CancellationToken::new();
+                        state.exact = (job.kind == JobKind::Exact).then(|| token.clone());
+                        break (Some(job), None, token);
                     }
                     let wake = state.planner.wake_at(now);
                     state = self.shared.wait(state, wake);
@@ -478,7 +498,8 @@ impl Worker {
             };
             tell(news);
             let Some(job) = job else { continue };
-            let grabbed = self.grab(decoder, job);
+            let deadline = (job.kind == JobKind::Exact).then(|| Instant::now() + EXACT_LIMIT);
+            let grabbed = self.grab(decoder, job, token.clone(), deadline);
             if !matches!(grabbed, Err(GrabError::Cancelled)) && job.kind == JobKind::Survey {
                 if let Some(bars) = &lock(&self.shared.state).bars {
                     lock(&bars.survey).looked(job.request.ms());
@@ -490,6 +511,17 @@ impl Worker {
                     self.keep(decoder, &mut film, frame, jpeg, bytes);
                 }
                 Err(GrabError::Cancelled) if self.shared.cancel.is_cancelled() => return,
+                // Given up on purpose, which is no failure.
+                Err(GrabError::Cancelled) if job.kind == JobKind::Exact => {
+                    let outcome = if token.is_cancelled() {
+                        Outcome::Cancelled
+                    } else {
+                        Outcome::TimedOut
+                    };
+                    let mut state = lock(&self.shared.state);
+                    let show = state.planner.finished(self.shared.now(), outcome);
+                    self.shared.show(&state, show);
+                }
                 Err(_) => {
                     failures += 1;
                     let mut state = lock(&self.shared.state);
@@ -507,8 +539,14 @@ impl Worker {
         }
     }
 
-    fn grab(&self, decoder: &Decoder, job: Job) -> Result<(GrabbedFrame, Vec<u8>, u64), GrabError> {
-        decoder.input.begin_grab();
+    fn grab(
+        &self,
+        decoder: &Decoder,
+        job: Job,
+        token: CancellationToken,
+        deadline: Option<Instant>,
+    ) -> Result<(GrabbedFrame, Vec<u8>, u64), GrabError> {
+        decoder.input.begin_grab(token, deadline);
         let result = catch_unwind(AssertUnwindSafe(|| decoder.grabber.grab(job.request)))
             .unwrap_or_else(|_| Err(GrabError::Failed("decoder panicked".into())));
         let bytes = decoder

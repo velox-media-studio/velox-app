@@ -841,10 +841,20 @@ public final class PlayerModel {
         _ = position.scrub.move(to: fraction, durationMs: durationMs)
     }
 
-    /// The finger was lifted: one frame-exact seek to where it was.
-    public func scrubEnded(at fraction: Double) {
-        guard let target = position.scrub.end(at: fraction, durationMs: durationMs) else { return }
-        finishScrub(at: target)
+    /// The finger was lifted: one frame-exact seek, to the frame of the small
+    /// picture `pictureMs` when that is close enough, else to where it was.
+    /// True when playback starts at the picture.
+    @discardableResult
+    public func scrubEnded(
+        at fraction: Double, pictureMs: UInt64? = nil, originMs: UInt64 = 0, msPerPoint: Double = 0
+    ) -> Bool {
+        guard let target = position.scrub.end(at: fraction, durationMs: durationMs) else { return false }
+        let path = sourceFile?.path ?? currentURL?.path ?? ""
+        let release = ScrubRelease.decide(
+            fingerMs: target, pictureMs: ScrubRelease.seeksToTheFrame(path: path) ? pictureMs : nil,
+            originMs: originMs, durationMs: durationMs ?? 0, msPerPoint: msPerPoint)
+        finishScrub(seek: release.seekMs, shown: release.shownMs)
+        return release.onPicture
     }
 
     /// The drag leads nowhere: it was let go where it began, or the system took
@@ -853,9 +863,9 @@ public final class PlayerModel {
         _ = position.scrub.cancel()
     }
 
-    private func finishScrub(at target: UInt64) {
+    private func finishScrub(seek target: UInt64, shown: UInt64) {
         debugScrubSeeks += 1
-        position.positionMs = target
+        position.positionMs = shown
         pendingSeekTargetMs = target
         seekLanding = SeekLanding(targetMs: target)
         engine?.seekExact(to: target)
