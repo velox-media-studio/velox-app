@@ -408,6 +408,17 @@ impl PlayerConfig {
                 "scale".into()
             },
         );
+        // mpv strips a second styled subtitle to plain text by default. With
+        // `scale` its styles and effects are drawn, ordinary dialogue still
+        // goes to the top, and lines the file positions stay where it put them.
+        opts.insert(
+            "secondary-sub-ass-override".into(),
+            if self.subtitle.ass_override {
+                "strip".into()
+            } else {
+                "scale".into()
+            },
+        );
         opts.insert("sub-font".into(), self.subtitle.font_family.clone());
         opts.insert("sub-font-size".into(), self.subtitle.font_size.to_string());
         // Apps draw controls over the black bars around the video, or crop
@@ -557,5 +568,20 @@ mod read_ahead_tests {
         let bytes = |platform| PlayerConfig::for_platform(platform).demuxer_max_bytes_mb;
         assert_eq!(bytes(PlayerPlatform::Ios), 128);
         assert_eq!(bytes(PlayerPlatform::Macos), 256);
+    }
+}
+
+#[cfg(test)]
+mod second_subtitle_tests {
+    use super::*;
+
+    #[test]
+    fn the_second_subtitle_keeps_its_styles_unless_styles_are_overridden() {
+        let mut config = PlayerConfig::default();
+        let value =
+            |config: &PlayerConfig| config.to_mpv_options()["secondary-sub-ass-override"].clone();
+        assert_eq!(value(&config), "scale");
+        config.subtitle.ass_override = true;
+        assert_eq!(value(&config), "strip");
     }
 }

@@ -315,6 +315,47 @@ Dialogue: 0,0:00:01.00,0:00:15.00,Default,{\\pos(120,60)}HHHH\n";
     }
 }
 
+/// A second styled subtitle keeps its colours, and its ordinary dialogue
+/// still stands above the first.
+#[test]
+fn real_second_styled_subtitle_keeps_its_style_at_the_top() {
+    let Some(scene) = Scene::new("place-second-ass", 640, &[]) else {
+        return;
+    };
+    let window = (800, 450);
+    scene.subtitle("main", &srt("HHHH"));
+    let main = scene.lit(window);
+    let ass = "[Script Info]\nScriptType: v4.00+\nPlayResX: 640\nPlayResY: 360\n\n\
+[V4+ Styles]\nFormat: Name, Fontname, Fontsize, PrimaryColour, OutlineColour, Alignment, \
+MarginL, MarginR, MarginV, Outline\nStyle: Default,Arial,32,&H0000FFFF,&H00000000,2,10,10,20,1\n\n\
+[Events]\nFormat: Layer, Start, End, Style, Text\n\
+Dialogue: 0,0:00:01.00,0:00:15.00,Default,MMMM\n";
+    let second_id = scene.add("second", ass, false);
+    let session = scene.session();
+    session
+        .select_secondary_subtitle(Some(second_id))
+        .expect("second");
+    wait(session, "both", |s| {
+        s.state().secondary_subtitle_track_id == Some(second_id)
+            && has_text(s, "secondary-sub-text")
+    });
+    let both = scene.lit(window);
+    assert!(
+        both.top < window.1 / 4 && both.bottom == main.bottom,
+        "{main:?} {both:?}"
+    );
+    // The file's yellow, which the plain text mpv strips to does not have.
+    let bridge = scene.harness.bridge.as_ref().expect("bridge");
+    let pixels = bridge.render_window(window.0, window.1).expect("render");
+    let yellow = pixels[..window.0 * window.1 * 2]
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .filter(|p| p[1] > 200 && (p[0] > 200) != (p[2] > 200))
+        .count();
+    assert!(yellow > 20, "{yellow} yellow pixels in the top half");
+}
+
 /// Filling crops the picture, so there the window is what subtitles stay in.
 #[test]
 fn real_subtitles_stay_in_the_window_when_the_picture_fills_it() {
