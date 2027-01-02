@@ -1,6 +1,7 @@
 import SwiftUI
 
 struct SeriesDetailScreen: View {
+    @Environment(AppModel.self) private var app: AppModel?
     let showId: UInt64
     let zoomNamespace: Namespace.ID
     let moreActions: LibraryMoreActions
@@ -56,8 +57,8 @@ struct SeriesDetailScreen: View {
                     LibraryFileInfoSheet(
                         client: client,
                         fileId: file.id,
-                        fileName: MovieDetailScreen.fileName(file.locator),
-                        folder: MovieDetailScreen.parentPath(file.locator),
+                        fileName: app?.sources.shownFile(file, title: episode.episode.title).name ?? "",
+                        folder: app?.sources.shownFile(file, title: episode.episode.title).folder ?? "",
                         sourceName: episode.sourceName ?? "",
                         metadata: file.metadata
                     )

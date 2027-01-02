@@ -702,7 +702,7 @@ struct PlayerScreenView: View {
             let next = PlayerCommand.subtitle(after: model.activeSubtitleTrackId, in: tracks.map(\.id))
             model.selectSubtitleTrack(next)
             let name = tracks.first { $0.id == next }
-                .map { PlayerTrackNames.subtitle(.init($0), locale: locale).name } ?? text("sub.off")
+                .map { PlayerTrackNames.subtitle(.init($0, hidesFileName: playsFromServer), locale: locale).name } ?? text("sub.off")
             page.say(String(format: text("sub.toast"), name))
         case .slower, .faster:
             let rate = SpeedScale.step(from: model.speed, up: command == .faster)
@@ -1027,6 +1027,10 @@ struct PlayerScreenView: View {
         String(format: text("lost.title"), PlayerInfoText.spaced(sourceName, in: locale))
     }
 
+    private var playsFromServer: Bool {
+        model.sourceFile.map { app?.sources.isServer($0.sourceId) == true } ?? false
+    }
+
     private var sourceName: String {
         model.sourceFile
             .flatMap { app?.sources.store.state.source($0.sourceId) }
@@ -1041,7 +1045,9 @@ struct PlayerScreenView: View {
         } else if showsError {
             if let problem = sourceProblem {
                 let file = model.sourceFile
-                let name = file?.path.split(separator: "/").last.map(String.init) ?? model.title ?? ""
+                let onServer = file.map { app?.sources.isServer($0.sourceId) == true } ?? false
+                let name = (onServer ? nil : file?.path.split(separator: "/").last.map(String.init))
+                    ?? model.title ?? ""
                 sourceErrorPage(problem, source: file == nil ? "" : sourceName, name: name) { model.retry() }
             } else {
                 errorPage

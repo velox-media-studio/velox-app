@@ -144,6 +144,8 @@ nonisolated struct FolderEntry: Sendable, Hashable, Identifiable {
     var episodeId: UInt64? = nil
     var progress: PlayState? = nil
     var watched: Bool = false
+    /// A disc image or disc folder of a media server, which cannot be played.
+    var isDisc: Bool = false
     var durationMs: UInt64? = nil
     var thumbnail: FolderThumbnail? = nil
     var badges: [QualityBadge] = []

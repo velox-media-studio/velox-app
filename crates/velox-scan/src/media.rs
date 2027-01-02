@@ -70,7 +70,13 @@ pub fn attachment_kind(name: &str) -> Option<AttachmentKind> {
 }
 
 pub fn is_hidden_or_system_folder(entry: &DirEntry) -> bool {
-    if entry.name.starts_with('.') || entry.hidden == Some(true) {
+    entry.hidden == Some(true) || is_dot_or_system_folder(entry)
+}
+
+/// The folders no listing shows. One that the server only marks hidden is not
+/// among them: asking to see everything shows it.
+pub fn is_dot_or_system_folder(entry: &DirEntry) -> bool {
+    if entry.name.starts_with('.') {
         return true;
     }
     let lower = entry.name.to_ascii_lowercase();

@@ -265,8 +265,13 @@ fn modified_epoch(entry: &DirEntry) -> Option<i64> {
         .map(|duration| duration.as_secs() as i64)
 }
 
-fn entry_is_displayed_folder(entry: &DirEntry) -> bool {
-    entry.kind == EntryKind::Directory && !velox_scan::media::is_hidden_or_system_folder(entry)
+fn entry_is_displayed_folder(entry: &DirEntry, show_all: bool) -> bool {
+    let left_out = if show_all {
+        velox_scan::media::is_dot_or_system_folder(entry)
+    } else {
+        velox_scan::media::is_hidden_or_system_folder(entry)
+    };
+    entry.kind == EntryKind::Directory && !left_out
 }
 
 pub(crate) fn should_stop_reading(raw_count: usize, visible_count: usize) -> bool {
@@ -280,7 +285,7 @@ pub(crate) fn batch_visible_delta(batch: &[DirEntry], show_all: bool) -> usize {
             continue;
         }
         if entry.kind == EntryKind::Directory {
-            if entry_is_displayed_folder(entry) {
+            if entry_is_displayed_folder(entry, show_all) {
                 count += 1;
             }
             continue;
@@ -320,7 +325,7 @@ fn build_snapshot(
         }
         let is_folder = entry.kind == EntryKind::Directory;
         if is_folder {
-            if velox_scan::media::is_hidden_or_system_folder(entry) {
+            if !entry_is_displayed_folder(entry, query.show_all) {
                 continue;
             }
             if entries.len() >= MAX_FOLDER_ENTRIES {
@@ -483,7 +488,7 @@ pub(crate) struct OpenFolderParams {
 pub(crate) fn browsed_entry(entry: &DirEntry) -> Option<BrowsedEntry> {
     let shown = !entry.hidden.unwrap_or(false)
         && !entry.name.starts_with('.')
-        && (entry_is_displayed_folder(entry) || velox_scan::media::is_video_entry(entry));
+        && (entry_is_displayed_folder(entry, false) || velox_scan::media::is_video_entry(entry));
     shown.then(|| BrowsedEntry {
         name: entry.name.clone(),
         is_dir: entry.kind == EntryKind::Directory,
@@ -924,4 +929,58 @@ pub(crate) async fn open_folder_cursor(
         abort,
         done: false,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn entry(name: &str, kind: EntryKind, hidden: bool) -> DirEntry {
+        DirEntry {
+            name: name.into(),
+            path: name.into(),
+            kind,
+            size: Some(1),
+            modified: None,
+            etag: None,
+            hidden: Some(hidden),
+            symlink: false,
+        }
+    }
+
+    fn shown(raw: &[DirEntry], show_all: bool) -> Vec<(String, bool)> {
+        let info = DbFolderInfo {
+            rules: Vec::new(),
+            pinned: Default::default(),
+            files: Default::default(),
+        };
+        let query = FolderQuery {
+            show_all,
+            ..FolderQuery::default()
+        };
+        let snapshot = build_snapshot("", raw, query, &info, 0, 0, true, false, false, None);
+        assert_eq!(batch_visible_delta(raw, show_all), snapshot.entries.len());
+        snapshot
+            .entries
+            .into_iter()
+            .map(|entry| (entry.name, entry.hidden))
+            .collect()
+    }
+
+    #[test]
+    fn a_folder_the_server_marks_hidden_shows_only_with_show_all() {
+        let raw = [
+            entry("Marked", EntryKind::Directory, true),
+            entry("Plain", EntryKind::Directory, false),
+            entry(".dot", EntryKind::Directory, true),
+            entry("@eaDir", EntryKind::Directory, false),
+            entry("#recycle", EntryKind::Directory, true),
+        ];
+        assert_eq!(shown(&raw, false), [("Plain".to_string(), false)]);
+        assert_eq!(
+            shown(&raw, true),
+            [("Marked".to_string(), true), ("Plain".to_string(), false)]
+        );
+        assert!(browsed_entry(&raw[0]).is_none());
+    }
 }
