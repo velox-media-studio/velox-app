@@ -10,6 +10,9 @@ struct SearchActions {
     var play: (SearchFile) async -> String? = { _ in nil }
     var showInSources: (SearchFile) -> Void = { _ in }
     var addSource: () -> Void = {}
+    /// Whether the library holds less than the sources do.
+    var partialLibrary: () async -> PartialLibrary? = { nil }
+    var chooseFolders: (UInt64) -> Void = { _ in }
     /// Escape on an empty field.
     var leave: () -> Void = {}
 }
@@ -28,6 +31,7 @@ struct SearchScreen<Detail: View>: View {
     @Environment(AppModel.self) private var app
     @FocusState private var focused: Bool
     @State private var toast: ToastMessage?
+    @State private var partial: PartialLibrary?
     @ScaledMetric(relativeTo: .body) private var fieldHeight: CGFloat = Self.isMac ? 38 : 46
     @ScaledMetric(relativeTo: .body) private var fieldText: CGFloat = Self.isMac ? 15 : 16
 
@@ -218,8 +222,14 @@ struct SearchScreen<Detail: View>: View {
                         button: text("retry"), id: "searchFailed", action: model.retry)
             } else if let results = model.results {
                 if results.isEmpty {
-                    message("magnifyingglass", text.format("none.title", model.answeredText),
-                            text("none.message"), button: nil, id: "searchNone", action: {})
+                    message(
+                        "magnifyingglass", text.format("none.title", model.answeredText),
+                        partial.map { text("none.message") + "\n" + text.folders($0.folders) } ?? text("none.message"),
+                        button: partial == nil ? nil : text("none.pick"), id: "searchNone"
+                    ) {
+                        if let partial { actions.chooseFolders(partial.source) }
+                    }
+                    .task(id: model.answeredText) { partial = await actions.partialLibrary() }
                 } else {
                     SearchResultsView(model: model, results: results, open: open, menu: menu)
                 }

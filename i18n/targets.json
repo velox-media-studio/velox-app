@@ -11174,6 +11174,86 @@
         "key": "t.libraries.change",
         "positional": false
       }
+    },
+    "sources.s.toast.empty": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.toast.empty",
+        "positional": false
+      }
+    },
+    "sources.s.emptyFile": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.emptyFile",
+        "positional": false
+      }
+    },
+    "sources.s.moreHidden": {
+      "domain": "sources",
+      "args": [
+        "lld"
+      ],
+      "apple": {
+        "table": "Sources",
+        "key": "s.moreHidden",
+        "positional": false
+      }
+    },
+    "sources.s.moreHidden.one": {
+      "domain": "sources",
+      "args": [
+        "lld"
+      ],
+      "apple": {
+        "table": "Sources",
+        "key": "s.moreHidden.one",
+        "positional": false
+      }
+    },
+    "sources.s.moreHidden.show": {
+      "domain": "sources",
+      "args": [],
+      "apple": {
+        "table": "Sources",
+        "key": "s.moreHidden.show",
+        "positional": false
+      }
+    },
+    "search.search.none.folders": {
+      "domain": "search",
+      "args": [
+        "lld"
+      ],
+      "apple": {
+        "table": "Search",
+        "key": "search.none.folders",
+        "positional": false
+      }
+    },
+    "search.search.none.folders.one": {
+      "domain": "search",
+      "args": [
+        "lld"
+      ],
+      "apple": {
+        "table": "Search",
+        "key": "search.none.folders.one",
+        "positional": false
+      }
+    },
+    "search.search.none.pick": {
+      "domain": "search",
+      "args": [],
+      "apple": {
+        "table": "Search",
+        "key": "search.none.pick",
+        "positional": false
+      }
     }
   }
 }

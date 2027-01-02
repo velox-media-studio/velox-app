@@ -230,11 +230,14 @@ struct PlayerPlaylist<Top: View>: View {
                 HStack(spacing: 10) {
                     if playing { PlayingBars(moving: !model.paused) }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(verbatim: title)
-                            .playerFont(15, weight: .medium)
-                            .foregroundStyle(playing ? VeloxPalette.dark.lampText : VeloxPalette.dark.text)
-                            .lineLimit(file ? 1 : 2)
-                            .truncationMode(file ? .middle : .tail)
+                        Group {
+                            if file {
+                                FittedFileName(name: title, size: 15)
+                            } else {
+                                Text(verbatim: title).playerFont(15, weight: .medium).lineLimit(2)
+                            }
+                        }
+                        .foregroundStyle(playing ? VeloxPalette.dark.lampText : VeloxPalette.dark.text)
                         if !detail.isEmpty {
                             Text(verbatim: detail).playerFont(12).foregroundStyle(VeloxPalette.dark.dimText)
                         }
