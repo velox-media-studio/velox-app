@@ -617,13 +617,13 @@ fn each_subtitle_is_made_up_for_by_its_own_format() {
         writes_scale(&env, first);
         writes_property(&env, "secondary-sub-scale", second);
     };
-    // The library lays styled subtitles out over the whole picture, but the
-    // second subtitle is drawn without its styles.
+    // The library lays styled subtitles out over the whole picture, and the
+    // second subtitle keeps its styles too.
     for (first, second, wanted) in [
         ("subrip", "subrip", ["1.96", "1.96"]),
         ("ass", "subrip", ["1.20", "1.96"]),
-        ("ssa", "ass", ["1.20", "1.96"]),
-        ("subrip", "ssa", ["1.96", "1.96"]),
+        ("ssa", "ass", ["1.20", "1.20"]),
+        ("subrip", "ssa", ["1.96", "1.20"]),
         ("hdmv_pgs_subtitle", "subrip", ["1.20", "1.96"]),
         ("ass", "hdmv_pgs_subtitle", ["1.20", "1.20"]),
     ] {
@@ -664,5 +664,13 @@ fn overridden_styled_subtitles_are_not_made_up_for() {
     crop(&env, true);
     writes_crop(&env, CROP);
     writes_scale(&env, "1.20");
+    // An overridden second subtitle is stripped to plain text.
+    let tracks = r#"[{"id":1,"type":"video"},
+        {"id":1,"type":"sub","codec":"ass","selected":true,"main-selection":0},
+        {"id":2,"type":"sub","codec":"ass","selected":true,"main-selection":1}]"#;
+    env.session
+        .on_property_changed("track-list", PropertyValue::Text(tracks.into()))
+        .unwrap();
+    writes_property(&env, "secondary-sub-scale", "1.96");
     env.session.close().unwrap();
 }

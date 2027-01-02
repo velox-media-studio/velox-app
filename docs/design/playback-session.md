@@ -572,10 +572,12 @@ Where something does not work:
 - **ASS subtitles** keep their own font and colours; only size and lift apply.
 - **Graphic subtitles** (PGS, VobSub) take size and lift, but not font,
   colour, outline, or background.
-- **The second subtitle** is shown at the top with the same font and colour, at
-  the same size as a first one: it follows `size_percent`, `scale_percent` and
-  the cut. The player draws it as plain text, also when it is ASS. It lies
-  over the top of the picture and covers that part of it, more so the larger
+- **The second subtitle** is shown at the top. Plain text has the same font,
+  colour and size as a first one: it follows `size_percent`, `scale_percent`
+  and the cut. ASS and SSA keep their styles and effects, and are sized like a
+  first one of that format; lines the file positions stay where it puts them,
+  even over the first subtitle. With styles overridden they are drawn as plain
+  text. The second subtitle lies over the top of the picture and covers that part of it, more so the larger
   the text: with an upright phone, where the picture is small, three lines can
   cover over a third of its height.
   Lift does not apply to it.
@@ -646,8 +648,8 @@ of the seek bar frame grabber.
   multiplied. Picture subtitles are not scaled, nor is a filled window, whose
   text is sized by the window.
 - This holds for `sub-scale` and `secondary-sub-scale`, each by the format of
-  its own track. The second subtitle is drawn as plain text whatever its
-  format, so ASS there is multiplied too.
+  its own track. With styles overridden a second ASS or SSA subtitle is drawn
+  as plain text, so it is multiplied too.
 - Results from 5 or more counted pictures are kept per file (`file_bars`,
   dropped when the file changes) and cut from the first frame. Files outside
   the library are remembered for the session. A result found before the
@@ -681,8 +683,8 @@ playback library:
   With the bars at the sides cut they keep their place and size in a 16:9
   window.
 - With the bars at the sides cut and the phone upright, the picture gets
-  larger. SRT and the second subtitle grow with it; ASS and SSA dialogue keeps
-  the size it had before the cut.
+  larger. SRT grows with it; ASS and SSA dialogue keeps the size it had before
+  the cut.
 
 ### External audio files
 
