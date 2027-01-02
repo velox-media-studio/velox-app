@@ -547,8 +547,8 @@ clip.
 Text subtitles always stay inside the picture, not in the black bars around it,
 and their size follows the height of the picture. When the picture fills the
 window and is cropped, they are placed and sized by the window instead.
-With the black bars cut (below), text is sized up to make up for the shorter
-picture.
+With the black bars cut (below), text without styles of its own is sized up to
+make up for the shorter picture.
 
 `set_subtitle_placement` is for a layout with room below the picture, such as
 an upright phone. With `below_picture` the picture sits at the top of the
@@ -572,8 +572,13 @@ Where something does not work:
 - **ASS subtitles** keep their own font and colours; only size and lift apply.
 - **Graphic subtitles** (PGS, VobSub) take size and lift, but not font,
   colour, outline, or background.
-- **The second subtitle** is shown at the top with the same font and colour.
-  Size and lift do not apply to it.
+- **The second subtitle** is shown at the top with the same font and colour, at
+  the same size as a first one: it follows `size_percent`, `scale_percent` and
+  the cut. The player draws it as plain text, also when it is ASS. It lies
+  over the top of the picture and covers that part of it, more so the larger
+  the text: with an upright phone, where the picture is small, three lines can
+  cover over a third of its height.
+  Lift does not apply to it.
 - **Passthrough output** ignores the sound settings.
 - **Deinterlacing** is `auto` unless set: only frames marked as interlaced are
   filtered, and progressive video gets no filter.
@@ -631,13 +636,18 @@ of the seek bar frame grabber.
 - The player gets `video-crop` in source pixels, translated back from the
   file's own rotation. It is also a per-file load option, so it does not
   carry to the next file.
-- The player sizes text by the height of the picture, so `sub-scale` is
-  multiplied by the whole height over the height kept (the widths when the
-  picture is turned on its side, by the file or by the user). Text stays the
-  same size beside the people, below the picture too. A layout works out
-  `scale_percent` from the height of the whole picture in every mode and
-  leaves the cut to the session. Picture subtitles are not scaled, nor is a
-  filled window, whose text is sized by the window.
+- The player sizes plain text (SRT and so on) by the height of the picture, so
+  its scale is multiplied by the whole height over the height kept (the widths
+  when the picture is turned on its side, by the file or by the user). Text
+  stays the same size beside the people, below the picture too. A layout works
+  out `scale_percent` from the height of the whole picture in every mode and
+  leaves the cut to the session. The playback library lays ASS and SSA, also
+  when overridden, out over the whole picture, so their scale is not
+  multiplied. Picture subtitles are not scaled, nor is a filled window, whose
+  text is sized by the window.
+- This holds for `sub-scale` and `secondary-sub-scale`, each by the format of
+  its own track. The second subtitle is drawn as plain text whatever its
+  format, so ASS there is multiplied too.
 - Results from 5 or more counted pictures are kept per file (`file_bars`,
   dropped when the file changes) and cut from the first frame. Files outside
   the library are remembered for the session. A result found before the
@@ -656,23 +666,23 @@ with a cut the picture keeps the chosen shape; a file whose keyframes are too
 sparse to give 3 different pictures is not cut; a result of a video under
 about 32 seconds never shrinks.
 
-Limits, not yet dealt with. The player lays text out over the cut picture
-instead of the frame it was written for, and `sub-scale` does not reach ASS
-events placed by `\pos`. Measured with 2.39:1 in a 1920x1080 frame, with the
-software render API:
+ASS and SSA subtitles with a cut picture. The playback library (from
+v0.42.0-velox.6) lays them out over the picture before the cut: lines placed by
+`\pos` and drawings keep their place and size on the picture, and dialogue
+stays inside the window. A player library without that patch, such as the one
+the Linux tests use, draws positioned lines smaller and moved towards the
+middle.
 
-- Plain SRT and ASS text is the same height before and after the cut in a
-  wide window, in an upright one, and below the picture, to within a
-  pixel of rounding.
-- A `\pos` event's text is 74% of its size (804 / 1080).
-- Its point moves towards the middle in the cut direction by
-  `bar * (1 - 2 * y / 1080)`: 92 pixels down at y = 180, 77 up at y = 840,
-  up to the whole 138-pixel bar at the edges, nothing at the middle.
-- Vector drawings (`\p`) are squeezed to 74% in that direction only.
-- With 4:3 in 16:9 the same happens sideways: up to the 240-pixel bar, and
-  drawings are 75% as wide.
+Two things still differ with a cut picture, measured on a Mac with the
+playback library:
 
-Picture subtitles (PGS, VobSub) were not measured.
+- Graphic subtitles (PGS, VobSub) shrink and move towards the middle when the
+  bars above and below are cut: to about 74% for 2.39:1 in a 1920x1080 frame.
+  With the bars at the sides cut they keep their place and size in a 16:9
+  window.
+- With the bars at the sides cut and the phone upright, the picture gets
+  larger. SRT and the second subtitle grow with it; ASS and SSA dialogue keeps
+  the size it had before the cut.
 
 ### External audio files
 

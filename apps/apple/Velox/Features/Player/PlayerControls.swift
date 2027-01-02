@@ -367,8 +367,8 @@ struct PlayerControls: View {
         let subtitles: Bool
         let settings: Bool
         if case .tabs(let tab) = page.panel {
-            subtitles = tab == .subtitles
-            settings = tab != .subtitles
+            subtitles = PanelMemory.isTracks(tab.page)
+            settings = !subtitles
         } else {
             subtitles = false
             settings = false
@@ -376,14 +376,14 @@ struct PlayerControls: View {
         var list = [
             Action(
                 icon: "captions.bubble", text: text("subtitlesAndAudio"), identifier: "playerSubtitlesAudio",
-                run: .open(.tabs(.subtitles)), isOn: subtitles),
+                run: .open(page.tracksPanel), isOn: subtitles),
             Action(
                 icon: "gauge.with.needle",
                 text: String(format: text("speed.button"), SpeedScale.label(model.speed)),
                 identifier: "playerSpeed", run: .open(.speed), isOn: page.panel == .speed),
             Action(
                 icon: "slider.horizontal.3", text: text("more"), identifier: "playerMore",
-                run: .open(.tabs(.picture)), isOn: settings, showsText: layout == .phoneUpright),
+                run: .open(page.morePanel(hasList: !model.listSections.isEmpty)), isOn: settings, showsText: layout == .phoneUpright),
         ]
         // The Mac has none in the design.
         if layout != .mac {

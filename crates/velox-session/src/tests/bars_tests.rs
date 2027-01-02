@@ -495,12 +495,16 @@ fn a_result_kept_without_a_rectangle_is_completed() {
 
 /// The `sub-scale` last written to the player.
 fn writes_scale(env: &TestEnv, wanted: &str) {
+    writes_property(env, "sub-scale", wanted);
+}
+
+fn writes_property(env: &TestEnv, property: &str, wanted: &str) {
     let last = || {
         let props = env.bridge.string_props.lock().unwrap();
         props
             .iter()
             .rev()
-            .find(|(name, _)| name == "sub-scale")
+            .find(|(name, _)| name == property)
             .map(|(_, value)| value.clone())
     };
     assert!(
@@ -575,6 +579,90 @@ fn text_is_drawn_larger_for_a_picture_cut_shorter() {
     writes_scale(&env, "1.96");
 
     crop(&env, false);
+    writes_scale(&env, "1.20");
+    env.session.close().unwrap();
+}
+
+#[test]
+fn each_subtitle_is_made_up_for_by_its_own_format() {
+    let env = test_env();
+    let _fake = search(&env);
+    open_two(&env);
+    start(&env, "a.mkv");
+    let style = SubtitleStyle {
+        size_percent: 120,
+        ..SubtitleStyle::default()
+    };
+    env.session.set_subtitle_style(style.clone()).unwrap();
+    crop(&env, true);
+    writes_crop(&env, CROP);
+    writes_scale(&env, "1.96");
+    let written = |name: &str| {
+        let props = env.bridge.string_props.lock().unwrap();
+        props.iter().any(|(property, _)| property == name)
+    };
+    assert!(!written("secondary-sub-scale"));
+
+    let show = |first: &str, second: &str| {
+        let tracks = format!(
+            r#"[{{"id":1,"type":"video"}},
+            {{"id":1,"type":"sub","codec":"{first}","selected":true,"main-selection":0}},
+            {{"id":2,"type":"sub","codec":"{second}","selected":true,"main-selection":1}}]"#
+        );
+        env.session
+            .on_property_changed("track-list", PropertyValue::Text(tracks))
+            .unwrap();
+    };
+    let scales = |first: &str, second: &str| {
+        writes_scale(&env, first);
+        writes_property(&env, "secondary-sub-scale", second);
+    };
+    // The library lays styled subtitles out over the whole picture, but the
+    // second subtitle is drawn without its styles.
+    for (first, second, wanted) in [
+        ("subrip", "subrip", ["1.96", "1.96"]),
+        ("ass", "subrip", ["1.20", "1.96"]),
+        ("ssa", "ass", ["1.20", "1.96"]),
+        ("subrip", "ssa", ["1.96", "1.96"]),
+        ("hdmv_pgs_subtitle", "subrip", ["1.20", "1.96"]),
+        ("ass", "hdmv_pgs_subtitle", ["1.20", "1.20"]),
+    ] {
+        show(first, second);
+        scales(wanted[0], wanted[1]);
+    }
+
+    // The layout's percentage reaches both.
+    show("ass", "subrip");
+    let below = SubtitlePlacement {
+        below_picture: true,
+        scale_percent: 150,
+        ..SubtitlePlacement::default()
+    };
+    env.session.set_subtitle_placement(below).unwrap();
+    scales("1.80", "2.95");
+    crop(&env, false);
+    scales("1.80", "1.80");
+    env.session.close().unwrap();
+}
+
+#[test]
+fn overridden_styled_subtitles_are_not_made_up_for() {
+    let env = test_env_with(|options| options.player.subtitle.ass_override = true);
+    let _fake = search(&env);
+    open_two(&env);
+    start(&env, "a.mkv");
+    let tracks = r#"[{"id":1,"type":"video"},
+        {"id":1,"type":"sub","codec":"ass","selected":true}]"#;
+    env.session
+        .on_property_changed("track-list", PropertyValue::Text(tracks.into()))
+        .unwrap();
+    let style = SubtitleStyle {
+        size_percent: 120,
+        ..SubtitleStyle::default()
+    };
+    env.session.set_subtitle_style(style).unwrap();
+    crop(&env, true);
+    writes_crop(&env, CROP);
     writes_scale(&env, "1.20");
     env.session.close().unwrap();
 }

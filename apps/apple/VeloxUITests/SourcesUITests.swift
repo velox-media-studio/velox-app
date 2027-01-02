@@ -322,6 +322,53 @@ final class SourcesUITests: XCTestCase {
         XCTAssertLessThanOrEqual(rows.count, 80)
     }
 
+    @MainActor
+    func testTabsKeepTheFolderAndThePlace() throws {
+        try skipUnlessPhone()
+        let app = launch(["-uiCase", "folder"])
+        let anchor = row(app, "Echo.Well.2022.1080p.WEB-DL.H.264.AAC.mkv")
+        XCTAssertTrue(anchor.waitForExistence(timeout: 15))
+        app.swipeUp(velocity: .slow)
+        sleep(2)
+        let rows = app.descendants(matching: .any)
+            .matching(NSPredicate(format: "identifier BEGINSWITH 'sourceRow-'"))
+        let kept = rows.element(boundBy: rows.count / 2)
+        let name = kept.identifier
+        let place = kept.frame.minY
+        // Scrolling down folds the tab bar into the one button on screen.
+        app.tabBars.buttons["文件源"].tap()
+        app.tabBars.buttons["媒体库"].tap()
+        XCTAssertTrue(anchor.waitForNonExistence(timeout: 5))
+        app.tabBars.buttons["文件源"].tap()
+        let back = element(app, name)
+        XCTAssertTrue(back.waitForExistence(timeout: 8), "the same folder")
+        XCTAssertEqual(back.frame.minY, place, accuracy: 4, "at the same place")
+    }
+
+    @MainActor
+    func testTheSidebarReturnsToTheFolderOfASource() throws {
+        try XCTSkipIf(UIDevice.current.userInterfaceIdiom != .pad)
+        XCUIDevice.shared.orientation = .landscapeLeft
+        let app = launch(["-uiCase", "folder"])
+        func sidebar(_ name: String) -> XCUIElement { app.cells.containing(.staticText, identifier: name).firstMatch }
+        let film = row(app, "Echo.Well.2022.1080p.WEB-DL.H.264.AAC.mkv")
+        XCTAssertTrue(film.waitForExistence(timeout: 15))
+        sidebar("媒体库").tap()
+        XCTAssertTrue(film.waitForNonExistence(timeout: 5))
+        sidebar("客厅 NAS").tap()
+        XCTAssertTrue(film.waitForExistence(timeout: 8), "still in the folder it was in")
+        // Away and offline, the sample's other source says so.
+        let offline = app.staticTexts["sourceOfflineBanner"]
+        sidebar("老家 WebDAV").tap()
+        XCTAssertTrue(offline.waitForExistence(timeout: 5))
+        sidebar("客厅 NAS").tap()
+        XCTAssertTrue(offline.waitForNonExistence(timeout: 8))
+        XCTAssertTrue(film.waitForExistence(timeout: 8), "back in the folder after another source")
+        sidebar("客厅 NAS").tap()
+        sleep(2)
+        XCTAssertTrue(film.exists, "picking the one shown changes nothing")
+    }
+
     /// The list of a long folder: an empty file says why it cannot be played, and
     /// the last line can be tapped to show the rest. The sample screens have no
     /// player, so coming back to a row is checked by `SourceSpeedTests`.

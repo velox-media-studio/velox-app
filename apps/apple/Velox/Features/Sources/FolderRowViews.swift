@@ -7,11 +7,6 @@ import AppKit
 #else
 import UIKit
 #endif
-#if os(macOS)
-import AppKit
-#else
-import UIKit
-#endif
 
 /// Sizes taken from the prototype.
 enum FolderLayout: Equatable {

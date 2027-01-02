@@ -714,7 +714,7 @@ struct PlayerScreenView: View {
             model.setSpeed(rate)
             page.flash(PlayerHUD(icon: "gauge.with.needle", text: SpeedScale.label(rate) + "×"))
         case .togglePanel:
-            if page.panel == nil { page.open(.tabs(.subtitles)) } else { page.closePanel() }
+            if page.panel == nil { page.open(page.tracksPanel) } else { page.closePanel() }
         case .previousFrame: page.stepFrame(model, backward: true, locale: locale)
         case .nextFrame: page.stepFrame(model, backward: false, locale: locale)
         case .loop: page.pressLoop(model, .cycle, locale: locale)

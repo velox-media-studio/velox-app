@@ -134,12 +134,14 @@ extension SourcesSession {
 
     func openSidebar(_ id: UInt64) {
         cameFrom = nil
-        open(id == 0 ? .local : .folder(FolderRef(sourceId: id)))
+        returnToSidebar(id)
     }
 
     /// The sidebar row of the page on screen.
-    var currentSidebarID: UInt64? {
-        switch current {
+    var currentSidebarID: UInt64? { sidebarID(of: current) }
+
+    func sidebarID(of route: SourceRoute) -> UInt64? {
+        switch route {
         case .home: nil
         case .local: 0
         case .folder(let folder): isLocal(folder.sourceId) ? 0 : folder.sourceId
