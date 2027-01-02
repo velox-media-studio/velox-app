@@ -1,6 +1,7 @@
 // The pieces of a folder listing: thumbnail, shortened name, row, table row
 // and grid card.
 import CoreText
+import ImageIO
 import SwiftUI
 #if os(macOS)
 import AppKit
@@ -210,11 +211,33 @@ struct FolderThumb: View {
     }
 }
 
-/// An image file read off the main thread.
+@MainActor
+private enum FileThumbnailCache {
+    private static let cache: NSCache<NSURL, CGImage> = {
+        let cache = NSCache<NSURL, CGImage>()
+        cache.countLimit = 256
+        cache.totalCostLimit = 32 * 1024 * 1024
+        return cache
+    }()
+
+    static func image(for url: URL) -> CGImage? {
+        cache.object(forKey: url as NSURL)
+    }
+
+    static func store(_ image: CGImage, for url: URL) {
+        cache.setObject(image, forKey: url as NSURL, cost: image.bytesPerRow * image.height)
+    }
+}
+
+/// An image file decoded off the main thread and kept in a bounded memory cache.
 private struct FileThumbnail<Placeholder: View>: View {
     let url: URL
     @ViewBuilder let placeholder: () -> Placeholder
-    @State private var image: CGImage?
+    @State private var loaded: (url: URL, image: CGImage)?
+
+    private var image: CGImage? {
+        FileThumbnailCache.image(for: url) ?? (loaded?.url == url ? loaded?.image : nil)
+    }
 
     var body: some View {
         ZStack {
@@ -224,17 +247,28 @@ private struct FileThumbnail<Placeholder: View>: View {
                 placeholder()
             }
         }
-        .task(id: url) { image = await readThumbnail(url) }
+        .task(id: url) {
+            guard FileThumbnailCache.image(for: url) == nil else { return }
+            if let decoded = await readThumbnail(url) {
+                FileThumbnailCache.store(decoded, for: url)
+                loaded = (url, decoded)
+            }
+        }
     }
 }
 
 @concurrent
-private nonisolated func readThumbnail(_ url: URL) async -> CGImage? {
-    #if os(macOS)
-    return NSImage(contentsOf: url)?.cgImage(forProposedRect: nil, context: nil, hints: nil)
-    #else
-    return UIImage(contentsOfFile: url.path)?.cgImage
-    #endif
+private nonisolated func readThumbnail(_ url: URL, maxPixelSize: Int = 540) async -> CGImage? {
+    let sourceOptions = [kCGImageSourceShouldCache: false] as CFDictionary
+    guard let source = CGImageSourceCreateWithURL(url as CFURL, sourceOptions) else { return nil }
+    let options = [
+        kCGImageSourceCreateThumbnailFromImageAlways: true,
+        kCGImageSourceCreateThumbnailWithTransform: true,
+        kCGImageSourceShouldCacheImmediately: true,
+        kCGImageSourceThumbnailMaxPixelSize: maxPixelSize,
+    ] as CFDictionary
+    guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options) else { return nil }
+    return ArtworkDecoding.drawable(image)
 }
 
 struct ProgressLine: View {
@@ -242,11 +276,10 @@ struct ProgressLine: View {
     let palette: VeloxPalette
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Color.white.opacity(0.24)
-                palette.lamp.frame(width: proxy.size.width * fraction)
-            }
+        ZStack(alignment: .leading) {
+            Color.white.opacity(0.24)
+            palette.lamp
+                .scaleEffect(x: min(1, max(0, fraction)), y: 1, anchor: .leading)
         }
         .frame(height: 3)
     }

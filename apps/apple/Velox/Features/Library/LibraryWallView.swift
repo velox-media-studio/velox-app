@@ -1,11 +1,11 @@
 import SwiftUI
 
-/// The wall. Only the posters in `range` exist; the rest of the height is
+/// The wall. Only the posters in `scroll.visibleRange` exist; the rest of the height is
 /// empty space, so thousands of titles cost no more than a screenful.
 struct LibraryWallView: View {
     let store: LibraryBrowseStore
     let layout: WallLayout
-    let range: Range<Int>
+    let scroll: LibraryScrollModel
     let showsCaption: Bool
     let text: LibraryText
     let palette: VeloxPalette
@@ -18,7 +18,7 @@ struct LibraryWallView: View {
             .frame(maxWidth: .infinity)
             .overlay(alignment: .topLeading) {
                 ZStack(alignment: .topLeading) {
-                    ForEach(range.clamped(to: 0..<total), id: \.self) { slot in
+                    ForEach(scroll.visibleRange.clamped(to: 0..<total), id: \.self) { slot in
                         let origin = layout.origin(of: slot)
                         cell(slot)
                             .frame(width: layout.width, height: layout.rowStride - layout.spacingY, alignment: .top)
@@ -35,6 +35,7 @@ struct LibraryWallView: View {
                 item: item, layout: layout, showsCaption: showsCaption, sort: store.query.sort,
                 text: text, palette: palette, namespace: namespace
             )
+            .equatable()
             .accessibilitySortPriority(Double(-slot))
         } else {
             PosterPlaceholder(palette: palette, width: layout.width)
@@ -47,7 +48,7 @@ struct LibraryWallView: View {
     }
 }
 
-struct LibraryPosterCell: View {
+struct LibraryPosterCell: View, Equatable {
     let item: WallItem
     let layout: WallLayout
     let showsCaption: Bool
@@ -58,6 +59,18 @@ struct LibraryPosterCell: View {
 
     @ScaledMetric(relativeTo: .body) private var titleSize: CGFloat = 15
     @ScaledMetric(relativeTo: .footnote) private var yearSize: CGFloat = 13
+
+    nonisolated static func == (lhs: Self, rhs: Self) -> Bool {
+        MainActor.assumeIsolated {
+            lhs.item == rhs.item
+                && lhs.layout == rhs.layout
+                && lhs.showsCaption == rhs.showsCaption
+                && lhs.sort == rhs.sort
+                && lhs.text.locale == rhs.text.locale
+                && lhs.palette.isLight == rhs.palette.isLight
+                && lhs.namespace == rhs.namespace
+        }
+    }
 
     var body: some View {
         NavigationLink(value: LibraryView.route(item.key)) {
