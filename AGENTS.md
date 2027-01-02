@@ -5,3 +5,6 @@
 - Add a report there, in the same pull request, when a symptom is fixed twice, a check passed without checking, work or data was lost, or finding the cause took long.
 - GitHub does not run the Xcode tests or build Release. After changing `apps/apple`, run `scripts/check-apple.sh` on a Mac.
 - A change to the layout of `crates/` or `apps/` also updates `docs/architecture.html` and both READMEs. `scripts/check-docs.py` checks this.
+- Do the hard, right thing: refuse workarounds, confront root causes directly, and treat caches, timeouts, limits, and caps as crutches until the underlying code is fast enough.
+- Push hot paths and scale toward hardware limits (bandwidth, CPU cycles, cores, frame time): never settle for the first working version, measure every iteration, and keep only verified wins. Keep cold bug fixes simple.
+

@@ -370,6 +370,9 @@ pub(super) fn match_season_word(work: &str) -> Option<NumberingHit> {
 }
 
 pub(super) fn match_n_of_m(work: &str) -> Option<NumberingHit> {
+    if !contains_ascii_ci(work, "of") {
+        return None;
+    }
     static RE_NM: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &RE_NM,
@@ -397,6 +400,12 @@ pub(super) fn match_n_of_m(work: &str) -> Option<NumberingHit> {
 }
 
 pub(super) fn match_range_label(work: &str) -> Option<NumberingHit> {
+    if !work.bytes().any(|b| matches!(b, b'-' | b'~' | 0xE2)) {
+        return None;
+    }
+    if work.is_ascii() && !work.contains("END") && !work.contains("FIN") {
+        return None;
+    }
     static RE_RANGE_LABEL: OnceLock<Regex> = OnceLock::new();
     let re = re_cell(
         &RE_RANGE_LABEL,
@@ -446,6 +455,9 @@ pub(super) fn match_chinese_numbering_default(work: &str) -> Option<NumberingHit
 }
 
 pub(super) fn match_chinese_numbering(work: &str, allow_direct_cjk: bool) -> Option<NumberingHit> {
+    if work.is_ascii() {
+        return None;
+    }
     static RE_RANGE: OnceLock<Regex> = OnceLock::new();
     static RE_BOTH: OnceLock<Regex> = OnceLock::new();
     static RE_SEASON_EP: OnceLock<Regex> = OnceLock::new();

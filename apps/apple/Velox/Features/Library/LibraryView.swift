@@ -20,7 +20,6 @@ struct LibraryView: View {
     @State private var scroll = LibraryScrollModel()
     @State private var position = ScrollPosition()
     @State private var toast: ToastMessage?
-    @State private var range: Range<Int> = 0..<0
     @State private var menu: LibraryMenu?
     @State private var layout: WallLayout?
     @State private var leftAt: CGFloat?
@@ -409,7 +408,7 @@ struct LibraryView: View {
             let waiting = store.isScanning ? placeholders(metrics, filled: total ?? 0) : 0
             ZStack(alignment: .topLeading) {
                 LibraryWallView(
-                    store: store, layout: layout, range: range, showsCaption: showsCaption,
+                    store: store, layout: layout, scroll: scroll, showsCaption: showsCaption,
                     text: text, palette: palette, namespace: namespace
                 )
                 if waiting > 0 {
@@ -448,8 +447,8 @@ struct LibraryView: View {
         let total = store.total ?? 0
         let into = scroll.offset - scroll.wallTop
         let next = layout.visible(offset: into, viewport: scroll.viewport, count: total)
-        if next != range {
-            range = next
+        if next != scroll.visibleRange {
+            scroll.visibleRange = next
         }
         store.show(next)
 

@@ -25,7 +25,7 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
     let found = Mentions::of(stem);
     // A rate written onto the size, as in "4K60", hides both.
     static GLUED: OnceLock<Regex> = OnceLock::new();
-    let stem = &*if found.size {
+    let stem = &*if found.size && has_glued_size_rate(stem) {
         re_cell(&GLUED, r"(?i)(8k|4k|2160p|1080p|720p)(48|50|60|120)").replace_all(stem, "$1 $2")
     } else {
         stem.into()
@@ -66,31 +66,16 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
         })
         .max();
 
-    static CHANNELS: OnceLock<Regex> = OnceLock::new();
     let channels = found
         .channels
-        .then(|| {
-            re_cell(&CHANNELS, r"(?:^|[^0-9])([567])\.1(?:ch)?(?:$|[^0-9])")
-                .captures_iter(stem)
-                .filter_map(|found| found[1].parse::<u32>().ok())
-                .max()
-        })
+        .then(|| parse_channels_from_name(stem))
         .flatten()
         .map(|front| front + 1);
 
-    static FPS: OnceLock<Regex> = OnceLock::new();
     let frame_rate_milli = found
         .rate
-        .then(|| {
-            re_cell(
-                &FPS,
-                r"(?i)(?:^|[^A-Za-z0-9])(48|50|59\.94|60|119\.88|120)[ ._-]?fps(?:$|[^A-Za-z0-9])",
-            )
-            .captures(stem)
-        })
-        .flatten()
-        .and_then(|found| found[1].parse::<f64>().ok())
-        .map(|fps| (fps * 1000.0).round() as u32);
+        .then(|| parse_fps_milli_from_name(stem))
+        .flatten();
 
     QualityFacts {
         width,
@@ -101,6 +86,82 @@ pub fn quality_from_name(file_name: &str) -> QualityFacts {
         audio_channels: channels,
         frame_rate_milli,
     }
+}
+
+fn has_glued_size_rate(stem: &str) -> bool {
+    let bytes = stem.as_bytes();
+    for i in 0..bytes.len().saturating_sub(2) {
+        let b = bytes[i].to_ascii_lowercase();
+        if (b == b'k' || b == b'p') && matches!(bytes[i + 1], b'1' | b'4' | b'5' | b'6') {
+            return true;
+        }
+    }
+    false
+}
+
+fn parse_channels_from_name(stem: &str) -> Option<u32> {
+    let bytes = stem.as_bytes();
+    let mut best: Option<u32> = None;
+    let mut i = 0;
+    while i + 2 < bytes.len() {
+        if matches!(bytes[i], b'5' | b'6' | b'7') && bytes[i + 1] == b'.' && bytes[i + 2] == b'1' {
+            let before_ok = i == 0 || !bytes[i - 1].is_ascii_digit();
+            let mut after = i + 3;
+            if after + 2 <= bytes.len() && bytes[after] == b'c' && bytes[after + 1] == b'h' {
+                after += 2;
+            }
+            let after_ok = after == bytes.len() || !bytes[after].is_ascii_digit();
+            if before_ok && after_ok {
+                let front = (bytes[i] - b'0') as u32;
+                best = Some(best.map_or(front, |prev| prev.max(front)));
+            }
+        }
+        i += 1;
+    }
+    best
+}
+
+fn parse_fps_milli_from_name(stem: &str) -> Option<u32> {
+    let bytes = stem.as_bytes();
+    let mut i = 0;
+    while i + 3 <= bytes.len() {
+        if bytes[i].eq_ignore_ascii_case(&b'f')
+            && bytes[i + 1].eq_ignore_ascii_case(&b'p')
+            && bytes[i + 2].eq_ignore_ascii_case(&b's')
+        {
+            let after_ok = i + 3 == bytes.len() || !bytes[i + 3].is_ascii_alphanumeric();
+            if after_ok && i > 0 {
+                let num_end = if matches!(bytes[i - 1], b' ' | b'.' | b'_' | b'-') {
+                    i - 1
+                } else {
+                    i
+                };
+                for &(lit, milli) in &[
+                    (b"119.88".as_slice(), 119_880u32),
+                    (b"59.94".as_slice(), 59_940u32),
+                    (b"120".as_slice(), 120_000u32),
+                    (b"48".as_slice(), 48_000u32),
+                    (b"50".as_slice(), 50_000u32),
+                    (b"60".as_slice(), 60_000u32),
+                ] {
+                    if num_end >= lit.len() && &bytes[num_end - lit.len()..num_end] == lit {
+                        let start = num_end - lit.len();
+                        let before_ok = start == 0 || !bytes[start - 1].is_ascii_alphanumeric();
+                        if before_ok {
+                            return Some(milli);
+                        }
+                    }
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+#[inline]
+fn starts_with_ascii_ci(haystack: &[u8], needle: &[u8]) -> bool {
+    haystack.len() >= needle.len() && haystack[..needle.len()].eq_ignore_ascii_case(needle)
 }
 
 /// Which patterns a name could match, found in one pass. They cost far more
@@ -117,33 +178,97 @@ struct Mentions {
 
 impl Mentions {
     fn of(stem: &str) -> Self {
-        let lower = stem.to_ascii_lowercase();
         let mut found = Self::default();
-        let mut rest = lower.as_bytes();
+        let mut rest = stem.as_bytes();
         while !rest.is_empty() {
-            match rest {
-                [b'4', b'3', b'2', b'0', ..]
-                | [b'2', b'1', b'6', b'0', ..]
-                | [b'1', b'4', b'4', b'0', ..]
-                | [b'1', b'0', b'8', b'0', ..]
-                | [b'7', b'2', b'0', ..]
-                | [b'5', b'7', b'6', ..]
-                | [b'4', b'8', b'0', ..]
-                | [b'3', b'6', b'0', ..]
-                | [b'4' | b'8', b'k', ..]
-                | [b'u', b'h', b'd', ..] => found.size = true,
-                [b'h', b'd', b'r', ..]
-                | [b'h', b'l', b'g', ..]
-                | [b'd', b'v', ..]
-                | [b'd', b'o', b'v', b'i', ..]
-                | [b'd', b'o', b'l', b'b', b'y', ..] => found.range = true,
-                _ if rest.starts_with("杜比视界".as_bytes()) => found.range = true,
-                _ if rest.starts_with("全景声".as_bytes()) => found.sound = true,
-                [b'a', b't', b'm', b'o', b's', ..]
-                | [b'd', b't', b's', ..]
-                | [b't', b'r', b'u', b'e', b'h', b'd', ..] => found.sound = true,
-                [b'.', b'1', ..] => found.channels = true,
-                [b'f', b'p', b's', ..] => found.rate = true,
+            match rest[0].to_ascii_lowercase() {
+                b'4' => {
+                    if rest.starts_with(b"4320")
+                        || rest.starts_with(b"480")
+                        || starts_with_ascii_ci(rest, b"4k")
+                    {
+                        found.size = true;
+                    }
+                }
+                b'2' => {
+                    if rest.starts_with(b"2160") {
+                        found.size = true;
+                    }
+                }
+                b'1' => {
+                    if rest.starts_with(b"1440") || rest.starts_with(b"1080") {
+                        found.size = true;
+                    }
+                }
+                b'7' => {
+                    if rest.starts_with(b"720") {
+                        found.size = true;
+                    }
+                }
+                b'5' => {
+                    if rest.starts_with(b"576") {
+                        found.size = true;
+                    }
+                }
+                b'3' => {
+                    if rest.starts_with(b"360") {
+                        found.size = true;
+                    }
+                }
+                b'8' => {
+                    if starts_with_ascii_ci(rest, b"8k") {
+                        found.size = true;
+                    }
+                }
+                b'u' => {
+                    if starts_with_ascii_ci(rest, b"uhd") {
+                        found.size = true;
+                    }
+                }
+                b'h' => {
+                    if starts_with_ascii_ci(rest, b"hdr") || starts_with_ascii_ci(rest, b"hlg") {
+                        found.range = true;
+                    }
+                }
+                b'd' => {
+                    if starts_with_ascii_ci(rest, b"dv")
+                        || starts_with_ascii_ci(rest, b"dovi")
+                        || starts_with_ascii_ci(rest, b"dolby")
+                    {
+                        found.range = true;
+                    }
+                    if starts_with_ascii_ci(rest, b"dts") {
+                        found.sound = true;
+                    }
+                }
+                b'a' => {
+                    if starts_with_ascii_ci(rest, b"atmos") {
+                        found.sound = true;
+                    }
+                }
+                b't' => {
+                    if starts_with_ascii_ci(rest, b"truehd") {
+                        found.sound = true;
+                    }
+                }
+                b'.' => {
+                    if rest.get(1) == Some(&b'1') {
+                        found.channels = true;
+                    }
+                }
+                b'f' => {
+                    if starts_with_ascii_ci(rest, b"fps") {
+                        found.rate = true;
+                    }
+                }
+                0xE6 => {
+                    if rest.starts_with("杜比视界".as_bytes()) {
+                        found.range = true;
+                    }
+                }
+                0xE5 if rest.starts_with("全景声".as_bytes()) => {
+                    found.sound = true;
+                }
                 _ => {}
             }
             rest = &rest[1..];

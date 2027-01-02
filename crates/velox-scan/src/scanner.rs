@@ -8,7 +8,7 @@ use crate::types::{
     normalize_scope, ScanError, ScanFailureInfo, ScanFailureKind, ScanOptions, ScanOutcome,
     ScanProgress, ScanReport, ScanStage, UnreadableFolder, UnsupportedEntry, UnsupportedKind,
 };
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::future::pending;
 use std::sync::Arc;
 use std::time::Instant;
@@ -19,7 +19,10 @@ use velox_model::library::{
     ConfirmedMove, FolderAttachment, FolderKind, LibraryFolderRule, ScannedFile, SourceKind,
 };
 use velox_protocol::{DirEntry, EntryKind, FileSystem, ProtocolError};
-use velox_storage::{DiscardResult, FinishScanOptions, StorageError, VeloxDatabase};
+use velox_storage::{
+    DiscardResult, FastHashMap, FastHashSet, FinishScanOptions, ScanSnapshot, SnapshotMatch,
+    StorageError, VeloxDatabase,
+};
 
 enum FolderEvent {
     Batch {
@@ -65,11 +68,21 @@ enum FileStatOutcome {
 
 #[derive(Default)]
 struct FolderState {
-    emitted_paths: HashSet<String>,
-    seen_dirs: HashSet<String>,
+    emitted_paths: FastHashSet<String>,
+    seen_dirs: FastHashSet<String>,
     attachments: Vec<FolderAttachment>,
-    aria2_bases: HashSet<String>,
+    aria2_bases: FastHashSet<String>,
     bdmv_candidates: Vec<ScannedFile>,
+}
+
+impl FolderState {
+    fn clear(&mut self) {
+        self.emitted_paths.clear();
+        self.seen_dirs.clear();
+        self.attachments.clear();
+        self.aria2_bases.clear();
+        self.bdmv_candidates.clear();
+    }
 }
 
 type FolderCallback = std::sync::Mutex<Box<dyn FnMut(String) + Send>>;
@@ -81,10 +94,14 @@ struct Scanner {
     scope: String,
     options: ScanOptions,
     folder_events: Option<FolderCallback>,
+    pending_folder_events: Vec<String>,
     cancel: CancellationToken,
     job_token: CancellationToken,
     scan_id: Option<u64>,
     rules: Vec<LibraryFolderRule>,
+    use_snapshot: bool,
+    existing: ScanSnapshot,
+    scratch_state: FolderState,
     emitter: ProgressEmitter,
     started: Instant,
     initial_folder: String,
@@ -92,10 +109,10 @@ struct Scanner {
     pending_folders: VecDeque<String>,
     deferred_symlinks: BTreeSet<String>,
     active_folders: Vec<String>,
-    active_handles: HashMap<String, AbortHandle>,
-    active_states: HashMap<String, FolderState>,
-    visited_identity: HashSet<String>,
-    queued_paths: HashSet<String>,
+    active_handles: FastHashMap<String, AbortHandle>,
+    active_states: FastHashMap<String, FolderState>,
+    visited_identity: FastHashSet<String>,
+    queued_paths: FastHashSet<String>,
     pending_files: Vec<ScannedFile>,
     pending_since: Option<Instant>,
     late_suppressed: Vec<String>,
@@ -105,8 +122,8 @@ struct Scanner {
     videos_found: u64,
     skipped: u64,
     folders_scanned: u64,
-    listed_folders: HashSet<String>,
-    listed_children: HashMap<String, HashSet<String>>,
+    listed_folders: FastHashSet<String>,
+    listed_children: FastHashMap<String, FastHashSet<String>>,
     scanned_folders: Vec<String>,
     unreadable: Vec<UnreadableFolder>,
     unsupported: Vec<UnsupportedEntry>,
@@ -278,14 +295,7 @@ async fn run_folder_task(
                         }
                         Some(Err(err)) => break err,
                         None => {
-                            let _ = send_event(
-                                &tx,
-                                &token,
-                                FolderEvent::Complete {
-                                    folder: folder.clone(),
-                                },
-                            )
-                            .await;
+                            let _ = send_event(&tx, &token, FolderEvent::Complete { folder }).await;
                             return;
                         }
                     }
@@ -360,6 +370,17 @@ pub(crate) async fn scan_source_impl(
         .map_err(|err| ScanError::TaskFailed(err.to_string()))?
         .map_err(|err| ScanError::Storage(err.to_string()))?;
 
+    let use_snapshot = scope.is_empty();
+    let existing = if use_snapshot {
+        let db_for_snapshot = Arc::clone(&db);
+        tokio::task::spawn_blocking(move || db_for_snapshot.load_scan_snapshot(source_id, ""))
+            .await
+            .map_err(|err| ScanError::TaskFailed(err.to_string()))?
+            .map_err(|err| ScanError::Storage(err.to_string()))?
+    } else {
+        ScanSnapshot::default()
+    };
+
     let sink = ProgressSink::new(Box::new(progress));
     let emitter = ProgressEmitter::new(sink);
     let job_token = cancel.child_token();
@@ -371,10 +392,14 @@ pub(crate) async fn scan_source_impl(
         scope,
         options,
         folder_events: folder_events.map(std::sync::Mutex::new),
+        pending_folder_events: Vec::new(),
         cancel,
         job_token,
         scan_id: None,
         rules,
+        use_snapshot,
+        existing,
+        scratch_state: FolderState::default(),
         emitter,
         started,
         initial_folder: initial_folder.clone(),
@@ -382,10 +407,10 @@ pub(crate) async fn scan_source_impl(
         pending_folders: VecDeque::from([initial_folder]),
         deferred_symlinks: BTreeSet::new(),
         active_folders: Vec::new(),
-        active_handles: HashMap::new(),
-        active_states: HashMap::new(),
-        visited_identity: HashSet::new(),
-        queued_paths: HashSet::new(),
+        active_handles: FastHashMap::default(),
+        active_states: FastHashMap::default(),
+        visited_identity: FastHashSet::default(),
+        queued_paths: FastHashSet::default(),
         pending_files: Vec::new(),
         pending_since: None,
         late_suppressed: Vec::new(),
@@ -395,8 +420,8 @@ pub(crate) async fn scan_source_impl(
         videos_found: 0,
         skipped: 0,
         folders_scanned: 0,
-        listed_folders: HashSet::new(),
-        listed_children: HashMap::new(),
+        listed_folders: FastHashSet::default(),
+        listed_children: FastHashMap::default(),
         scanned_folders: Vec::new(),
         unreadable: Vec::new(),
         unsupported: Vec::new(),
@@ -414,18 +439,11 @@ pub(crate) async fn scan_source_impl(
     scanner.run().await
 }
 
-struct AbortOnDrop(Option<AbortHandle>);
-
-impl Drop for AbortOnDrop {
-    fn drop(&mut self) {
-        if let Some(handle) = self.0.take() {
-            handle.abort();
-        }
-    }
-}
-
 impl Scanner {
     fn emit(&mut self, stage: ScanStage, force: bool) {
+        if !force && !self.emitter.time_until_next_slot().is_zero() {
+            return;
+        }
         let progress = ScanProgress {
             stage,
             folders_scanned: self.folders_scanned,
@@ -665,37 +683,33 @@ impl Scanner {
                 break;
             };
             self.active_folders.push(folder.clone());
-            self.active_states.entry(folder.clone()).or_default();
             let fs = Arc::clone(&self.fs);
             let task_folder = folder.clone();
             let options = self.options.clone();
             let token = self.job_token.clone();
-            let inner_token = token.clone();
             let tx_task = tx.clone();
             let handle = tokio::spawn(async move {
-                let inner = tokio::spawn(run_folder_task(
-                    fs,
-                    task_folder.clone(),
-                    options,
-                    inner_token,
-                    tx_task.clone(),
-                ));
-                let _guard = AbortOnDrop(Some(inner.abort_handle()));
-                tokio::select! {
-                    _ = token.cancelled() => {}
-                    result = inner => {
-                        if result.is_err() && !token.is_cancelled() {
-                            let _ = send_event(
-                                &tx_task,
-                                &token,
-                                FolderEvent::Panicked {
-                                    folder: task_folder,
-                                },
-                            )
-                            .await;
+                struct PanicGuard {
+                    folder: Option<String>,
+                    token: CancellationToken,
+                    tx: mpsc::Sender<FolderEvent>,
+                }
+                impl Drop for PanicGuard {
+                    fn drop(&mut self) {
+                        if std::thread::panicking() && !self.token.is_cancelled() {
+                            if let Some(folder) = self.folder.take() {
+                                let _ = self.tx.try_send(FolderEvent::Panicked { folder });
+                            }
                         }
                     }
                 }
+                let mut guard = PanicGuard {
+                    folder: Some(task_folder.clone()),
+                    token: token.clone(),
+                    tx: tx_task.clone(),
+                };
+                run_folder_task(fs, task_folder, options, token, tx_task).await;
+                guard.folder = None;
             });
             self.active_handles.insert(folder, handle.abort_handle());
             drop(handle);
@@ -722,21 +736,37 @@ impl Scanner {
         folder: &str,
         entries: Vec<DirEntry>,
     ) -> Result<Control, ScanError> {
+        let mut state = match self.active_states.remove(folder) {
+            Some(existing_state) => existing_state,
+            None => {
+                let mut reused = std::mem::take(&mut self.scratch_state);
+                reused.clear();
+                reused
+            }
+        };
+        let outcome = self.process_batch(folder, entries, &mut state).await?;
+        self.active_states.insert(folder.to_string(), state);
+        Ok(outcome)
+    }
+
+    async fn process_batch(
+        &mut self,
+        folder: &str,
+        entries: Vec<DirEntry>,
+        state: &mut FolderState,
+    ) -> Result<Control, ScanError> {
         let current_included = effective_rule(&self.rules, folder).included;
         let bdmv_folder = is_bdmv_folder(folder);
         let bdmv_stream = is_bdmv_stream_folder(folder);
+        let mut outcome = Control::Continue;
         for entry in entries {
-            {
-                let state = self.active_states.entry(folder.to_string()).or_default();
-                if !state.emitted_paths.insert(entry.path.clone()) {
-                    continue;
-                }
-                if entry.kind == EntryKind::Directory {
-                    state.seen_dirs.insert(entry.path.clone());
-                }
+            if !state.emitted_paths.is_empty() && state.emitted_paths.contains(&entry.path) {
+                continue;
             }
             match entry.kind {
                 EntryKind::Directory => {
+                    state.emitted_paths.insert(entry.path.clone());
+                    state.seen_dirs.insert(entry.path.clone());
                     if bdmv_stream {
                         self.skipped += 1;
                         continue;
@@ -746,38 +776,52 @@ impl Scanner {
                 }
                 EntryKind::File => {
                     if entry.name.starts_with('.') {
+                        state.emitted_paths.insert(entry.path);
                         self.skipped += 1;
                         continue;
                     }
                     if !current_included && !bdmv_stream {
+                        state.emitted_paths.insert(entry.path);
                         self.skipped += 1;
                         continue;
                     }
                     if bdmv_folder {
+                        state.emitted_paths.insert(entry.path);
                         self.skipped += 1;
                         continue;
                     }
                     if bdmv_stream {
-                        self.handle_bdmv_stream_file(folder, &entry);
+                        state.emitted_paths.insert(entry.path.clone());
+                        self.handle_bdmv_stream_file(state, &entry);
                     } else {
-                        match self.handle_file_entry(folder, &entry).await? {
+                        match self
+                            .handle_file_entry(state, entry, current_included)
+                            .await?
+                        {
                             Control::Continue => {}
-                            other => return Ok(other),
+                            other => {
+                                outcome = other;
+                                break;
+                            }
                         }
                     }
                 }
                 EntryKind::Other => {
+                    state.emitted_paths.insert(entry.path);
                     self.skipped += 1;
                 }
             }
             if self.pending_files.len() >= self.options.batch_max_files {
                 match self.flush_files().await? {
                     Control::Continue => {}
-                    other => return Ok(other),
+                    other => {
+                        outcome = other;
+                        break;
+                    }
                 }
             }
         }
-        Ok(Control::Continue)
+        Ok(outcome)
     }
 
     async fn handle_directory_entry(
@@ -839,10 +883,9 @@ impl Scanner {
         Ok(())
     }
 
-    fn handle_bdmv_stream_file(&mut self, folder: &str, entry: &DirEntry) {
+    fn handle_bdmv_stream_file(&mut self, state: &mut FolderState, entry: &DirEntry) {
         if is_aria2_name(&entry.name) {
             let base = strip_aria2(&entry.path);
-            let state = self.active_states.entry(folder.to_string()).or_default();
             state.aria2_bases.insert(base);
             self.skipped += 1;
             return;
@@ -865,34 +908,37 @@ impl Scanner {
             modified_at_epoch_sec: epoch_sec_from_modified(entry.modified),
             etag: entry.etag.clone(),
         };
-        let state = self.active_states.entry(folder.to_string()).or_default();
         state.bdmv_candidates.push(scanned);
     }
 
     async fn handle_file_entry(
         &mut self,
-        folder: &str,
-        entry: &DirEntry,
+        state: &mut FolderState,
+        entry: DirEntry,
+        included: bool,
     ) -> Result<Control, ScanError> {
         if is_iso_name(&entry.name) {
             self.unsupported.push(UnsupportedEntry {
                 path: entry.path.clone(),
                 kind: UnsupportedKind::Iso,
             });
+            state.emitted_paths.insert(entry.path);
             self.skipped += 1;
             return Ok(Control::Continue);
         }
         if is_incomplete_extension(&entry.name) {
+            state.emitted_paths.insert(entry.path);
             self.skipped += 1;
             return Ok(Control::Continue);
         }
         if is_aria2_name(&entry.name) {
             let base = strip_aria2(&entry.path);
-            {
-                let state = self.active_states.entry(folder.to_string()).or_default();
-                state.aria2_bases.insert(base.clone());
-            }
-            if let Some(index) = self
+            state.emitted_paths.insert(entry.path);
+            state.aria2_bases.insert(base.clone());
+            if self.use_snapshot && self.existing.unmatch_unchanged(&base) {
+                self.totals_unchanged = self.totals_unchanged.saturating_sub(1);
+                self.videos_found = self.videos_found.saturating_sub(1);
+            } else if let Some(index) = self
                 .pending_files
                 .iter()
                 .position(|item| item.locator == base)
@@ -905,27 +951,46 @@ impl Scanner {
             self.skipped += 1;
             return Ok(Control::Continue);
         }
-        if is_video_entry(entry) {
+        if is_video_entry(&entry) {
             let Some(size) = entry.size else {
+                state.emitted_paths.insert(entry.path);
                 self.skipped += 1;
                 return Ok(Control::Continue);
             };
             if size == 0 || size < self.options.min_video_bytes {
+                state.emitted_paths.insert(entry.path);
                 self.skipped += 1;
                 return Ok(Control::Continue);
             }
-            {
-                let state = self.active_states.entry(folder.to_string()).or_default();
-                if state.aria2_bases.contains(&entry.path) {
-                    self.skipped += 1;
-                    return Ok(Control::Continue);
+            if !state.aria2_bases.is_empty() && state.aria2_bases.contains(&entry.path) {
+                state.emitted_paths.insert(entry.path);
+                self.skipped += 1;
+                return Ok(Control::Continue);
+            }
+            let modified = epoch_sec_from_modified(entry.modified);
+            if self.use_snapshot {
+                match self.existing.match_file(
+                    &entry.path,
+                    size,
+                    modified,
+                    entry.etag.as_deref(),
+                    included,
+                ) {
+                    SnapshotMatch::Duplicate => return Ok(Control::Continue),
+                    SnapshotMatch::Unchanged => {
+                        self.totals_unchanged += 1;
+                        self.videos_found += 1;
+                        return Ok(Control::Continue);
+                    }
+                    SnapshotMatch::NeedsWrite => {}
                 }
             }
+            state.emitted_paths.insert(entry.path.clone());
             self.pending_files.push(ScannedFile {
-                locator: entry.path.clone(),
+                locator: entry.path,
                 size_bytes: size,
-                modified_at_epoch_sec: epoch_sec_from_modified(entry.modified),
-                etag: entry.etag.clone(),
+                modified_at_epoch_sec: modified,
+                etag: entry.etag,
             });
             if self.pending_since.is_none() {
                 self.pending_since = Some(Instant::now());
@@ -935,30 +1000,48 @@ impl Scanner {
         }
         if let Some(kind) = attachment_kind(&entry.name) {
             let Some(size) = entry.size else {
+                state.emitted_paths.insert(entry.path);
                 self.skipped += 1;
                 return Ok(Control::Continue);
             };
             if size == 0 {
+                state.emitted_paths.insert(entry.path);
                 self.skipped += 1;
                 return Ok(Control::Continue);
             }
-            let state = self.active_states.entry(folder.to_string()).or_default();
+            state.emitted_paths.insert(entry.path);
             state.attachments.push(FolderAttachment {
-                name: entry.name.clone(),
+                name: entry.name,
                 kind,
                 size_bytes: size,
                 modified_at_epoch_sec: epoch_sec_from_modified(entry.modified),
-                etag: entry.etag.clone(),
+                etag: entry.etag,
             });
             return Ok(Control::Continue);
         }
+        state.emitted_paths.insert(entry.path);
         self.skipped += 1;
         Ok(Control::Continue)
+    }
+
+    fn emit_pending_folder_events(&mut self) {
+        if self.pending_folder_events.is_empty() {
+            return;
+        }
+        let folders = std::mem::take(&mut self.pending_folder_events);
+        if let Some(callback) = self.folder_events.as_ref() {
+            if let Ok(mut callback) = callback.lock() {
+                for folder in folders {
+                    (*callback)(folder);
+                }
+            }
+        }
     }
 
     async fn flush_files(&mut self) -> Result<Control, ScanError> {
         if self.pending_files.is_empty() {
             self.pending_since = None;
+            self.emit_pending_folder_events();
             return Ok(Control::Continue);
         }
         let batch = std::mem::take(&mut self.pending_files);
@@ -976,6 +1059,7 @@ impl Scanner {
                 self.totals_changed += result.changed_file_ids.len() as u64;
                 self.totals_unchanged += result.unchanged_file_ids.len() as u64;
                 self.skipped += result.skipped.len() as u64;
+                self.emit_pending_folder_events();
                 self.emit(ScanStage::Scanning, false);
                 Ok(Control::Continue)
             }
@@ -991,15 +1075,25 @@ impl Scanner {
     }
 
     async fn handle_complete(&mut self, folder: String) -> Result<Control, ScanError> {
+        let mut state = self.active_states.remove(&folder).unwrap_or_default();
+        let result = self.finish_folder_complete(folder, &mut state).await;
+        self.scratch_state = state;
+        result
+    }
+
+    async fn finish_folder_complete(
+        &mut self,
+        folder: String,
+        state: &mut FolderState,
+    ) -> Result<Control, ScanError> {
         self.remove_active(&folder);
         self.consecutive_network_failures = 0;
         if folder == self.initial_folder && self.initial_pending {
             self.initial_pending = false;
         }
-        let state = self.active_states.remove(&folder).unwrap_or_default();
         if is_bdmv_stream_folder(&folder) {
             let mut best: Option<ScannedFile> = None;
-            for candidate in state.bdmv_candidates {
+            for candidate in state.bdmv_candidates.drain(..) {
                 if state.aria2_bases.contains(&candidate.locator) {
                     self.skipped += 1;
                     continue;
@@ -1022,24 +1116,53 @@ impl Scanner {
                 }
             }
             if let Some(best) = best {
-                self.pending_files.push(best);
-                if self.pending_since.is_none() {
-                    self.pending_since = Some(Instant::now());
+                let included =
+                    effective_rule(&self.rules, folder_of_locator(&best.locator)).included;
+                let matched = if self.use_snapshot {
+                    self.existing.match_file(
+                        &best.locator,
+                        best.size_bytes,
+                        best.modified_at_epoch_sec,
+                        best.etag.as_deref(),
+                        included,
+                    )
+                } else {
+                    SnapshotMatch::NeedsWrite
+                };
+                match matched {
+                    SnapshotMatch::Duplicate => {}
+                    SnapshotMatch::Unchanged => {
+                        self.totals_unchanged += 1;
+                        self.videos_found += 1;
+                    }
+                    SnapshotMatch::NeedsWrite => {
+                        self.pending_files.push(best);
+                        if self.pending_since.is_none() {
+                            self.pending_since = Some(Instant::now());
+                        }
+                        self.videos_found += 1;
+                    }
                 }
-                self.videos_found += 1;
             }
         }
-        match self.flush_files().await? {
-            Control::Continue => {}
-            other => return Ok(other),
+        if self.pending_files.len() >= self.options.batch_max_files
+            || (self.folder_events.is_some() && !self.pending_files.is_empty())
+        {
+            match self.flush_files().await? {
+                Control::Continue => {}
+                other => return Ok(other),
+            }
+        }
+        if !state.seen_dirs.is_empty() {
+            self.listed_children
+                .insert(folder.clone(), std::mem::take(&mut state.seen_dirs));
         }
         self.listed_folders.insert(folder.clone());
-        self.listed_children.insert(folder.clone(), state.seen_dirs);
         if !state.attachments.is_empty() {
             let db = Arc::clone(&self.db);
             let source_id = self.source_id;
             let folder_for_write = folder.clone();
-            let attachments = state.attachments;
+            let attachments = std::mem::take(&mut state.attachments);
             let write = tokio::task::spawn_blocking(move || {
                 db.replace_folder_attachments(source_id, &folder_for_write, &attachments)
             })
@@ -1061,9 +1184,15 @@ impl Scanner {
             self.scanned_folders.push(folder.clone());
         }
         self.folders_scanned += 1;
-        if let Some(callback) = self.folder_events.as_ref() {
-            if let Ok(mut callback) = callback.lock() {
-                (*callback)(folder);
+        if self.folder_events.is_some() {
+            if self.pending_files.is_empty() {
+                if let Some(callback) = self.folder_events.as_ref() {
+                    if let Ok(mut callback) = callback.lock() {
+                        (*callback)(folder);
+                    }
+                }
+            } else {
+                self.pending_folder_events.push(folder);
             }
         }
         self.emit(ScanStage::Scanning, false);
@@ -1320,7 +1449,7 @@ impl Scanner {
                 return self
                     .listed_children
                     .get(parent)
-                    .is_some_and(|children| !children.contains(child));
+                    .is_none_or(|children| !children.contains(child));
             }
             if parent.is_empty() {
                 return false;
@@ -1341,6 +1470,11 @@ impl Scanner {
         if self.cancel.is_cancelled() {
             return Ok(Control::UserCancelled);
         }
+        let (unseen_all_ids, unseen_present_ids) = if self.use_snapshot {
+            self.existing.collect_unseen()
+        } else {
+            (Vec::new(), Vec::new())
+        };
         if self.scan_id.is_none() {
             let db = Arc::clone(&self.db);
             let source_id = self.source_id;
@@ -1353,10 +1487,16 @@ impl Scanner {
                 Ok(None) => return Ok(Control::SourceRemoved),
                 Err(err) => return Err(ScanError::Storage(err.to_string())),
             };
+            let no_missing_or_unseen = if self.use_snapshot {
+                unseen_present_ids.is_empty()
+                    && (self.totals_unchanged > 0 || !info.has_files_in_scope)
+            } else {
+                !info.has_files_in_scope
+            };
             let noop = self.source_was_ready
                 && !self.attachments_changed
                 && info.source_ready
-                && !info.has_files_in_scope
+                && no_missing_or_unseen
                 && info.attachment_folders == self.unchanged_attachment_folders
                 && !info.has_in_progress_scan
                 && self.unreadable.is_empty()
@@ -1373,20 +1513,32 @@ impl Scanner {
                 return Ok(Control::SourceRemoved);
             }
         }
-        let db = Arc::clone(&self.db);
         let scan_id = self.scan_id.expect("scan session started");
-        let candidates = tokio::task::spawn_blocking(move || db.find_move_candidates(scan_id))
+        let candidates = if self.totals_new == 0 || (self.use_snapshot && unseen_all_ids.is_empty())
+        {
+            Vec::new()
+        } else {
+            let db = Arc::clone(&self.db);
+            let use_snapshot = self.use_snapshot;
+            let candidates = tokio::task::spawn_blocking(move || {
+                if use_snapshot {
+                    db.find_move_candidates_for_unseen(scan_id, &unseen_all_ids)
+                } else {
+                    db.find_move_candidates(scan_id)
+                }
+            })
             .await
             .map_err(|err| ScanError::TaskFailed(err.to_string()))?;
-        let candidates = match candidates {
-            Ok(list) => list,
-            Err(err @ (StorageError::InvalidState(_) | StorageError::NotFound { .. })) => {
-                if self.source_is_removed().await {
-                    return Ok(Control::SourceRemoved);
+            match candidates {
+                Ok(list) => list,
+                Err(err @ (StorageError::InvalidState(_) | StorageError::NotFound { .. })) => {
+                    if self.source_is_removed().await {
+                        return Ok(Control::SourceRemoved);
+                    }
+                    return Err(ScanError::Storage(err.to_string()));
                 }
-                return Err(ScanError::Storage(err.to_string()));
+                Err(err) => return Err(ScanError::Storage(err.to_string())),
             }
-            Err(err) => return Err(ScanError::Storage(err.to_string())),
         };
         let mut confirmed: Vec<ConfirmedMove> = Vec::new();
         let mut requests: BTreeMap<String, Vec<velox_model::library::MoveCandidate>> =
@@ -1475,17 +1627,21 @@ impl Scanner {
             .map(|item| item.path.clone())
             .collect();
         let scanned_folders = self.scanned_folders.clone();
+        let use_snapshot = self.use_snapshot;
+        let total_seen = self.totals_new + self.totals_changed + self.totals_unchanged;
         let db = Arc::clone(&self.db);
         let finish = tokio::task::spawn_blocking(move || {
-            db.finish_scan_with_options(
-                scan_id,
-                &FinishScanOptions {
-                    allow_empty,
-                    unreadable_folders: unreadable,
-                    moves: confirmed,
-                    scanned_folders: Some(scanned_folders),
-                },
-            )
+            let options = FinishScanOptions {
+                allow_empty,
+                unreadable_folders: unreadable,
+                moves: confirmed,
+                scanned_folders: Some(scanned_folders),
+            };
+            if use_snapshot {
+                db.finish_scan_with_unseen(scan_id, &options, &unseen_present_ids, total_seen)
+            } else {
+                db.finish_scan_with_options(scan_id, &options)
+            }
         })
         .await
         .map_err(|err| ScanError::TaskFailed(err.to_string()))?;

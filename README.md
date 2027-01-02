@@ -81,6 +81,7 @@ The plan is in [docs/ROADMAP.md](docs/ROADMAP.md) (Chinese).
 | [`apps/windows/`](apps/windows/README.md) | WinUI 3 native shell for Windows (D3D11 `SwapChainPanel` HDR composition) |
 | [`apps/linux/`](apps/linux/README.md) | GTK4 + Libadwaita (`gtk4-rs`) native shell for Linux (Wayland HDR subsurface / X11 fallback) |
 | [`apps/harmonyos/`](apps/harmonyos/README.md) | ArkUI / ArkTS native shell for HarmonyOS NEXT (`XComponent` `OHNativeWindow` HDR) |
+| [`apps/cli/`](apps/cli/README.md) | Rust CLI (`velox`) directly over `velox-core`, `velox-session` and `libmpv` for parsing, probing, source management, scanning, library queries and playback |
 | [`design/`](design/README.md) | Single source of truth for cross-platform design tokens (`tokens.json`), UI prototype (`ui.html`), and theme sync script |
 | [`i18n/`](i18n/README.md) | Single source of truth for cross-platform UI translations |
 

@@ -1,7 +1,110 @@
-use super::moves::{apply_confirmed_move, load_move_rows, pair_move_candidates};
+use super::moves::{
+    apply_confirmed_move, load_move_rows, load_move_rows_by_ids, pair_move_candidates,
+};
 use super::*;
 
 impl VeloxDatabase {
+    /// Loads a compact snapshot of existing files in `(source_id, scope)` in
+    /// one sequential scan on the read connection.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn load_scan_snapshot(
+        &self,
+        source_id: u64,
+        scope: &str,
+    ) -> Result<ScanSnapshot, StorageError> {
+        let scope = normalize_folder_path(scope)?;
+        let conn = self.read_conn()?;
+        if scope.is_empty() {
+            let source_count: i64 = conn.query_row(
+                "SELECT COUNT(*) FROM files WHERE source_id = ?1",
+                params![source_id as i64],
+                |row| row.get(0),
+            )?;
+            if source_count <= 0 {
+                return Ok(ScanSnapshot::default());
+            }
+            let total_count: i64 =
+                conn.query_row("SELECT COUNT(*) FROM files", [], |row| row.get(0))?;
+            let mut snapshot = ScanSnapshot::with_capacity(source_count as usize);
+            // When this source holds a substantial share of the table, a single
+            // sequential scan of the table leaf pages avoids millions of random
+            // index->table rowid B-tree lookups that thrash SQLite's page cache.
+            let sql = if source_count.saturating_mul(4) >= total_count {
+                "SELECT id, locator, size_bytes, modified_at_epoch_sec, etag,
+                        missing_since_epoch_sec IS NOT NULL, seen_in_scan != 0, in_library != 0
+                 FROM files NOT INDEXED
+                 WHERE source_id = ?1"
+            } else {
+                "SELECT id, locator, size_bytes, modified_at_epoch_sec, etag,
+                        missing_since_epoch_sec IS NOT NULL, seen_in_scan != 0, in_library != 0
+                 FROM files
+                 WHERE source_id = ?1"
+            };
+            let mut stmt = conn.prepare_cached(sql)?;
+            let mut rows = stmt.query(params![source_id as i64])?;
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                let locator = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+                let size_bytes: i64 = row.get(2)?;
+                let modified_at_epoch_sec: Option<i64> = row.get(3)?;
+                let etag = row
+                    .get_ref(4)?
+                    .as_str_or_null()
+                    .map_err(rusqlite::Error::from)?;
+                let missing: bool = row.get(5)?;
+                let seen_in_scan: bool = row.get(6)?;
+                let in_library: bool = row.get(7)?;
+                snapshot.push(
+                    id as u64,
+                    locator,
+                    size_bytes.max(0) as u64,
+                    modified_at_epoch_sec,
+                    etag,
+                    missing,
+                    seen_in_scan,
+                    in_library,
+                );
+            }
+            Ok(snapshot)
+        } else {
+            let mut snapshot = ScanSnapshot::default();
+            let prefix = format!("{scope}/");
+            let mut stmt = conn.prepare_cached(
+                "SELECT id, locator, size_bytes, modified_at_epoch_sec, etag,
+                        missing_since_epoch_sec IS NOT NULL, seen_in_scan != 0, in_library != 0
+                 FROM files
+                 WHERE source_id = ?1
+                   AND (locator = ?2 OR substr(locator, 1, length(?3)) = ?3)",
+            )?;
+            let mut rows = stmt.query(params![source_id as i64, scope, prefix])?;
+            while let Some(row) = rows.next()? {
+                let id: i64 = row.get(0)?;
+                let locator = row.get_ref(1)?.as_str().map_err(rusqlite::Error::from)?;
+                let size_bytes: i64 = row.get(2)?;
+                let modified_at_epoch_sec: Option<i64> = row.get(3)?;
+                let etag = row
+                    .get_ref(4)?
+                    .as_str_or_null()
+                    .map_err(rusqlite::Error::from)?;
+                let missing: bool = row.get(5)?;
+                let seen_in_scan: bool = row.get(6)?;
+                let in_library: bool = row.get(7)?;
+                snapshot.push(
+                    id as u64,
+                    locator,
+                    size_bytes.max(0) as u64,
+                    modified_at_epoch_sec,
+                    etag,
+                    missing,
+                    seen_in_scan,
+                    in_library,
+                );
+            }
+            Ok(snapshot)
+        }
+    }
+
     /// Reads guard facts for an unchanged attachment-only scan.
     ///
     /// Returns `None` when the source no longer exists. Performs read-only
@@ -186,29 +289,78 @@ impl VeloxDatabase {
         };
         let mut changed_any = false;
 
+        let mut select_existing = tx.prepare_cached(
+            "SELECT id, size_bytes, modified_at_epoch_sec, etag, missing_since_epoch_sec,
+                    seen_in_scan, in_library
+             FROM files WHERE source_id = ?1 AND locator = ?2",
+        )?;
+        let mut update_seen_zero = tx.prepare_cached(
+            "UPDATE files SET
+                folder = ?1,
+                size_bytes = ?2, modified_at_epoch_sec = ?3, etag = ?4,
+                duration_ms = NULL, width = NULL, height = NULL,
+                video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
+                audio_channels = NULL, bit_rate_bps = NULL,
+                has_atmos = 0, probed = 0,
+                frame_rate_milli = NULL, has_hdr10_plus = 0,
+                best_audio = NULL, best_audio_channels = NULL,
+                first_seen_at_epoch_sec = ?5,
+                missing_since_epoch_sec = NULL, seen_in_scan = 1,
+                in_library = ?6
+             WHERE id = ?7",
+        )?;
+        let mut update_changed = tx.prepare_cached(
+            "UPDATE files SET
+                folder = ?1,
+                size_bytes = ?2, modified_at_epoch_sec = ?3, etag = ?4,
+                duration_ms = NULL, width = NULL, height = NULL,
+                video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
+                audio_channels = NULL, bit_rate_bps = NULL, has_atmos = 0,
+                probed = 0, frame_rate_milli = NULL, has_hdr10_plus = 0,
+                best_audio = NULL, best_audio_channels = NULL,
+                missing_since_epoch_sec = NULL, seen_in_scan = 1,
+                in_library = ?5
+             WHERE id = ?6",
+        )?;
+        let mut update_missing = tx.prepare_cached(
+            "UPDATE files SET missing_since_epoch_sec = NULL,
+                seen_in_scan = 1, in_library = ?1, etag = ?2
+             WHERE id = ?3",
+        )?;
+        let mut update_meta = tx.prepare_cached(
+            "UPDATE files SET seen_in_scan = 1, in_library = ?1, etag = ?2
+             WHERE id = ?3",
+        )?;
+        let mut delete_tracks = tx.prepare_cached("DELETE FROM file_tracks WHERE file_id = ?1")?;
+        let mut delete_bars = tx.prepare_cached("DELETE FROM file_bars WHERE file_id = ?1")?;
+        let mut insert_file = tx.prepare_cached(
+            "INSERT INTO files (
+                source_id, locator, folder, size_bytes, modified_at_epoch_sec, etag,
+                first_seen_at_epoch_sec, seen_in_scan, probed, in_library
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 0, ?8)",
+        )?;
+        let mut insert_seen = tx.prepare_cached(
+            "INSERT OR IGNORE INTO scan_seen_files (scan_id, file_id, is_new)
+             VALUES (?1, ?2, ?3)",
+        )?;
+
         for item in valid {
             let mut inserted_new_row = false;
             let folder = folder_of_locator(&item.locator);
             let included = effective_rule_for_path(&rules, folder).included;
             let included_i64 = included as i64;
-            let existing: Option<ExistingFileScanRow> = tx
-                .query_row(
-                    "SELECT id, size_bytes, modified_at_epoch_sec, etag, missing_since_epoch_sec,
-                            seen_in_scan, in_library
-                     FROM files WHERE source_id = ?1 AND locator = ?2",
-                    params![source_id, item.locator],
-                    |row| {
-                        Ok((
-                            row.get(0)?,
-                            row.get(1)?,
-                            row.get(2)?,
-                            row.get(3)?,
-                            row.get(4)?,
-                            row.get(5)?,
-                            row.get(6)?,
-                        ))
-                    },
-                )
+            let existing: Option<ExistingFileScanRow> = select_existing
+                .query_row(params![source_id, item.locator], |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                    ))
+                })
                 .optional()?;
 
             let file_id = if let Some((
@@ -222,32 +374,17 @@ impl VeloxDatabase {
             )) = existing
             {
                 if seen_in_scan == 0 {
-                    tx.execute(
-                        "UPDATE files SET
-                        folder = ?1,
-                        size_bytes = ?2, modified_at_epoch_sec = ?3, etag = ?4,
-                        duration_ms = NULL, width = NULL, height = NULL,
-                        video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
-                        audio_channels = NULL, bit_rate_bps = NULL,
-                        has_atmos = 0, probed = 0,
-                        frame_rate_milli = NULL, has_hdr10_plus = 0,
-                        best_audio = NULL, best_audio_channels = NULL,
-                        first_seen_at_epoch_sec = ?5,
-                        missing_since_epoch_sec = NULL, seen_in_scan = 1,
-                        in_library = ?6
-                     WHERE id = ?7",
-                        params![
-                            folder,
-                            item.size_bytes as i64,
-                            item.modified_at_epoch_sec,
-                            item.etag,
-                            now,
-                            included_i64,
-                            id,
-                        ],
-                    )?;
-                    tx.execute("DELETE FROM file_tracks WHERE file_id = ?1", params![id])?;
-                    tx.execute("DELETE FROM file_bars WHERE file_id = ?1", params![id])?;
+                    update_seen_zero.execute(params![
+                        folder,
+                        item.size_bytes as i64,
+                        item.modified_at_epoch_sec,
+                        item.etag,
+                        now,
+                        included_i64,
+                        id,
+                    ])?;
+                    delete_tracks.execute(params![id])?;
+                    delete_bars.execute(params![id])?;
                     crate::links::recompute_added_for_file(&tx, id as u64)?;
                     result.new_file_ids.push(id as u64);
                     changed_any = true;
@@ -259,49 +396,27 @@ impl VeloxDatabase {
                         || old_modified != item.modified_at_epoch_sec
                         || etag_differs_without_modified;
                     if changed {
-                        tx.execute(
-                            "UPDATE files SET
-                        folder = ?1,
-                        size_bytes = ?2, modified_at_epoch_sec = ?3, etag = ?4,
-                        duration_ms = NULL, width = NULL, height = NULL,
-                        video_codec = NULL, hdr_format = NULL, audio_codec = NULL,
-                        audio_channels = NULL, bit_rate_bps = NULL, has_atmos = 0,
-                        probed = 0, frame_rate_milli = NULL, has_hdr10_plus = 0,
-                        best_audio = NULL, best_audio_channels = NULL,
-                        missing_since_epoch_sec = NULL, seen_in_scan = 1,
-                        in_library = ?5
-                     WHERE id = ?6",
-                            params![
-                                folder,
-                                item.size_bytes as i64,
-                                item.modified_at_epoch_sec,
-                                item.etag,
-                                included_i64,
-                                id,
-                            ],
-                        )?;
-                        tx.execute("DELETE FROM file_tracks WHERE file_id = ?1", params![id])?;
-                        tx.execute("DELETE FROM file_bars WHERE file_id = ?1", params![id])?;
+                        update_changed.execute(params![
+                            folder,
+                            item.size_bytes as i64,
+                            item.modified_at_epoch_sec,
+                            item.etag,
+                            included_i64,
+                            id,
+                        ])?;
+                        delete_tracks.execute(params![id])?;
+                        delete_bars.execute(params![id])?;
                         result.changed_file_ids.push(id as u64);
                         changed_any = true;
                     } else if missing_since.is_some() {
-                        tx.execute(
-                            "UPDATE files SET missing_since_epoch_sec = NULL,
-                            seen_in_scan = 1, in_library = ?1, etag = ?2
-                         WHERE id = ?3",
-                            params![included_i64, item.etag, id],
-                        )?;
+                        update_missing.execute(params![included_i64, item.etag, id])?;
                         result.unchanged_file_ids.push(id as u64);
                         changed_any = true;
                     } else {
                         let etag_changed = old_etag.as_deref() != item.etag.as_deref();
                         let membership_changed = old_in_library != included_i64;
                         if etag_changed || membership_changed {
-                            tx.execute(
-                                "UPDATE files SET seen_in_scan = 1, in_library = ?1, etag = ?2
-                             WHERE id = ?3",
-                                params![included_i64, item.etag, id],
-                            )?;
+                            update_meta.execute(params![included_i64, item.etag, id])?;
                             changed_any = true;
                         }
                         result.unchanged_file_ids.push(id as u64);
@@ -309,34 +424,33 @@ impl VeloxDatabase {
                 }
                 id
             } else {
-                tx.execute(
-                    "INSERT INTO files (
-                    source_id, locator, folder, size_bytes, modified_at_epoch_sec, etag,
-                    first_seen_at_epoch_sec, seen_in_scan, probed, in_library
-                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 1, 0, ?8)",
-                    params![
-                        source_id,
-                        item.locator,
-                        folder,
-                        item.size_bytes as i64,
-                        item.modified_at_epoch_sec,
-                        item.etag,
-                        now,
-                        included_i64,
-                    ],
-                )?;
+                insert_file.execute(params![
+                    source_id,
+                    item.locator,
+                    folder,
+                    item.size_bytes as i64,
+                    item.modified_at_epoch_sec,
+                    item.etag,
+                    now,
+                    included_i64,
+                ])?;
                 let id = tx.last_insert_rowid();
                 result.new_file_ids.push(id as u64);
                 changed_any = true;
                 inserted_new_row = true;
                 id
             };
-            tx.execute(
-                "INSERT OR IGNORE INTO scan_seen_files (scan_id, file_id, is_new)
-                 VALUES (?1, ?2, ?3)",
-                params![scan_id as i64, file_id, inserted_new_row as i64],
-            )?;
+            insert_seen.execute(params![scan_id as i64, file_id, inserted_new_row as i64])?;
         }
+        drop(select_existing);
+        drop(update_seen_zero);
+        drop(update_changed);
+        drop(update_missing);
+        drop(update_meta);
+        drop(delete_tracks);
+        drop(delete_bars);
+        drop(insert_file);
+        drop(insert_seen);
         if changed_any {
             bump_revision(&tx)?;
         }
@@ -444,6 +558,56 @@ impl VeloxDatabase {
         Ok(candidates)
     }
 
+    /// Finds move candidates using a caller-supplied list of unseen file IDs
+    /// (avoiding a full-table `NOT EXISTS` scan over unchanged files).
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn find_move_candidates_for_unseen(
+        &self,
+        scan_id: u64,
+        unseen_ids: &[u64],
+    ) -> Result<Vec<MoveCandidate>, StorageError> {
+        if unseen_ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let mut conn = self.write_conn()?;
+        let tx = conn.transaction()?;
+        let scan: Option<(i64, String)> = tx
+            .query_row(
+                "SELECT source_id, status FROM scans WHERE id = ?1",
+                params![scan_id as i64],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()?;
+        let (source_id, status) = scan.ok_or(StorageError::NotFound {
+            entity: "scan",
+            id: scan_id,
+        })?;
+        if status != "in_progress" {
+            return Err(StorageError::InvalidState(format!(
+                "scan {scan_id} is not in progress"
+            )));
+        }
+        let old_rows = load_move_rows_by_ids(&tx, source_id, scan_id, unseen_ids)?;
+        if old_rows.is_empty() {
+            tx.commit()?;
+            return Ok(Vec::new());
+        }
+        let new_rows = load_move_rows(
+            &tx,
+            "SELECT f.id, f.locator, f.size_bytes, f.modified_at_epoch_sec, 0
+             FROM files f
+             JOIN scan_seen_files s ON s.file_id = f.id AND s.scan_id = ?2
+             WHERE f.source_id = ?1 AND s.is_new = 1
+             ORDER BY f.id ASC",
+            source_id,
+            scan_id,
+        )?;
+        let candidates = pair_move_candidates(&old_rows, &new_rows);
+        tx.commit()?;
+        Ok(candidates)
+    }
+
     /// Finishes a scan successfully with the original defaults.
     ///
     /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
@@ -478,6 +642,34 @@ impl VeloxDatabase {
         &self,
         scan_id: u64,
         options: &FinishScanOptions,
+    ) -> Result<ScanFinish, StorageError> {
+        self.finish_scan_inner(scan_id, options, None)
+    }
+
+    /// Finishes a scan using a caller-supplied list of unseen file IDs and total
+    /// seen file count, avoiding a full-table `NOT IN` scan when unchanged files
+    /// were matched in memory.
+    ///
+    /// Blocking: performs synchronous SQLite I/O. Do not call from a UI thread.
+    pub fn finish_scan_with_unseen(
+        &self,
+        scan_id: u64,
+        options: &FinishScanOptions,
+        unseen_file_ids: &[u64],
+        files_seen_override: u64,
+    ) -> Result<ScanFinish, StorageError> {
+        self.finish_scan_inner(
+            scan_id,
+            options,
+            Some((unseen_file_ids, files_seen_override)),
+        )
+    }
+
+    fn finish_scan_inner(
+        &self,
+        scan_id: u64,
+        options: &FinishScanOptions,
+        unseen_override: Option<(&[u64], u64)>,
     ) -> Result<ScanFinish, StorageError> {
         let mut normalized_unreadable = Vec::with_capacity(options.unreadable_folders.len());
         for folder in &options.unreadable_folders {
@@ -530,11 +722,15 @@ impl VeloxDatabase {
                 moved += 1;
             }
         }
-        let files_seen: i64 = tx.query_row(
-            "SELECT COUNT(*) FROM scan_seen_files WHERE scan_id = ?1",
-            params![scan_id as i64],
-            |row| row.get(0),
-        )?;
+        let files_seen: i64 = if let Some((_, total_seen)) = unseen_override {
+            total_seen as i64
+        } else {
+            tx.query_row(
+                "SELECT COUNT(*) FROM scan_seen_files WHERE scan_id = ?1",
+                params![scan_id as i64],
+                |row| row.get(0),
+            )?
+        };
         let has_any_files: bool = if scope.is_empty() {
             tx.query_row(
                 "SELECT EXISTS (SELECT 1 FROM files WHERE source_id = ?1)",
@@ -558,7 +754,59 @@ impl VeloxDatabase {
         let marked = if empty_scan_skipped {
             0
         } else {
-            let candidates: Vec<(i64, String)> = {
+            let candidates: Vec<(i64, String)> = if let Some((unseen_ids, _)) = unseen_override {
+                if unseen_ids.is_empty() {
+                    Vec::new()
+                } else if unseen_ids.len() > 4096 {
+                    let wanted: HashSet<i64> = unseen_ids.iter().map(|&id| id as i64).collect();
+                    let mut stmt = tx.prepare(
+                        "SELECT id, locator FROM files
+                         WHERE source_id = ?1
+                           AND in_library = 1
+                           AND seen_in_scan != 0
+                           AND missing_since_epoch_sec IS NULL
+                           AND id NOT IN (
+                               SELECT file_id FROM scan_seen_files WHERE scan_id = ?2
+                           )",
+                    )?;
+                    let rows = stmt.query_map(params![source_id, scan_id as i64], |row| {
+                        Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                    })?;
+                    let mut list = Vec::new();
+                    for row in rows {
+                        let pair = row?;
+                        if wanted.contains(&pair.0) {
+                            list.push(pair);
+                        }
+                    }
+                    list
+                } else {
+                    let mut stmt = tx.prepare_cached(
+                        "SELECT id, locator FROM files
+                         WHERE id = ?1
+                           AND source_id = ?2
+                           AND in_library = 1
+                           AND seen_in_scan != 0
+                           AND missing_since_epoch_sec IS NULL
+                           AND NOT EXISTS (
+                               SELECT 1 FROM scan_seen_files s
+                               WHERE s.scan_id = ?3 AND s.file_id = files.id
+                           )",
+                    )?;
+                    let mut list = Vec::with_capacity(unseen_ids.len());
+                    for &id in unseen_ids {
+                        if let Some(row) = stmt
+                            .query_row(params![id as i64, source_id, scan_id as i64], |row| {
+                                Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?))
+                            })
+                            .optional()?
+                        {
+                            list.push(row);
+                        }
+                    }
+                    list
+                }
+            } else {
                 let mut stmt = tx.prepare(
                     "SELECT id, locator FROM files
                      WHERE source_id = ?1

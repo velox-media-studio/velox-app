@@ -9,18 +9,26 @@ struct LibraryImage<Missing: View>: View {
     /// Width over height of this kind of picture, to ask for enough pixels
     /// when the frame is cut from it.
     var aspect: Double = 16 / 9
+    /// Exact frame size when already known by the caller, avoiding a per-cell `GeometryReader`.
+    var size: CGSize? = nil
     /// Shown when there is no picture to be had.
     @ViewBuilder let missing: () -> Missing
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
-        Color.clear
-            .overlay {
-                GeometryReader { proxy in
-                    picture(proxy.size)
+        if let size {
+            picture(size)
+                .frame(width: size.width, height: size.height)
+                .clipped()
+        } else {
+            Color.clear
+                .overlay {
+                    GeometryReader { proxy in
+                        picture(proxy.size)
+                    }
                 }
-            }
-            .clipped()
+                .clipped()
+        }
     }
 
     @ViewBuilder
@@ -58,8 +66,8 @@ struct LibraryImage<Missing: View>: View {
 }
 
 extension LibraryImage where Missing == PlainArtworkFill {
-    init(ref: ImageRef?, palette: VeloxPalette, focus: CGFloat = 0.5, aspect: Double = 16 / 9) {
-        self.init(ref: ref, palette: palette, focus: focus, aspect: aspect) {
+    init(ref: ImageRef?, palette: VeloxPalette, focus: CGFloat = 0.5, aspect: Double = 16 / 9, size: CGSize? = nil) {
+        self.init(ref: ref, palette: palette, focus: focus, aspect: aspect, size: size) {
             PlainArtworkFill(palette: palette)
         }
     }
@@ -82,24 +90,37 @@ struct ProgressBeam: View {
     var dot = false
 
     var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Rectangle().fill(.white.opacity(0.24))
-                Rectangle()
-                    .fill(LinearGradient(
-                        colors: [Color(hex: 0xFFD9A0).opacity(0.35), palette.lamp],
-                        startPoint: .leading, endPoint: .trailing
-                    ))
-                    .frame(width: proxy.size.width * min(1, max(0, fraction)))
-            }
-            .overlay {
-                if dot {
-                    ZStack {
-                        Circle().fill(palette.lamp.opacity(0.2)).frame(width: 20, height: 20)
-                        Circle().fill(Color(hex: 0xFFF4DF)).frame(width: 10, height: 10)
-                            .shadow(color: palette.lamp.opacity(0.55), radius: 12)
+        let clamped = min(1, max(0, fraction))
+        Group {
+            if dot {
+                GeometryReader { proxy in
+                    ZStack(alignment: .leading) {
+                        Rectangle().fill(.white.opacity(0.24))
+                        Rectangle()
+                            .fill(LinearGradient(
+                                colors: [Color(hex: 0xFFD9A0).opacity(0.35), palette.lamp],
+                                startPoint: .leading, endPoint: .trailing
+                            ))
+                            .frame(width: proxy.size.width * clamped)
                     }
-                    .position(x: proxy.size.width * min(1, max(0, fraction)), y: proxy.size.height / 2)
+                    .overlay {
+                        ZStack {
+                            Circle().fill(palette.lamp.opacity(0.2)).frame(width: 20, height: 20)
+                            Circle().fill(Color(hex: 0xFFF4DF)).frame(width: 10, height: 10)
+                                .shadow(color: palette.lamp.opacity(0.55), radius: 12)
+                        }
+                        .position(x: proxy.size.width * clamped, y: proxy.size.height / 2)
+                    }
+                }
+            } else {
+                ZStack(alignment: .leading) {
+                    Rectangle().fill(.white.opacity(0.24))
+                    Rectangle()
+                        .fill(LinearGradient(
+                            colors: [Color(hex: 0xFFD9A0).opacity(0.35), palette.lamp],
+                            startPoint: .leading, endPoint: .trailing
+                        ))
+                        .scaleEffect(x: clamped, y: 1, anchor: .leading)
                 }
             }
         }
@@ -165,7 +186,10 @@ struct LibraryPosterFace: View {
     }
 
     private var corePicture: some View {
-        LibraryImage(ref: item.poster, palette: palette, aspect: 2 / 3) {
+        LibraryImage(
+            ref: item.poster, palette: palette, aspect: 2 / 3,
+            size: CGSize(width: width, height: width * WallLayout.posterRatio)
+        ) {
             TextPoster(item: item, text: text, palette: palette, width: width)
         }
     }

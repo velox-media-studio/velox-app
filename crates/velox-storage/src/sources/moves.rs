@@ -32,6 +32,70 @@ pub(super) fn load_move_rows(
     Ok(list)
 }
 
+pub(super) fn load_move_rows_by_ids(
+    conn: &Connection,
+    source_id: i64,
+    scan_id: u64,
+    ids: &[u64],
+) -> Result<Vec<MoveFileRow>, StorageError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    if ids.len() > 4096 {
+        let wanted: HashSet<u64> = ids.iter().copied().collect();
+        let all = load_move_rows(
+            conn,
+            "SELECT f.id, f.locator, f.size_bytes, f.modified_at_epoch_sec,
+                    f.missing_since_epoch_sec IS NOT NULL
+             FROM files f
+             WHERE f.source_id = ?1
+               AND f.seen_in_scan != 0
+               AND NOT EXISTS (
+                   SELECT 1 FROM scan_seen_files s
+                   WHERE s.scan_id = ?2 AND s.file_id = f.id
+               )
+             ORDER BY f.id ASC",
+            source_id,
+            scan_id,
+        )?;
+        return Ok(all
+            .into_iter()
+            .filter(|row| wanted.contains(&row.id))
+            .collect());
+    }
+    let mut stmt = conn.prepare_cached(
+        "SELECT f.id, f.locator, f.size_bytes, f.modified_at_epoch_sec,
+                f.missing_since_epoch_sec IS NOT NULL
+         FROM files f
+         WHERE f.id = ?1
+           AND f.source_id = ?2
+           AND f.seen_in_scan != 0
+           AND NOT EXISTS (
+               SELECT 1 FROM scan_seen_files s
+               WHERE s.scan_id = ?3 AND s.file_id = f.id
+           )",
+    )?;
+    let mut list = Vec::with_capacity(ids.len());
+    for &id in ids {
+        if let Some(row) = stmt
+            .query_row(params![id as i64, source_id, scan_id as i64], |row| {
+                Ok(MoveFileRow {
+                    id: row.get::<_, i64>(0)? as u64,
+                    locator: row.get(1)?,
+                    size_bytes: row.get::<_, i64>(2)?.max(0) as u64,
+                    modified: row.get(3)?,
+                    missing: row.get::<_, i64>(4)? != 0,
+                })
+            })
+            .optional()?
+        {
+            list.push(row);
+        }
+    }
+    list.sort_by_key(|row| row.id);
+    Ok(list)
+}
+
 struct Dsu {
     parent: Vec<usize>,
     next: Vec<usize>,
