@@ -522,6 +522,8 @@ final class PlayerUITests: XCTestCase {
         let app = XCUIApplication()
         app.launchArguments = [
             "-AppleLanguages", "(zh-Hans)", "-AppleLocale", "zh_CN", "-memorySecrets", "-muteForTesting",
+            // No position kept from an earlier test, which would move the start.
+            "-playback.filePositions", "",
         ] + (arguments.contains("-appearance") ? [] : ["-appearance", "dark"]) + arguments
         app.launch()
         return app

@@ -72,6 +72,7 @@ fn nothing_is_sent_until_something_changes() {
         "brightness",
         "panscan",
         "sub-scale",
+        "secondary-sub-scale",
         "sub-color",
         "af",
         "ab-loop-a",
