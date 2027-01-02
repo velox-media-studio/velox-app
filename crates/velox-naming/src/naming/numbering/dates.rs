@@ -61,8 +61,12 @@ pub(crate) fn detect_short_date(work: &str) -> Option<DateHit> {
 }
 
 pub(crate) fn detect_issue_pos(work: &str) -> Option<(u32, usize, usize)> {
+    if !work.contains('期') {
+        return None;
+    }
     static RE_ISSUE: OnceLock<Regex> = OnceLock::new();
-    let re = re_cell(&RE_ISSUE, &format!(r"第\s*({CN_NUM})\s*期"));
+    let re = RE_ISSUE
+        .get_or_init(|| Regex::new(&format!(r"第\s*({CN_NUM})\s*期")).expect("valid naming regex"));
     let cap = re.captures(work)?;
     let number = parse_number_token(cap.get(1)?.as_str())?;
     let full = cap.get(0)?;

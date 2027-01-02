@@ -77,6 +77,7 @@ GitHub 不显示 HTML 页面，下载这个文件后用浏览器打开。
 | [`apps/windows/`](apps/windows/README.md) | Windows 原生壳（WinUI 3 + D3D11 `SwapChainPanel` HDR 合成） |
 | [`apps/linux/`](apps/linux/README.md) | Linux 原生壳（GTK4 + Libadwaita / `gtk4-rs` + Wayland HDR subsurface） |
 | [`apps/harmonyos/`](apps/harmonyos/README.md) | 鸿蒙 HarmonyOS NEXT 原生壳（ArkUI / ArkTS + `XComponent` `OHNativeWindow` HDR） |
+| [`apps/cli/`](apps/cli/README.md) | 直接链接 `velox-core`、`velox-session` 和 `libmpv` 的 Rust 命令行工具（`velox`）：文件名解析、文件头探测、来源管理、扫描、查库与播放 |
 | [`design/`](design/README.md) | 跨平台设计 Token（`tokens.json`）、交互原型（`ui.html`）与主题同步脚本的单一数据源 |
 | [`i18n/`](i18n/README.md) | 跨平台多语言文案的单一数据源 |
 

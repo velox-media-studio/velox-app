@@ -89,20 +89,25 @@ fn spellings(units: &[Unit]) -> (String, String) {
 /// Removes accents, normalizes full-width forms and lowercases text while
 /// preserving word boundaries for sorting.
 fn clean_for_sort(input: &str) -> String {
-    let decomposed: String = input.nfkd().collect();
-    let accent_free: String = decomposed
-        .chars()
-        .filter(|ch| !('\u{0300}'..='\u{036F}').contains(ch))
-        .collect();
+    if input.is_ascii() {
+        return input.to_ascii_lowercase();
+    }
     let mut out = String::with_capacity(input.len());
-    for ch in accent_free.chars() {
+    for ch in input.nfkd() {
+        if ('\u{0300}'..='\u{036F}').contains(&ch) {
+            continue;
+        }
         let mapped = match ch {
             '\u{3000}' => ' ',
             '\u{FF01}'..='\u{FF5E}' => char::from_u32(ch as u32 - 0xFEE0).unwrap_or(ch),
             _ => ch,
         };
-        for lower in mapped.to_lowercase() {
-            out.push(lower);
+        if mapped.is_ascii() {
+            out.push(mapped.to_ascii_lowercase());
+        } else {
+            for lower in mapped.to_lowercase() {
+                out.push(lower);
+            }
         }
     }
     out
@@ -112,6 +117,16 @@ fn strip_leading_article(text: &str) -> &str {
     for article in ["the ", "an ", "a "] {
         if let Some(rest) = text.strip_prefix(article) {
             return rest.trim_start();
+        }
+    }
+    text
+}
+
+fn strip_leading_article_ascii(text: &str) -> &str {
+    let bytes = text.as_bytes();
+    for article in [b"the ".as_slice(), b"an ".as_slice(), b"a ".as_slice()] {
+        if bytes.len() >= article.len() && bytes[..article.len()].eq_ignore_ascii_case(article) {
+            return text[article.len()..].trim_start();
         }
     }
     text
@@ -139,40 +154,49 @@ pub(crate) fn sort_fields(input: &str) -> SortFields {
 
 /// The natural sort key of a title, and its pieces as typed in pinyin.
 fn analyze(input: &str) -> (String, Vec<Unit>) {
+    if input.is_ascii() {
+        return analyze_ascii(input);
+    }
     let cleaned = clean_for_sort(input);
     let text = strip_leading_article(cleaned.trim());
-    let mut sort_key = String::new();
+    let mut sort_key = String::with_capacity(text.len() + 16);
     let all: Vec<char> = text.chars().collect();
-    let likely = readings::preferred(&all);
-    let mut units = Vec::new();
-    let mut chars = all.iter().copied().enumerate().peekable();
+    let has_han = all.iter().any(|ch| ch.to_pinyin().is_some());
+    let likely = if has_han {
+        Some(readings::preferred(&all))
+    } else {
+        None
+    };
+    let mut units = Vec::with_capacity(all.len());
+    let mut idx = 0;
     let mut word_start = true;
-    while let Some((at, ch)) = chars.next() {
+    while idx < all.len() {
+        let ch = all[idx];
         if ch.is_ascii_digit() {
-            let mut digits = String::new();
-            digits.push(ch);
-            while let Some((_, next)) = chars.peek().copied() {
-                if next.is_ascii_digit() {
-                    digits.push(next);
-                    chars.next();
-                } else {
-                    break;
-                }
+            let start = idx;
+            idx += 1;
+            while idx < all.len() && all[idx].is_ascii_digit() {
+                idx += 1;
             }
-            if digits.len() < 8 {
-                for _ in digits.len()..8 {
+            let digit_len = idx - start;
+            if digit_len < 8 {
+                for _ in digit_len..8 {
                     sort_key.push('0');
                 }
             }
-            sort_key.push_str(&digits);
+            for &d in &all[start..idx] {
+                sort_key.push(d);
+            }
             word_start = false;
             continue;
         }
         if let Some(pinyin) = ch.to_pinyin() {
-            let readings = readings_of(ch, typed(pinyin.plain()), likely[at]);
+            let preferred = likely.as_ref().and_then(|v| v[idx]);
+            let readings = readings_of(ch, typed(pinyin.plain()), preferred);
             sort_key.push_str(readings[0]);
             units.push(Unit::Han(readings));
             word_start = false;
+            idx += 1;
             continue;
         }
         if ch.is_alphanumeric() {
@@ -180,9 +204,7 @@ fn analyze(input: &str) -> (String, Vec<Unit>) {
             sort_key.push(lower);
             units.push(Unit::Plain(lower, word_start));
             word_start = false;
-            continue;
-        }
-        if ch.is_whitespace() || ch.is_ascii_punctuation() {
+        } else if ch.is_whitespace() || ch.is_ascii_punctuation() {
             if !sort_key.ends_with(' ') && !sort_key.is_empty() {
                 sort_key.push(' ');
             }
@@ -193,8 +215,59 @@ fn analyze(input: &str) -> (String, Vec<Unit>) {
             sort_key.push(ch);
             word_start = true;
         }
+        idx += 1;
     }
-    sort_key = sort_key.split_whitespace().collect::<Vec<_>>().join(" ");
+    if sort_key.ends_with(' ') {
+        sort_key.pop();
+    }
+    (sort_key, units)
+}
+
+fn analyze_ascii(input: &str) -> (String, Vec<Unit>) {
+    let text = strip_leading_article_ascii(input.trim());
+    let bytes = text.as_bytes();
+    let mut sort_key = String::with_capacity(bytes.len() + 16);
+    let mut units = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    let mut word_start = true;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b.is_ascii_digit() {
+            let start = i;
+            i += 1;
+            while i < bytes.len() && bytes[i].is_ascii_digit() {
+                i += 1;
+            }
+            let len = i - start;
+            if len < 8 {
+                for _ in len..8 {
+                    sort_key.push('0');
+                }
+            }
+            // SAFETY: input is ASCII, so bytes[start..i] is valid UTF-8.
+            sort_key.push_str(&text[start..i]);
+            word_start = false;
+            continue;
+        }
+        if b.is_ascii_alphabetic() {
+            let lower = b.to_ascii_lowercase() as char;
+            sort_key.push(lower);
+            units.push(Unit::Plain(lower, word_start));
+            word_start = false;
+        } else if (b as char).is_whitespace() || b.is_ascii_punctuation() {
+            if !sort_key.ends_with(' ') && !sort_key.is_empty() {
+                sort_key.push(' ');
+            }
+            word_start = true;
+        } else {
+            sort_key.push(b as char);
+            word_start = true;
+        }
+        i += 1;
+    }
+    if sort_key.ends_with(' ') {
+        sort_key.pop();
+    }
     (sort_key, units)
 }
 
@@ -209,7 +282,99 @@ pub(crate) fn index_letter(sort_key: &str) -> String {
 /// Natural sort key shared by folder browsing: case-insensitive, numeric runs
 /// compare by value, and Chinese characters sort by pinyin.
 pub fn natural_sort_key(input: &str) -> String {
-    analyze(input).0
+    if input.is_ascii() {
+        let text = strip_leading_article_ascii(input.trim());
+        let bytes = text.as_bytes();
+        let mut sort_key = String::with_capacity(bytes.len() + 16);
+        let mut i = 0;
+        while i < bytes.len() {
+            let b = bytes[i];
+            if b.is_ascii_digit() {
+                let start = i;
+                i += 1;
+                while i < bytes.len() && bytes[i].is_ascii_digit() {
+                    i += 1;
+                }
+                let len = i - start;
+                if len < 8 {
+                    for _ in len..8 {
+                        sort_key.push('0');
+                    }
+                }
+                sort_key.push_str(&text[start..i]);
+                continue;
+            }
+            if b.is_ascii_alphabetic() {
+                sort_key.push(b.to_ascii_lowercase() as char);
+            } else if (b as char).is_whitespace() || b.is_ascii_punctuation() {
+                if !sort_key.ends_with(' ') && !sort_key.is_empty() {
+                    sort_key.push(' ');
+                }
+            } else {
+                sort_key.push(b as char);
+            }
+            i += 1;
+        }
+        if sort_key.ends_with(' ') {
+            sort_key.pop();
+        }
+        return sort_key;
+    }
+
+    let cleaned = clean_for_sort(input);
+    let text = strip_leading_article(cleaned.trim());
+    let mut sort_key = String::with_capacity(text.len() + 16);
+    let all: Vec<char> = text.chars().collect();
+    let has_han = all.iter().any(|ch| ch.to_pinyin().is_some());
+    let likely = if has_han {
+        Some(readings::preferred(&all))
+    } else {
+        None
+    };
+    let mut idx = 0;
+    while idx < all.len() {
+        let ch = all[idx];
+        if ch.is_ascii_digit() {
+            let start = idx;
+            idx += 1;
+            while idx < all.len() && all[idx].is_ascii_digit() {
+                idx += 1;
+            }
+            let digit_len = idx - start;
+            if digit_len < 8 {
+                for _ in digit_len..8 {
+                    sort_key.push('0');
+                }
+            }
+            for &d in &all[start..idx] {
+                sort_key.push(d);
+            }
+            continue;
+        }
+        if let Some(pinyin) = ch.to_pinyin() {
+            let reading = likely
+                .as_ref()
+                .and_then(|v| v[idx])
+                .unwrap_or_else(|| typed(pinyin.plain()));
+            sort_key.push_str(reading);
+            idx += 1;
+            continue;
+        }
+        if ch.is_alphanumeric() {
+            sort_key.push(ch.to_ascii_lowercase());
+        } else if ch.is_whitespace() || ch.is_ascii_punctuation() {
+            if !sort_key.ends_with(' ') && !sort_key.is_empty() {
+                sort_key.push(' ');
+            }
+        } else {
+            sort_key.push(ch);
+        }
+        idx += 1;
+    }
+    if sort_key.ends_with(' ') {
+        sort_key.pop();
+    }
+    sort_key
 }
 
 #[cfg(test)]
