@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">暫時讀不到資料庫內容。</string>
     <string name="settings_storage_footer">快取會在要用時重新取得，空間不足時系統也可能清掉它們。資料庫裡是你的媒體庫和觀看進度，這裡不會清除。</string>
     <string name="settings_storage_empty">空</string>
+    <string name="player_error_too_large">這部裝置無法播放這麼大的影片（%1$d×%2$d）。</string>
 </resources>

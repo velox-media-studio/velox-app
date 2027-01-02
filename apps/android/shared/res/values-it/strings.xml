@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">Al momento non è stato possibile leggere il contenuto.</string>
     <string name="settings_storage_footer">Le cache vengono recuperate di nuovo quando servono e il sistema può svuotarle se manca spazio. Il database contiene la tua libreria e i progressi di visione e qui non viene mai cancellato.</string>
     <string name="settings_storage_empty">Vuoto</string>
+    <string name="player_error_too_large">Questo dispositivo non può riprodurre video così grandi (%1$d×%2$d).</string>
 </resources>

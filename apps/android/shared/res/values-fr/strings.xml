@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">Le contenu n’a pas pu être lu pour l’instant.</string>
     <string name="settings_storage_footer">Les caches sont récupérés à nouveau au besoin, et le système peut les vider quand l’espace manque. La base de données contient votre médiathèque et votre progression, elle n’est jamais effacée ici.</string>
     <string name="settings_storage_empty">Vide</string>
+    <string name="player_error_too_large">Cet appareil ne peut pas lire une vidéo aussi grande (%1$d×%2$d).</string>
 </resources>

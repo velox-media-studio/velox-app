@@ -322,6 +322,42 @@ class ScrubCoalescer(private val intervalMs: Long = 30L) {
     }
 }
 
+/**
+ * What to do when the device has no hardware decoder for a video and the
+ * playback library decodes it on the processor instead, without saying so.
+ * [decoder] is `hwdec-current`: "no" for the processor, null until known.
+ */
+object SoftwareDecodeRules {
+    private const val SOFTWARE = "no"
+
+    /** Beyond 4K. Decoding this on the processor leaves nothing for the rest of the app. */
+    fun tooLargeToPlay(decoder: String?, width: Int, height: Int): Boolean =
+        decoder == SOFTWARE && width.toLong() * height > 4096L * 2304L
+
+    /** Seek bar pictures open a second decoder for the same file. */
+    fun allowsSeekPictures(decoder: String?, width: Int, height: Int): Boolean =
+        decoder != SOFTWARE || !isAboveFullHd(width, height)
+
+    fun isAboveFullHd(width: Int, height: Int): Boolean = width.toLong() * height > 1920L * 1088L
+}
+
+/**
+ * Says to give up only when [SoftwareDecodeRules.tooLargeToPlay] holds twice in
+ * a row, so that a decoder being set up again is not taken for the answer.
+ */
+class SoftwareDecodeWatch {
+    private var seen = 0
+
+    fun giveUp(decoder: String?, width: Int, height: Int): Boolean {
+        seen = if (SoftwareDecodeRules.tooLargeToPlay(decoder, width, height)) seen + 1 else 0
+        return seen >= 2
+    }
+
+    fun reset() {
+        seen = 0
+    }
+}
+
 /** Filters stale snapshots/positions from previous opens by openId. */
 class PlayerOpenGate {
     private var currentOpenId: Long = 0L

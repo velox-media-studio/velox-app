@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">暂时读不到数据库内容。</string>
     <string name="settings_storage_footer">缓存会在要用时重新取，空间不足时系统也可能清掉它们。数据库里是你的媒体库和观看进度，这里不会清除。</string>
     <string name="settings_storage_empty">空</string>
+    <string name="player_error_too_large">这台设备放不了这么大的视频（%1$d×%2$d）。</string>
 </resources>

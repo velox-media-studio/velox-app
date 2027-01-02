@@ -2317,6 +2317,16 @@
         "key": "player_error_permission"
       }
     },
+    "android.player_error_too_large": {
+      "domain": "player",
+      "args": [
+        "d",
+        "d"
+      ],
+      "android": {
+        "key": "player_error_too_large"
+      }
+    },
     "android.player_error_title": {
       "domain": "player",
       "args": [],

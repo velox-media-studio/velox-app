@@ -15,6 +15,7 @@
   "android.player_error_mpv_missing": "当前构建未打包 libmpv 原生库。",
   "android.player_error_not_found": "找不到文件。",
   "android.player_error_permission": "没有权限读取这个文件。",
+  "android.player_error_too_large": "这台设备放不了这么大的视频（{1}×{2}）。",
   "android.player_error_title": "播放出错",
   "android.player_error_unsupported": "暂不支持此视频格式。",
   "android.player_hold_speed": "{1}× 倍速播放",

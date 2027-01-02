@@ -17,6 +17,7 @@ import android.os.SystemClock
 import android.view.Surface
 import androidx.compose.runtime.Immutable
 import io.github.veloxmediastudio.velox.BuildConfig
+import io.github.veloxmediastudio.velox.R
 import io.github.veloxmediastudio.velox.core.CoreHost
 import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.data.model.PlayTarget
@@ -137,6 +138,7 @@ data class PlayerUiState(
 
 private const val SURFACE_RELEASE_TIMEOUT_MS = 1_000L
 private const val DROP_LOG_INTERVAL_MS = 5_000L
+private const val SOFTWARE_WATCH_INTERVAL_MS = 500L
 
 /**
  * Owns the single Android `FfiPlayerSession` (backed by Rust `MpvCBridge`), serial control executor,
@@ -199,6 +201,12 @@ class PlayerController(
     private val surfaces = SurfaceLease<Surface>()
     private val dropLog = LogInterval(DROP_LOG_INTERVAL_MS)
     private var loggedDecoder: String? = null
+    /** Set once playback was stopped here, so that what the session still sends is dropped. */
+    @Volatile private var playbackEnded = false
+    /** Size of the picture in the file, known from the tracks before a frame is decoded. */
+    @Volatile private var videoSize: Pair<Int, Int>? = null
+    private val softwareWatch = SoftwareDecodeWatch()
+    @Volatile private var seekPicturesHeld = false
     @Volatile private var previewEnabled: Boolean = true
     @Volatile private var networkMetered: Boolean = false
     @Volatile private var sentPreviewPolicy: FfiPreviewPolicy? = null
@@ -267,6 +275,12 @@ class PlayerController(
     }
 
     init {
+        controlExecutor.scheduleWithFixedDelay(
+            { watchSoftwareDecoding() },
+            SOFTWARE_WATCH_INTERVAL_MS,
+            SOFTWARE_WATCH_INTERVAL_MS,
+            TimeUnit.MILLISECONDS,
+        )
         if (BuildConfig.DIAGNOSTICS) {
             controlExecutor.scheduleWithFixedDelay({ logPlayback() }, 1, 1, TimeUnit.SECONDS)
         }
@@ -281,6 +295,9 @@ class PlayerController(
                 return
             }
             val tracks = state.tracks.map { it.toItem() }
+            videoSize = state.tracks
+                .firstOrNull { it.trackType == FfiTrackType.VIDEO && it.isSelected && !it.isAlbumArt }
+                ?.let { track -> track.width?.let { w -> track.height?.let { h -> w.toInt() to h.toInt() } } }
             val connLostSec = when (val c = state.connection) {
                 is FfiConnectionState.Reconnecting -> c.bufferedLeftMs?.toLong()?.div(1000L)?.toInt()
                 else -> null
@@ -290,7 +307,8 @@ class PlayerController(
             val isNetwork = state.currentUrl?.startsWith("http") == true
 
             _uiState.update { prev ->
-                prev.copy(
+                // Looked at inside the update, which runs again if the state was written meanwhile.
+                if (playbackEnded) prev else prev.copy(
                     title = state.title?.takeIf { it.isNotBlank() } ?: prev.title,
                     status = state.status,
                     paused = state.paused,
@@ -409,6 +427,10 @@ class PlayerController(
 
     fun open(target: PlayTarget) {
         currentTarget = target
+        playbackEnded = false
+        videoSize = null
+        seekPicturesHeld = false
+        controlExecutor.execute { softwareWatch.reset() }
         pauseRules.onUserAction()
         val restoredPicture = PictureSettings(
             general = pictureStore.loadGeneral(),
@@ -885,7 +907,7 @@ class PlayerController(
         val isHot = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
             (powerManager?.currentThermalStatus ?: PowerManager.THERMAL_STATUS_NONE) >= PowerManager.THERMAL_STATUS_SEVERE
         return FfiPreviewPolicy(
-            enabled = previewEnabled,
+            enabled = previewEnabled && !seekPicturesHeld,
             fetchAhead = PreviewPolicyRules.shouldFetchAhead(
                 isLocal = !_uiState.value.isNetworkSource,
                 isMetered = networkMetered,
@@ -943,6 +965,9 @@ class PlayerController(
         _details.value = null
         bitrateTracker.reset()
         _bitrateHistory.value = emptyList()
+        // The session reports the stop under no open at all, which the open gate drops.
+        playbackEnded = true
+        _uiState.update { it.copy(status = FfiPlaybackStatus.IDLE, paused = false) }
         controlExecutor.execute {
             runCatching { session?.previewEnd() }
             runCatching { session?.setSubtitlesHidden(false) }
@@ -1019,6 +1044,49 @@ class PlayerController(
             VeloxLog.warn("player session could not be created")
             null
         }
+    }
+
+    /**
+     * The playback library falls back to the processor by itself when the
+     * hardware decoder refuses a video. A large one then takes every core, so
+     * seek bar pictures are held back, and one beyond 4K is stopped with a
+     * message.
+     */
+    private fun watchSoftwareDecoding() {
+        runCatching {
+            val active = session ?: return
+            val (width, height) = videoSize ?: return
+            // Nothing is asked of the library for the videos that are nearly all of them.
+            if (playbackEnded || !SoftwareDecodeRules.isAboveFullHd(width, height)) return
+            // Null while a decoder is being set up: nothing is known, so nothing changes.
+            val decoder = active.getPropertyString("hwdec-current") ?: return
+            val held = !SoftwareDecodeRules.allowsSeekPictures(decoder, width, height)
+            if (held != seekPicturesHeld) {
+                seekPicturesHeld = held
+                applyPreviewPolicyIfChanged()
+            }
+            if (softwareWatch.giveUp(decoder, width, height)) {
+                stopAsTooLarge(active, width, height)
+            }
+        }
+    }
+
+    private fun stopAsTooLarge(active: FfiPlayerSession, width: Int, height: Int) {
+        VeloxLog.warn("video ${width}x$height has no hardware decoder here, playback stopped")
+        playbackEnded = true
+        _previewFrame.value = null
+        _uiState.update {
+            it.copy(
+                status = FfiPlaybackStatus.ERROR,
+                paused = false,
+                seeking = false,
+                isReconnecting = false,
+                canRetry = false,
+                errorMessage = appContext.getString(R.string.player_error_too_large, width, height),
+            )
+        }
+        runCatching { active.previewEnd() }
+        runCatching { active.stop() }
     }
 
     /** Decoder in use and dropped frames, for debug and trial builds. */

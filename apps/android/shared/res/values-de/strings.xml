@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">Der Inhalt konnte gerade nicht gelesen werden.</string>
     <string name="settings_storage_footer">Caches werden bei Bedarf neu geladen, und das System kann sie bei wenig Platz leeren. Die Datenbank enthält deine Mediathek und den Wiedergabestand und wird hier nie gelöscht.</string>
     <string name="settings_storage_empty">Leer</string>
+    <string name="player_error_too_large">Dieses Gerät kann so große Videos nicht abspielen (%1$d×%2$d).</string>
 </resources>
