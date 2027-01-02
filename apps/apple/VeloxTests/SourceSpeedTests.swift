@@ -72,5 +72,50 @@ struct SourceSpeedTests {
         #expect(FolderRowCensus.peak <= SourceRules.rowLimit)
         #expect((medians.min() ?? .infinity) <= 8)
     }
+
+    /// Back from a folder, the list is at the row it was left from, also when
+    /// long names make every row two lines tall.
+    @Test(arguments: [100, 10_000])
+    func returnsToTheRowItCameFrom(count: Int) async throws {
+        let client = ScriptedClient()
+        let defaults = try #require(UserDefaults(suiteName: "velox.tests.return"))
+        defaults.removePersistentDomain(forName: "velox.tests.return")
+        let session = SourcesSession(
+            client: client, preferences: SourcePreferences(defaults: defaults), locale: Locale(identifier: "zh-Hans")
+        )
+        let page = FolderPageState(client: client, folder: testFolder)
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene)
+        window.rootViewController = UIHostingController(
+            rootView: FolderPageView(folder: testFolder, session: session, state: page)
+        )
+        window.makeKeyAndVisible()
+        defer { window.isHidden = true }
+        await until("the page to ask for the folder") { !client.listings.isEmpty }
+        let names = (0..<count).map {
+            String(format: "Some.Rather.Long.Release.Name.Of.A.Recording.%06d.2160p.WEB-DL.DDP5.1.H.265.mp4", $0)
+        }
+        let entries = listing(names)
+        let middle = count / 2
+        session.cameFrom = entries.entries[middle].path
+        client.listings[0].feed.send(entries)
+        client.listings[0].feed.finish()
+        await until { page.model.entries.count == count }
+        window.layoutIfNeeded()
+        try await Task.sleep(for: .seconds(1))
+
+        let scroll = try #require(tallScrollView(in: window))
+        // All rows are the same height here, so this is the height of one.
+        let row = scroll.contentSize.height / CGFloat(count)
+        let top = CGFloat(middle) * row
+        if count > SourceRules.largeFolder { #expect(row > FolderLayout.phone.rowHeight, "long names take two lines") }
+        #expect(scroll.contentOffset.y <= top + row)
+        #expect(scroll.contentOffset.y + scroll.bounds.height >= top)
+    }
+
+    private func tallScrollView(in view: UIView) -> UIScrollView? {
+        if let scroll = view as? UIScrollView, scroll.contentSize.height > 2000 { return scroll }
+        return view.subviews.lazy.compactMap { tallScrollView(in: $0) }.first
+    }
 }
 #endif
