@@ -342,6 +342,33 @@ async fn unicode_names_are_preserved_and_openable() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn release_folder_with_brackets_and_ampersand_lists_its_videos() {
+    let Some(env) = TestEnv::load() else {
+        return;
+    };
+    let fs = env.main_fs();
+    let folder =
+        "release/[Group A&Group B]中文标题 abc op.Example [01-12][WebRip 1080p HEVC-10bit AAC]";
+    let mut listing = fs.list(folder).await.expect("release folder list");
+    let mut entries = Vec::new();
+    while let Some(batch) = listing.next_batch().await {
+        entries.extend(batch.expect("batch"));
+    }
+    entries.sort_by(|a, b| a.name.cmp(&b.name));
+    assert_eq!(entries.len(), 3);
+    for entry in &entries {
+        assert_eq!(entry.kind, EntryKind::File);
+        assert_eq!(entry.hidden, Some(false));
+        assert_eq!(entry.path, format!("{folder}/{}", entry.name));
+        let data = fs
+            .read_small(&entry.path, 4096)
+            .await
+            .unwrap_or_else(|e| panic!("read_small {:?} failed: {e}", entry.name));
+        assert_eq!(&data[..], entry.name.as_bytes());
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn read_semantics_random_offsets_split_and_above_4g() {
     let Some(env) = TestEnv::load() else {
         return;
