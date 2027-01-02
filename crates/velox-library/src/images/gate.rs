@@ -1,5 +1,6 @@
-//! Decides which fetch runs next: four at a time, in the order they asked, and
-//! one at a time from a source that is playing.
+//! Decides which fetch runs next: four at a time, newest first so what is on
+//! screen now is fetched ahead of older scroll positions, and one at a time
+//! from a source that is playing.
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Arc, Mutex};
@@ -106,7 +107,7 @@ impl Gate {
                 if state.running >= MAX_CONCURRENT_DOWNLOADS {
                     return;
                 }
-                let eligible = state.queue.iter().position(|waiting| {
+                let eligible = state.queue.iter().rposition(|waiting| {
                     waiting.source.is_none_or(|source| {
                         !self.playing.is_playing(source) || !state.reading.contains_key(&source)
                     })
@@ -127,5 +128,54 @@ impl Gate {
             // Outside the lock: a slot nobody takes frees itself on drop.
             let _ = next.grant.send(slot);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::sync::Notify;
+
+    #[tokio::test]
+    async fn dispatches_newest_waiting_request_first() {
+        let playing = Arc::new(Playing::default());
+        let gate = Gate::new(playing);
+
+        let mut active = Vec::new();
+        for _ in 0..MAX_CONCURRENT_DOWNLOADS {
+            active.push(gate.acquire(None).await);
+        }
+
+        let order = Arc::new(Mutex::new(Vec::new()));
+        let release = Arc::new(Notify::new());
+        let mut handles = Vec::new();
+        for label in 1..=3 {
+            let gate_clone = Arc::clone(&gate);
+            let order = Arc::clone(&order);
+            let release = Arc::clone(&release);
+            handles.push(tokio::spawn(async move {
+                let _slot = gate_clone.acquire(None).await;
+                order.lock().unwrap().push(label);
+                release.notified().await;
+            }));
+            // Ensure each task reaches the queue in order 1, 2, 3.
+            while lock(&gate.state).queue.len() < label {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        // Release one slot at a time; each awakened task holds its slot until `release`.
+        for expected in 1..=3 {
+            drop(active.pop());
+            while order.lock().unwrap().len() < expected {
+                tokio::task::yield_now().await;
+            }
+        }
+
+        release.notify_waiters();
+        for handle in handles {
+            handle.await.unwrap();
+        }
+        assert_eq!(*order.lock().unwrap(), vec![3, 2, 1]);
     }
 }
