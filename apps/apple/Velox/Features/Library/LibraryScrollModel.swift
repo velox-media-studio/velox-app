@@ -16,6 +16,7 @@ final class LibraryScrollModel {
     /// The wall is taller than the window.
     var isLong = false
     var scrolledAway = false
+    var visibleRange: Range<Int> = 0..<0
 
     @ObservationIgnored var offset: CGFloat = 0
     @ObservationIgnored var viewport: CGFloat = 0

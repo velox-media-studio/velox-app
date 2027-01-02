@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Black bars removed</string>
     <string name="player_crop_bars_none">No black bars found</string>
     <string name="player_add_audio">Add external audio</string>
+    <string name="settings_storage">Storage</string>
+    <string name="settings_storage_total">Used by Velox</string>
+    <string name="settings_storage_measuring">Measuring…</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Database</string>
+    <string name="settings_storage_kind_images">Posters and stills</string>
+    <string name="settings_storage_kind_folders">Offline folder listings</string>
+    <string name="settings_storage_kind_previews">Preview pictures</string>
+    <string name="settings_storage_kind_subtitles">Subtitles</string>
+    <string name="settings_storage_kind_documents">Files in the app’s folder</string>
+    <string name="settings_storage_kind_other">Other</string>
+    <string name="settings_storage_files">%1$d files</string>
+    <string name="settings_storage_files_one">%1$d file</string>
+    <string name="settings_storage_db_data">Data</string>
+    <string name="settings_storage_db_free">Free space inside</string>
+    <string name="settings_storage_db_free_detail">Reused before the file grows.</string>
+    <string name="settings_storage_db_wal">Write-ahead log</string>
+    <string name="settings_storage_db_shared">Index and journal files</string>
+    <string name="settings_storage_db_tables">By table</string>
+    <string name="settings_storage_db_more_tables">%1$d more tables</string>
+    <string name="settings_storage_db_unreadable">The contents could not be read just now.</string>
+    <string name="settings_storage_footer">Caches are fetched again when needed, and the system may empty them when space runs low. The database holds your library and watch progress and is never cleared here.</string>
+    <string name="settings_storage_empty">Empty</string>
 </resources>

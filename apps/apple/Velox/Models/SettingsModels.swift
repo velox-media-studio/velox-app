@@ -28,6 +28,105 @@ actor SampleImageCacheClient: ImageCacheClient {
 }
 #endif
 
+// MARK: - Storage
+
+/// What the app keeps on this device, by kind.
+nonisolated enum StorageKind: String, Sendable, CaseIterable {
+    case app, database, images, folderListings, previews, subtitles, documents, other
+}
+
+nonisolated struct StorageItem: Sendable, Equatable {
+    var kind: StorageKind
+    var bytes: UInt64
+    var files: UInt64
+}
+
+nonisolated struct DatabaseTableUsage: Sendable, Equatable {
+    var name: String
+    /// The table and its indexes.
+    var bytes: UInt64
+}
+
+nonisolated struct DatabaseUsage: Sendable, Equatable {
+    var fileBytes: UInt64 = 0
+    /// The write-ahead log.
+    var walBytes: UInt64 = 0
+    /// The shared-memory index and a rollback journal.
+    var otherBytes: UInt64 = 0
+    /// Empty pages inside the main file, reused before it grows.
+    var freeBytes: UInt64 = 0
+    /// Largest first. Empty when the contents could not be read.
+    var tables: [DatabaseTableUsage] = []
+    var unreadable = false
+
+    var totalBytes: UInt64 { fileBytes + walBytes + otherBytes }
+    var dataBytes: UInt64 { fileBytes > freeBytes ? fileBytes - freeBytes : 0 }
+}
+
+nonisolated struct StorageUsage: Sendable, Equatable {
+    /// Fixed order, Other last.
+    var items: [StorageItem] = []
+    var totalBytes: UInt64 = 0
+    var database = DatabaseUsage()
+}
+
+nonisolated protocol StorageClient: Sendable {
+    /// Walks every folder the app owns; takes a moment.
+    func usage() async -> StorageUsage
+}
+
+nonisolated struct EmptyStorageClient: StorageClient {
+    func usage() async -> StorageUsage { StorageUsage() }
+}
+
+nonisolated enum StorageRules {
+    /// How many tables are listed by name; the rest are one line.
+    static let listedTables = 8
+
+    /// Kinds worth a line: anything that holds files, the database, and the caches this page empties.
+    static func shown(_ usage: StorageUsage) -> [StorageItem] {
+        usage.items.filter { $0.bytes > 0 || $0.kind == .database || clearable($0.kind) }
+    }
+
+    /// The kinds this page can empty.
+    static func clearable(_ kind: StorageKind) -> Bool { kind == .images || kind == .previews }
+
+    /// The named tables and, when there are more, how many and how large the rest are.
+    static func tables(_ database: DatabaseUsage) -> (named: [DatabaseTableUsage], rest: (count: Int, bytes: UInt64)?) {
+        let named = Array(database.tables.prefix(listedTables))
+        let rest = database.tables.dropFirst(listedTables)
+        return (named, rest.isEmpty ? nil : (rest.count, rest.reduce(0) { $0 + $1.bytes }))
+    }
+}
+
+#if DEBUG
+/// A library of a few thousand titles, for the storage page screenshots.
+nonisolated struct SampleStorageClient: StorageClient {
+    func usage() async -> StorageUsage {
+        let sizes: [(StorageKind, UInt64, UInt64)] = [
+            (.app, 98_400_000, 41), (.database, 61_300_000, 3), (.images, 1_240_000_000, 8_912),
+            (.folderListings, 3_800_000, 212), (.previews, 86_000_000, 1_304), (.subtitles, 2_100_000, 37),
+            (.documents, 0, 0), (.other, 14_200_000, 96),
+        ]
+        let items = sizes.map { StorageItem(kind: $0.0, bytes: $0.1, files: $0.2) }
+        let tables: [(String, UInt64)] = [
+            ("library_files", 18_900_000), ("search_terms", 12_400_000), ("images", 9_800_000),
+            ("episodes", 6_100_000), ("folder_entries", 4_300_000), ("movies", 2_600_000),
+            ("media_info", 1_900_000), ("shows", 900_000), ("progress", 400_000),
+            ("sources", 40_000), ("sync_records", 30_000),
+        ]
+        return StorageUsage(
+            items: items,
+            totalBytes: items.reduce(0) { $0 + $1.bytes },
+            database: DatabaseUsage(
+                fileBytes: 58_900_000, walBytes: 2_300_000, otherBytes: 100_000, freeBytes: 1_500_000,
+                tables: tables.map { DatabaseTableUsage(name: $0.0, bytes: $0.1) }
+            )
+        )
+    }
+}
+#endif
+
 // MARK: - Appearance
 
 nonisolated enum AppearanceChoice: String, Sendable, CaseIterable {

@@ -243,6 +243,23 @@ The cache is in `images` under the cache directory and is kept under 500 MB.
 `imageCacheSize()` and `clearImageCache()` are for the settings page. Fetching a
 picture does not raise the library revision.
 
+### Storage page
+
+`storage_usage(places)` is a free function, so it works without a core. The app
+passes the database path, the core and player cache directories, the app bundle
+and the folders it owns, and gets every file there once, by kind: the app,
+the database, pictures, offline folder listings, seek bar pictures, subtitles,
+files the user put in the app's folder, and other. The deepest matching folder
+decides the kind, and a file under two roots is counted once.
+
+For the database it gives the main file, the write-ahead log, the other files
+beside it, the free pages inside, and the size of each table with its indexes,
+from SQLite's `dbstat`. It opens the database read-only, so it never
+checkpoints or removes the log. When the file cannot be read, the sizes on disk
+are still given and `unreadable` is set. The call walks the disk, so the apps
+run it off the main thread. The page is shown in `design/ui.html` under
+Settings → Storage.
+
 ## Scanning
 
 `core.startScan(sourceId, path)` scans a source, or one folder of it.

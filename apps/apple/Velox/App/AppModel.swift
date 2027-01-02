@@ -27,6 +27,7 @@ final class AppModel {
     let appearance: AppearancePreference
     let imageCache: any ImageCacheClient
     let previewCache: any ImageCacheClient
+    let storage: any StorageClient
     let scrubPictures: ScrubPicturePreference
     let graphics: GraphicsPreference
     let trackLanguages: TrackLanguagePreference
@@ -98,13 +99,16 @@ final class AppModel {
         if let core {
             imageCache = CoreImageCacheClient(host: core)
             previewCache = CorePreviewCacheClient(directory: PlayerModel.cacheDirectory())
+            storage = CoreStorageClient(settings: core.settings, playerCacheDirectory: PlayerModel.cacheDirectory())
         } else {
             #if DEBUG
             imageCache = SampleImageCacheClient()
             previewCache = SampleImageCacheClient(bytes: 86_000_000)
+            storage = SampleStorageClient()
             #else
             imageCache = EmptyImageCacheClient()
             previewCache = EmptyImageCacheClient()
+            storage = EmptyStorageClient()
             #endif
         }
         sources.willRemoveSource = { [weak self] source in await self?.stopPlaying(source: source) }

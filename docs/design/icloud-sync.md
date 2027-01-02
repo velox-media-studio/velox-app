@@ -2,6 +2,8 @@
 
 Status: implemented in `crates/velox-storage/src/sync/` and
 `crates/velox-ffi/src/native_core/sync.rs`.
+No app moves the records yet: the part described as "the app" is still to be
+written.
 
 Sources, watch progress and playback settings follow the user between their
 Apple devices. The work is split:

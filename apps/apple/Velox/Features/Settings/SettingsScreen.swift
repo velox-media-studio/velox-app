@@ -4,13 +4,14 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 enum SettingsCategory: String, CaseIterable {
-    case playback, appearance, library, sources, about
+    case playback, appearance, library, storage, sources, about
 
     var icon: String {
         switch self {
         case .playback: "play.circle"
         case .appearance: "sun.max"
         case .library: "square.grid.2x2"
+        case .storage: "internaldrive"
         case .sources: "folder"
         case .about: "list.bullet"
         }
@@ -21,13 +22,15 @@ enum SettingsCategory: String, CaseIterable {
 struct SettingsStart {
     var category = SettingsCategory.sources
     var showsSources = false
+    /// On a phone, where storage is a page of its own.
+    var showsStorage = false
     var source: UInt64?
     /// `connection`, `folders`, `certificate`, `remove`, `cache`, `licenses` or
     /// `license:name`.
     var action: String?
 
     #if DEBUG
-    /// `-uiSettings home|sources|playback|appearance|library|about|licenses|license:name|source[:id]` and, for
+    /// `-uiSettings home|sources|playback|appearance|library|storage|about|licenses|license:name|source[:id]` and, for
     /// a source, `connection|folders|certificate|remove`.
     static func fromLaunch() -> SettingsStart {
         var start = SettingsStart()
@@ -38,6 +41,7 @@ struct SettingsStart {
         if let category = SettingsCategory(rawValue: parts[0]) { start.category = category }
         switch parts[0] {
         case "sources": start.showsSources = true
+        case "storage": start.showsStorage = true
         case "licenses": (start.category, start.action) = (.about, "licenses")
         case "license": (start.category, start.action) = (.about, "license:" + (parts.count > 1 ? parts[1] : ""))
         case "cache": (start.category, start.action) = (.library, "cache")
@@ -101,6 +105,7 @@ private struct SettingsPhoneView: View {
     @Environment(AppModel.self) private var app
     @State private var showsSources = SettingsStart.initial.showsSources
     @State private var source = SettingsStart.initial.source
+    @State private var showsStorage = SettingsStart.initial.showsStorage
 
     @State private var showsLicenses = SettingsStart.initial.showsLicenses
     @State private var license = SettingsStart.initial.license
@@ -125,8 +130,17 @@ private struct SettingsPhoneView: View {
             }
             PlaybackSection()
             AppearanceSection()
-            LibrarySection()
+            LibrarySection { showsStorage = true }
             AboutSection { showsLicenses = true }
+        }
+        .navigationDestination(isPresented: $showsStorage) {
+            SettingsPage(top: 7) {
+                SettingsHeader(title: strings("storage"), backLabel: strings("back")) { showsStorage = false }
+                    .padding(.bottom, 14)
+                StorageSection()
+            }
+            .hiddenNavigationBar()
+            .swipeBack()
         }
         .navigationDestination(isPresented: $showsLicenses) {
             SettingsPage(top: 7) {
@@ -289,7 +303,8 @@ private struct SettingsSplitView: View {
                     TracksSection(top: 0)
                     PlaybackSection()
                 case .appearance: AppearanceSection(top: 0)
-                case .library: LibrarySection(top: 0)
+                case .library: LibrarySection(top: 0) { category = .storage }
+                case .storage: StorageSection()
                 case .about: AboutSection(top: 0) { showsLicenses = true }
                 }
             }
@@ -410,7 +425,10 @@ struct AppearanceSection: View {
 
 struct LibrarySection: View {
     var top: CGFloat = 26
+    /// Opens the storage page; the group's last row.
+    var openStorage: (() -> Void)? = nil
     @Environment(AppModel.self) private var app
+    @State private var storageTotal: UInt64?
     @State private var size: UInt64?
     @State private var confirming = SettingsStart.initial.action == "cache"
     @State private var failed = false
@@ -457,6 +475,18 @@ struct LibrarySection: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("settingsPreviews")
+            if let openStorage {
+                Button(action: openStorage) {
+                    SettingsRow(title: strings("storage")) {
+                        SettingsValue(text: storageTotal.map(strings.cacheSize) ?? "")
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityIdentifier("settingsStorage")
+            }
+        }
+        .task(id: openStorage == nil) {
+            if openStorage != nil { storageTotal = await app.storage.usage().totalBytes }
         }
         .task { size = try? await app.imageCache.size() }
         .alert(strings("cache.clear.title"), isPresented: $confirming) {

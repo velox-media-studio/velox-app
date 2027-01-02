@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Barras negras eliminadas</string>
     <string name="player_crop_bars_none">No se encontraron barras negras</string>
     <string name="player_add_audio">Añadir audio externo</string>
+    <string name="settings_storage">Almacenamiento</string>
+    <string name="settings_storage_total">Usado por Velox</string>
+    <string name="settings_storage_measuring">Calculando…</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Base de datos</string>
+    <string name="settings_storage_kind_images">Pósteres e fotogramas</string>
+    <string name="settings_storage_kind_folders">Listas de carpetas sin conexión</string>
+    <string name="settings_storage_kind_previews">Imágenes de vista previa</string>
+    <string name="settings_storage_kind_subtitles">Subtítulos</string>
+    <string name="settings_storage_kind_documents">Archivos en la carpeta de la app</string>
+    <string name="settings_storage_kind_other">Otros</string>
+    <string name="settings_storage_files">%1$d archivos</string>
+    <string name="settings_storage_files_one">%1$d archivo</string>
+    <string name="settings_storage_db_data">Datos</string>
+    <string name="settings_storage_db_free">Espacio libre interno</string>
+    <string name="settings_storage_db_free_detail">Se reutiliza antes de que el archivo crezca.</string>
+    <string name="settings_storage_db_wal">Registro de escritura anticipada</string>
+    <string name="settings_storage_db_shared">Archivos de índice y diario</string>
+    <string name="settings_storage_db_tables">Por tabla</string>
+    <string name="settings_storage_db_more_tables">%1$d tablas más</string>
+    <string name="settings_storage_db_unreadable">No se pudo leer el contenido ahora.</string>
+    <string name="settings_storage_footer">Las cachés se vuelven a obtener cuando hace falta y el sistema puede vaciarlas si falta espacio. La base de datos guarda tu biblioteca y tu progreso, y aquí nunca se borra.</string>
+    <string name="settings_storage_empty">Vacío</string>
 </resources>

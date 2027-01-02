@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Bande nere rimosse</string>
     <string name="player_crop_bars_none">Nessuna banda nera trovata</string>
     <string name="player_add_audio">Aggiungi audio esterno</string>
+    <string name="settings_storage">Spazio di archiviazione</string>
+    <string name="settings_storage_total">Usato da Velox</string>
+    <string name="settings_storage_measuring">Calcolo in corso…</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Database</string>
+    <string name="settings_storage_kind_images">Locandine e fotogrammi</string>
+    <string name="settings_storage_kind_folders">Elenchi cartelle offline</string>
+    <string name="settings_storage_kind_previews">Immagini di anteprima</string>
+    <string name="settings_storage_kind_subtitles">Sottotitoli</string>
+    <string name="settings_storage_kind_documents">File nella cartella dell’app</string>
+    <string name="settings_storage_kind_other">Altro</string>
+    <string name="settings_storage_files">%1$d file</string>
+    <string name="settings_storage_files_one">%1$d file</string>
+    <string name="settings_storage_db_data">Dati</string>
+    <string name="settings_storage_db_free">Spazio libero interno</string>
+    <string name="settings_storage_db_free_detail">Riutilizzato prima che il file cresca.</string>
+    <string name="settings_storage_db_wal">Log write-ahead</string>
+    <string name="settings_storage_db_shared">File di indice e journal</string>
+    <string name="settings_storage_db_tables">Per tabella</string>
+    <string name="settings_storage_db_more_tables">Altre %1$d tabelle</string>
+    <string name="settings_storage_db_unreadable">Al momento non è stato possibile leggere il contenuto.</string>
+    <string name="settings_storage_footer">Le cache vengono recuperate di nuovo quando servono e il sistema può svuotarle se manca spazio. Il database contiene la tua libreria e i progressi di visione e qui non viene mai cancellato.</string>
+    <string name="settings_storage_empty">Vuoto</string>
 </resources>

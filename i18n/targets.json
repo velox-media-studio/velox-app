@@ -448,7 +448,30 @@
     "player_crop_bars_finding",
     "player_crop_bars_found",
     "player_crop_bars_none",
-    "player_add_audio"
+    "player_add_audio",
+    "settings_storage",
+    "settings_storage_total",
+    "settings_storage_measuring",
+    "settings_storage_kind_app",
+    "settings_storage_kind_database",
+    "settings_storage_kind_images",
+    "settings_storage_kind_folders",
+    "settings_storage_kind_previews",
+    "settings_storage_kind_subtitles",
+    "settings_storage_kind_documents",
+    "settings_storage_kind_other",
+    "settings_storage_files",
+    "settings_storage_files_one",
+    "settings_storage_db_data",
+    "settings_storage_db_free",
+    "settings_storage_db_free_detail",
+    "settings_storage_db_wal",
+    "settings_storage_db_shared",
+    "settings_storage_db_tables",
+    "settings_storage_db_more_tables",
+    "settings_storage_db_unreadable",
+    "settings_storage_footer",
+    "settings_storage_empty"
   ],
   "entries": {
     "a11y.back": {
@@ -11253,6 +11276,288 @@
         "table": "Search",
         "key": "search.none.pick",
         "positional": false
+      }
+    },
+    "settings.t.storage": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage"
+      }
+    },
+    "settings.t.storage.total": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.total",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_total"
+      }
+    },
+    "settings.t.storage.measuring": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.measuring",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_measuring"
+      }
+    },
+    "settings.t.storage.kind.app": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.app",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_app"
+      }
+    },
+    "settings.t.storage.kind.database": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.database",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_database"
+      }
+    },
+    "settings.t.storage.kind.images": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.images",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_images"
+      }
+    },
+    "settings.t.storage.kind.folderListings": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.folderListings",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_folders"
+      }
+    },
+    "settings.t.storage.kind.previews": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.previews",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_previews"
+      }
+    },
+    "settings.t.storage.kind.subtitles": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.subtitles",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_subtitles"
+      }
+    },
+    "settings.t.storage.kind.documents": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.documents",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_documents"
+      }
+    },
+    "settings.t.storage.kind.other": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.kind.other",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_kind_other"
+      }
+    },
+    "settings.t.storage.files": {
+      "domain": "settings",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.files",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_files"
+      }
+    },
+    "settings.t.storage.files.one": {
+      "domain": "settings",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.files.one",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_files_one"
+      }
+    },
+    "settings.t.storage.database.data": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.data",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_data"
+      }
+    },
+    "settings.t.storage.database.free": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.free",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_free"
+      }
+    },
+    "settings.t.storage.database.free.detail": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.free.detail",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_free_detail"
+      }
+    },
+    "settings.t.storage.database.wal": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.wal",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_wal"
+      }
+    },
+    "settings.t.storage.database.shared": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.shared",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_shared"
+      }
+    },
+    "settings.t.storage.database.tables": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.tables",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_tables"
+      }
+    },
+    "settings.t.storage.database.moreTables": {
+      "domain": "settings",
+      "args": [
+        "d"
+      ],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.moreTables",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_more_tables"
+      }
+    },
+    "settings.t.storage.database.unreadable": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.database.unreadable",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_db_unreadable"
+      }
+    },
+    "settings.t.storage.footer": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.footer",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_footer"
+      }
+    },
+    "settings.t.storage.empty": {
+      "domain": "settings",
+      "args": [],
+      "apple": {
+        "table": "Settings",
+        "key": "t.storage.empty",
+        "positional": false
+      },
+      "android": {
+        "key": "settings_storage_empty"
       }
     }
   }

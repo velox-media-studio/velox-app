@@ -1,6 +1,9 @@
 mod crud;
 mod moves;
 mod scan;
+mod snapshot;
+
+pub use snapshot::{ScanSnapshot, SnapshotMatch};
 
 use crate::folders::{effective_rule_for_path, load_source_rules};
 use crate::tracks::{canonical_tracks, load_tracks, replace_tracks_on, validate_tracks};
@@ -44,6 +47,41 @@ pub struct ScanGuardInfo {
     pub attachment_folders: u64,
     pub has_in_progress_scan: bool,
 }
+
+/// Fast non-cryptographic hasher (FxHash) for internal scan-only hash maps and sets.
+#[derive(Default)]
+pub struct FastHasher(u64);
+
+impl std::hash::Hasher for FastHasher {
+    #[inline]
+    fn write(&mut self, mut bytes: &[u8]) {
+        const K: u64 = 0x517cc1b727220a95;
+        let mut hash = self.0;
+        while bytes.len() >= 8 {
+            let word = u64::from_ne_bytes(bytes[..8].try_into().unwrap());
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+            bytes = &bytes[8..];
+        }
+        if bytes.len() >= 4 {
+            let word = u32::from_ne_bytes(bytes[..4].try_into().unwrap()) as u64;
+            hash = (hash.rotate_left(5) ^ word).wrapping_mul(K);
+            bytes = &bytes[4..];
+        }
+        for &byte in bytes {
+            hash = (hash.rotate_left(5) ^ (byte as u64)).wrapping_mul(K);
+        }
+        self.0 = hash;
+    }
+
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+pub type FastBuildHasher = std::hash::BuildHasherDefault<FastHasher>;
+pub type FastHashMap<K, V> = std::collections::HashMap<K, V, FastBuildHasher>;
+pub type FastHashSet<K> = std::collections::HashSet<K, FastBuildHasher>;
 
 /// Outcome of removing a file that should not have been written in a scan.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

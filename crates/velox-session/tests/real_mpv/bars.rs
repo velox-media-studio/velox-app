@@ -268,6 +268,7 @@ fn real_cut_sizes_each_subtitle_by_its_own_format() {
     };
     let plain = add("plain.srt", text);
     let second = add("second.srt", text);
+    let styled_second = add("other.ass", styled);
     let styled = add("styled.ass", styled);
     let [_, height, ..] = rect(&read(session, "video-crop")).unwrap();
     let lost = 360.0 / f64::from(height);
@@ -276,6 +277,12 @@ fn real_cut_sizes_each_subtitle_by_its_own_format() {
     session.select_secondary_subtitle(Some(second)).unwrap();
     assert_sub_scale(session, "plain", lost);
     assert_scale(session, "second", "secondary-sub-scale", lost);
+
+    session
+        .select_secondary_subtitle(Some(styled_second))
+        .unwrap();
+    assert_scale(session, "styled second", "secondary-sub-scale", 1.0);
+    session.select_secondary_subtitle(Some(second)).unwrap();
 
     session.select_subtitle_track(Some(styled)).unwrap();
     assert_sub_scale(session, "styled", 1.0);

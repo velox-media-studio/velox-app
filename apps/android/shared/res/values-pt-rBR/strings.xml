@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Faixas pretas removidas</string>
     <string name="player_crop_bars_none">Nenhuma faixa preta encontrada</string>
     <string name="player_add_audio">Adicionar áudio externo</string>
+    <string name="settings_storage">Armazenamento</string>
+    <string name="settings_storage_total">Usado pelo Velox</string>
+    <string name="settings_storage_measuring">Calculando…</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Banco de dados</string>
+    <string name="settings_storage_kind_images">Pôsteres e imagens</string>
+    <string name="settings_storage_kind_folders">Listas de pastas offline</string>
+    <string name="settings_storage_kind_previews">Imagens de prévia</string>
+    <string name="settings_storage_kind_subtitles">Legendas</string>
+    <string name="settings_storage_kind_documents">Arquivos na pasta do app</string>
+    <string name="settings_storage_kind_other">Outros</string>
+    <string name="settings_storage_files">%1$d arquivos</string>
+    <string name="settings_storage_files_one">%1$d arquivo</string>
+    <string name="settings_storage_db_data">Dados</string>
+    <string name="settings_storage_db_free">Espaço livre interno</string>
+    <string name="settings_storage_db_free_detail">Reutilizado antes de o arquivo crescer.</string>
+    <string name="settings_storage_db_wal">Log de escrita antecipada</string>
+    <string name="settings_storage_db_shared">Arquivos de índice e diário</string>
+    <string name="settings_storage_db_tables">Por tabela</string>
+    <string name="settings_storage_db_more_tables">Mais %1$d tabelas</string>
+    <string name="settings_storage_db_unreadable">Não foi possível ler o conteúdo agora.</string>
+    <string name="settings_storage_footer">Os caches são buscados de novo quando necessário, e o sistema pode esvaziá-los se faltar espaço. O banco de dados guarda sua biblioteca e seu progresso e nunca é apagado aqui.</string>
+    <string name="settings_storage_empty">Vazio</string>
 </resources>

@@ -31,6 +31,7 @@ mod sort;
 mod sources;
 mod sync;
 mod tracks;
+mod usage;
 mod util;
 mod variants;
 mod visibility;
@@ -54,11 +55,15 @@ pub use rematch::{
 };
 pub use search::SearchTicket;
 pub use sort::natural_sort_key;
-pub use sources::{is_sensitive_option_key, DiscardResult, FinishScanOptions, ScanGuardInfo};
+pub use sources::{
+    is_sensitive_option_key, DiscardResult, FastHashMap, FastHashSet, FinishScanOptions,
+    ScanGuardInfo, ScanSnapshot, SnapshotMatch,
+};
 pub use sync::{
     SentRecord, StoredRecord, SyncChange, SyncDevice, SyncHook, SyncOutcome, SyncRecord,
     SyncSummary, SyncSwitches, SyncedCredential,
 };
+pub use usage::{database_files, database_usage, DatabaseUsage, TableUsage};
 
 #[cfg(test)]
 mod tests;

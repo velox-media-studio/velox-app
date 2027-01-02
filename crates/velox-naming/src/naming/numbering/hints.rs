@@ -331,8 +331,10 @@ pub(crate) fn strip_folder_season(segment: &str) -> (Option<FolderSeason>, Strin
             }
         }
     }
-    if season.is_none() {
-        let re_cn = re_cell(&RE_CN, &format!(r"第\s*({CN_NUM})\s*季"));
+    if season.is_none() && text.contains('季') {
+        let re_cn = RE_CN.get_or_init(|| {
+            Regex::new(&format!(r"第\s*({CN_NUM})\s*季")).expect("valid naming regex")
+        });
         if let Some(cap) = re_cn.captures(&text) {
             if let Some(n) = cap.get(1).and_then(|m| parse_number_token(m.as_str())) {
                 season = Some(FolderSeason::Regular(n));
@@ -340,9 +342,10 @@ pub(crate) fn strip_folder_season(segment: &str) -> (Option<FolderSeason>, Strin
             }
         }
     }
-    if season.is_none() {
+    if season.is_none() && text.contains('季') {
+        static RE_CN2: OnceLock<Regex> = OnceLock::new();
         let re_cn2 = re_cell(
-            &RE_CN,
+            &RE_CN2,
             r"(?i)(?:^|[\s._-])([0-9零〇一二两三四五六七八九十百壹贰貳叁參参肆伍陆陸柒捌玖拾佰兩]{1,6})\s*季(?:$|[\s._-])",
         );
         if let Some(cap) = re_cn2.captures(&text) {

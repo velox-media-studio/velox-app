@@ -32,6 +32,9 @@ pub(crate) fn normalize_spaces(s: &str) -> String {
 }
 
 pub(crate) fn normalize_fullwidth(s: &str) -> std::borrow::Cow<'_, str> {
+    if s.is_ascii() {
+        return std::borrow::Cow::Borrowed(s);
+    }
     let needs = s.chars().any(|c| {
         let code = c as u32;
         (0xFF10..=0xFF19).contains(&code)
@@ -78,6 +81,9 @@ pub(crate) fn is_emoji(c: char) -> bool {
 }
 
 pub(crate) fn strip_emoji(s: &str) -> String {
+    if s.is_ascii() {
+        return s.to_owned();
+    }
     // Emoji (including joined sequences and variation selectors) act as
     // separators, never as part of a title or a number token.
     let mut out = String::with_capacity(s.len());

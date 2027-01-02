@@ -529,7 +529,7 @@ async fn a_cancelled_waiter_leaves_the_others_and_the_last_one_disconnects() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn waiting_requests_start_in_order_and_cancelled_ones_never_do() {
+async fn waiting_requests_start_newest_first_and_cancelled_ones_never_do() {
     let fx = Fixture::new().await;
     fx.sources.hang.store(true, Ordering::SeqCst);
     let ids: Vec<u64> = (0..7)
@@ -546,10 +546,10 @@ async fn waiting_requests_start_in_order_and_cancelled_ones_never_do() {
         }
     }
     assert_eq!(fx.sources.reads(), 4);
-    // The first one in line gives up, then a running one.
-    loads[4].0.cancel();
+    // The newest one in line gives up, then a running one.
+    loads[6].0.cancel();
     assert_eq!(
-        (&mut loads[4].1).await.unwrap(),
+        (&mut loads[6].1).await.unwrap(),
         Err(ImageLoadError::Cancelled)
     );
     loads[0].0.cancel();

@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Чёрные полосы обрезаны</string>
     <string name="player_crop_bars_none">Чёрные полосы не найдены</string>
     <string name="player_add_audio">Добавить внешнее аудио</string>
+    <string name="settings_storage">Хранилище</string>
+    <string name="settings_storage_total">Занято Velox</string>
+    <string name="settings_storage_measuring">Подсчёт…</string>
+    <string name="settings_storage_kind_app">Приложение</string>
+    <string name="settings_storage_kind_database">База данных</string>
+    <string name="settings_storage_kind_images">Постеры и кадры</string>
+    <string name="settings_storage_kind_folders">Списки папок для офлайна</string>
+    <string name="settings_storage_kind_previews">Кадры предпросмотра</string>
+    <string name="settings_storage_kind_subtitles">Субтитры</string>
+    <string name="settings_storage_kind_documents">Файлы в папке приложения</string>
+    <string name="settings_storage_kind_other">Прочее</string>
+    <string name="settings_storage_files">Файлов: %1$d</string>
+    <string name="settings_storage_files_one">Файлов: %1$d</string>
+    <string name="settings_storage_db_data">Данные</string>
+    <string name="settings_storage_db_free">Свободное место внутри</string>
+    <string name="settings_storage_db_free_detail">Используется прежде, чем файл вырастет.</string>
+    <string name="settings_storage_db_wal">Журнал предзаписи</string>
+    <string name="settings_storage_db_shared">Файлы индекса и журнала</string>
+    <string name="settings_storage_db_tables">По таблицам</string>
+    <string name="settings_storage_db_more_tables">Ещё таблиц: %1$d</string>
+    <string name="settings_storage_db_unreadable">Сейчас не удалось прочитать содержимое.</string>
+    <string name="settings_storage_footer">Кэш загружается заново при необходимости, и система может очистить его при нехватке места. В базе данных хранятся медиатека и прогресс просмотра; здесь она не очищается.</string>
+    <string name="settings_storage_empty">Пусто</string>
 </resources>

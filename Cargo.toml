@@ -19,6 +19,7 @@ members = [
     "crates/velox-mediaserver",
     "crates/velox-preview",
     "crates/uniffi-bindgen",
+    "apps/cli",
 ]
 exclude = ["apps/linux"]
 
@@ -82,4 +83,11 @@ opt-level = 3
 opt-level = 3
 
 [profile.release.package.velox-preview]
+opt-level = 3
+
+# Filename parsing and regex DFA scanning run on every file during library scans.
+[profile.release.package.regex-automata]
+opt-level = 3
+
+[profile.release.package.velox-naming]
 opt-level = 3

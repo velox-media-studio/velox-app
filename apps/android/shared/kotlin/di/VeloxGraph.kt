@@ -20,9 +20,11 @@ import io.github.veloxmediastudio.velox.data.RecentSearchStorage
 import io.github.veloxmediastudio.velox.data.SearchModel
 import io.github.veloxmediastudio.velox.data.SortPreferencesStore
 import io.github.veloxmediastudio.velox.data.model.EmptyPreviewCacheClient
+import io.github.veloxmediastudio.velox.data.model.EmptyStorageClient
 import io.github.veloxmediastudio.velox.data.model.ImageCacheClient
 import io.github.veloxmediastudio.velox.data.model.LibraryBrowseClient
 import io.github.veloxmediastudio.velox.data.model.PreviewCacheClient
+import io.github.veloxmediastudio.velox.data.model.StorageClient
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SortDirection
 import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
@@ -32,6 +34,7 @@ import io.github.veloxmediastudio.velox.live.CoreImageCacheClient
 import io.github.veloxmediastudio.velox.live.CoreLibraryBrowseClient
 import io.github.veloxmediastudio.velox.live.CoreLibraryClient
 import io.github.veloxmediastudio.velox.live.CorePreviewCacheClient
+import io.github.veloxmediastudio.velox.live.CoreStorageClient
 import io.github.veloxmediastudio.velox.live.CoreSearchClient
 import io.github.veloxmediastudio.velox.live.CoreSetupClient
 import io.github.veloxmediastudio.velox.live.CoreSourcesClient
@@ -55,6 +58,7 @@ data class VeloxClients(
     val nearbyClient: NearbyDiscoveryClient,
     val imageCacheClient: ImageCacheClient,
     val previewCacheClient: PreviewCacheClient = EmptyPreviewCacheClient,
+    val storageClient: StorageClient = EmptyStorageClient,
 )
 
 /**
@@ -181,6 +185,7 @@ interface VeloxGraph {
             nearbyClient = AndroidNsdDiscovery(appContext),
             imageCacheClient = CoreImageCacheClient(coreHost),
             previewCacheClient = CorePreviewCacheClient(playerCacheDir),
+            storageClient = CoreStorageClient(appContext, playerCacheDir),
         )
     } else {
         fallbackFactory.create(launch.scenario)
@@ -209,6 +214,9 @@ interface VeloxGraph {
 
     @Provides
     fun providePreviewCacheClient(clients: VeloxClients): PreviewCacheClient = clients.previewCacheClient
+
+    @Provides
+    fun provideStorageClient(clients: VeloxClients): StorageClient = clients.storageClient
 
     @Provides
     @SingleIn(AppScope::class)
