@@ -935,7 +935,7 @@ impl Scanner {
             let base = strip_aria2(&entry.path);
             state.emitted_paths.insert(entry.path);
             state.aria2_bases.insert(base.clone());
-            if self.use_snapshot && self.existing.unmatch_unchanged(&base) {
+            if self.use_snapshot && self.existing.unobserve(&base) {
                 self.totals_unchanged = self.totals_unchanged.saturating_sub(1);
                 self.videos_found = self.videos_found.saturating_sub(1);
             } else if let Some(index) = self

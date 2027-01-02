@@ -257,19 +257,19 @@ impl ScanSnapshot {
         }
     }
 
-    /// Reverts an earlier `Unchanged` match (e.g. when a `.aria2` sidecar
-    /// arrives in a later batch of the same folder). Returns `true` if reverted.
-    pub fn unmatch_unchanged(&mut self, locator: &str) -> bool {
+    /// Forgets that `locator` was listed (e.g. when its `.aria2` sidecar
+    /// arrives), whatever the match was, so the file counts as unseen. A file
+    /// written before the sidecar arrived is no longer missing in the database,
+    /// so the entry stops counting as missing and the finish can mark it again.
+    /// Returns `true` if it had been counted as unchanged.
+    pub fn unobserve(&mut self, locator: &str) -> bool {
         let Some(idx) = self.find_index(locator) else {
             return false;
         };
         let entry = &mut self.entries[idx];
-        if (entry.flags & FLAG_UNCHANGED) != 0 {
-            entry.flags &= !(FLAG_OBSERVED | FLAG_UNCHANGED);
-            true
-        } else {
-            false
-        }
+        let unchanged = (entry.flags & FLAG_UNCHANGED) != 0;
+        entry.flags &= !(FLAG_OBSERVED | FLAG_UNCHANGED | FLAG_MISSING);
+        unchanged
     }
 
     /// Collects `(unseen_all_ids, unseen_present_in_library_ids)` in one
