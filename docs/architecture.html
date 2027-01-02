@@ -1,0 +1,342 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Velox architecture</title>
+<link rel="icon" href="data:,">
+<style>
+:root{color-scheme:dark;--bg:#0A0A0C;--surface:#161619;--raised:#232328;--line:rgba(255,255,255,.12);--text:#F3F1EC;--text2:#D8D5CE;--dim:#AAA69E;--lamp:#FFD9A0;--fill:#FFD9A0;--ink:#1E1506;--ok:#8FD6A5;--soft:rgba(255,217,160,.14)}
+@media (prefers-color-scheme:light){:root:not([data-theme]){color-scheme:light;--bg:#F5F3EF;--surface:#fff;--raised:#E5E2DC;--line:rgba(20,18,14,.15);--text:#1A191C;--text2:#403E3A;--dim:#625F58;--lamp:#8A5200;--fill:#DD9226;--ink:#1E1506;--ok:#1F7A3D;--soft:rgba(221,146,38,.14)}}
+:root[data-theme=light]{color-scheme:light;--bg:#F5F3EF;--surface:#fff;--raised:#E5E2DC;--line:rgba(20,18,14,.15);--text:#1A191C;--text2:#403E3A;--dim:#625F58;--lamp:#8A5200;--fill:#DD9226;--ink:#1E1506;--ok:#1F7A3D;--soft:rgba(221,146,38,.14)}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.6 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"PingFang SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif;overflow-wrap:break-word}
+main,header{max-width:1080px;margin:0 auto;padding:0 20px}
+header{padding-top:20px}
+.bar{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+button{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:999px;padding:4px 14px;cursor:pointer;overflow-wrap:anywhere}
+button[aria-pressed=true]{background:var(--fill);color:var(--ink);border-color:var(--fill);font-weight:600}
+h1{font-size:32px;line-height:1.25;margin:20px 0 8px}
+h1 i{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--fill);box-shadow:0 0 18px 4px var(--soft);margin-right:12px}
+h2{font-size:22px;margin:48px 0 12px;border-bottom:1px solid var(--line);padding-bottom:6px}
+h3{font-size:17px;margin:24px 0 8px;color:var(--lamp)}
+p{margin:8px 0;color:var(--text2)}
+a{color:var(--lamp)}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow-wrap:anywhere}
+nav{display:flex;flex-wrap:wrap;gap:4px 16px;margin-top:12px;font-size:14px}
+.box{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
+.box b{display:block}
+.box small{display:block;color:var(--dim);font-size:13px;line-height:1.5}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px}
+.down{text-align:center;color:var(--lamp);font-size:20px;line-height:28px}
+.core{border-color:var(--lamp);background:linear-gradient(var(--soft),var(--soft)),var(--surface);text-align:center}
+.chip{display:inline-block;font-size:12px;border-radius:999px;padding:0 8px;border:1px solid currentColor;margin:4px 0}
+.works{color:var(--ok)}.doing{color:var(--lamp)}.shell{color:var(--dim)}
+.groups{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;align-items:start}
+.groups .box{display:flex;flex-direction:column;gap:6px;align-items:flex-start}
+.groups button{font:13px ui-monospace,Menlo,Consolas,monospace;border-radius:8px;text-align:left}
+#info{margin-top:10px;border-color:var(--lamp)}
+#info dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}
+#info dt{color:var(--dim)}#info dd{margin:0}
+ol.flow{list-style:none;margin:0;padding:0;counter-reset:s;max-width:760px}
+ol.flow li{position:relative;counter-increment:s;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:8px 14px 8px 48px;margin-bottom:22px}
+ol.flow li::before{content:counter(s);position:absolute;left:12px;top:10px;width:24px;height:24px;border-radius:50%;background:var(--fill);color:var(--ink);font:600 13px/24px sans-serif;text-align:center}
+ol.flow li:not(:last-child)::after{content:"↓";position:absolute;left:18px;bottom:-24px;color:var(--lamp)}
+ol.flow b{display:block}
+ol.flow span{display:block;color:var(--dim);font-size:13px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{border-bottom:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+th{color:var(--dim);font-weight:600}
+.flows{display:grid;gap:0 20px;align-items:start}
+.flows h3{margin-top:16px}
+.flows ol.flow li{padding:6px 12px 6px 42px;margin-bottom:18px;font-size:14px;line-height:1.45}
+.flows ol.flow li::before{left:10px;top:8px;width:22px;height:22px;line-height:22px}
+.flows ol.flow li:not(:last-child)::after{left:15px;bottom:-19px;line-height:18px}
+.flows ol.flow span{font-size:12px}
+@media (min-width:900px){.flows{grid-template-columns:1fr 1fr}}
+.path{display:grid;grid-template-columns:1fr 1fr;gap:0 10px}
+.path .box{text-align:center;align-content:center}
+.path .a{text-align:center;color:var(--lamp);font-size:20px;line-height:28px}
+.path .a::before{content:"↓"}
+.p1{grid-area:1/1}.a1{grid-area:2/1}.p2{grid-area:3/1}.a2{grid-area:4/1}.p3{grid-area:5/1}.a3{grid-area:6/1}
+.path .local{grid-area:1/2}
+.path .direct{grid-area:2/2/7/3;display:flex;flex-direction:column;align-items:center;color:var(--dim);font-size:13px}
+.direct::before,.direct::after{content:"";flex:1;border-left:2px dashed var(--lamp)}
+.direct::after{min-height:24px}
+.direct i{font-style:normal;padding:4px 0;text-align:center}
+.direct b{color:var(--lamp);font-size:20px;line-height:20px;font-weight:400}
+.path .mpv{grid-area:7/1/8/3}
+@media (min-width:900px){
+.path{grid-template-columns:1.25fr 32px 1fr 32px 1fr 32px .8fr;gap:10px 0}
+.path .a{align-self:center}
+.path .a::before{content:"→"}
+.p1{grid-area:1/1}.a1{grid-area:1/2}.p2{grid-area:1/3}.a2{grid-area:1/4}.p3{grid-area:1/5}.a3{grid-area:1/6}
+.path .local{grid-area:2/1}
+.path .direct{grid-area:2/2/3/7;flex-direction:row;align-self:center}
+.direct::before,.direct::after{border-left:0;border-top:2px dashed var(--lamp);min-height:0}
+.direct i{padding:0 10px}
+.direct b{display:none}
+.direct::after{margin-right:0}
+.path .mpv{grid-area:1/7/3/8}
+}
+.groups button{border-width:2px}
+.groups button.dep,.key.dep{border-color:var(--ok);background:color-mix(in srgb,var(--ok) 16%,transparent)}
+.groups button.user,.key.user{border-color:var(--lamp);border-style:dashed;background:var(--surface)}
+.groups button.dep::before{content:"↓ "}
+.groups button.user::before{content:"↑ "}
+.groups button[aria-pressed=true]{background:var(--fill);border-color:var(--fill)}
+.legend{display:flex;flex-wrap:wrap;gap:8px;margin:0 0 10px;font-size:13px}
+.key{border:2px solid var(--line);border-radius:8px;padding:1px 10px}
+.key.sel{background:var(--fill);border-color:var(--fill);color:var(--ink)}
+footer{color:var(--dim);font-size:13px;margin:48px 0 32px}
+@media (max-width:560px){
+h1{font-size:25px}
+tr{display:block;border-bottom:1px solid var(--line);padding:8px 0}
+th{display:none}
+td{display:block;border:0;padding:2px 0}
+#info dl{grid-template-columns:1fr}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="bar">
+<button id="lang" type="button">中文</button>
+<button id="theme" type="button"></button>
+</div>
+<div id="head"></div>
+</header>
+<main id="page"></main>
+
+<!-- Normal dependencies between the crates, from each Cargo.toml. scripts/check-docs.py compares them. -->
+<script type="application/json" id="deps">
+{
+"uniffi-bindgen": [],
+"velox-core": ["velox-library","velox-metadata","velox-model","velox-naming","velox-player","velox-protocol","velox-scan","velox-session","velox-sources","velox-storage"],
+"velox-ffi": ["velox-core","velox-library","velox-metadata","velox-model","velox-player","velox-protocol","velox-scan","velox-session","velox-sources","velox-storage"],
+"velox-library": ["velox-mediaserver","velox-metadata","velox-model","velox-probe","velox-protocol","velox-scan","velox-sources","velox-storage"],
+"velox-mediaserver": ["velox-protocol"],
+"velox-metadata": ["velox-model","velox-naming"],
+"velox-model": [],
+"velox-naming": ["velox-model"],
+"velox-player": [],
+"velox-preview": ["velox-protocol"],
+"velox-probe": ["velox-model","velox-protocol"],
+"velox-protocol": [],
+"velox-scan": ["velox-model","velox-protocol","velox-storage"],
+"velox-session": ["velox-model","velox-player","velox-preview","velox-protocol"],
+"velox-smb": ["velox-protocol"],
+"velox-sources": ["velox-mediaserver","velox-model","velox-naming","velox-protocol","velox-scan","velox-smb","velox-storage"],
+"velox-storage": ["velox-model","velox-naming"],
+"velox-test-support": ["velox-protocol"]
+}
+</script>
+
+<script>
+"use strict";
+const DEPS = JSON.parse(document.getElementById("deps").textContent);
+const REPO = "https://github.com/velox-media-studio/velox-app/blob/main/";
+let zh = false, picked = "velox-core";
+// Every visible string is an [English, 中文] pair; t() picks one.
+const t = v => Array.isArray(v) ? v[zh ? 1 : 0] : v;
+const doc = p => `<a href="${REPO}${p}">${p}</a>`;
+
+const STATE = {works:["Works","能用"], doing:["In progress","在做"], shell:["Shell only","只有外壳"]};
+const PLATFORMS = [
+ ["iPhone · iPad · Mac","SwiftUI · apps/apple","works",["Library, sources, search, settings and player, through velox-ffi. Build it from source; there is no release yet.","媒体库、来源、搜索、设置、播放器，经 velox-ffi。需要自己从源码编译，还没有发布版。"]],
+ ["Android","Compose · apps/android","doing",["Same main screens through velox-ffi. Behind the Apple app: no way to add a Jellyfin or Emby server.","主要页面已有，经 velox-ffi。比苹果 App 少一些：还不能添加 Jellyfin、Emby 服务器。"]],
+ ["Apple TV","SwiftUI · apps/apple/TV","shell",["A test player screen calling velox-ffi. No Xcode target; GitHub only type-checks it.","调用 velox-ffi 的试验播放页。还没有 Xcode target，GitHub 只做类型检查。"]],
+ ["Android TV","Compose · apps/android/tv","shell",["One activity, compile-checked against the shared Android code.","一个 Activity，用安卓公用代码做编译检查。"]],
+ ["Windows","WinUI 3 · apps/windows","shell",["Window and video surface. Calls libmpv directly; not connected to the Rust core yet.","窗口和视频画面。直接调用 libmpv，还没接 Rust 核心。"]],
+ ["Linux","GTK4 · apps/linux","shell",["Window and video surface. Uses the velox-player and velox-session crates, not velox-core yet.","窗口和视频画面。用到 velox-player、velox-session 两个模块，还没接 velox-core。"]],
+ ["HarmonyOS","ArkUI · apps/harmonyos","shell",["Page and native video surface that loads libmpv. Not connected to the Rust core yet.","页面和加载 libmpv 的原生画面层。还没接 Rust 核心。"]],
+];
+
+const GROUPS = [
+ [["Sources and network","来源与网络"], ["velox-sources","velox-protocol","velox-smb","velox-mediaserver"]],
+ [["Media library","媒体库"], ["velox-library","velox-scan","velox-naming","velox-metadata","velox-probe","velox-storage"]],
+ [["Playback","播放"], ["velox-session","velox-player","velox-preview"]],
+ [["Shared","公用"], ["velox-ffi","velox-core","velox-model","uniffi-bindgen","velox-test-support"]],
+];
+const CORE_DOC = "docs/design/native-core.md", PLAY_DOC = "docs/design/playback-session.md", SERVER_DOC = "docs/design/media-servers.md", SYNC_DOC = "docs/design/icloud-sync.md";
+const CRATES = {
+ "velox-sources":[["Saved sources: addresses, passwords, status, folder browsing, for local folders, WebDAV, SMB, Jellyfin and Emby.","保存的来源：地址、密码、在线状态、按文件夹浏览。支持本地文件夹、WebDAV、SMB、Jellyfin、Emby。"],[CORE_DOC]],
+ "velox-protocol":[["Reading bytes and listing folders: files, HTTP, WebDAV, TLS certificate pinning, read-ahead and the proxy on 127.0.0.1.","读数据和列目录：本地文件、HTTP、WebDAV、TLS 证书固定、预读，以及 127.0.0.1 上的本机代理。"],[PLAY_DOC]],
+ "velox-smb":[["SMB 2 and 3, on the smb2 crate, behind the same file system interface.","SMB 2/3（基于 smb2 crate），接口和其他文件系统一样。"],[]],
+ "velox-mediaserver":[["Jellyfin and Emby client: sign in, libraries, items, pictures, play addresses, progress.","Jellyfin、Emby 客户端：登录、媒体库、条目、图片、播放地址、进度。"],[SERVER_DOC]],
+ "velox-library":[["Runs the library pipeline: naming, NFO, optional TMDB matching, artwork, server import and progress sync.","串起媒体库流程：认片名、NFO、可选的 TMDB 匹配、封面、服务器导入和进度同步。"],[SERVER_DOC, CORE_DOC]],
+ "velox-scan":[["Lists a source and records videos and the files that belong to them.","遍历来源，记下视频和配套文件。"],[]],
+ "velox-naming":[["Reads titles, years, seasons and episodes from file names.","从文件名认出片名、年份、季和集。"],[]],
+ "velox-metadata":[["NFO files, the TMDB client, matching and the artwork cache.","NFO 文件、TMDB 客户端、匹配和图片缓存。"],[]],
+ "velox-probe":[["Reads media information from file headers without decoding.","只读文件头拿到媒体信息，不解码。"],[]],
+ "velox-storage":[["The SQLite library database: migrations, search, watched state, progress and the sync records.","SQLite 媒体库：版本迁移、搜索、已看标记、进度和同步记录。"],[CORE_DOC, SYNC_DOC]],
+ "velox-session":[["One playback session: a pure state machine and the shell that runs its effects.","一次播放会话：纯逻辑状态机，加上执行效果的外壳。"],[PLAY_DOC]],
+ "velox-player":[["libmpv options for each platform, player state and the bridge to the native library.","各平台的 libmpv 参数、播放状态、和原生库的桥接。"],[PLAY_DOC]],
+ "velox-preview":[["The small pictures above the seek bar and the detection of black bars.","进度条上方的小画面和黑边检测。"],[]],
+ "velox-ffi":[["UniFFI bindings for Swift and Kotlin.","给 Swift 和 Kotlin 的 UniFFI 接口。"],[CORE_DOC]],
+ "velox-core":[["Pure Rust orchestration: database, sources, scan queue, pictures and what to play next, on one Tokio runtime.","纯 Rust 的总调度：数据库、来源、扫描队列、图片、接着放什么，共用一个 Tokio 运行时。"],[CORE_DOC]],
+ "velox-model":[["Data types shared by the crates.","各模块共用的数据类型。"],[]],
+ "uniffi-bindgen":[["The command line tool that generates the bindings.","生成绑定代码的命令行工具。"],[]],
+ "velox-test-support":[["Fake file systems and servers for tests.","测试用的假文件系统和假服务器。"],[]],
+};
+
+const FLOWS = [
+ [["Add a source to the poster wall","添加来源 → 海报墙"], [
+  [["Add a source","添加来源"],["The address is checked and connected; the password goes to the system's secret store.","检查并连接地址；密码交给系统的安全存储。"],"velox-sources"],
+  [["Scan","扫描"],["Videos and companion files are listed and stored.","列出视频和配套文件，存下来。"],"velox-scan"],
+  [["Recognise names","认片名"],["Title, year, season and episode from the file name.","从文件名得到片名、年份、季、集。"],"velox-naming"],
+  [["Read NFO and artwork","读 NFO 和封面"],["Files next to the videos. TMDB is asked only when the core has your own key.","读视频旁边的文件。只有给了你自己的 key 才会查 TMDB。"],"velox-metadata"],
+  [["Write the database","存数据库"],["Films, shows and versions are grouped and written. Media information is read in the background.","按电影、剧集、版本归组写入。媒体信息在后台读取。"],"velox-library · velox-storage · velox-probe"],
+  [["Poster wall","媒体库海报墙"],["The app is told the library changed and reads it again.","App 收到“媒体库有变化”，重新读取。"],"velox-core · velox-ffi"],
+ ]],
+ [["Tap play","点播放"], [
+  [["Resolve","定位文件"],["The core finds the file, what to play after it, and the remembered tracks.","核心找到文件、接下来放什么、记住的音轨和字幕。"],"velox-core"],
+  [["Read","读取"],["SMB, WebDAV, HTTP and server files go through a proxy on 127.0.0.1. A local file is handed over directly.","SMB、WebDAV、HTTP 和服务器上的文件走 127.0.0.1 的本机代理；本地文件直接给。"],"velox-protocol"],
+  [["libmpv","libmpv"],["The session opens the file and follows the player's events.","会话打开文件，跟着播放器的事件走。"],"velox-session · velox-player"],
+  [["Decode","解码"],["Hardware decoding: VideoToolbox on Apple, MediaCodec on Android.","硬件解码：苹果用 VideoToolbox，安卓用 MediaCodec。"],"velox-player"],
+  [["Draw","绘制"],["gpu-next. On iPhone, iPad and Mac it uses MoltenVK by default; Metal can be chosen on supported devices. Android draws to a Surface.","gpu-next。iPhone、iPad、Mac 默认用 MoltenVK，支持的设备可在设置里选 Metal；安卓画到 Surface。"],"velox-player"],
+  [["Screen and speakers","屏幕和声音"],["The app's video surface shows the picture; libmpv plays the sound.","画面显示在 App 的视频层上，声音由 libmpv 输出。"],"apps · libmpv"],
+  [["While playing","播放中"],["A broken connection is retried in the proxy and the session, without treating it as the end of the file. The session decides when to save the position; one writer thread stores it.","断线时由代理和会话层重试，不当作播放结束。什么时候记位置由会话层决定，单独一个写线程存进数据库。"],"velox-protocol · velox-session"],
+ ]],
+ [["The pictures above the seek bar","拖进度条的小画面"], [
+  [["Drag","拖动"],["The app reports the position under the finger.","App 报告手指所在的时间点。"],"apps"],
+  [["Plan","排队"],["A planner decides which frame to fetch next and which one to show.","规划器决定下一张取哪一帧、现在显示哪一张。"],"velox-preview"],
+  [["Cache","缓存"],["Memory and disk are tried first.","先查内存和磁盘。"],"velox-preview"],
+  [["Decode one frame","解一帧"],["Otherwise the frame decoder inside the playback library reads the file on its own and returns one small picture. A library without it just shows no pictures.","没有就让播放库里的解帧接口单独读文件，返回一张小图。播放库里没有这个接口时只是不显示小图。"],"velox-preview · libmpv"],
+ ]],
+ [["Jellyfin and Emby","Jellyfin 和 Emby"], [
+  [["Sign in","登录"],["Added like any source. Apple apps only, for now.","和其他来源一样添加。目前只有苹果 App 有入口。"],"velox-mediaserver · velox-sources"],
+  [["Pick libraries","选媒体库"],["The chosen server libraries are imported instead of scanning folders.","导入选中的服务器媒体库，代替扫描文件夹。"],"velox-library"],
+  [["Merge with the NAS","和 NAS 上的合并"],["The same film joins one entry: by TMDB or IMDb id, the same file, or title and year. Your own choice and local NFO outrank the server.","同一部片并成一条：按 TMDB 或 IMDb 编号、同一个文件、或片名加年份。你手动定的和本地 NFO 优先于服务器。"],"velox-library · velox-storage"],
+  [["Direct play","直接播放"],["The original file is streamed. Server transcoding is not supported.","播放原文件。不支持服务器转码。"],"velox-protocol"],
+  [["Two-way progress","进度双向同步"],["Position and watched state are compared with the server's; the later change wins.","播放位置和已看状态和服务器比较，以后改的为准。"],"velox-library"],
+ ]],
+];
+
+const STORE = [
+ [["Library database","数据库"],["velox.db (SQLite): saved sources, library, progress, watched marks. Apple apps keep it in Application Support/Velox.","velox.db（SQLite）：来源、媒体库、进度、已看标记。苹果 App 放在 Application Support/Velox。"]],
+ [["Keychain","钥匙串"],["Source passwords. The database holds only a reference. Android uses its Keystore.","来源密码。数据库里只有引用。安卓用 Keystore。"]],
+ [["Cache folders","缓存文件夹"],["Folder listings and pictures (Caches/Velox) and player files (Caches/VeloxPlayer). Safe to delete.","目录列表和图片（Caches/Velox），播放器的文件（Caches/VeloxPlayer）。可以删。"]],
+ [["Preferences","偏好设置"],["App choices such as graphics, sound and subtitle style in UserDefaults; settings that the core needs in the database.","画面接口、声音、字幕样式等 App 偏好在 UserDefaults；核心要用的设置在数据库里。"]],
+];
+
+const CI = [
+ ["ci.yml",["Incident reports and docs; Rust format, Clippy, licences and tests; Apple logic tests; Swift core tests with real Samba and WebDAV servers. Linux ARM.","事故报告和文档检查；Rust 格式、Clippy、许可证、测试；苹果逻辑测试；Swift 核心层对真实 Samba、WebDAV 的测试。Linux ARM。"]],
+ ["playback.yml · smb.yml",["Playback with a real libmpv; SMB against Samba. Linux.","用真的 libmpv 测播放；SMB 对 Samba 测试。Linux。"]],
+ ["android.yml",["Unit tests, TV compile check, debug and release builds (without native libraries in release).","单元测试、TV 编译检查、debug 和 release 编译（release 不带原生库）。"]],
+ ["linux.yml · windows.yml · harmonyos.yml · tvos.yml",["Build or type-check the shells.","编译或类型检查各个外壳。"]],
+ ["advisories.yml",["Weekly dependency advisory check.","每周查依赖的安全公告。"]],
+];
+
+const FIND = [
+ [["File names are recognised wrongly","片名认错"],"crates/velox-naming",[]],
+ [["Scanning and the library","扫描和媒体库"],"crates/velox-library, crates/velox-scan",[CORE_DOC]],
+ [["Database and search","数据库和搜索"],"crates/velox-storage",[CORE_DOC]],
+ [["A new kind of source","新的来源类型"],"crates/velox-protocol, crates/velox-sources",[CORE_DOC]],
+ [["Jellyfin or Emby","Jellyfin 或 Emby"],"crates/velox-mediaserver, crates/velox-library",[SERVER_DOC]],
+ [["Playback behaviour","播放行为"],"crates/velox-session, crates/velox-player",[PLAY_DOC]],
+ [["Sync between devices","多设备同步"],"crates/velox-storage/src/sync",[SYNC_DOC]],
+ [["iPhone, iPad, Mac screens","iPhone、iPad、Mac 界面"],"apps/apple",["apps/apple/README.md"]],
+ [["Android screens","安卓界面"],"apps/android",["apps/android/README.md"]],
+ [["Colours and screen design","颜色和界面设计"],"design",["design/README.md"]],
+ [["Interface text","界面文字"],"i18n",["i18n/README.md"]],
+ [["A fault seen before","以前出过的故障"],"docs/postmortems",["docs/postmortems/README.md"]],
+ [["The playback library itself","播放库本身"],"velox-mpv-builds, mpv.lock",[]],
+];
+
+const SECTIONS = [["overview",["Overview","整体"]],["modules",["Modules","模块"]],["flows",["Flows","流程"]],["core",["Core design","核心结构"]],["storage",["Storage","存哪里"]],["build",["Build and release","编译发布"]],["where",["Where to change","去哪改"]]];
+const h2 = i => `<h2 id="${SECTIONS[i][0]}">${i+1}. ${t(SECTIONS[i][1])}</h2>`;
+const box = (title, body, cls="") => `<div class="box ${cls}"><b>${title}</b><small>${body}</small></div>`;
+const table = (head, rows) => `<div class="scroll"><table><tr>${head.map(h=>`<th>${h}</th>`).join("")}</tr>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join("")}</tr>`).join("")}</table></div>`;
+const down = `<div class="down" aria-hidden="true">↓</div>`;
+
+function info() {
+ const list = a => a.length ? a.map(n=>`<button type="button" data-crate="${n}">${n}</button>`).join(" ") : t(["none","无"]);
+ const users = Object.keys(DEPS).filter(n => DEPS[n].includes(picked));
+ const [what, docs] = CRATES[picked];
+ return `<b><code>crates/${picked}</code></b><dl><dt>${t(["Does","做什么"])}</dt><dd>${t(what)}</dd><dt>${t(["Depends on","依赖"])}</dt><dd>${list(DEPS[picked])}</dd><dt>${t(["Used by","被谁用"])}</dt><dd>${list(users)}</dd><dt>${t(["Documents","相关文档"])}</dt><dd>${docs.length ? docs.map(doc).join("<br>") : t(["Comments in the source","看源码注释"])}</dd></dl>`;
+}
+
+function mark() {
+ document.querySelectorAll(".groups button").forEach(b => {
+  const n = b.dataset.crate;
+  b.setAttribute("aria-pressed", n === picked);
+  b.classList.toggle("dep", DEPS[picked].includes(n));
+  b.classList.toggle("user", DEPS[n].includes(picked));
+ });
+}
+
+function render() {
+ document.documentElement.lang = zh ? "zh-CN" : "en";
+ document.title = t(["Velox architecture","Velox 架构"]);
+ document.getElementById("lang").textContent = zh ? "English" : "中文";
+ themeLabel();
+ document.getElementById("head").innerHTML = `<h1><i></i>${t(["Velox architecture","Velox 架构"])}</h1>
+<p>${t(["An offline-first media player: one Rust core, a native interface on each platform, and libmpv for playback.","离线优先的媒体播放器：一套 Rust 核心，每个平台用原生界面，播放交给 libmpv。"])}</p>
+<nav>${SECTIONS.map((s,i)=>`<a href="#${s[0]}">${i+1}. ${t(s[1])}</a>`).join("")}</nav>`;
+
+ const pbox = (cls, title, body, extra="") => box(title, body, cls + " " + extra);
+ const arrow = n => `<div class="a a${n}" aria-hidden="true"></div>`;
+ let out = h2(0) + `<h3>${t(["Where a film comes from","片子从哪来"])}</h3><div class="path">`
+  + pbox("p1", "SMB · WebDAV<br>HTTP<br>Jellyfin · Emby", t(["A NAS or a server","NAS 或服务器"])) + arrow(1)
+  + pbox("p2", t(["Sources and network","来源与网络"]), "velox-sources<br>velox-protocol<br>velox-smb<br>velox-mediaserver") + arrow(2)
+  + pbox("p3", t(["Local proxy","本机代理"]), "127.0.0.1") + arrow(3)
+  + pbox("local", t(["Local files","本地文件"]), t(["On this device","这台设备上"]))
+  + `<div class="direct"><i>${t(["handed over directly","直接给"])}</i><b aria-hidden="true">↓</b></div>`
+  + pbox("mpv", "libmpv", t(["Decodes and plays","解码播放"]), "core")
+  + `</div><h3>${t(["Who calls whom","谁调用谁"])}</h3><div class="grid">${PLATFORMS.map(([name,stack,state,note])=>`<div class="box"><b>${name}</b><small>${stack}</small><span class="chip ${state}">${t(STATE[state])}</span><small>${t(note)}</small></div>`).join("")}</div>` + down
+  + box("velox-ffi", t(["UniFFI bindings for Swift and Kotlin. Linux is Rust and needs none.","给 Swift 和 Kotlin 的 UniFFI 接口。Linux 本身是 Rust，不需要。"]), "core") + down
+  + box("velox-core", t(["Brings the parts together","把各部分组织起来"]), "core") + down
+  + `<div class="grid">${GROUPS.slice(0,3).map(([g,m])=>box(t(g), m.join("<br>"))).join("")}</div>` + down
+  + box("libmpv", t(["Built by velox-mpv-builds from the official mpv source with patches. Demuxing, decoding, subtitles, picture and sound.","velox-mpv-builds 用官方 mpv 源码打补丁编译。解封装、解码、字幕、画面和声音。"]), "core") + down
+  + box(t(["Screen and speakers","屏幕和声音"]), t(["The video surface belongs to each app; its controls are drawn above it.","视频画面层在各 App 里，控制按钮叠在上面。"]), "core");
+
+ out += h2(1) + `<p>${t(["Pick a crate. The dependencies come from each Cargo.toml; dev-dependencies are left out.","点一个模块。依赖关系取自各个 Cargo.toml，不含 dev 依赖。"])}</p>
+<div class="legend"><span class="key sel">${t(["Selected","选中的"])}</span><span class="key dep">↓ ${t(["It depends on","它依赖的"])}</span><span class="key user">↑ ${t(["Uses it","用到它的"])}</span></div>
+<div class="groups">${GROUPS.map(([g,m])=>`<div class="box"><b>${t(g)}</b>${m.map(n=>`<button type="button" data-crate="${n}" aria-pressed="${n===picked}">${n}</button>`).join("")}</div>`).join("")}</div><div class="box" id="info">${info()}</div>`;
+
+ out += h2(2) + `<div class="flows">${FLOWS.map(([title,steps])=>`<div><h3>${t(title)}</h3><ol class="flow">${steps.map(([s,body,where])=>`<li><b>${t(s)}</b>${t(body)}<span>${where}</span></li>`).join("")}</ol></div>`).join("")}</div>`;
+
+ out += h2(3) + `<p>${t(["Playback decisions live in one pure state machine, SessionCore. It has no threads, I/O or clock. A shell around it turns the outside world into events and carries out the effects it returns.","播放的决定都在一个纯逻辑状态机 SessionCore 里：没有线程、没有读写、没有时钟。外面一层外壳把外界变成事件喂进去，再执行它返回的效果。"])}</p>
+<div class="grid">${box(t(["Events in","事件进"]), t(["User commands, player signals, timers, resolved files","用户操作、播放器信号、定时器、解析到的文件"]))}${box("SessionCore::handle(now, input) →", "crates/velox-session/src/core", "core")}${box(t(["Effects out","效果出"]), t(["Load, seek, save progress, start a timer. Run by crates/velox-session/src/shell","加载、跳转、存进度、开定时器。由 crates/velox-session/src/shell 执行"]))}</div>
+<p>${t(["Why: a test feeds events and a made-up time and reads the effects, with no real player, network or waiting. The seek bar picture planner follows the same idea.","好处：测试时喂事件和假时间、看输出的效果就行，不用真播放器、不用网络、不用等。进度条小画面的规划器也是这个思路。"])} ${doc(PLAY_DOC)}</p>`;
+
+ out += h2(4) + `<div class="grid">${STORE.map(([a,b])=>box(t(a),t(b))).join("")}</div>
+<p>${t(["The core can also record and merge changes for sync between devices. No app connects it to iCloud yet.","核心已能记录和合并多设备同步的改动，但还没有 App 接上 iCloud。"])}</p>`;
+
+ out += h2(5) + `<ol class="flow">
+<li><b>velox-mpv-builds</b>${t(["Builds libmpv and publishes a release.","编译 libmpv 并发版。"])}</li>
+<li><b>mpv.lock</b>${t(["Pins the release and the SHA-256 of each file (Apple and Android).","锁定版本和每个文件的 SHA-256（苹果和安卓）。"])}</li>
+<li><b>scripts/fetch-mpv.sh</b>${t(["Downloads and checks them.","下载并校验。"])}</li>
+<li><b>${t(["Rust core","Rust 核心"])}</b>${t(["scripts/build-apple.sh makes an xcframework; scripts/build-android.sh makes .so libraries and Kotlin bindings.","scripts/build-apple.sh 编成 xcframework；scripts/build-android.sh 编出 .so 和 Kotlin 绑定。"])}</li>
+<li><b>${t(["Apps","App"])}</b>${t(["Xcode for Apple; apps/android/build.py for Android (no Gradle).","苹果用 Xcode；安卓用 apps/android/build.py（不用 Gradle）。"])}</li>
+</ol><h3>${t(["Checks on GitHub","GitHub 上的检查"])}</h3>` + table([t(["Workflow","工作流"]),t(["What it checks","查什么"])], CI.map(([a,b])=>[`<code>${a}</code>`,t(b)]))
+  + `<p>${t(["GitHub does not run the Xcode tests or a Release build of the Apple app. Run scripts/check-apple.sh all on a Mac before merging a change to it.","GitHub 不跑 Xcode 测试，也不编苹果 App 的 Release 版。改了苹果 App，合并前在 Mac 上跑 scripts/check-apple.sh all。"])}</p>`;
+
+ out += h2(6) + table([t(["Task","要改什么"]),t(["Folder","目录"]),t(["Document","文档"])], FIND.map(([a,dir,docs])=>[t(a),`<code>${dir}</code>`,docs.map(doc).join("<br>")]));
+ out += `<footer>${t(["If this page and the code disagree, the code is right. Update the page in the same pull request as a change to the layout of crates/ or apps/.","本页和代码不一致时以代码为准。改了 crates/ 或 apps/ 的结构，要在同一个 PR 里改本页。"])}</footer>`;
+ document.getElementById("page").innerHTML = out;
+ mark();
+}
+
+const dark = () => (document.documentElement.dataset.theme || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark")) === "dark";
+function themeLabel() { document.getElementById("theme").textContent = dark() ? t(["Light","浅色"]) : t(["Dark","深色"]); }
+document.addEventListener("click", e => {
+ const b = e.target.closest("button");
+ if (!b) return;
+ if (b.id === "lang") { zh = !zh; render(); }
+ else if (b.id === "theme") { document.documentElement.dataset.theme = dark() ? "light" : "dark"; themeLabel(); }
+ else if (b.dataset.crate) {
+  picked = b.dataset.crate;
+  mark();
+  const panel = document.getElementById("info");
+  panel.innerHTML = info();
+  panel.scrollIntoView({block:"nearest"});
+ }
+});
+matchMedia("(prefers-color-scheme: light)").addEventListener("change", themeLabel);
+render();
+</script>
+</body>
+</html>

@@ -36,6 +36,10 @@ jobs:
         run: python3 -m unittest discover -s scripts -p 'test_check_postmortems.py' -v
       - name: Check the incident reports
         run: python3 scripts/check-postmortems.py
+      - name: Test the documentation checker
+        run: python3 -m unittest discover -s scripts -p 'test_check_docs.py' -v
+      - name: Check the documentation
+        run: python3 scripts/check-docs.py
 
   changes:
     name: Detect changed areas

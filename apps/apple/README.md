@@ -1,8 +1,10 @@
 # apps/apple (SwiftUI + libmpv)
 
-The native SwiftUI app for iPhone, iPad and Mac, sharing one codebase. It plays
-local video files through the Rust core and libmpv. The library screens still
-show Debug-only sample data.
+The native SwiftUI app for iPhone, iPad and Mac, sharing one codebase. Through
+the Rust core it has the media library, local folder, WebDAV, SMB, Jellyfin and
+Emby sources, search, settings, and a libmpv player. Sample data appears only in
+Debug builds (see the launch arguments below). The `TV/` folder is an Apple TV
+shell.
 
 ## Requirements
 
@@ -32,7 +34,7 @@ The release build uses `--profile release`; run
 `./scripts/test-apple-player.sh mac` or `sim` for the generated-media acceptance
 suite (results and screenshots go to `/private/tmp/velox-apple-player/`).
 
-A Release build of the app has an empty library and no sample assets. After
+A Release build of the app starts with an empty library and has no sample assets. After
 `./scripts/build-apple.sh --slice all --profile release`:
 
 ```sh
@@ -51,7 +53,7 @@ xcodebuild -project apps/apple/Velox.xcodeproj -scheme Velox -configuration Rele
   `velox-player`), `PlayerEngine` (single session + serial control queue),
   `PlayerModel` (`@MainActor @Observable` UI model with separate
   `PlayerPosition`), and `PlayerSurface` (one shared `CAMetalLayer` sublayer).
-- `Velox`: SwiftUI app and temporary player page. `Libmpv.xcframework` and
+- `Velox`: SwiftUI app. `Libmpv.xcframework` and
   `MoltenVK.xcframework` are embedded and signed.
 - Debug builds accept `-playFile <path>` (or a resource filename) to open the
   player page directly; this entry point is compiled out of Release.
@@ -62,7 +64,7 @@ message telling you which commands to run.
 
 ## Tests
 
-CI has no Mac runners, so run the app's checks on your own Mac before merging.
+CI does not run the Xcode tests or build the app, so run the app's checks on your own Mac before merging.
 From the repository root:
 
 ```sh
