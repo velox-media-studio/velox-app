@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">已裁切黑边</string>
     <string name="player_crop_bars_none">未检测到黑边</string>
     <string name="player_add_audio">加载外挂音轨</string>
+    <string name="settings_storage">存储空间</string>
+    <string name="settings_storage_total">Velox 占用</string>
+    <string name="settings_storage_measuring">正在计算…</string>
+    <string name="settings_storage_kind_app">应用本身</string>
+    <string name="settings_storage_kind_database">数据库</string>
+    <string name="settings_storage_kind_images">封面与剧照</string>
+    <string name="settings_storage_kind_folders">离线文件夹列表</string>
+    <string name="settings_storage_kind_previews">预览小图</string>
+    <string name="settings_storage_kind_subtitles">字幕缓存</string>
+    <string name="settings_storage_kind_documents">App 文件夹里的文件</string>
+    <string name="settings_storage_kind_other">其他</string>
+    <string name="settings_storage_files">%1$d 个文件</string>
+    <string name="settings_storage_files_one">%1$d 个文件</string>
+    <string name="settings_storage_db_data">数据</string>
+    <string name="settings_storage_db_free">内部空闲空间</string>
+    <string name="settings_storage_db_free_detail">写入新数据时先用这部分，文件不会因此变大。</string>
+    <string name="settings_storage_db_wal">预写日志</string>
+    <string name="settings_storage_db_shared">索引与日志文件</string>
+    <string name="settings_storage_db_tables">按表</string>
+    <string name="settings_storage_db_more_tables">其余 %1$d 个表</string>
+    <string name="settings_storage_db_unreadable">暂时读不到数据库内容。</string>
+    <string name="settings_storage_footer">缓存会在要用时重新取，空间不足时系统也可能清掉它们。数据库里是你的媒体库和观看进度，这里不会清除。</string>
+    <string name="settings_storage_empty">空</string>
 </resources>

@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">검은 여백이 제거되었습니다</string>
     <string name="player_crop_bars_none">검은 여백을 찾지 못했습니다</string>
     <string name="player_add_audio">외부 오디오 추가</string>
+    <string name="settings_storage">저장 공간</string>
+    <string name="settings_storage_total">Velox 사용량</string>
+    <string name="settings_storage_measuring">계산 중…</string>
+    <string name="settings_storage_kind_app">앱 본체</string>
+    <string name="settings_storage_kind_database">데이터베이스</string>
+    <string name="settings_storage_kind_images">포스터와 스틸</string>
+    <string name="settings_storage_kind_folders">오프라인 폴더 목록</string>
+    <string name="settings_storage_kind_previews">미리보기 이미지</string>
+    <string name="settings_storage_kind_subtitles">자막 캐시</string>
+    <string name="settings_storage_kind_documents">앱 폴더의 파일</string>
+    <string name="settings_storage_kind_other">기타</string>
+    <string name="settings_storage_files">파일 %1$d개</string>
+    <string name="settings_storage_files_one">파일 %1$d개</string>
+    <string name="settings_storage_db_data">데이터</string>
+    <string name="settings_storage_db_free">내부 빈 공간</string>
+    <string name="settings_storage_db_free_detail">새 데이터는 먼저 이 공간에 쓰여서 파일이 커지지 않습니다.</string>
+    <string name="settings_storage_db_wal">미리 쓰기 로그</string>
+    <string name="settings_storage_db_shared">색인 및 저널 파일</string>
+    <string name="settings_storage_db_tables">테이블별</string>
+    <string name="settings_storage_db_more_tables">기타 테이블 %1$d개</string>
+    <string name="settings_storage_db_unreadable">지금은 데이터베이스 내용을 읽을 수 없습니다.</string>
+    <string name="settings_storage_footer">캐시는 필요할 때 다시 받아오며, 공간이 부족하면 시스템이 비울 수도 있습니다. 데이터베이스에는 라이브러리와 시청 기록이 있으며 여기서 지워지지 않습니다.</string>
+    <string name="settings_storage_empty">비어 있음</string>
 </resources>

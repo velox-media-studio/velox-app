@@ -31,6 +31,7 @@ mod sort;
 mod sources;
 mod sync;
 mod tracks;
+mod usage;
 mod util;
 mod variants;
 mod visibility;
@@ -59,6 +60,7 @@ pub use sync::{
     SentRecord, StoredRecord, SyncChange, SyncDevice, SyncHook, SyncOutcome, SyncRecord,
     SyncSummary, SyncSwitches, SyncedCredential,
 };
+pub use usage::{database_files, database_usage, DatabaseUsage, TableUsage};
 
 #[cfg(test)]
 mod tests;

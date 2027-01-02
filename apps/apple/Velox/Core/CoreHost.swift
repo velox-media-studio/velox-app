@@ -27,7 +27,7 @@ final class CoreHost {
     /// Folders the user has granted; `add` one before connecting a local source.
     nonisolated let folders: LocalRootStore
 
-    nonisolated private let settings: CoreSettings
+    nonisolated let settings: CoreSettings
     nonisolated private let secrets: any FfiSecretStore
     nonisolated private let gate = CoreGate()
     private var openTask: Task<Void, Never>?
