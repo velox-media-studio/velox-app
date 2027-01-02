@@ -20,6 +20,67 @@ object EmptyPreviewCacheClient : PreviewCacheClient {
     override suspend fun clear() {}
 }
 
+/** What the app keeps on the device, by kind, for the storage page. */
+enum class StorageKind { App, Database, Images, FolderListings, Previews, Subtitles, Documents, Other }
+
+data class StorageItem(val kind: StorageKind, val bytes: Long, val files: Long)
+
+data class DatabaseTable(val name: String, val bytes: Long)
+
+data class DatabaseUsage(
+    val fileBytes: Long,
+    /** The write-ahead log. */
+    val walBytes: Long,
+    /** The shared-memory index and a rollback journal. */
+    val otherBytes: Long,
+    /** Empty pages inside the main file, reused before it grows. */
+    val freeBytes: Long,
+    /** Largest first. Empty when the contents could not be read. */
+    val tables: List<DatabaseTable>,
+    val unreadable: Boolean,
+) {
+    val totalBytes: Long get() = fileBytes + walBytes + otherBytes
+}
+
+data class StorageUsage(
+    /** Fixed order, Other last. */
+    val items: List<StorageItem>,
+    val totalBytes: Long,
+    val database: DatabaseUsage,
+)
+
+interface StorageClient {
+    /** Walks every folder the app owns; takes a moment. */
+    suspend fun usage(): StorageUsage
+}
+
+object EmptyStorageClient : StorageClient {
+    override suspend fun usage(): StorageUsage = StorageUsage(
+        items = emptyList(),
+        totalBytes = 0L,
+        database = DatabaseUsage(0L, 0L, 0L, 0L, emptyList(), unreadable = false),
+    )
+}
+
+object StorageRules {
+    /** How many tables are listed by name; the rest are one line. */
+    const val LISTED_TABLES = 8
+
+    /** Kinds worth a line: anything that holds files, the database, and the caches this page empties. */
+    fun shown(usage: StorageUsage): List<StorageItem> =
+        usage.items.filter { it.bytes > 0 || it.kind == StorageKind.Database || clearable(it.kind) }
+
+    /** The kinds this page can empty. */
+    fun clearable(kind: StorageKind): Boolean = kind == StorageKind.Images || kind == StorageKind.Previews
+
+    /** The named tables and, when there are more, how many and how large the rest are. */
+    fun tables(database: DatabaseUsage): Pair<List<DatabaseTable>, Pair<Int, Long>?> {
+        val named = database.tables.take(LISTED_TABLES)
+        val rest = database.tables.drop(LISTED_TABLES)
+        return named to rest.takeIf { it.isNotEmpty() }?.let { it.size to it.sumOf(DatabaseTable::bytes) }
+    }
+}
+
 enum class AppearanceChoice(val storedValue: String) {
     System("system"),
     Light("light"),

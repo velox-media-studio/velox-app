@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">Bandes noires supprimées</string>
     <string name="player_crop_bars_none">Aucune bande noire détectée</string>
     <string name="player_add_audio">Ajouter un audio externe</string>
+    <string name="settings_storage">Stockage</string>
+    <string name="settings_storage_total">Utilisé par Velox</string>
+    <string name="settings_storage_measuring">Calcul en cours…</string>
+    <string name="settings_storage_kind_app">App</string>
+    <string name="settings_storage_kind_database">Base de données</string>
+    <string name="settings_storage_kind_images">Affiches et images</string>
+    <string name="settings_storage_kind_folders">Listes de dossiers hors ligne</string>
+    <string name="settings_storage_kind_previews">Images d’aperçu</string>
+    <string name="settings_storage_kind_subtitles">Sous-titres</string>
+    <string name="settings_storage_kind_documents">Fichiers du dossier de l’app</string>
+    <string name="settings_storage_kind_other">Autre</string>
+    <string name="settings_storage_files">%1$d fichiers</string>
+    <string name="settings_storage_files_one">%1$d fichier</string>
+    <string name="settings_storage_db_data">Données</string>
+    <string name="settings_storage_db_free">Espace libre interne</string>
+    <string name="settings_storage_db_free_detail">Réutilisé avant que le fichier ne grossisse.</string>
+    <string name="settings_storage_db_wal">Journal d’écriture anticipée</string>
+    <string name="settings_storage_db_shared">Fichiers d’index et de journal</string>
+    <string name="settings_storage_db_tables">Par table</string>
+    <string name="settings_storage_db_more_tables">%1$d autres tables</string>
+    <string name="settings_storage_db_unreadable">Le contenu n’a pas pu être lu pour l’instant.</string>
+    <string name="settings_storage_footer">Les caches sont récupérés à nouveau au besoin, et le système peut les vider quand l’espace manque. La base de données contient votre médiathèque et votre progression, elle n’est jamais effacée ici.</string>
+    <string name="settings_storage_empty">Vide</string>
 </resources>

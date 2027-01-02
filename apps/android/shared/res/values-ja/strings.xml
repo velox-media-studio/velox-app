@@ -440,4 +440,27 @@
     <string name="player_crop_bars_found">黒帯を切り取りました</string>
     <string name="player_crop_bars_none">黒帯は見つかりませんでした</string>
     <string name="player_add_audio">外部音声を追加</string>
+    <string name="settings_storage">ストレージ</string>
+    <string name="settings_storage_total">Velox の使用量</string>
+    <string name="settings_storage_measuring">計算中…</string>
+    <string name="settings_storage_kind_app">アプリ本体</string>
+    <string name="settings_storage_kind_database">データベース</string>
+    <string name="settings_storage_kind_images">ポスターとスチル</string>
+    <string name="settings_storage_kind_folders">オフライン用フォルダ一覧</string>
+    <string name="settings_storage_kind_previews">プレビュー画像</string>
+    <string name="settings_storage_kind_subtitles">字幕キャッシュ</string>
+    <string name="settings_storage_kind_documents">アプリのフォルダ内のファイル</string>
+    <string name="settings_storage_kind_other">その他</string>
+    <string name="settings_storage_files">%1$d 個のファイル</string>
+    <string name="settings_storage_files_one">%1$d 個のファイル</string>
+    <string name="settings_storage_db_data">データ</string>
+    <string name="settings_storage_db_free">内部の空き領域</string>
+    <string name="settings_storage_db_free_detail">新しいデータはまずここに書かれるので、ファイルは大きくなりません。</string>
+    <string name="settings_storage_db_wal">先行書き込みログ</string>
+    <string name="settings_storage_db_shared">インデックスとジャーナル</string>
+    <string name="settings_storage_db_tables">テーブル別</string>
+    <string name="settings_storage_db_more_tables">ほか %1$d 個のテーブル</string>
+    <string name="settings_storage_db_unreadable">いまはデータベースの中身を読めません。</string>
+    <string name="settings_storage_footer">キャッシュは必要なときに取り直され、空きが少ないとシステムが消すこともあります。データベースにはライブラリと視聴状況が入っていて、ここでは消えません。</string>
+    <string name="settings_storage_empty">なし</string>
 </resources>

@@ -5,6 +5,8 @@ import io.github.veloxmediastudio.velox.data.LibraryClient
 import io.github.veloxmediastudio.velox.data.model.Artwork
 import io.github.veloxmediastudio.velox.data.model.ConnectionUpdate
 import io.github.veloxmediastudio.velox.data.model.ContinueItem
+import io.github.veloxmediastudio.velox.data.model.DatabaseTable
+import io.github.veloxmediastudio.velox.data.model.DatabaseUsage
 import io.github.veloxmediastudio.velox.data.model.DraftConnection
 import io.github.veloxmediastudio.velox.data.model.DraftInfo
 import io.github.veloxmediastudio.velox.data.model.FileDetail
@@ -39,11 +41,16 @@ import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
 import io.github.veloxmediastudio.velox.data.model.SourceState
 import io.github.veloxmediastudio.velox.data.model.SourceStatus
 import io.github.veloxmediastudio.velox.data.model.SourcesClient
+import io.github.veloxmediastudio.velox.data.model.StorageClient
+import io.github.veloxmediastudio.velox.data.model.StorageItem
+import io.github.veloxmediastudio.velox.data.model.StorageKind
+import io.github.veloxmediastudio.velox.data.model.StorageUsage
 import io.github.veloxmediastudio.velox.data.model.WallPage
 import io.github.veloxmediastudio.velox.data.model.WallQuery
 import io.github.veloxmediastudio.velox.data.model.WallSection
 import io.github.veloxmediastudio.velox.data.model.WatchedChange
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -51,6 +58,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import uniffi.velox_ffi.FfiCancel
 import uniffi.velox_ffi.FfiDraftConnection
@@ -471,3 +479,61 @@ class CorePreviewCacheClient(private val cacheDir: String) : io.github.veloxmedi
         uniffi.velox_ffi.clearPreviewCache(cacheDir)
     }
 }
+
+/** Every folder this app owns, measured by the core. Needs no open core. */
+class CoreStorageClient(
+    private val context: android.content.Context,
+    private val playerCacheDir: String,
+) : StorageClient {
+    override suspend fun usage(): StorageUsage =
+        withContext(Dispatchers.IO) {
+            val app = context.applicationContext
+            val config = CoreHost.defaultConfig(app)
+            val info = app.applicationInfo
+            val usage = uniffi.velox_ffi.storageUsage(
+                uniffi.velox_ffi.FfiStoragePlaces(
+                    databasePath = config.databasePath,
+                    coreCacheDir = config.cacheDir,
+                    playerCacheDir = playerCacheDir,
+                    appPaths = listOfNotNull(info.sourceDir, info.nativeLibraryDir) +
+                        info.splitSourceDirs.orEmpty().toList(),
+                    // The folder offered as the "on this device" source.
+                    documentsDir = app.getExternalFilesDir(android.os.Environment.DIRECTORY_MOVIES)?.absolutePath,
+                    dataDirs = listOfNotNull(
+                        app.dataDir.absolutePath,
+                        app.getExternalFilesDir(null)?.parentFile?.absolutePath,
+                        app.externalCacheDir?.absolutePath,
+                    ),
+                ),
+            )
+            usage.toModel()
+        }
+}
+
+internal fun uniffi.velox_ffi.FfiStorageUsage.toModel() = StorageUsage(
+    items = items.map {
+        StorageItem(
+            kind = when (it.kind) {
+                uniffi.velox_ffi.FfiStorageKind.APP -> StorageKind.App
+                uniffi.velox_ffi.FfiStorageKind.DATABASE -> StorageKind.Database
+                uniffi.velox_ffi.FfiStorageKind.IMAGES -> StorageKind.Images
+                uniffi.velox_ffi.FfiStorageKind.FOLDER_LISTINGS -> StorageKind.FolderListings
+                uniffi.velox_ffi.FfiStorageKind.PREVIEWS -> StorageKind.Previews
+                uniffi.velox_ffi.FfiStorageKind.SUBTITLES -> StorageKind.Subtitles
+                uniffi.velox_ffi.FfiStorageKind.DOCUMENTS -> StorageKind.Documents
+                uniffi.velox_ffi.FfiStorageKind.OTHER -> StorageKind.Other
+            },
+            bytes = it.bytes.toLong(),
+            files = it.files.toLong(),
+        )
+    },
+    totalBytes = totalBytes.toLong(),
+    database = DatabaseUsage(
+        fileBytes = database.fileBytes.toLong(),
+        walBytes = database.walBytes.toLong(),
+        otherBytes = database.otherBytes.toLong(),
+        freeBytes = database.freeBytes.toLong(),
+        tables = database.tables.map { DatabaseTable(it.name, it.bytes.toLong()) },
+        unreadable = database.unreadable,
+    ),
+)

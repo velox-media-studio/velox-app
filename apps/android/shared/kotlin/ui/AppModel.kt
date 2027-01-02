@@ -24,6 +24,7 @@ import io.github.veloxmediastudio.velox.data.model.PreviewCacheClient
 import io.github.veloxmediastudio.velox.data.model.SearchClient
 import io.github.veloxmediastudio.velox.data.model.SourceSetupClient
 import io.github.veloxmediastudio.velox.data.model.SourcesClient
+import io.github.veloxmediastudio.velox.data.model.StorageClient
 import io.github.veloxmediastudio.velox.di.VeloxRuntimeMode
 import io.github.veloxmediastudio.velox.player.PlayerController
 import kotlinx.coroutines.CoroutineScope
@@ -63,6 +64,7 @@ class AppModel(
     val nearbyClient: NearbyDiscoveryClient,
     val imageCacheClient: ImageCacheClient,
     val previewCacheClient: PreviewCacheClient,
+    val storageClient: StorageClient,
     val libraryStore: LibraryBrowseStore,
     val searchModel: SearchModel,
 ) {
