@@ -573,13 +573,17 @@ impl<R: Clone> SessionCore<R> {
         )
     }
 
-    /// `secondary-sub-scale`, `None` without a second subtitle. The player
-    /// draws the second one as plain text, whatever its format, so it is sized
-    /// like a first subtitle without styles of its own.
+    /// `secondary-sub-scale`, `None` without a second subtitle. Unless the
+    /// user overrides styles, a second ASS or SSA one keeps its own, so it is
+    /// sized like a styled first one: by neither the font's factor nor the cut.
     fn secondary_scale(&self, font: &SubtitleFont) -> Option<String> {
         let track = self.subtitle_track(selected_secondary_subtitle)?;
         Some(if is_graphic(track) {
             format!("{:.2}", f64::from(self.adjust.style.size_percent) / 100.0)
+        } else if is_styled(track) && !self.config.subtitle.ass_override {
+            let mut font = font.clone();
+            font.scale = 1.0;
+            self.text_scale(&font, 1.0)
         } else {
             self.text_scale(font, self.cut_text_factor().unwrap_or(1.0))
         })
@@ -643,8 +647,7 @@ impl<R: Clone> SessionCore<R> {
         let shown = self.subtitle_track(selected_subtitle);
         let graphic = shown.is_some_and(is_graphic);
         // Styled subtitles name their own fonts and sizes.
-        let styled =
-            shown.is_some_and(|track| matches!(track.codec.as_deref(), Some("ass" | "ssa")));
+        let styled = shown.is_some_and(is_styled);
         let unstyled_font = self.default_subtitle_font();
         let mut font = unstyled_font.clone();
         // The factor of a font they do not use must not change them.
@@ -737,6 +740,11 @@ fn cut_factor(rect: CropRect, width: u32, height: u32, turn: i64) -> f64 {
         (height, rect.height)
     };
     f64::from(whole) / f64::from(kept.max(1))
+}
+
+/// Whether a subtitle track brings styles of its own.
+fn is_styled(track: &MediaTrack) -> bool {
+    matches!(track.codec.as_deref(), Some("ass" | "ssa"))
 }
 
 /// Whether a subtitle is made of pictures rather than text.
