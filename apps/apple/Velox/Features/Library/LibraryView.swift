@@ -237,7 +237,7 @@ struct LibraryView: View {
         let showsCaption = !metrics.isPhone
         let layout = WallLayout(
             device: metrics.device, contentWidth: metrics.contentWidth, landscape: metrics.landscape,
-            captionHeight: showsCaption ? 9 + captionLine * 2 : 0
+            captionHeight: showsCaption ? 9 + captionLine * 3 : 0
         )
 
         return ScrollView {

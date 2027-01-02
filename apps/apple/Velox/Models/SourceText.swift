@@ -54,6 +54,42 @@ nonisolated struct FileNameParts: Sendable, Equatable {
         }
     }
 
+    /// How much of the end of a name without an episode number is kept.
+    static let keptEnd = 12
+
+    /// The name as whole as `fits` allows. With an episode number, the release
+    /// text after it gives way first and then the middle of what is before it.
+    /// Without one the middle goes, so that "Part 2" or "CD1" stay apart.
+    /// The episode number and the extension are always there.
+    func shortened(fits: (String) -> Bool) -> String {
+        let full = head + key + tail + ext
+        if fits(full) { return full }
+        let front = Array(head)
+        /// The longest of `make(0...limit)` that fits, or `make(0)`.
+        func longest(_ limit: Int, _ make: (Int) -> String) -> String {
+            var low = 0
+            var high = max(0, limit)
+            while low < high {
+                let middle = (low + high + 1) / 2
+                if fits(make(middle)) { low = middle } else { high = middle - 1 }
+            }
+            return make(low)
+        }
+        if !key.isEmpty {
+            let back = Array(tail)
+            let cut = longest(back.count - 1) { head + key + String(back.prefix($0)) + "…" + ext }
+            if !back.isEmpty, fits(cut) { return cut }
+            return longest(front.count - 1) {
+                String(front.prefix(($0 + 1) / 2)) + "…" + String(front.suffix($0 / 2))
+                    + key + (tail.isEmpty ? "" : "…") + ext
+            }
+        }
+        let end = String(front.suffix(Self.keptEnd))
+        let middle = longest(front.count - Self.keptEnd - 1) { String(front.prefix($0)) + "…" + end + ext }
+        if front.count > Self.keptEnd, fits(middle) { return middle }
+        return longest(front.count - 1) { "…" + String(front.suffix($0)) + ext }
+    }
+
     /// The name with break opportunities after `.`, `_` and `]`, for places
     /// that show all of it. The extension never starts a line of its own.
     static func wrappable(_ name: String) -> String {
@@ -103,11 +139,44 @@ extension FolderEntry {
     }
 }
 
+extension FolderEntry {
+    /// A file with nothing in it. A size the source did not give is not zero.
+    nonisolated var isEmptyFile: Bool { !isFolder && sizeBytes == 0 }
+}
+
 nonisolated enum SourceRules {
     /// Lists longer than this create only the rows on screen.
     static let largeFolder = 200
     /// No more rows than this exist at once in a long list.
     static let rowLimit = 80
+
+    /// About how wide a name is in the system font, without measuring it.
+    static func estimatedWidth(_ name: String, fontSize: Double) -> Double {
+        var ems = 0.0
+        for scalar in name.unicodeScalars {
+            switch scalar {
+            case "0"..."9": ems += 0.63
+            case "a"..."z": ems += 0.55
+            case "A"..."Z": ems += 0.68
+            case " ", ".", ",", "'", ":": ems += 0.28
+            case "[", "]", "(", ")", "-": ems += 0.42
+            default: ems += scalar.value >= 0x2E80 ? 1 : 0.6
+            }
+        }
+        return ems * fontSize
+    }
+
+    /// Whether any name of a long folder needs a second line: its rows all
+    /// have one height.
+    static func needsTwoLines(_ entries: [FolderEntry], width: Double, fontSize: Double) -> Bool {
+        width > 0 && entries.contains { estimatedWidth($0.name, fontSize: fontSize) > width }
+    }
+
+    /// How many files to mention at the end of a folder's list, or nothing. An
+    /// empty list says so in its own message.
+    static func hiddenHint(complete: Bool, hidden: UInt64, showAll: Bool, entries: Int) -> UInt64? {
+        complete && !showAll && hidden > 0 && entries > 0 ? hidden : nil
+    }
 
     /// Folders first, then by the chosen field; ties go by name.
     static func sorted(_ entries: [FolderEntry], order: FolderOrder, locale: Locale) -> [FolderEntry] {
