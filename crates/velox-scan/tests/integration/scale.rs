@@ -277,3 +277,122 @@ async fn scale_5000_folders_nfo_and_image_rescan_writes_nothing() {
     drop(raw);
     drop(db);
 }
+
+#[ignore]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn scale_1m_videos_50000_folders_second_scan() {
+    let dir = ScratchDir::new(env!("CARGO_TARGET_TMPDIR"), "velox_scan_scale_1m");
+    let path = dir.db();
+    let db = Arc::new(VeloxDatabase::open(&path).expect("open scale 1m db"));
+    let source = db
+        .create_source(&SourceInput {
+            kind: SourceKind::Local,
+            name: "scale-1m".to_string(),
+            address: "/fictional/scale-1m".to_string(),
+            options: String::new(),
+            credential_ref: None,
+        })
+        .expect("create source")
+        .id;
+
+    let folder_count = 50_000_usize;
+    let files_per_folder = 20_usize;
+    let total_files = folder_count * files_per_folder;
+    let size = 2 * 1024 * 1024_u64;
+
+    // Seed 1,000,000 existing rows directly so setup stays fast, then run a real incremental scan.
+    {
+        let mut raw = rusqlite::Connection::open(&path).expect("open raw sqlite");
+        let tx = raw.transaction().expect("begin seed tx");
+        tx.execute(
+            "UPDATE sources SET available = 1, last_scan_status = 'completed' WHERE id = ?1",
+            rusqlite::params![source as i64],
+        )
+        .expect("mark source ready");
+        {
+            let mut stmt = tx
+                .prepare(
+                    "INSERT INTO files (
+                        source_id, locator, folder, size_bytes, modified_at_epoch_sec, etag,
+                        first_seen_at_epoch_sec, seen_in_scan, probed, in_library
+                     ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1700000000, 1, 0, 1)",
+                )
+                .expect("prepare seed insert");
+            for folder_index in 0..folder_count {
+                let folder = format!("d{folder_index:05}");
+                for file_index in 0..files_per_folder {
+                    let locator = format!("{folder}/v{file_index:02}.mkv");
+                    let etag = format!("etag-{locator}-{size}");
+                    stmt.execute(rusqlite::params![
+                        source as i64,
+                        locator,
+                        folder,
+                        size as i64,
+                        1_700_000_000 + file_index as i64,
+                        etag,
+                    ])
+                    .expect("insert seed file");
+                }
+            }
+        }
+        // Raw inserts queued 1M rows in search_dirty; clear them so the benchmark
+        // measures the incremental scan itself rather than indexing the seed data.
+        tx.execute("DELETE FROM search_dirty", [])
+            .expect("clear seed search_dirty");
+        tx.commit().expect("commit seed tx");
+    }
+
+    let fs = Arc::new(FakeFs::new());
+    let mut root_entries = Vec::with_capacity(folder_count);
+    for folder_index in 0..folder_count {
+        let folder = format!("d{folder_index:05}");
+        root_entries.push(fdir("", &folder));
+        let mut entries = Vec::with_capacity(files_per_folder);
+        for file_index in 0..files_per_folder {
+            entries.push(ffile(
+                &folder,
+                &format!("v{file_index:02}.mkv"),
+                size,
+                1_700_000_000 + file_index as i64,
+            ));
+        }
+        fs.set_folder(&folder, entries);
+    }
+    fs.set_folder("", root_entries);
+
+    let options = ScanOptions::default();
+    let started = Instant::now();
+    let report = scan_source(
+        fs,
+        db.clone(),
+        source,
+        "",
+        options,
+        CancellationToken::new(),
+        |_| {},
+    )
+    .await
+    .expect("1m unchanged scan");
+    let elapsed = started.elapsed();
+
+    assert_eq!(report.outcome, ScanOutcome::Completed);
+    assert_eq!(report.files_new, 0);
+    assert_eq!(report.files_changed, 0);
+    assert_eq!(report.files_unchanged, total_files as u64);
+    assert_eq!(report.files_moved, 0);
+    assert_eq!(report.files_marked_missing, 0);
+    assert_eq!(report.folders_scanned, (folder_count + 1) as u64);
+    eprintln!(
+        "scale 1M: {} videos in {} folders, incremental={:.3}s (all unchanged)",
+        total_files,
+        folder_count,
+        elapsed.as_secs_f64()
+    );
+    if !cfg!(debug_assertions) {
+        assert!(
+            elapsed < Duration::from_secs(10),
+            "1M incremental scan took {elapsed:?}"
+        );
+    }
+    drop(db);
+}
