@@ -38,6 +38,9 @@ struct SourcesHomeView: View {
             }
         }
         .background(palette.background)
+        .task(id: session.store.pins) {
+            for pin in session.store.pins { await session.resolveNames(pin) }
+        }
     }
 
     private var header: some View {

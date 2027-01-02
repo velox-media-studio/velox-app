@@ -7,6 +7,16 @@ nonisolated enum DeviceName {
         L10n.string("s.device." + kind, locale: locale, table: "Sources")
     }
 
+    /// The product name alone, for servers that list signed-in devices. Never
+    /// the name the user gave the device.
+    static var generic: String {
+        switch kind {
+        case "ipad": "iPad"
+        case "mac": "Mac"
+        default: "iPhone"
+        }
+    }
+
     /// For the middle of a sentence.
     static func inSentence(_ locale: Locale) -> String {
         let name = name(locale)

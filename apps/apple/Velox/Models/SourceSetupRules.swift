@@ -3,16 +3,18 @@
 import Foundation
 
 nonisolated enum SourceSetupRules {
+    static let shareKinds: [SourceKind] = [.smb, .webdav]
+    static let serverKinds: [SourceKind] = [.jellyfin, .emby]
     /// The kinds the form can add.
-    static let networkKinds: [SourceKind] = [.smb, .webdav]
+    static let networkKinds = shareKinds + serverKinds
 
     static func trimmed(_ text: String) -> String {
         text.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
-    /// WebDAV over plain http sends the password as it is.
+    /// Plain http sends the password as it is.
     static func isUnencrypted(kind: SourceKind, address: String) -> Bool {
-        kind == .webdav && trimmed(address).lowercased().hasPrefix("http://")
+        (kind == .webdav || kind.isMediaServer) && trimmed(address).lowercased().hasPrefix("http://")
     }
 
     /// Splits "domain\name" for SMB. Anything else stays a user name.
@@ -120,19 +122,34 @@ nonisolated enum SetupProblem: Sendable, Hashable {
     case storage
     case connectFailed
     case saveFailed
+    case tooOld(version: String, minimum: String)
+    case accountDisabled
+    case addressChanged(address: String)
+    case timedOut
+    case differentServer
 
     var field: SetupField {
         switch self {
-        case .unreachable, .notAServer, .invalidAddress, .folderNotFound, .shareListingDenied, .alreadyAdded:
+        case .unreachable, .notAServer, .invalidAddress, .folderNotFound, .shareListingDenied, .alreadyAdded,
+             .tooOld, .addressChanged, .timedOut, .differentServer:
             .address
         case .wrongPassword: .password
-        case .permissionDenied, .noLocalNetwork, .keychain, .storage, .connectFailed, .saveFailed: .general
+        case .permissionDenied, .accountDisabled, .noLocalNetwork, .keychain, .storage, .connectFailed, .saveFailed: .general
         }
     }
 
     /// `nil` when there is nothing to say (the user cancelled).
-    static func connecting(_ error: any Error, draft: SourceDraft) -> SetupProblem? {
+    static func connecting(_ error: any Error, draft: SourceDraft, failure: ServerFailure? = nil) -> SetupProblem? {
         if error is CancellationError { return nil }
+        if error as? SourceError == .cancelled { return nil }
+        switch failure {
+        case .tooOld(let version, let minimum): return .tooOld(version: version, minimum: minimum)
+        case .accountDisabled: return .accountDisabled
+        case .addressChanged(let address): return .addressChanged(address: address)
+        case .timedOut: return .timedOut
+        case .differentServer: return .differentServer
+        case nil: break
+        }
         switch error as? SourceError {
         case .cancelled: return nil
         case .offline, .temporarilyUnavailable: return .unreachable(address: draft.address)

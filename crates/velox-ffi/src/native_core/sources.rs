@@ -38,6 +38,12 @@ impl FfiSources {
         self.inner.server_failure(source_id).map(Into::into)
     }
 
+    /// More about why the last `update_connection` of a source failed. The
+    /// saved source is not affected by such a failure.
+    pub fn edit_failure(&self, source_id: u64) -> Option<FfiServerFailure> {
+        self.inner.edit_failure(source_id).map(Into::into)
+    }
+
     /// The name media servers list this device under: a general one such as
     /// "iPhone" or "iPad", never the computer's name.
     pub fn set_device_name(&self, name: String) {

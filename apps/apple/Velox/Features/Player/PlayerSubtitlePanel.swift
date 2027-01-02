@@ -8,6 +8,10 @@ import AppKit
 /// and look.
 struct PlayerSubtitlePanel: View {
     let model: PlayerModel
+    @Environment(AppModel.self) private var app: AppModel?
+    private var hidesFileNames: Bool {
+        model.sourceFile.map { app?.sources.isServer($0.sourceId) == true } ?? false
+    }
     let page: PlayerPageState
     let locale: Locale
     @Binding var secondSubtitle: Bool
@@ -42,7 +46,7 @@ struct PlayerSubtitlePanel: View {
         let offered = secondSubtitle ? tracks.filter { $0.id != model.activeSubtitleTrackId } : tracks
         PlayerCard {
             ForEach(offered) { track in
-                let row = PlayerTrackNames.subtitle(.init(track), locale: locale)
+                let row = PlayerTrackNames.subtitle(.init(track, hidesFileName: hidesFileNames), locale: locale)
                 PlayerChoice(name: row.name, detail: row.detail, chosen: chosen == track.id) { select(track.id) }
                     .accessibilityIdentifier("playerSubtitleTrack")
                 PlayerLine()

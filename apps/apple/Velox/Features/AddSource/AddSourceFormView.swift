@@ -19,10 +19,10 @@ struct AddSourceFormView: View {
                 address.padding(.bottom, 12)
                 username.padding(.bottom, 12)
                 password.padding(.bottom, 12)
-                if model.editing == nil { checkOnOpen.padding(.bottom, 14) }
+                if model.editing == nil, !model.kind.isMediaServer { checkOnOpen.padding(.bottom, 14) }
             }
             .disabled(model.isConnecting)
-            Text(verbatim: strings("keychain.note"))
+            Text(verbatim: strings(model.kind.isMediaServer ? "server.note" : "keychain.note"))
                 .addSourceNote(style)
                 .padding(.bottom, 16)
             if let problem = model.problem, problem.field == .general {
@@ -36,7 +36,7 @@ struct AddSourceFormView: View {
 
     private var kinds: some View {
         HStack(spacing: 0) {
-            ForEach(SourceSetupRules.networkKinds, id: \.self) { kind in
+            ForEach(model.kind.isMediaServer ? SourceSetupRules.serverKinds : SourceSetupRules.shareKinds, id: \.self) { kind in
                 let selected = model.kind == kind
                 Button {
                     model.kind = kind
@@ -66,7 +66,7 @@ struct AddSourceFormView: View {
     // MARK: Fields
 
     private var address: some View {
-        field(.address, label: strings("address"), identifier: "addAddress") { marks in
+        field(.address, label: strings(model.kind.isMediaServer ? "server.address" : "address"), identifier: "addAddress") { marks in
             TextField(
                 "", text: $model.address, prompt: prompt(strings.addressExample(model.kind))
             )
@@ -87,9 +87,11 @@ struct AddSourceFormView: View {
         field(.username, label: strings("username"), identifier: "addUsername") { marks in
             TextField(
                 "", text: $model.username,
-                prompt: prompt(strings(model.kind == .smb ? "username.smb" : "username.webdav"))
+                prompt: model.kind.isMediaServer
+                    ? nil : prompt(strings(model.kind == .smb ? "username.smb" : "username.webdav"))
             )
             .plainInput()
+            .contentKind(.username)
             .modifier(marks)
             .submitLabel(.next)
             .onSubmit { focus.wrappedValue = .password }
@@ -108,6 +110,7 @@ struct AddSourceFormView: View {
                     }
                 }
                 .plainInput()
+                .contentKind(.password)
                 .modifier(marks)
                 .submitLabel(.go)
                 .onSubmit {
@@ -132,7 +135,8 @@ struct AddSourceFormView: View {
     }
 
     private var passwordPrompt: Text? {
-        model.editing == nil ? nil : prompt(SettingsStrings(locale: strings.locale)("connection.keepPassword"))
+        if model.editing != nil { return prompt(SettingsStrings(locale: strings.locale)("connection.keepPassword")) }
+        return model.kind.isMediaServer ? prompt(strings("server.password.optional")) : nil
     }
 
     private func prompt(_ text: String) -> Text {
@@ -185,6 +189,12 @@ struct AddSourceFormView: View {
                     .padding(.top, 8)
                     .accessibilityIdentifier("addOpenSettings")
             }
+            if case .addressChanged = problem {
+                Button(strings("error.useNewAddress")) { model.useNewAddress() }
+                    .buttonStyle(AddSourceButtonStyle(kind: .quiet, fills: false))
+                    .padding(.top, 8)
+                    .accessibilityIdentifier("addUseNewAddress")
+            }
             if case .alreadyAdded = problem {
                 Button(strings("error.showExisting")) { model.showExisting() }
                     .buttonStyle(AddSourceButtonStyle(kind: .quiet, fills: false))
@@ -223,7 +233,7 @@ struct AddSourceConnectButton: View {
                 } label: {
                     HStack(spacing: 8) {
                         ProgressView().controlSize(.small)
-                        Text(verbatim: strings("connecting"))
+                        Text(verbatim: strings(model.kind.isMediaServer ? "signingIn" : "connecting"))
                     }
                 }
                 .buttonStyle(AddSourceButtonStyle())
@@ -234,7 +244,7 @@ struct AddSourceConnectButton: View {
                     .accessibilityIdentifier("addCancel")
             }
         } else {
-            Button(model.editing == nil ? strings("connect") : SettingsStrings(locale: strings.locale)("connection.save")) {
+            Button(model.editing == nil ? strings(model.kind.isMediaServer ? "signIn" : "connect") : SettingsStrings(locale: strings.locale)("connection.save")) {
                 focus.wrappedValue = nil
                 model.connect()
             }
@@ -264,7 +274,18 @@ private struct FieldMarks: ViewModifier {
     }
 }
 
+/// What the system can fill in.
+private enum FieldContent { case username, password }
+
 private extension View {
+    func contentKind(_ kind: FieldContent) -> some View {
+        #if os(iOS)
+        textContentType(kind == .username ? .username : .password)
+        #else
+        textContentType(kind == .username ? NSTextContentType.username : .password)
+        #endif
+    }
+
     /// No capitals and no corrections: these are exact strings.
     func plainInput() -> some View {
         #if os(iOS)

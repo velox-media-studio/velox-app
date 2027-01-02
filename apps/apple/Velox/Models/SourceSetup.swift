@@ -34,6 +34,8 @@ nonisolated struct DraftInfo: Sendable, Hashable {
     var existingSourceId: UInt64? = nil
     var suggestedName: String? = nil
     var username: String? = nil
+    /// Set when the server turned out to be of this kind.
+    var kind: SourceKind? = nil
 }
 
 /// A folder picked for the library while adding a source.
@@ -115,6 +117,8 @@ nonisolated protocol SetupOperation<Value>: Sendable {
 nonisolated protocol ConnectAttempt: Sendable {
     /// Waits for the connection. May be called again for the same answer.
     func result() async throws -> any DraftConnection
+    /// Why a media server connection failed, asked after `result` has thrown.
+    func serverFailure() async -> ServerFailure?
     /// Stops the attempt; `result` then throws `SourceError.cancelled`.
     func cancel()
 }
@@ -133,7 +137,14 @@ nonisolated protocol DraftConnection: Sendable {
 
 // MARK: - Client
 
+extension ConnectAttempt {
+    nonisolated func serverFailure() async -> ServerFailure? { nil }
+}
+
 extension SourceSetupClient {
+    nonisolated func serverFailure(source: UInt64) async -> ServerFailure? { nil }
+    nonisolated func editFailure(source: UInt64) async -> ServerFailure? { nil }
+    nonisolated func setDeviceName(_ name: String) async {}
     nonisolated func localNetworkDenied() async -> Bool { false }
 }
 
@@ -147,7 +158,16 @@ nonisolated protocol SourceSetupClient: Sendable {
     /// Whether the system keeps the app off the local network.
     func localNetworkDenied() async -> Bool
 
+    /// What media servers list this device as.
+    func setDeviceName(_ name: String) async
+
     // Used by the settings page.
+
+    /// Why a saved media server could not be used.
+    func serverFailure(source: UInt64) async -> ServerFailure?
+    /// Why the last `updateConnection` of a source failed. Says nothing about
+    /// the saved source.
+    func editFailure(source: UInt64) async -> ServerFailure?
 
     func rename(source: UInt64, name: String) async throws
     /// Verifies and then saves a new address or login. Cancelling while it

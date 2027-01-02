@@ -89,7 +89,13 @@ The same user of the same server at a second address is the same source:
 options keep `server_id` and `server_user_id` for this.
 
 For a saved source, `update_connection` fails with the same `FfiSourceError`
-cases. `FfiSources.server_failure(source_id)` returns the reason.
+cases. `FfiSources.edit_failure(source_id)` returns the reason. It belongs to
+that attempt only: the next `update_connection` clears it, and the saved source
+is not affected.
+
+`FfiSources.server_failure(source_id)` says more about why the saved source
+itself cannot be used, from its own connection. A form that changes the address
+or login uses `edit_failure`; pages use `server_failure`.
 
 ### What is stored
 
@@ -186,6 +192,7 @@ New:
 - `FfiConnectAttempt.server_failure()`
 - `FfiDraftConnection.kind()`
 - `FfiSources.server_failure(source_id)`
+- `FfiSources.edit_failure(source_id)`
 - `FfiSources.set_device_name(name)`
 - `server_path_is_disc(path)`
 
@@ -346,7 +353,8 @@ still watched here and the server says it is not, it is sent again.
 ### Sending and reading
 
 Both happen when a source comes online, the app opens or returns to the
-foreground and a scan finishes; sending also happens right after a change.
+foreground and a scan finishes; sending also happens right after a change,
+and when a playback has ended, for what changed while it was still ending.
 When the app opens or returns to the foreground, reading is at most once a
 minute, so that what was watched on another device shows up. When a source comes
 online or a scan finishes it is at most once every 15 minutes, except after a

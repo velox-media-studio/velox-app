@@ -12,29 +12,39 @@ struct AddSourceFoldersView: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 0) {
-            Text(verbatim: strings("folders.text", model.sourceName))
+            Text(verbatim: strings(model.picksLibraries ? "libraries.text" : "folders.text", model.sourceName))
                 .addSourceNote(style)
                 .padding(.bottom, 12)
             list
             status
+            if model.hasNoUsableLibrary {
+                Text(verbatim: strings("libraries.none"))
+                    .addSourceNote(style, color: style.palette.lampText)
+                    .padding(.top, 10)
+                    .accessibilityIdentifier("addNoLibraries")
+            }
             if let problem = model.problem {
                 Text(verbatim: strings.message(problem))
                     .addSourceNote(style, color: style.danger)
                     .padding(.top, 14)
                     .accessibilityIdentifier("addError")
             }
-            Button {
-                model.save(includingFolders: true)
-            } label: {
-                HStack(spacing: 8) {
-                    if model.isSaving { ProgressView().controlSize(.small) }
-                    Text(verbatim: model.repicking ? settings("folders.save") : strings.startScan(model.pickedCount))
+            if model.showsAddButton {
+                Button {
+                    model.save(includingFolders: true)
+                } label: {
+                    HStack(spacing: 8) {
+                        if model.isSaving { ProgressView().controlSize(.small) }
+                        Text(verbatim: model.repicking ? settings("folders.save")
+                            : model.picksLibraries ? strings.addLibraries(model.pickedCount)
+                            : strings.startScan(model.pickedCount))
+                    }
                 }
+                .buttonStyle(AddSourceButtonStyle())
+                .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
+                .padding(.top, 14)
+                .accessibilityIdentifier("addStartScan")
             }
-            .buttonStyle(AddSourceButtonStyle())
-            .disabled((model.repicking ? !model.repickChanged : model.pickedCount == 0) || model.isSaving)
-            .padding(.top, 14)
-            .accessibilityIdentifier("addStartScan")
             if !model.repicking {
                 Button(strings("folders.skip")) { model.save(includingFolders: false) }
                     .buttonStyle(AddSourceButtonStyle(kind: .quiet))
@@ -66,8 +76,11 @@ struct AddSourceFoldersView: View {
                 if index > 0 { separator }
                 row(folder)
             }
-            if !model.folders.isEmpty { separator }
-            other
+            // A server's libraries are all there is to pick from.
+            if !model.picksLibraries {
+                if !model.folders.isEmpty { separator }
+                other
+            }
         }
         .addSourceCard(style)
         .disabled(model.isSaving)
@@ -117,10 +130,11 @@ struct AddSourceFoldersView: View {
         let locked = folder.locked
         let picked = model.isPicked(folder.path)
         let covered = model.isCovered(folder.path)
-        let caption = locked ? strings("folders.locked")
+        let caption = locked ? strings(folder.isLibrary ? "libraries.locked" : "folders.locked")
+            : folder.isLibrary ? folder.counts.map { strings.libraryCounts($0, kind: model.folderKind(folder.path)) } ?? ""
             : covered ? strings("folders.covered")
             : folder.counts.map { strings.counts($0) } ?? ""
-        let showsMenu = picked && !covered
+        let showsMenu = picked && !covered && !folder.isLibrary
         // With large text the menu goes under the name.
         let layout = typeSize.isAccessibilitySize
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(spacing: 0))

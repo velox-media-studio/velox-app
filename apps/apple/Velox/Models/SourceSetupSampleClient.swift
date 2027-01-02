@@ -7,6 +7,17 @@
 //   192.168.1.24                  already added
 //   192.168.1.25                  will not list shares ("192.168.1.25/media" works)
 //   192.168.1.26                  connects after a minute
+//
+// Media servers, besides the addresses above (.20 and .31 connect):
+//   192.168.1.32                  not a media server
+//   192.168.1.33                  answers as Emby
+//   192.168.1.34                  too old
+//   192.168.1.35                  account disabled
+//   192.168.1.36                  moved to another address
+//   192.168.1.37                  timed out
+//   192.168.1.38                  no library that can be played
+//   192.168.1.39                  certificate changed
+//   192.168.1.40                  another server (when editing)
 //   anything else                 offline
 #if DEBUG
 import Foundation
@@ -22,6 +33,7 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
     /// Saved addresses, to answer "already added".
     private var saved: [String: UInt64] = [:]
     private var count: UInt64 = 0
+    private var failedAddresses: [UInt64: String] = [:]
 
     init(sources: SampleSourcesClient) {
         self.sources = sources
@@ -29,16 +41,58 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
 
     func startConnect(_ draft: SourceDraft) -> any ConnectAttempt {
         let slow = SourceSetupRules.host(of: draft.address) == "192.168.1.26"
-        return SampleAttempt(operation: SampleOperation(delay: slow ? .seconds(60) : .milliseconds(700)) {
-            try self.connect(draft)
-        })
+        return SampleAttempt(
+            operation: SampleOperation(delay: slow ? .seconds(60) : .milliseconds(700)) {
+                try self.connect(draft)
+            },
+            failure: Self.failure(at: draft.address))
+    }
+
+    static func failure(at address: String) -> ServerFailure? {
+        switch SourceSetupRules.host(of: address) {
+        case "192.168.1.34": .tooOld(version: "10.8.13", minimum: "10.9")
+        case "192.168.1.35": .accountDisabled
+        case "192.168.1.36": .addressChanged(address: "https://192.168.1.31:8920")
+        case "192.168.1.37": .timedOut
+        case "192.168.1.40": .differentServer
+        default: nil
+        }
+    }
+
+    func serverFailure(source: UInt64) async -> ServerFailure? {
+        if sources.caseName.hasSuffix("server-moved") {
+            return .addressChanged(address: "https://192.168.1.31:8920")
+        }
+        return nil
+    }
+
+    func editFailure(source: UInt64) async -> ServerFailure? {
+        guard let address = locked({ failedAddresses[source] }) else { return nil }
+        return Self.failure(at: address)
     }
 
     private func connect(_ draft: SourceDraft) throws -> any DraftConnection {
         var existing: UInt64?
+        var kind = draft.kind
         switch SourceSetupRules.host(of: draft.address) {
         case "192.168.1.20", "nas.example", "192.168.1.26":
             break
+        case "192.168.1.31" where kind.isMediaServer, "192.168.1.38":
+            break
+        case "192.168.1.33":
+            kind = .emby
+        case "192.168.1.32":
+            throw SourceError.notAServer
+        case "192.168.1.34":
+            throw SourceError.unsupported
+        case "192.168.1.35":
+            throw SourceError.permissionDenied(account: draft.username)
+        case "192.168.1.36", "192.168.1.40":
+            throw SourceError.other
+        case "192.168.1.39":
+            if draft.trustedCertificate != Self.certificate.sha256 {
+                throw SourceError.certificateChanged(expected: ["00"], presented: Self.certificate)
+            }
         case "192.168.1.22":
             if draft.password != "velox" { throw SourceError.wrongPassword }
         case "192.168.1.23":
@@ -53,14 +107,17 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
             throw SourceError.offline
         }
         let address = draft.address
+        let library = SourceSetupRules.host(of: address) == "192.168.1.38"
+            ? SampleServer.nothingPlayable : SampleServer.suggestions
         return SampleConnection(
-            client: self, sources: sources, kind: draft.kind,
+            client: self, sources: sources, kind: kind, libraries: kind.isMediaServer ? library : nil,
             info: DraftInfo(
                 canonicalAddress: address,
                 unencrypted: SourceSetupRules.isUnencrypted(kind: draft.kind, address: address),
                 existingSourceId: existing ?? locked { saved[address] },
-                suggestedName: SourceSetupRules.host(of: address) == "192.168.1.20" ? "Living-NAS" : nil,
-                username: draft.username
+                suggestedName: kind.isMediaServer ? "书房 \(kind == .emby ? "Emby" : "Jellyfin")"
+                    : SourceSetupRules.host(of: address) == "192.168.1.20" ? "Living-NAS" : nil,
+                username: draft.username, kind: kind
             )
         )
     }
@@ -77,7 +134,9 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
             id: id, kind: kind, name: name, displayAddress: info.canonicalAddress, username: info.username,
             state: .online, checkOnOpen: checkOnOpen
         )
-        sources.add(source, showingFoldersOf: SampleSourcesClient.nasID, scanning: scanning)
+        sources.add(
+            source, showingFoldersOf: kind.isMediaServer ? SampleSourcesClient.jellyfinID : SampleSourcesClient.nasID,
+            scanning: scanning && !kind.isMediaServer)
         return source
     }
 
@@ -120,12 +179,18 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
         SampleOperation<Void>(delay: .milliseconds(700)) {
             let item = try await self.sources.sources().first { $0.id == source }
             guard let item else { throw SourceError.sourceRemoved }
+            self.locked { self.failedAddresses[source] = nil }
             let draft = SourceDraft(
                 kind: item.kind, address: update.address ?? item.displayAddress,
                 username: update.username ?? item.username,
                 password: update.password ?? (item.state == .wrongPassword ? nil : "velox"),
                 trustedCertificate: update.trustedCertificate)
-            _ = try self.connect(draft)
+            do {
+                _ = try self.connect(draft)
+            } catch {
+                self.locked { self.failedAddresses[source] = draft.address }
+                throw error
+            }
             await self.sources.change(source) {
                 $0.displayAddress = draft.address
                 $0.username = draft.username.flatMap { $0.isEmpty ? nil : $0 }
@@ -151,7 +216,8 @@ nonisolated final class SampleSourceSetupClient: SourceSetupClient, @unchecked S
     }
 
     func suggestFolders(source: UInt64) -> any SetupOperation<FolderSuggestions> {
-        SampleOperation(delay: .milliseconds(300)) { Self.suggestions }
+        let server = source == SampleSourcesClient.jellyfinID
+        return SampleOperation(delay: .milliseconds(300)) { server ? SampleServer.suggestions : Self.suggestions }
     }
 
     private func locked<T>(_ body: () -> T) -> T {
@@ -185,7 +251,10 @@ private nonisolated final class SampleOperation<Value: Sendable>: SetupOperation
 private nonisolated struct SampleAttempt: ConnectAttempt {
     let operation: SampleOperation<any DraftConnection>
 
+    let failure: ServerFailure?
+
     func result() async throws -> any DraftConnection { try await operation.result() }
+    func serverFailure() async -> ServerFailure? { failure }
     func cancel() { operation.cancel() }
 }
 
@@ -193,6 +262,8 @@ private nonisolated struct SampleConnection: DraftConnection {
     let client: SampleSourceSetupClient
     let sources: SampleSourcesClient
     let kind: SourceKind
+    /// Set for media servers.
+    var libraries: FolderSuggestions? = nil
     let info: DraftInfo
 
     func openFolder(_ path: String, order: FolderOrder, showAll: Bool) -> any FolderListing {
@@ -205,7 +276,8 @@ private nonisolated struct SampleConnection: DraftConnection {
     }
 
     func suggestFolders() -> any SetupOperation<FolderSuggestions> {
-        SampleOperation(delay: .milliseconds(400)) { SampleSourceSetupClient.suggestions }
+        let found = libraries ?? SampleSourceSetupClient.suggestions
+        return SampleOperation(delay: .milliseconds(400)) { found }
     }
 
     func save(name: String, checkOnOpen: Bool, selections: [FolderSelection]) async throws -> SourceItem {

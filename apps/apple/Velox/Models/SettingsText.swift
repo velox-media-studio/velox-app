@@ -64,8 +64,19 @@ struct SettingsStrings: Sendable {
 
     // MARK: One source
 
-    func problem(_ problem: SourceProblem) -> String {
-        switch problem {
+    func problem(_ problem: SourceProblem, server: Bool = false, failure: ServerFailure? = nil) -> String {
+        if server {
+            switch failure {
+            case .addressChanged(let address): return self("problem.server.moved", address)
+            case .accountDisabled: return self("problem.server.disabled")
+            case .tooOld(let version, let minimum): return self("problem.server.tooOld", version, minimum)
+            case .differentServer: return self("problem.server.different")
+            case .timedOut, nil: break
+            }
+            if problem == .wrongPassword { return self("problem.server.signIn") }
+            if problem == .offline { return self("problem.server.offline") }
+        }
+        return switch problem {
         case .offline: self("problem.offline", DeviceName.inSentence(locale))
         case .wrongPassword: self("problem.wrongPassword")
         case .certificateUntrusted: self("problem.certificateUntrusted")
@@ -76,8 +87,12 @@ struct SettingsStrings: Sendable {
     }
 
     /// `nil` when nothing in the app can fix it.
-    func fix(_ problem: SourceProblem) -> String? {
-        switch problem {
+    func fix(_ problem: SourceProblem, server: Bool = false, failure: ServerFailure? = nil) -> String? {
+        if server {
+            if case .addressChanged = failure { return self("fix.signIn") }
+            if problem == .wrongPassword { return self("fix.signIn") }
+        }
+        return switch problem {
         case .offline: self("fix.reconnect")
         case .wrongPassword: self("fix.password")
         case .certificateUntrusted, .certificateChanged: self("fix.certificate")
@@ -134,6 +149,11 @@ struct SettingsStrings: Sendable {
         }
         guard let added else { return when }
         return joined([when, added == 0 ? self("scan.noneAdded") : count("scan.added", added)])
+    }
+
+    /// Removing a media server also signs out there.
+    func removalText(items: UInt64, server: Bool) -> String {
+        server ? removalText(items: items) + self("remove.server") : removalText(items: items)
     }
 
     func removalText(items: UInt64) -> String {

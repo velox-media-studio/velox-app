@@ -224,6 +224,11 @@ impl CoreSources {
         self.core.manager.server_problem(source_id)
     }
 
+    /// More about why the last change of a source's connection failed.
+    pub fn edit_failure(&self, source_id: u64) -> Option<ServerProblem> {
+        self.core.manager.edit_problem(source_id)
+    }
+
     /// The name media servers list this device under, such as "iPad".
     pub fn set_device_name(&self, name: &str) {
         self.core.manager.set_device_name(name);

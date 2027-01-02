@@ -219,8 +219,6 @@ nonisolated enum SampleTree {
             }
         case (SampleSourcesClient.nasID, "待整理"):
             return [other(folder, "旧硬盘清单.xlsx", 0.002), other(folder, "封面.psd", 0.21), other(folder, "字体.zip", 0.09)]
-        case (SampleSourcesClient.jellyfinID, ""):
-            return dirs(["电影", "剧集", "动画"])
         case (SampleSourcesClient.webdavID, ""):
             return [dir(folder, "旧片", "2025-12-02"), dir(folder, "纪录片", "2025-08-14")]
                 + Array(movies(folder)[6..<12])

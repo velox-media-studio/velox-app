@@ -42,7 +42,7 @@ struct SearchText {
 
     /// "Living room NAS / Movies".
     func location(_ file: SearchFile) -> String {
-        ([file.sourceName] + file.path.split(separator: "/").dropLast().map(String.init))
+        ([file.sourceName] + (file.shownNames ?? file.path.split(separator: "/").map(String.init)).dropLast())
             .joined(separator: " / ")
     }
 }

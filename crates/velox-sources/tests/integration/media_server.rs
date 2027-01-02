@@ -565,10 +565,62 @@ async fn the_same_account_is_one_source_and_another_server_is_not() {
     };
     assert!(app.manager.update_connection(id, update).await.is_err());
     assert_eq!(
-        app.manager.server_problem(id),
+        app.manager.edit_problem(id),
         Some(ServerProblem::DifferentServer)
     );
+    assert_eq!(
+        app.manager.server_problem(id),
+        None,
+        "the saved source is as it was"
+    );
     assert_eq!(logins(&server), before, "no password was sent there");
+}
+
+#[tokio::test]
+async fn why_an_edit_failed_does_not_outlast_the_next_one() {
+    let state = behaviour("Jellyfin Server", "10.10.0");
+    let server = serve(&state).await;
+    let app = app();
+    let id = add(&app, &server.base_url()).await;
+
+    let target = format!("{}/System/Info/Public", server.base_url());
+    let moved = TestServer::start(Arc::new(move |_| {
+        FakeReply::Response(FakeResponse::redirect(302, &target))
+    }))
+    .await;
+    let to = |address: String, password: Option<&str>| ConnectionUpdate {
+        address: Some(address),
+        password: password.map(velox_sources::Secret::new),
+        ..ConnectionUpdate::default()
+    };
+    let first = app
+        .manager
+        .update_connection(id, to(moved.base_url(), None))
+        .await;
+    assert!(first.is_err());
+    assert!(matches!(
+        app.manager.edit_problem(id),
+        Some(ServerProblem::AddressChanged { .. })
+    ));
+    assert_eq!(app.manager.server_problem(id), None);
+
+    let second = app
+        .manager
+        .update_connection(id, to(server.base_url(), Some("mistyped")))
+        .await;
+    assert_eq!(second.unwrap_err(), SourceError::WrongPassword);
+    assert_eq!(app.manager.edit_problem(id), None);
+
+    assert!(app
+        .manager
+        .update_connection(id, to(moved.base_url(), None))
+        .await
+        .is_err());
+    app.manager
+        .update_connection(id, to(server.base_url(), Some(PASSWORD)))
+        .await
+        .unwrap();
+    assert_eq!(app.manager.edit_problem(id), None);
 }
 
 #[tokio::test]
