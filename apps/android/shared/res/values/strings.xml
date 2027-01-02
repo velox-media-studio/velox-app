@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">The contents could not be read just now.</string>
     <string name="settings_storage_footer">Caches are fetched again when needed, and the system may empty them when space runs low. The database holds your library and watch progress and is never cleared here.</string>
     <string name="settings_storage_empty">Empty</string>
+    <string name="player_error_too_large">This device can’t play video this large (%1$d×%2$d).</string>
 </resources>

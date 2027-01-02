@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">No se pudo leer el contenido ahora.</string>
     <string name="settings_storage_footer">Las cachés se vuelven a obtener cuando hace falta y el sistema puede vaciarlas si falta espacio. La base de datos guarda tu biblioteca y tu progreso, y aquí nunca se borra.</string>
     <string name="settings_storage_empty">Vacío</string>
+    <string name="player_error_too_large">Este dispositivo no puede reproducir vídeos tan grandes (%1$d×%2$d).</string>
 </resources>

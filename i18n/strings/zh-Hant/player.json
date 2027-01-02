@@ -15,6 +15,7 @@
   "android.player_error_mpv_missing": "此建置版本未包含 libmpv 原生程式庫。",
   "android.player_error_not_found": "找不到檔案。",
   "android.player_error_permission": "沒有權限讀取此檔案。",
+  "android.player_error_too_large": "這部裝置無法播放這麼大的影片（{1}×{2}）。",
   "android.player_error_title": "播放錯誤",
   "android.player_error_unsupported": "不支援的媒體格式。",
   "android.player_hold_speed": "{1}× 倍速",

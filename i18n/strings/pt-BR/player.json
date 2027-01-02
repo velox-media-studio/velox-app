@@ -15,6 +15,7 @@
   "android.player_error_mpv_missing": "A biblioteca nativa libmpv não está incluída nesta compilação.",
   "android.player_error_not_found": "Arquivo não encontrado.",
   "android.player_error_permission": "Sem permissão para ler este arquivo.",
+  "android.player_error_too_large": "Este dispositivo não consegue reproduzir vídeos tão grandes ({1}×{2}).",
   "android.player_error_title": "Erro de reprodução",
   "android.player_error_unsupported": "Formato de mídia não suportado.",
   "android.player_hold_speed": "Velocidade {1}×",

@@ -4,6 +4,8 @@ import io.github.veloxmediastudio.velox.data.model.HdrFormat
 import io.github.veloxmediastudio.velox.player.PlayerChromeConditions
 import io.github.veloxmediastudio.velox.player.PlayerGestureMachine
 import io.github.veloxmediastudio.velox.player.PlayerOpenGate
+import io.github.veloxmediastudio.velox.player.SoftwareDecodeRules
+import io.github.veloxmediastudio.velox.player.SoftwareDecodeWatch
 import io.github.veloxmediastudio.velox.player.PlayerTrackFormatter
 import io.github.veloxmediastudio.velox.player.ScrubCoalescer
 import io.github.veloxmediastudio.velox.player.SpeedScale
@@ -111,6 +113,30 @@ class PlayerLogicTest {
         val ctxLocked = ctxHidden.copy(locked = true)
         m.down(PlayerGestureMachine.Point(500.0, 250.0), 8.0, ctxLocked)
         assertEquals(listOf(PlayerGestureMachine.Action.RevealUnlock), m.up(PlayerGestureMachine.Point(500.0, 250.0), 8.05))
+    }
+
+    @Test fun aVideoBeyond4kWithoutAHardwareDecoderIsGivenUp() {
+        assertTrue(SoftwareDecodeRules.tooLargeToPlay("no", 7680, 4320))
+        assertFalse(SoftwareDecodeRules.tooLargeToPlay("mediacodec", 7680, 4320))
+        assertFalse(SoftwareDecodeRules.tooLargeToPlay("mediacodec-copy", 7680, 4320))
+        assertFalse(SoftwareDecodeRules.tooLargeToPlay(null, 7680, 4320))
+        assertFalse(SoftwareDecodeRules.tooLargeToPlay("no", 4096, 2160))
+        assertFalse(SoftwareDecodeRules.tooLargeToPlay("no", 2160, 3840))
+
+        val watch = SoftwareDecodeWatch()
+        assertFalse(watch.giveUp("no", 7680, 4320))
+        assertFalse(watch.giveUp("mediacodec", 7680, 4320))
+        assertFalse(watch.giveUp("no", 7680, 4320))
+        assertTrue(watch.giveUp("no", 7680, 4320))
+        watch.reset()
+        assertFalse(watch.giveUp("no", 7680, 4320))
+    }
+
+    @Test fun seekPicturesDoNotOpenASecondSoftwareDecoderAboveFullHd() {
+        assertFalse(SoftwareDecodeRules.allowsSeekPictures("no", 3840, 2160))
+        assertTrue(SoftwareDecodeRules.allowsSeekPictures("no", 1920, 1080))
+        assertTrue(SoftwareDecodeRules.allowsSeekPictures("mediacodec", 3840, 2160))
+        assertTrue(SoftwareDecodeRules.allowsSeekPictures(null, 3840, 2160))
     }
 
     @Test fun scrubCoalescerAndOpenGateAndSystemPauseRules() {

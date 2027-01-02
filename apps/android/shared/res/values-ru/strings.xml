@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">Сейчас не удалось прочитать содержимое.</string>
     <string name="settings_storage_footer">Кэш загружается заново при необходимости, и система может очистить его при нехватке места. В базе данных хранятся медиатека и прогресс просмотра; здесь она не очищается.</string>
     <string name="settings_storage_empty">Пусто</string>
+    <string name="player_error_too_large">Это устройство не может воспроизвести такое большое видео (%1$d×%2$d).</string>
 </resources>

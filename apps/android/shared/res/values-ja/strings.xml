@@ -463,4 +463,5 @@
     <string name="settings_storage_db_unreadable">いまはデータベースの中身を読めません。</string>
     <string name="settings_storage_footer">キャッシュは必要なときに取り直され、空きが少ないとシステムが消すこともあります。データベースにはライブラリと視聴状況が入っていて、ここでは消えません。</string>
     <string name="settings_storage_empty">なし</string>
+    <string name="player_error_too_large">このデバイスでは、この大きさ（%1$d×%2$d）の動画を再生できません。</string>
 </resources>
