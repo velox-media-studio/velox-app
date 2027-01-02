@@ -5,7 +5,8 @@ Jetpack Compose app for Android phones and tablets, aligned with the Apple app
 (`velox-ffi`, no JNA) and plays media with `libmpv` over JNI, covering Library, Sources & Folder
 browsing, Add Source (with NSD nearby discovery, SMB, WebDAV, and SAF local
 folders), Unified Search, Settings, Source Detail, First Run, Movie/Series
-Detail, and the full gesture/panel video player. Debug builds retain sample
+Detail, and the gesture/panel video player. It does not yet offer adding a
+Jellyfin or Emby server, which the Apple app does. Debug builds retain sample
 fixtures when launched with scenario extras or when native `.so` libraries are
 not bundled.
 
