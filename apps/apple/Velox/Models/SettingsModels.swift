@@ -225,7 +225,26 @@ nonisolated enum SourceProblem: Sendable, Equatable {
 
 // MARK: - Library folders
 
+/// That the library holds less than the sources do.
+nonisolated struct PartialLibrary: Sendable, Equatable {
+    /// How many folders the library includes, over all sources.
+    var folders: Int
+    /// A source that is not included as a whole.
+    var source: UInt64
+}
+
 nonisolated enum LibraryRules {
+    /// Nothing when every source is included as a whole, and when nothing at
+    /// all is included.
+    static func partial(_ sources: [(source: UInt64, rules: [LibraryFolderRule])]) -> PartialLibrary? {
+        func isWhole(_ rules: [LibraryFolderRule]) -> Bool {
+            rules.allSatisfy(\.included) && rules.contains { $0.path.isEmpty }
+        }
+        let folders = sources.reduce(0) { $0 + included($1.rules).count }
+        guard folders > 0, let first = sources.first(where: { !isWhole($0.rules) }) else { return nil }
+        return PartialLibrary(folders: folders, source: first.source)
+    }
+
     /// The folders the library includes, in the order they are kept.
     static func included(_ rules: [LibraryFolderRule]) -> [LibraryFolderRule] {
         rules.filter(\.included)

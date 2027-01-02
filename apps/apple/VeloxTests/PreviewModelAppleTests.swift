@@ -30,7 +30,7 @@ struct PreviewModelAppleTests {
                 mailbox: preview.mailbox, arrived: { done.resume() }, none: { _ in })
             DispatchQueue.global().async {
                 proxy.onPicture(picture: FfiPreviewPicture(
-                    openId: openId, forMs: 0, timeMs: 0, jpeg: data, width: 32, height: 18))
+                    openId: openId, forMs: 0, timeMs: 1_234, jpeg: data, width: 32, height: 18))
             }
         }
     }
@@ -41,6 +41,7 @@ struct PreviewModelAppleTests {
         try await deliver(jpeg(width: 32, height: 18), openId: 3, to: preview)
         preview.arrived()
         #expect(preview.picture?.width == 32)
+        #expect(preview.frame?.timeMs == 1_234)
         preview.follow(.init(openId: 3, itemKey: "b"))
         #expect(preview.picture == nil)
     }

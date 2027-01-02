@@ -227,6 +227,7 @@ final class SourcesSession {
     }
 
     func play(_ entry: FolderEntry, in model: FolderModel, resume: Bool) {
+        guard !entry.isEmptyFile else { return show("toast.empty") }
         guard entry.isPlayable else { return show(entry.isDisc ? "toast.disc" : "toast.cannotPlay") }
         guard !model.isOffline else { return show("toast.offline") }
         onPlay(SourcePlayRequest(folder: model.folder, file: entry, resume: resume))
@@ -241,8 +242,8 @@ final class SourcesSession {
             default: return show("toast.failed")
             }
             // Read by name, whatever order the page shows: the list plays by name.
-            guard let first = snapshot.entries.first(where: \.isPlayable) else {
-                return show("toast.cannotPlay")
+            guard let first = snapshot.entries.first(where: { $0.isPlayable && !$0.isEmptyFile }) else {
+                return show(snapshot.entries.contains(where: \.isEmptyFile) ? "toast.empty" : "toast.cannotPlay")
             }
             onPlay(SourcePlayRequest(folder: folder, file: first, resume: true))
         }

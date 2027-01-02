@@ -4,12 +4,22 @@
 //! time in, runs the [`Job`] it is given and reports the result.
 
 use crate::grabber::GrabRequest;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 /// A finger that has not moved for this long gets the exact frame.
-const SETTLE_MS: u64 = 250;
+const SETTLE_MS: u64 = 130;
+/// A moving finger gets exact frames too when, over the last [`SLOW_WINDOW_MS`],
+/// it stayed within [`SLOW_TRAVEL_MS`] of the film.
+const SLOW_WINDOW_MS: u64 = 150;
+const SLOW_TRAVEL_MS: u64 = 2_000;
 /// The exact frame is worth fetching when the picture is further off than this.
-const EXACT_IF_OFF_MS: u64 = 1_000;
+const EXACT_IF_OFF_MS: u64 = 50;
+/// An exact frame expected to take longer than this is not asked for.
+const EXACT_BUDGET_MS: u64 = 1_500;
+/// An attempt shorter than both of these says more about the cost of starting
+/// than about the speed of decoding.
+const LEARN_WALK_MS: u64 = 1_000;
+const LEARN_TOOK_MS: u64 = 500;
 /// Without an index, a picture this close counts as the wanted one.
 const NEAR_MS: u64 = 1_000;
 /// With an index, how far a frame's time may differ from the index.
@@ -93,7 +103,10 @@ pub enum Outcome {
         line_speed: Option<u64>,
     },
     Failed,
+    /// Given up because it was no longer wanted.
     Cancelled,
+    /// Given up because it took too long.
+    TimedOut,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -126,6 +139,10 @@ pub struct Planner {
     survey: Option<u64>,
     /// Someone is waiting to see the bars gone.
     survey_urgent: bool,
+    /// When the finger was where, back to one place before the slow window.
+    trail: VecDeque<(u64, u64)>,
+    /// The film walked through by an exact frame, and how long that took.
+    exact_speed: Option<(u64, u64)>,
 }
 
 impl Planner {
@@ -146,6 +163,8 @@ impl Planner {
             failures_in_a_row: 0,
             survey: None,
             survey_urgent: false,
+            trail: VecDeque::new(),
+            exact_speed: None,
         }
     }
 
@@ -230,6 +249,15 @@ impl Planner {
             finger => {
                 if finger.is_none() {
                     self.shown = None;
+                    self.trail.clear();
+                }
+                self.trail.push_back((now, target_ms));
+                while self
+                    .trail
+                    .get(1)
+                    .is_some_and(|&(at, _)| at + SLOW_WINDOW_MS <= now)
+                {
+                    self.trail.pop_front();
                 }
                 *finger = Some(Finger {
                     target_ms,
@@ -246,6 +274,52 @@ impl Planner {
     pub fn end_drag(&mut self) {
         self.finger = None;
         self.shown = None;
+    }
+
+    /// Whether the exact frame being fetched is no longer worth finishing: the
+    /// finger has gone, needs another keyframe first, or already sees a picture
+    /// at least as close as the one on its way.
+    pub fn abandons(&self) -> bool {
+        let Some((job, _)) = self.busy else {
+            return false;
+        };
+        if job.kind != JobKind::Exact {
+            return false;
+        }
+        let Some(finger) = self.finger else {
+            return true;
+        };
+        let target = finger.target_ms;
+        !self.covered(self.request_for(target))
+            || self
+                .shown
+                .is_some_and(|shown| shown.abs_diff(target) <= job.request.ms().abs_diff(target))
+    }
+
+    /// Whether the exact frame at `target` can be had in good time, going by
+    /// how fast this file has given them so far.
+    pub fn exact_affordable(&self, target: u64) -> bool {
+        match (self.exact_speed, self.walk_to(target)) {
+            (Some((walked, took)), Some(walk)) => {
+                u128::from(walk) * u128::from(took)
+                    <= u128::from(walked) * u128::from(EXACT_BUDGET_MS)
+            }
+            _ => true,
+        }
+    }
+
+    /// How much film is decoded to reach the exact frame at `target`.
+    fn walk_to(&self, target: u64) -> Option<u64> {
+        let from = if self.keyframes.is_empty() {
+            self.pictures
+                .range(..=target)
+                .next_back()
+                .map(|(&at, _)| at)
+        } else {
+            let split = self.keyframes.partition_point(|&at| at <= target);
+            split.checked_sub(1).map(|i| self.keyframes[i])
+        };
+        from.map(|from| target - from)
     }
 
     /// The closest picture for the finger, when it is closer than the one shown.
@@ -286,7 +360,7 @@ impl Planner {
                 });
             }
             if self.wants_exact(finger) {
-                if now < finger.moved_at + SETTLE_MS {
+                if now < finger.moved_at + SETTLE_MS && !self.moving_slowly(now) {
                     return None;
                 }
                 if let Some(finger) = &mut self.finger {
@@ -320,11 +394,29 @@ impl Planner {
     }
 
     fn wants_exact(&self, finger: Finger) -> bool {
-        self.config.local
-            && !finger.exact_tried
+        !finger.exact_tried
+            && self.exact_affordable(finger.target_ms)
             && self
                 .nearest_picture(finger.target_ms)
                 .is_some_and(|ms| ms.abs_diff(finger.target_ms) > EXACT_IF_OFF_MS)
+    }
+
+    fn moving_slowly(&self, now: u64) -> bool {
+        let Some(finger) = self.finger else {
+            return false;
+        };
+        // Where the finger was when the window began; without one it has not
+        // been down long enough to tell.
+        let Some(first) = self
+            .trail
+            .iter()
+            .rposition(|&(at, _)| at + SLOW_WINDOW_MS <= now)
+        else {
+            return false;
+        };
+        self.trail
+            .range(first..)
+            .all(|&(_, ms)| ms.abs_diff(finger.target_ms) <= SLOW_TRAVEL_MS)
     }
 
     fn may_survey(&self, now: u64) -> bool {
@@ -371,6 +463,9 @@ impl Planner {
     pub fn finished(&mut self, now: u64, outcome: Outcome) -> Option<Show> {
         let (job, started) = self.busy.take()?;
         let request = job.request.ms();
+        if job.kind == JobKind::Exact {
+            self.learn_speed(request, now.saturating_sub(started), outcome);
+        }
         match outcome {
             Outcome::Got {
                 time_ms,
@@ -416,9 +511,20 @@ impl Planner {
                     }
                 }
             },
-            Outcome::Cancelled => {}
+            Outcome::Cancelled | Outcome::TimedOut => {}
         }
         self.offer()
+    }
+
+    fn learn_speed(&mut self, target: u64, took: u64, outcome: Outcome) {
+        if !matches!(outcome, Outcome::Got { .. } | Outcome::TimedOut) {
+            return;
+        }
+        if let Some(walked) = self.walk_to(target) {
+            if walked >= LEARN_WALK_MS || took >= LEARN_TOOK_MS {
+                self.exact_speed = Some((walked.max(1), took.max(1)));
+            }
+        }
     }
 
     /// Bytes per second to spare for fetching ahead, and whether that is little.
@@ -476,11 +582,13 @@ impl Planner {
 
     /// Whether the picture a request would give is already here.
     fn covered(&self, request: u64) -> bool {
+        // Any of them: the picture of an exact frame may lie between a keyframe
+        // and what that keyframe answers.
         let answered = self
             .pictures
             .range(..=request)
-            .next_back()
-            .is_some_and(|(_, &until)| until >= request);
+            .rev()
+            .any(|(_, &until)| until >= request);
         let slack = if self.keyframes.is_empty() {
             NEAR_MS
         } else {

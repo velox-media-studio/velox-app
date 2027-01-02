@@ -1,6 +1,12 @@
 // The pieces of a folder listing: thumbnail, shortened name, row, table row
 // and grid card.
+import CoreText
 import SwiftUI
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
 #if os(macOS)
 import AppKit
 #else
@@ -43,70 +49,112 @@ extension View {
     }
 }
 
-/// A long name shortened in the middle: the episode number and the extension
-/// are always readable.
+/// A file name on as many lines as it may use, shortened only when they cannot
+/// hold it: the episode number and the extension are always readable.
 struct FileNameText: View {
     let name: String
+    /// The prototype's size, weight and text style.
+    var size: CGFloat
+    var weight: FileNameFit.Weight = .medium
+    /// The width the name gets, worked out by whoever lays the row out.
+    var width: CGFloat?
+    var lines = 2
+    /// All of it, on any number of lines.
     var wraps = false
-    @Environment(\.dynamicTypeSize) private var typeSize
+    @ScaledMetric(relativeTo: .body) private var scale: CGFloat = 1
 
     var body: some View {
-        if wraps {
-            Text(verbatim: FileNameParts.wrappable(name))
-                .fixedSize(horizontal: false, vertical: true)
-        } else {
-            let parts = FileNameParts(name)
-            FileNameLayout(headMinimum: parts.key.isEmpty ? 0 : 30) {
-                ForEach(Array([parts.head, parts.key, parts.tail, parts.ext].enumerated()), id: \.offset) { _, part in
-                    Text(verbatim: part).lineLimit(1).truncationMode(.tail)
-                }
+        let points = size * scale
+        Group {
+            if wraps {
+                Text(verbatim: FileNameParts.wrappable(name))
+            } else if let width, width > 0 {
+                Text(verbatim: FileNameFit.text(name, size: points, weight: weight, width: width, lines: lines))
+                    .lineLimit(lines)
+            } else {
+                Text(verbatim: FileNameParts.wrappable(name)).lineLimit(lines)
             }
         }
+        .truncationMode(.middle)
+        .multilineTextAlignment(.leading)
+        .font(Font(FileNameFit.font(size: points, weight: weight)))
+        .fixedSize(horizontal: false, vertical: true)
     }
 }
 
-/// Head, episode number, tail and extension on one line. The number and the
-/// extension keep their width; the tail gives way first, then the head. A
-/// shortened part is followed by a small gap, so its dots do not run into what
-/// comes next.
-struct FileNameLayout: Layout {
-    var headMinimum: CGFloat
-    private static let tailMinimum: CGFloat = 18
-    private static let gap: CGFloat = 1.5
+/// A file name that gets whatever width is left of its row. For the few places
+/// outside the folder lists, which pass the width down instead.
+struct FittedFileName: View {
+    let name: String
+    var size: CGFloat
+    var weight: FileNameFit.Weight = .medium
+    @State private var width: CGFloat = 0
+    @Environment(\.dynamicTypeSize) private var typeSize
 
-    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
-        let widths = widths(in: proposal.width, subviews: subviews)
-        return CGSize(
-            width: widths.reduce(0) { $0 + $1.used + $1.gap },
-            height: subviews.map { $0.sizeThatFits(.unspecified).height }.max() ?? 0
-        )
+    var body: some View {
+        FileNameText(name: name, size: size, weight: weight, width: width, wraps: typeSize.isAccessibilitySize)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .accessibilityLabel(Text(verbatim: name))
+    }
+}
+
+/// Breaks and shortens names by measuring them with the font they are drawn in.
+/// The lines are handed to the view as they were measured.
+@MainActor
+enum FileNameFit {
+    enum Weight: Hashable {
+        case medium, semibold
     }
 
-    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
-        var x = bounds.minX
-        for (subview, width) in zip(subviews, widths(in: bounds.width, subviews: subviews)) {
-            subview.place(
-                at: CGPoint(x: x, y: bounds.minY), proposal: ProposedViewSize(width: width.used, height: nil)
-            )
-            x += width.used + width.gap
-        }
+    private static let cache: NSCache<NSString, NSString> = {
+        let cache = NSCache<NSString, NSString>()
+        cache.countLimit = 2000
+        return cache
+    }()
+
+    static func font(size: CGFloat, weight: Weight) -> CTFont {
+        #if os(macOS)
+        NSFont.systemFont(ofSize: size, weight: weight == .medium ? .medium : .semibold) as CTFont
+        #else
+        UIFont.systemFont(ofSize: size, weight: weight == .medium ? .medium : .semibold) as CTFont
+        #endif
     }
 
-    private func widths(in available: CGFloat?, subviews: Subviews) -> [(used: CGFloat, gap: CGFloat)] {
-        let ideal = subviews.map { $0.sizeThatFits(.unspecified).width }
-        var result = ideal.map { (used: $0, gap: CGFloat(0)) }
-        // Half a point of slack: the width handed back may be rounded.
-        guard ideal.count == 4, let available, ideal.reduce(0, +) > available + 0.5 else { return result }
-        func shorten(_ index: Int, to width: CGFloat) {
-            guard width < ideal[index] else { return }
-            let used = subviews[index].sizeThatFits(ProposedViewSize(width: max(0, width), height: nil)).width
-            result[index] = (used, Self.gap)
+    static func text(_ name: String, size: CGFloat, weight: Weight, width: CGFloat, lines: Int) -> String {
+        // A point to spare, so that the view does not break a line again.
+        let room = (width - 1).rounded(.down)
+        let key = "\(size)/\(weight)/\(room)/\(lines)/\(name)" as NSString
+        if let known = cache.object(forKey: key) { return known as String }
+        let font = font(size: size, weight: weight)
+        let parts = FileNameParts(name)
+        var chosen: [String] = []
+        let shortened = parts.shortened { candidate in
+            let broken = broken(FileNameParts.wrappable(candidate), font: font, width: room, limit: lines)
+            return broken.count <= lines && (broken.last?.hasSuffix(parts.ext) ?? true)
         }
-        let room = available - ideal[1] - ideal[3]
-        let tail = min(ideal[2], Self.tailMinimum)
-        shorten(0, to: max(min(headMinimum, ideal[0]), room - tail - 2 * Self.gap))
-        shorten(2, to: room - result[0].used - result[0].gap - Self.gap)
+        chosen = broken(FileNameParts.wrappable(shortened), font: font, width: room, limit: lines)
+        let result = chosen.joined(separator: "\n")
+        cache.setObject(result as NSString, forKey: key)
         return result
+    }
+
+    /// The lines of `text`, stopping at one more than `limit`.
+    private static func broken(_ text: String, font: CTFont, width: CGFloat, limit: Int) -> [String] {
+        let string = NSAttributedString(
+            string: text, attributes: [NSAttributedString.Key(kCTFontAttributeName as String): font]
+        )
+        let setter = CTTypesetterCreateWithAttributedString(string)
+        let whole = text as NSString
+        var lines: [String] = []
+        var start = 0
+        while start < whole.length, lines.count <= limit {
+            let count = max(1, CTTypesetterSuggestLineBreak(setter, start, Double(width)))
+            let line = whole.substring(with: NSRange(location: start, length: min(count, whole.length - start)))
+            lines.append(line.trimmingCharacters(in: CharacterSet.whitespaces.union(["\u{200B}"])))
+            start += count
+        }
+        return lines
     }
 }
 
@@ -123,16 +171,18 @@ struct FolderThumb: View {
             .overlay { picture }
             .background(palette.surface)
             .overlay(alignment: .bottom) {
-                if let fraction = entry.progressFraction { ProgressLine(fraction: fraction, palette: palette) }
+                if !entry.isEmptyFile, let fraction = entry.progressFraction { ProgressLine(fraction: fraction, palette: palette) }
             }
             .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
-            .opacity(dimmed ? 0.45 : entry.isFolder || entry.isPlayable ? 1 : 0.62)
+            .opacity(dimmed ? 0.45 : entry.isFolder || (entry.isPlayable && !entry.isEmptyFile) ? 1 : 0.62)
             .accessibilityHidden(true)
     }
 
     @ViewBuilder
     private var picture: some View {
-        if entry.isFolder {
+        if entry.isEmptyFile {
+            icon("exclamationmark.triangle", size: 22, color: palette.faintText)
+        } else if entry.isFolder {
             icon("folder", size: 24, color: palette.lampText)
         } else if entry.isAudio {
             icon("music.note", size: 22, color: palette.faintText)
@@ -232,11 +282,12 @@ struct EntryInfo {
     let strings: SourcesStrings
     let stale: Bool
 
-    var seen: Bool { !entry.isFolder && entry.isSeen }
+    var seen: Bool { !entry.isFolder && !entry.isEmptyFile && entry.isSeen }
 
     /// A list has room for the resolution and the dynamic range.
     var quality: [QualityBadge] {
-        entry.isFolder ? [] : QualityBadgeRules.compact(entry.badges)
+        if entry.isEmptyFile { return [] }
+        return entry.isFolder ? [] : QualityBadgeRules.compact(entry.badges)
     }
 
     var folderDetail: String {
@@ -244,7 +295,8 @@ struct EntryInfo {
     }
 
     var videoDetail: String {
-        strings.joined([strings.size(entry), entry.resumeMs == nil ? strings.duration(entry) : ""])
+        if entry.isEmptyFile { return strings("emptyFile") }
+        return strings.joined([strings.size(entry), entry.resumeMs == nil ? strings.duration(entry) : ""])
     }
 }
 
@@ -253,6 +305,8 @@ struct PhoneRow: View {
     let info: EntryInfo
     let palette: VeloxPalette
     var fixedHeight: CGFloat?
+    var nameWidth: CGFloat?
+    var nameLines = 2
     @Environment(\.dynamicTypeSize) private var typeSize
     @ScaledMetric(relativeTo: .body) private var check: CGFloat = 17
 
@@ -262,13 +316,15 @@ struct PhoneRow: View {
             FolderThumb(entry: entry, palette: palette, dimmed: info.stale)
                 .frame(width: FolderLayout.phone.thumbWidth)
             VStack(alignment: .leading, spacing: 0) {
-                FileNameText(name: entry.name, wraps: typeSize.isAccessibilitySize && fixedHeight == nil)
-                    .sourceFont(15, .medium)
+                FileNameText(
+                    name: entry.name, size: 15, width: nameWidth, lines: nameLines,
+                    wraps: typeSize.isAccessibilitySize && fixedHeight == nil
+                )
                     .foregroundStyle(info.seen ? palette.dimText : palette.text)
                 if entry.isFolder {
                     line(info.folderDetail)
                 } else {
-                    if let title = info.strings.note(entry) { line(title) }
+                    if !entry.isEmptyFile, let title = info.strings.note(entry) { line(title) }
                     detailLine
                 }
             }
@@ -307,7 +363,7 @@ struct PhoneRow: View {
                     .frame(minHeight: 17.4)
             }
             // One text, so that the comma between them keeps its full width.
-            if info.entry.resumeMs != nil {
+            if info.entry.resumeMs != nil, !info.entry.isEmptyFile {
                 let size = Text(verbatim: info.strings("list.separator", info.videoDetail, ""))
                 let resume = Text(verbatim: info.strings.resume(info.entry)).foregroundStyle(palette.lampText)
                 Text("\(size)\(resume)")
@@ -330,6 +386,8 @@ struct TableRow: View {
     let layout: FolderLayout
     var selected = false
     var fixedHeight: CGFloat?
+    var nameWidth: CGFloat?
+    var nameLines = 2
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -342,8 +400,10 @@ struct TableRow: View {
             )
             .frame(width: layout.thumbWidth)
             VStack(alignment: .leading, spacing: 0) {
-                FileNameText(name: entry.name, wraps: large && fixedHeight == nil)
-                    .sourceFont(layout.nameSize, .medium)
+                FileNameText(
+                    name: entry.name, size: layout.nameSize, width: nameWidth, lines: nameLines,
+                    wraps: large && fixedHeight == nil
+                )
                     .foregroundStyle(info.seen ? palette.dimText : palette.text)
                 secondLine
                 if large {
@@ -387,7 +447,7 @@ struct TableRow: View {
             if first.folderCount > 0 { first.videoCount = 0 }
             return info.strings.summary(first)
         }
-        return info.strings.duration(info.entry)
+        return info.entry.isEmptyFile ? "" : info.strings.duration(info.entry)
     }
 
     private func cell(_ text: String) -> some View {
@@ -407,6 +467,8 @@ struct TableRow: View {
             } else if entry.inLibrary == true {
                 small(info.strings("inLibrary"))
             }
+        } else if entry.isEmptyFile {
+            small(info.strings("emptyFile"))
         } else if info.strings.note(entry) != nil || entry.resumeMs != nil || !info.badges.isEmpty || !info.quality.isEmpty {
             HStack(spacing: 5) {
                 QualityBadges(badges: info.quality, size: .small, palette: palette).fixedSize()
@@ -438,6 +500,8 @@ struct FolderCard: View {
     let layout: FolderLayout
     var selected = false
     var fixedHeight: CGFloat?
+    var nameWidth: CGFloat?
+    var nameLines = 2
     @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
@@ -461,8 +525,10 @@ struct FolderCard: View {
                     }
                 }
                 .padding(.bottom, 7)
-            FileNameText(name: entry.name, wraps: typeSize.isAccessibilitySize && fixedHeight == nil)
-                .sourceFont(13.5, .medium)
+            FileNameText(
+                name: entry.name, size: 13.5, width: nameWidth, lines: nameLines,
+                wraps: typeSize.isAccessibilitySize && fixedHeight == nil
+            )
                 .foregroundStyle(info.seen ? palette.dimText : palette.text)
                 .frame(minHeight: 19)
             HStack(spacing: 5) {
@@ -483,6 +549,7 @@ struct FolderCard: View {
     private var detail: String {
         if info.entry.isFolder { return info.strings.summary(info.summary) }
         if info.entry.isDisc { return info.strings("disc.note") }
+        if info.entry.isEmptyFile { return info.strings("emptyFile") }
         if info.entry.resumeMs != nil { return info.strings.resume(info.entry) }
         return info.strings.joined([info.strings.size(info.entry), info.strings.duration(info.entry)])
     }

@@ -202,6 +202,7 @@ struct SeriesDetailLoadedView: View {
     @State private var regularRightScrolled = false
     @State private var seasonJumpToken = 0
     @State private var toast: ToastMessage?
+    @Environment(AppModel.self) private var app: AppModel?
     /// Pictures of this page that turned out not to be had.
     @State private var gone: Set<ImageRef> = []
     @Environment(\.displayScale) private var displayScale
@@ -937,6 +938,7 @@ struct SeriesDetailLoadedView: View {
 
     private func play(_ target: ResumeTarget) {
         guard let item = allEpisodes.first(where: { $0.episode.id == target.episodeId }),
+              !refusesEmpty(item),
               let context = PlayerContext.episode(item, of: detail.show, startMs: target.startMs, locale: locale)
         else { return }
         onPlay(context)
@@ -1051,11 +1053,22 @@ struct SeriesDetailLoadedView: View {
         }
     }
 
+    /// Says so and stops when the episode's file has nothing in it. A server
+    /// that does not give a size reads as zero, so its files are let through.
+    private func refusesEmpty(_ item: EpisodeWithProgress) -> Bool {
+        guard let file = item.file, file.metadata.sizeBytes == 0,
+              app?.sources.isServer(file.sourceId) != true
+        else { return false }
+        toast = ToastMessage(SourcesStrings(locale: locale)("toast.empty"), kind: .problem)
+        return true
+    }
+
     private func playEpisode(_ item: EpisodeWithProgress) {
         guard item.available else {
             toast = ToastMessage(L10n.string("detail.offlineUnavailable", locale: locale), kind: .problem)
             return
         }
+        guard !refusesEmpty(item) else { return }
         let start = PlaybackRule.resumeStart(
             positionMs: item.progress?.positionMs,
             durationMs: item.progress?.durationMs ?? item.episode.runtimeMs ?? 0

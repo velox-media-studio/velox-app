@@ -87,11 +87,12 @@ fn the_nearest_keyframe_is_on_either_side() {
 }
 
 #[test]
-fn a_kept_picture_is_shown_at_once_and_nothing_is_fetched() {
+fn a_kept_picture_is_shown_at_once_and_no_keyframe_is_fetched() {
     let mut p = indexed(false, false, 10_000);
     p.add_picture(40_000, 40_000);
     assert_eq!(p.drag(0, 38_000), show(38_000, 40_000));
-    assert_eq!(p.next_job(1_000), None);
+    // Only the exact frame is left to get.
+    assert_eq!(p.next_job(1_000).map(|job| job.kind), Some(JobKind::Exact));
 }
 
 #[test]
@@ -175,10 +176,10 @@ fn a_resting_finger_on_a_local_file_gets_the_exact_frame() {
     p.next_job(1_000);
     p.finished(1_010, got(40_000));
     assert_eq!(p.next_job(1_100), None);
-    assert_eq!(p.wake_at(1_100), Some(1_250));
+    assert_eq!(p.wake_at(1_100), Some(1_130));
     // Staying put does not restart the wait.
-    p.drag(1_200, 44_000);
-    let job = p.next_job(1_250).expect("exact job");
+    p.drag(1_120, 44_000);
+    let job = p.next_job(1_130).expect("exact job");
     assert_eq!(job.kind, JobKind::Exact);
     assert_eq!(job.request, GrabRequest::Exact { ms: 44_000 });
     assert_eq!(p.finished(1_300, got(44_000)), show(44_000, 44_000));
@@ -190,27 +191,121 @@ fn moving_on_restarts_the_wait_for_the_exact_frame() {
     let mut p = indexed(true, false, 10_000);
     p.add_picture(40_000, 40_000);
     p.drag(0, 44_000);
-    p.drag(200, 43_000);
-    assert_eq!(p.next_job(260), None);
-    assert!(p.next_job(450).is_some());
+    p.drag(100, 43_000);
+    assert_eq!(p.next_job(140), None);
+    assert!(p.next_job(230).is_some());
 }
 
 #[test]
-fn a_network_file_gets_no_exact_frame() {
+fn a_network_file_gets_the_exact_frame_too() {
     let mut p = indexed(false, false, 10_000);
     p.drag(0, 44_000);
     p.next_job(0);
     p.finished(1, got(40_000));
+    assert_eq!(p.next_job(100), None);
+    assert_eq!(p.wake_at(100), Some(130));
+    let job = p.next_job(130).expect("exact job");
+    assert_eq!(job.request, GrabRequest::Exact { ms: 44_000 });
+    // One try for one place, whatever came of it.
+    p.finished(200, Outcome::Failed);
     assert_eq!(p.next_job(10_000), None);
     assert_eq!(p.wake_at(10_000), None);
 }
 
 #[test]
-fn a_close_enough_keyframe_needs_no_exact_frame() {
-    let mut p = indexed(true, false, 10_000);
+fn a_picture_within_50_ms_needs_no_exact_frame() {
+    let mut p = indexed(false, false, 10_000);
     p.add_picture(40_000, 40_000);
-    p.drag(0, 41_000);
+    p.drag(0, 40_050);
     assert_eq!(p.next_job(1_000), None);
+    p.drag(1_000, 40_051);
+    assert!(p.next_job(1_200).is_some());
+}
+
+#[test]
+fn a_slowly_moving_finger_gets_exact_frames_without_resting() {
+    let mut p = indexed(false, false, 10_000);
+    p.add_picture(40_000, 40_000);
+    // Not yet down long enough to tell how fast it is.
+    for step in 0..3 {
+        p.drag(step * 50, 41_000 + step * 100);
+        assert_eq!(p.next_job(step * 50), None);
+    }
+    p.drag(150, 41_300);
+    let job = p.next_job(150).expect("exact job");
+    assert_eq!(job.request, GrabRequest::Exact { ms: 41_300 });
+}
+
+#[test]
+fn a_quickly_moving_finger_gets_keyframes_only() {
+    let mut p = indexed(false, false, 10_000);
+    for step in 0..40 {
+        let now = step * 50;
+        p.drag(now, 5_000 + step * 3_000);
+        if let Some(job) = p.next_job(now) {
+            assert_eq!(job.kind, JobKind::Drag);
+            p.finished(now, got(job.request.ms()));
+        }
+    }
+}
+
+/// A finger resting at 44 s, its exact frame on the way.
+fn waiting_for_exact() -> Planner {
+    let mut p = indexed(false, false, 10_000);
+    p.add_picture(40_000, 40_000);
+    p.add_picture(50_000, 50_000);
+    p.drag(0, 44_000);
+    assert_eq!(p.next_job(200).expect("exact job").kind, JobKind::Exact);
+    assert!(!p.abandons());
+    p
+}
+
+#[test]
+fn an_exact_frame_still_closer_than_the_shown_one_is_finished() {
+    let mut p = waiting_for_exact();
+    p.drag(210, 43_000);
+    assert!(!p.abandons());
+    assert_eq!(p.finished(300, got(44_000)), show(43_000, 44_000));
+}
+
+#[test]
+fn an_exact_frame_no_closer_than_the_shown_one_is_given_up() {
+    let mut p = waiting_for_exact();
+    p.drag(210, 41_000);
+    assert!(p.abandons());
+    p.finished(220, Outcome::Cancelled);
+    assert!(!p.abandons());
+    assert_eq!(
+        p.next_job(400).map(|job| job.request),
+        Some(GrabRequest::Exact { ms: 41_000 })
+    );
+}
+
+#[test]
+fn needing_another_keyframe_or_lifting_gives_the_exact_frame_up() {
+    let mut p = waiting_for_exact();
+    p.drag(210, 90_000);
+    assert!(p.abandons());
+    let mut p = waiting_for_exact();
+    p.end_drag();
+    assert!(p.abandons());
+}
+
+#[test]
+fn a_slow_exact_frame_teaches_the_planner_to_stop_asking() {
+    let mut p = waiting_for_exact();
+    // Four seconds of film, not done after two.
+    p.finished(2_200, Outcome::TimedOut);
+    assert!(p.exact_affordable(42_000));
+    assert!(!p.exact_affordable(44_000));
+    p.drag(3_000, 44_500);
+    assert_eq!(p.next_job(5_000), None);
+    assert_eq!(p.wake_at(5_000), None);
+    // A shorter walk is still tried, and a quick one restores the trust.
+    p.drag(6_000, 42_000);
+    assert!(p.next_job(6_200).is_some());
+    p.finished(6_400, got(42_000));
+    assert!(p.exact_affordable(49_000));
 }
 
 #[test]
@@ -546,6 +641,7 @@ impl World {
         let Some(job) = self.busy.take() else { return };
         let outcome = match success {
             0 => Outcome::Failed,
+            1 if job.kind == JobKind::Exact => Outcome::TimedOut,
             1 => Outcome::Cancelled,
             _ => {
                 let time = match job.request {
@@ -565,6 +661,11 @@ impl World {
     }
 
     fn step(&mut self, random: &mut Random) {
+        if self.planner.abandons() && random.below(2) == 0 {
+            self.busy = None;
+            let show = self.planner.finished(self.now, Outcome::Cancelled);
+            self.saw(show);
+        }
         match random.below(10) {
             0..=2 => {
                 let ms = match self.finger {
@@ -646,8 +747,9 @@ fn any_order_of_events_keeps_the_rules() {
             shown.abs_diff(target) <= obtainable.max(1_000),
             "seed {seed}: {shown} for {target}"
         );
-        if world.local {
-            assert!(shown.abs_diff(target) <= 1_000, "seed {seed}: not exact");
-        }
+        assert!(
+            shown.abs_diff(target) <= 50 || !world.planner.exact_affordable(target),
+            "seed {seed}: not exact, {shown} for {target}"
+        );
     }
 }

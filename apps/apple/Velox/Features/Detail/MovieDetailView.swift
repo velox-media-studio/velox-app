@@ -1067,6 +1067,12 @@ struct MovieDetailLoadedView: View {
     }
 
     private func play(_ version: MovieVersion, startMs: UInt64, fromStart: Bool = false) {
+        // A server that does not give a size reads as zero, so only files
+        // Velox reads itself are called empty.
+        if version.file.metadata.sizeBytes == 0, app?.sources.isServer(version.file.sourceId) != true {
+            toast = ToastMessage(SourcesStrings(locale: locale)("toast.empty"), kind: .problem)
+            return
+        }
         onPlay(.movie(
             detail, fileId: version.file.id, picked: pickedVersionFileId, startMs: startMs,
             fromStart: fromStart,
@@ -1378,10 +1384,8 @@ struct VersionRow: View {
                 if let title = QualityBadgeRules.plainTitle(
                     version.badges, fileName: app?.sources.shownFile(version.file, title: "").name ?? ""
                 ) {
-                    Text(verbatim: title)
-                        .veloxFont(.rowTitle)
+                    FittedFileName(name: title, size: 15)
                         .foregroundStyle(palette.text)
-                        .lineLimit(1)
                         .accessibilityIdentifier("versionTitle")
                 } else {
                     QualityBadges(badges: version.badges, size: .medium, palette: palette)
@@ -1446,10 +1450,8 @@ struct PanelFileRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            Text(verbatim: fileName)
-                .veloxFont(.rowTitle)
+            FittedFileName(name: fileName, size: 15)
                 .foregroundStyle(palette.text)
-                .lineLimit(1)
             Text(verbatim: folderPath)
                 .veloxFont(.caption)
                 .foregroundStyle(palette.dimText)

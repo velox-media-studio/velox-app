@@ -11,11 +11,21 @@ let playerSpace = "player"
 final class PlayerScrubState {
     enum Source { case bar, swipe, hover }
 
-    /// The small picture on its way to filling the picture's place.
+    /// The small picture after the finger lifted: on its way to filling the
+    /// picture's place, or fading where it is.
     struct Landing: Identifiable {
         let id: Int
         let image: CGImage
         let from: CGRect
+        let fills: Bool
+    }
+
+    /// What the drag had on screen at one moment.
+    private struct Seen {
+        let fraction: Double
+        let snapped: Bool
+        let level: Int
+        let frame: PreviewFrame<CGImage>?
     }
 
     private(set) var source: Source?
@@ -37,6 +47,9 @@ final class PlayerScrubState {
     @ObservationIgnored private var scrolled = 0.0
     @ObservationIgnored private var scrollStop: Task<Void, Never>?
     @ObservationIgnored private var landings = 0
+    @ObservationIgnored private var lift = LiftFilter<Seen>()
+    /// The length of the track, or the width swiped over.
+    @ObservationIgnored private var span = 0.0
 
     /// A finger or the trackpad is moving the place.
     var active: Bool { source == .bar || source == .swipe }
@@ -48,6 +61,8 @@ final class PlayerScrubState {
             begin(.bar, model: model)
             drag = ScrubDrag(origin: Double(originMs) / Double(duration))
         }
+        note(x: x, y: lift, model: model)
+        span = length
         drag?.move(x: x, lift: lift, length: length)
         guard let drag else { return }
         self.finger = finger
@@ -94,17 +109,41 @@ final class PlayerScrubState {
 
     func released(model: PlayerModel) {
         guard active else { return }
-        if snapped {
+        // A trackpad has no finger to lift.
+        let slipped = scrolled == 0 ? lift.lifted(at: Self.now) : nil
+        let seen = slipped ?? current(model)
+        if seen.snapped {
             model.scrubCancelled()
-        } else {
-            let image = model.preview.picture
-            model.scrubEnded(at: fraction)
-            if let image, model.awaitingSeekPicture {
+        } else if let duration = model.durationMs {
+            let msPerPoint = source == .swipe
+                ? SwipeSeek.msPerPoint(width: span, durationMs: duration)
+                : span > 0 ? Double(duration) / span * ScrubDrag.speed(level: seen.level) : 0
+            let fills = model.scrubEnded(
+                at: seen.fraction, pictureMs: seen.frame?.timeMs, originMs: originMs, msPerPoint: msPerPoint)
+            if let image = seen.frame?.image, fills ? model.awaitingSeekPicture : !pictureFrame.isEmpty {
                 landings += 1
-                landing = Landing(id: landings, image: image, from: pictureFrame)
+                landing = Landing(id: landings, image: image, from: pictureFrame, fills: fills)
             }
+        } else {
+            model.scrubCancelled()
         }
         finish(model: model)
+    }
+
+    private static var now: Double { ProcessInfo.processInfo.systemUptime }
+
+    private func current(_ model: PlayerModel) -> Seen {
+        Seen(fraction: fraction, snapped: snapped, level: level, frame: model.preview.frame)
+    }
+
+    private func note(x: Double, y: Double, model: PlayerModel) {
+        lift.moved(at: Self.now, x: x, y: y, before: current(model))
+    }
+
+    /// The film's own picture is up, or will not come: the small one goes,
+    /// however far it has grown.
+    func fadeLanding() {
+        withAnimation(.linear(duration: PlayerLandingPicture.fade)) { landing = nil }
     }
 
     /// The system took the gesture or the bar went away: nothing is sought.
@@ -123,6 +162,8 @@ final class PlayerScrubState {
         originMs = model.position.positionMs
         requested = nil
         scrolled = 0
+        lift = LiftFilter()
+        span = 0
         snapped = false
         level = 0
         side = 0
@@ -131,6 +172,8 @@ final class PlayerScrubState {
     }
 
     private func swipe(dx: Double, width: Double, duration: UInt64, model: PlayerModel) {
+        note(x: dx, y: 0, model: model)
+        span = width
         let place = SwipeSeek.target(dx: dx, width: width, positionMs: originMs, durationMs: duration)
         move(to: Double(place.targetMs) / Double(duration), snapped: place.snapped, model: model)
     }
@@ -303,8 +346,9 @@ struct PlayerScrubPreview: View {
     private func text(_ key: String) -> String { L10n.string(key, locale: locale, table: "Player") }
 }
 
-/// After the finger lifts: the small picture grows over the film and stays until
-/// the film's own picture of that place is up.
+/// After the finger lifts. When playback starts at the small picture's frame it
+/// grows over the film and stays until the film's own is up; otherwise it fades
+/// where it was.
 struct PlayerLandingPicture: View {
     let model: PlayerModel
     let scrub: PlayerScrubState
@@ -312,28 +356,42 @@ struct PlayerLandingPicture: View {
     let rect: CGRect
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var grown = false
+    @State private var faded = false
+
+    static let fade = 0.15
 
     var body: some View {
-        let still = reduceMotion || landing.from.isEmpty
-        let shown = grown || still ? rect : landing.from
+        let still = landing.fills && (reduceMotion || landing.from.isEmpty)
+        let full = landing.fills && (grown || still)
+        let shown = full ? rect : landing.from
         PlayerFramePicture(
             image: model.cut(landing.image), rotation: model.picture.shape.rotation, size: shown.size,
-            stretched: model.picture.general.fit == .stretch)
-            .clipShape(RoundedRectangle(cornerRadius: grown || still ? 0 : 14))
+            stretched: landing.fills && model.picture.general.fit == .stretch)
+            .clipShape(RoundedRectangle(cornerRadius: full ? 0 : 14))
             .position(x: shown.midX, y: shown.midY)
+            .opacity(faded ? 0 : 1)
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onAppear {
+                guard landing.fills else {
+                    withAnimation(.linear(duration: Self.fade)) { faded = true }
+                    return
+                }
                 guard !still else { return }
                 withAnimation(.timingCurve(0.3, 0, 0.2, 1, duration: 0.25)) { grown = true }
             }
             // In case no state ever says the seek is done.
             .task {
+                if !landing.fills {
+                    try? await Task.sleep(for: .seconds(Self.fade))
+                    if !Task.isCancelled { scrub.landing = nil }
+                    return
+                }
                 try? await Task.sleep(for: .seconds(3))
                 while !Task.isCancelled, model.seeking || model.isWaitingForData {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
-                if !Task.isCancelled { scrub.landing = nil }
+                if !Task.isCancelled { scrub.fadeLanding() }
             }
     }
 }
