@@ -1325,15 +1325,17 @@ const nat=(a,b)=>a.localeCompare(b,'zh-Hans-CN',{numeric:true}),seenOf=x=>FV.see
 function flist(){const L=DIRL(FV.src,FV.path).filter(x=>FV.all||!x.oth),K={name:(a,b)=>nat(a.n,b.n),date:(a,b)=>a.d<b.d?-1:a.d>b.d?1:nat(a.n,b.n),size:(a,b)=>(a.gb||0)-(b.gb||0),dur:(a,b)=>(a.t||0)-(b.t||0)}[FV.sort];return FV.L=L.sort((a,b)=>(b.dir||0)-(a.dir||0)||K(a,b)*FV.dir)}
 // 长文件名：集号和扩展名不参与省略
 const wrapN=t=>t.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/([_\]]|(?<!(?:^|\D)\d)\.|\.(?!\d(?:\D|$)))/g,'$1<wbr>');
-const FN=n=>`<span class="fn" data-n="${n.replace(/"/g,'&quot;')}" aria-label="${n.replace(/"/g,'&quot;')}">${wrapN(n)}</span>`;
+// 扩展名不单独起一行
+const wrapName=n=>{const e=(n.match(EXT)||[''])[0];if(!e)return wrapN(n);const b=[...n.slice(0,-e.length)];return wrapN(b.slice(0,-4).join(''))+`<span class="nw1">${wrapN(b.slice(-4).join('')).replace(/<wbr>/g,'')}${e}</span>`};
+const FN=n=>`<span class="fn" data-n="${n.replace(/"/g,'&quot;')}" aria-label="${n.replace(/"/g,'&quot;')}">${wrapName(n)}</span>`;
 // 两行放不下时：先缩集号后面的发布信息，再缩前面那段的中间。集号和扩展名一直在。
 const nameParts=n=>{const e=(n.match(EXT)||[''])[0],b=e?n.slice(0,-e.length):n,m=b.match(/^(.*?)( - \d{2,3}(?= )|S\d\dE\d\d|\.花絮\.\d+)(.*)$/);return m?[m[1],m[2],m[3],e]:[b,'','',e]};
 function shortName(n,fits){if(fits(n))return n;const[h,k,t,e]=nameParts(n),T=[...t],H=[...h],best=(len,make)=>{let lo=0,hi=len;while(lo<hi){const m=(lo+hi+1)>>1;fits(make(m))?lo=m:hi=m-1}return make(lo)};
  if(k){const a=best(T.length,i=>h+k+T.slice(0,i).join('')+'…'+e);if(fits(a))return a;return best(H.length,i=>H.slice(0,Math.ceil(i/2)).join('')+'…'+H.slice(H.length-Math.floor(i/2)).join('')+k+(t?'…':'')+e)}
- return best(H.length,i=>H.slice(0,i).join('')+'…'+e)}
-function fitNames(){document.querySelectorAll('.fn[data-n]:not([data-fit])').forEach(el=>{if(!el.offsetWidth)return;el.dataset.fit=1;const lh=parseFloat(getComputedStyle(el).lineHeight),fits=t=>{el.innerHTML=wrapN(t);return el.offsetHeight<=lh*2+1};el.innerHTML=wrapN(shortName(el.dataset.n,fits))})}
+ const z=H.slice(-12).join(''),m=best(Math.max(0,H.length-12),i=>H.slice(0,i).join('')+'…'+z+e);return fits(m)?m:best(H.length,i=>'…'+H.slice(H.length-i).join('')+e)}
+function fitNames(){document.querySelectorAll('.fn[data-n]:not([data-fit])').forEach(el=>{if(!el.offsetWidth)return;el.dataset.fit=1;const lh=parseFloat(getComputedStyle(el).lineHeight),fits=t=>{el.innerHTML=wrapName(t);return el.offsetHeight<=lh*2+1};el.innerHTML=wrapName(shortName(el.dataset.n,fits))})}
 new MutationObserver(fitNames).observe(document.body,{childList:true,subtree:true});
-const zero=x=>!x.dir&&x.gb===0,EMPTYMSG='这个文件是空的，放不了。可能当时没复制完。';
+const zero=x=>!x.dir&&x.gb===0,EMPTYMSG='空文件，放不了。可能没复制完。';
 const fth=x=>zero(x)?`<span class="th"><i class="fd2">${ic('warn',22)}</i></span>`:`<span class="th">${x.dir?`<i class="fd2">${ic(x.no?'lock':'folder',24)}</i>`:x.oth?`<i class="fd2 o">${ic('doc',22)}</i>`:x.au?`<i class="fd2 o">${ic('note',22)}</i>`:art(x.id,x.ax!=null?`background-size:${x.ep||x.raw?'190%':'cover'};background-position:${x.ax}% 45%`:'')}${x.p&&!seenOf(x)?beam(x.p*100):''}</span>`;
 const inlib=n=>FV.lib.has(fk(FV.src,[...FV.path,n])),mt=x=>zero(x)?'空文件':x.dir?`${x.c}${inlib(x.n)?'，在媒体库里':''}`:[x.gb?GB(x.gb):'',x.t&&!x.ser?DUR(x.t):x.ser||''].filter(Boolean).join('，');
 const ttl=x=>x.title&&!x.sv?x.title+(x.ep?` 第 ${x.ep} 集`:''):'';
