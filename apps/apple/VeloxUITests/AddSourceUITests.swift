@@ -20,13 +20,13 @@ final class AddSourceUITests: XCTestCase {
         ]
         app.launch()
         let add = app.buttons["sourcesAdd"]
-        XCTAssertTrue(add.waitForExistence(timeout: 20))
+        XCTAssertTrue(add.waitToAppear(timeout: 20))
         add.tap()
         let share = app.buttons["addShare"]
-        XCTAssertTrue(share.waitForExistence(timeout: 8))
+        XCTAssertTrue(share.waitToAppear(timeout: 8))
         share.tap()
         let field = app.textFields["addAddress"]
-        XCTAssertTrue(field.waitForExistence(timeout: 8))
+        XCTAssertTrue(field.waitToAppear(timeout: 8))
         XCTAssertFalse(app.buttons["addConnect"].isEnabled)
         field.tap()
         // Return moves on to the next field.
@@ -39,7 +39,7 @@ final class AddSourceUITests: XCTestCase {
     @MainActor
     private func connect(_ app: XCUIApplication) {
         let button = app.buttons["addConnect"]
-        XCTAssertTrue(button.waitForExistence(timeout: 4))
+        XCTAssertTrue(button.waitToAppear(timeout: 4))
         XCTAssertTrue(button.isHittable, "Connect has to stay above the keyboard")
         button.tap()
     }
@@ -49,11 +49,11 @@ final class AddSourceUITests: XCTestCase {
         let app = fillForm(address: "192.168.1.20")
         connect(app)
         let start = app.buttons["addStartScan"]
-        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        XCTAssertTrue(start.waitToAppear(timeout: 10))
         declineSavePassword(app, then: start)
         // A folder row is a toggle to accessibility, so match it by name only.
         let rows = app.descendants(matching: .any)
-        XCTAssertTrue(rows["addFolder-影音/电影"].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertTrue(rows["addFolder-影音/电影"].firstMatch.waitToAppear(timeout: 5))
         let ready = NSPredicate(format: "label == %@", "开始扫描，3 个文件夹")
         expectation(for: ready, evaluatedWith: start)
         waitForExpectations(timeout: 5)
@@ -65,7 +65,7 @@ final class AddSourceUITests: XCTestCase {
         start.tap()
 
         let row = app.buttons["source-201"]
-        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        XCTAssertTrue(row.waitToAppear(timeout: 10))
         declineSavePassword(app, then: row)
         XCTAssertTrue(row.label.contains("Living-NAS"), row.label)
         XCTAssertTrue(row.label.contains("正在"), row.label)
@@ -77,7 +77,7 @@ final class AddSourceUITests: XCTestCase {
         let app = fillForm(address: "192.168.1.22")
         connect(app)
         let error = app.staticTexts["addError"]
-        XCTAssertTrue(error.waitForExistence(timeout: 10))
+        XCTAssertTrue(error.waitToAppear(timeout: 10))
         XCTAssertEqual(error.label, "用户名或密码不对。")
         XCTAssertEqual(app.textFields["addAddress"].value as? String, "192.168.1.22")
         XCTAssertEqual(app.textFields["addUsername"].value as? String, "guest")
@@ -86,7 +86,7 @@ final class AddSourceUITests: XCTestCase {
         // Closing asks first, and keeping on leaves the form as it was.
         app.buttons["addClose"].tap()
         let keep = app.alerts.buttons["继续添加"]
-        XCTAssertTrue(keep.waitForExistence(timeout: 4))
+        XCTAssertTrue(keep.waitToAppear(timeout: 4))
         keep.tap()
         XCTAssertEqual(app.textFields["addAddress"].value as? String, "192.168.1.22")
     }
@@ -96,10 +96,10 @@ final class AddSourceUITests: XCTestCase {
         let app = fillForm(address: "192.168.1.26")
         connect(app)
         let cancel = app.buttons["addCancel"]
-        XCTAssertTrue(cancel.waitForExistence(timeout: 6))
+        XCTAssertTrue(cancel.waitToAppear(timeout: 6))
         XCTAssertFalse(app.textFields["addAddress"].isEnabled)
         cancel.tap()
-        XCTAssertTrue(app.buttons["addConnect"].waitForExistence(timeout: 4))
+        XCTAssertTrue(app.buttons["addConnect"].waitToAppear(timeout: 4))
         XCTAssertTrue(app.buttons["addConnect"].isEnabled)
         XCTAssertTrue(app.textFields["addAddress"].isEnabled)
         XCTAssertEqual(app.textFields["addAddress"].value as? String, "192.168.1.26")
@@ -110,10 +110,10 @@ final class AddSourceUITests: XCTestCase {
     func testTrustingACertificateConnects() {
         let app = fillForm(address: "192.168.1.23")
         connect(app)
-        XCTAssertTrue(app.staticTexts["addCertificate"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["addCertificate"].waitToAppear(timeout: 10))
         XCTAssertTrue(app.staticTexts["3F9A 1C27 B4E8 5D06 A1F2 C93E 7B5D 4082 1E6C 9AF0 3B7D 52C4 E8A1 096F D2B3 5C71"].exists)
         app.buttons["addTrust"].tap()
-        XCTAssertTrue(app.buttons["addStartScan"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons["addStartScan"].waitToAppear(timeout: 10))
     }
 }
 #endif

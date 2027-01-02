@@ -45,7 +45,7 @@ final class PlayerFinishUITests: XCTestCase {
     func test02NothingToCutIsSaid() throws {
         let app = open("plain.mp4")
         turnCropOn(app)
-        XCTAssertTrue(app.staticTexts["这部片没有自带的黑边"].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.staticTexts["这部片没有自带的黑边"].waitToAppear(timeout: 10))
         shot("no-bars")
     }
 
@@ -65,7 +65,7 @@ final class PlayerFinishUITests: XCTestCase {
 
         for (file, words) in [("silent.mp4", "这个文件里没有声音"), ("broken.m4a", "打不开这个文件")] {
             app = open("voiced.mp4", arguments: ["-veloxAddAudio", "\(folder)/\(file)"], settle: false)
-            XCTAssertTrue(app.staticTexts[words].waitForExistence(timeout: 30), words)
+            XCTAssertTrue(app.staticTexts[words].waitToAppear(timeout: 30), words)
             tap(app, "playerMore")
             tap(app, "playerTab-audio")
             XCTAssertEqual(app.descendants(matching: .any).matching(identifier: "playerAudioTrack").count, 1)
@@ -78,8 +78,8 @@ final class PlayerFinishUITests: XCTestCase {
         let app = open("lb.mp4")
         tap(app, "playerMore")
         tap(app, "playerFileInfo")
-        XCTAssertTrue(element(app, "playerPanel").waitForNonExistence(timeout: 5))
-        XCTAssertTrue(element(app, "playerInfo").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToDisappear(timeout: 5))
+        XCTAssertTrue(element(app, "playerInfo").waitToAppear(timeout: 5))
         shot("info")
         // On the card, two fingers do nothing.
         let fit = element(app, "playerFit").exists ? element(app, "playerFit").label : ""
@@ -150,18 +150,18 @@ final class PlayerFinishUITests: XCTestCase {
         ] + arguments
         XCUIDevice.shared.orientation = isPad ? .landscapeLeft : .portrait
         app.launch()
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         if settle { sleep(1) }
         XCUIDevice.shared.orientation = .landscapeLeft
-        XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerMore").waitToAppear(timeout: 30))
         return app
     }
 
     @MainActor
     private func turnCropOn(_ app: XCUIApplication) {
         tap(app, "playerMore")
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
         // Not while the panel is still coming in.
         sleep(1)
         // The switch is at the end of the row.
@@ -188,7 +188,7 @@ final class PlayerFinishUITests: XCTestCase {
     @MainActor
     private func reach(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         let target = element(app, identifier)
-        XCTAssertTrue(target.waitForExistence(timeout: 10), identifier)
+        XCTAssertTrue(target.waitToAppear(timeout: 10), identifier)
         let panel = element(app, "playerPanel")
         for _ in 0..<5 where panel.exists && !target.isHittable {
             panel.coordinate(withNormalizedOffset: CGVector(dx: 0.07, dy: 0.75))

@@ -98,11 +98,11 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         tap(app, "playerPanelClose")
         // The pad lies down, as the phone does after opening.
         let wanted = isPad ? 136.0 : 122
-        XCTAssertTrue(element(app, "playerProgress").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerProgress").waitToAppear(timeout: 5))
         sleep(2)
         let (up, dimmed) = try subtitle(app, "lift-shown")
         tapPicture(app)
-        XCTAssertTrue(element(app, "playerProgress").waitForNonExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerProgress").waitToDisappear(timeout: 5))
         sleep(2)
         let (down, bright) = try subtitle(app, "lift-hidden")
         print("LIFT landscape: hidden \(down), shown \(up), wanted \(wanted), red \(bright) to \(dimmed)")
@@ -126,12 +126,12 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         tap(app, "playerFit-fill")
         tap(app, "playerPanelClose")
         let title = element(app, "playerTitle")
-        XCTAssertTrue(title.waitForExistence(timeout: 5))
+        XCTAssertTrue(title.waitToAppear(timeout: 5))
         sleep(2)
         let room = app.frame.height - title.frame.minY
         let (upright, uprightDimmed) = try subtitle(app, "lift-upright-shown")
         tapPicture(app)
-        XCTAssertTrue(title.waitForNonExistence(timeout: 5))
+        XCTAssertTrue(title.waitToDisappear(timeout: 5))
         sleep(2)
         let (plain, uprightBright) = try subtitle(app, "lift-upright-hidden")
         print("LIFT upright: hidden \(plain), shown \(upright), title top \(room), red \(uprightBright) to \(uprightDimmed)")
@@ -188,13 +188,13 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
         ] + (keepControls ? ["-veloxKeepControls"] : []) + (keep ? ["-uiKeepPrefs"] : [])
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         sleep(1)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
         if !element(app, "playerProgress").exists { tapPicture(app) }
-        XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerMore").waitToAppear(timeout: 30))
         return app
     }
 
@@ -214,7 +214,7 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
     @MainActor
     private func openPanel(_ app: XCUIApplication, _ tab: String) {
         tap(app, "playerMore")
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
         tap(app, "playerTab-\(tab)")
     }
 
@@ -227,7 +227,7 @@ final class PlayerSoundSubtitleUITests: XCTestCase {
     @MainActor
     private func reach(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         let target = element(app, identifier)
-        XCTAssertTrue(target.waitForExistence(timeout: 5), identifier)
+        XCTAssertTrue(target.waitToAppear(timeout: 5), identifier)
         for up in [true, true, true, true, false, false, false, false] where !target.isHittable {
             swipePanel(app, up: up)
         }

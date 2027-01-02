@@ -92,7 +92,7 @@ final class AppearanceUITests: XCTestCase {
         ]
         app.launch()
         let title = app.descendants(matching: .any).matching(identifier: "detailTitle").firstMatch
-        _ = title.waitForExistence(timeout: 10)
+        _ = title.waitToAppear(timeout: 10)
         sleep(1)
         return app
     }

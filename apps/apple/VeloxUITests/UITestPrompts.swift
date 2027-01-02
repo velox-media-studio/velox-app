@@ -19,7 +19,7 @@ extension XCTestCase {
                 let decline = place.buttons.matching(labels).firstMatch
                 if decline.exists {
                     decline.tap()
-                    _ = decline.waitForNonExistence(timeout: 5)
+                    _ = decline.waitToDisappear(timeout: 5)
                     declined = true
                 }
             }

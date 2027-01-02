@@ -9,6 +9,7 @@ Before fixing a fault, look here by what you see, or search for a file name: `gr
 | A folder that should hold videos shows only a subfolder, with no error and no note | [144](144-folder-seems-to-miss-its-videos.md) |
 | The Xcode tests or a Release build fail on `main` while every check on GitHub is green | [110](110-xcode-tests-did-not-compile.md), [157](157-settings-storage-page-did-not-compile.md) |
 | Lifting the finger from the seek bar plays from another frame than the small picture showed | [147](147-lifting-the-finger-plays-another-frame.md) |
+| `check-apple.sh` sits at booting a simulator until its time limit, again and again | [159](159-check-script-waited-on-a-stuck-simulator.md) |
 
 ## When to write one
 

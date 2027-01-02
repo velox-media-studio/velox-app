@@ -23,7 +23,7 @@ final class PlayerPictureUITests: XCTestCase {
         shot("fit-button")
 
         tap(app, "playerMore")
-        XCTAssertTrue(element(app, "playerPanel").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerPanel").waitToAppear(timeout: 5))
         XCTAssertTrue(element(app, "playerFit-fill").isSelected)
         XCTAssertFalse(element(app, "playerColourReset").isEnabled)
         shot("panel")
@@ -47,7 +47,7 @@ final class PlayerPictureUITests: XCTestCase {
         app = open(language: "zh-Hans", keep: true)
         XCTAssertEqual(element(app, "playerFit").label, "拉伸")
         tap(app, "playerMore")
-        XCTAssertTrue(element(app, "playerAspect-classic").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, "playerAspect-classic").waitToAppear(timeout: 5))
         XCTAssertTrue(element(app, "playerAspect-classic").isSelected)
         XCTAssertEqual(element(app, "playerRotate").value as? String, "90 度")
         XCTAssertNotEqual(element(app, "playerColour-brightness").value as? String, "0")
@@ -91,12 +91,12 @@ final class PlayerPictureUITests: XCTestCase {
         ] + (keep ? ["-uiKeepPrefs"] : [])
         XCUIDevice.shared.orientation = .portrait
         app.launch()
-        XCTAssertTrue(element(app, "playerSurface").waitForExistence(timeout: 30))
-        XCTAssertTrue(element(app, "playerLoading").waitForNonExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerSurface").waitToAppear(timeout: 30))
+        XCTAssertTrue(element(app, "playerLoading").waitToDisappear(timeout: 30))
         sleep(1)
         XCUIDevice.shared.orientation = .landscapeLeft
         sleep(2)
-        XCTAssertTrue(element(app, "playerMore").waitForExistence(timeout: 30))
+        XCTAssertTrue(element(app, "playerMore").waitToAppear(timeout: 30))
         return app
     }
 
@@ -109,7 +109,7 @@ final class PlayerPictureUITests: XCTestCase {
     @MainActor
     private func reach(_ app: XCUIApplication, _ identifier: String) -> XCUIElement {
         let target = element(app, identifier)
-        XCTAssertTrue(target.waitForExistence(timeout: 5), identifier)
+        XCTAssertTrue(target.waitToAppear(timeout: 5), identifier)
         for up in [true, true, true, false, false, false] where !target.isHittable {
             swipePanel(app, up: up)
         }
